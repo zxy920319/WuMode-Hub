@@ -10,6 +10,7 @@ type Run = {
   created: string;
   expires: string;
   state: string;
+  offered: boolean;
   control: string | null;
   revoked: boolean;
   online: boolean;
@@ -22,7 +23,7 @@ const names: Record<string, string> = {
   unconfirmed: "已发出，设备未确认",
   approval_expired: "审批已过期",
   observation_lost: "观察中断，本机状态未知",
-  queued: "待送达",
+  queued: "Hub 已受理，等待设备领取",
   requested: "等待本机审批",
   once: "已批准一次",
   timed: "已限时批准",
@@ -43,12 +44,21 @@ const names: Record<string, string> = {
 };
 function label(state: string) {
   const observations: Record<string, string> = {
+    queued: "Accepted by Hub, awaiting delivery",
+    finished: "Completed on device · read result in Vault",
     expired_unsent: "Expired before delivery",
     unconfirmed: "Offered · device acknowledgement pending",
     approval_expired: "Approval expired",
     observation_lost: "Observation lost · local state unknown",
   };
   return t(observations[state] ?? state, names[state] ?? state);
+}
+export function VaultHistory({ task, csrf }: { task: string; csrf: string }) {
+  const [open, setOpen] = useState(false);
+  return <details className="vault-panel" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{t("Vault execution history", "Vault 执行记录")}</summary>
+    {open && <History key={task} task={task} csrf={csrf} />}
+  </details>;
 }
 export function History({ task, csrf }: { task: string; csrf: string }) {
   const {rows:runs,set,lost,retry,loaded} = useVaultRows<Run>("/history/" + task, csrf, true);
@@ -86,6 +96,7 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
           {t("Request unconfirmed. Check Vault.", "请求未确认，请查看 Vault。")}
         </p>
       )}
+      {loaded && !lost && !runs.length && <p>{t("No Vault runs for this task.", "此任务暂无 Vault 执行记录。")}</p>}
       {runs.map((r) => {
         const ended = [
           "finished",
@@ -96,7 +107,9 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
         ].includes(r.state);
         return (
           <article key={r.id}>
-            <strong>Codex · {label(r.observation || r.state)}</strong>
+            <strong>Codex · {r.state === "stopped" && !r.offered
+              ? t("Cancelled before delivery", "已在派发前取消")
+              : label(r.observation || r.state)}</strong>
             {r.observation === "unconfirmed" && ended && " · " + label("expired")}
             {r.observation === "observation_lost" && (
               <span> · {t("Last observed", "最后记录")} {label(r.state)}</span>
@@ -104,7 +117,7 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
             {r.order_uncertain && <p role="status">{t("Event order unclear. Showing the last confirmed state.", "事件顺序不明，保留最后确认状态。")}</p>}
             {new Date(r.created).toLocaleString()}
             <p>
-              {t("Owner", "发起人")} {r.actor} · Vault {r.device} ·{" "}
+              {t("Requested by", "发起人")} {r.actor} · Vault {r.device} ·{" "}
               {r.project_id} / {r.file}
             </p>
             {!ended && (
@@ -125,11 +138,11 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
                     )}
                   </p>
                 )}
-                {r.state === "requested" && (
+                {r.state === "requested" && !r.revoked && r.online && !lost && (
                   <p>
                     {t(
-                      "Approve reading this file in Vault → AI.",
-                      "在 Vault → AI 中审批读取此文件。",
+                      "Check the local read scope in Vault → Execution & permissions. Review this request in Vault if required.",
+                      "请在 Vault → 执行与权限中核对本机可读范围。需要单独处理时，在 Vault 查看此请求。",
                     )}
                   </p>
                 )}
@@ -147,7 +160,7 @@ export function History({ task, csrf }: { task: string; csrf: string }) {
                     <button
                       type="button"
                       key={a}
-                      disabled={busy || lost ||
+                      disabled={busy || lost || (!r.online && a !== "stop") ||
                         (a === "stop"
                           ? r.control === "stop"
                           : !!r.control ||

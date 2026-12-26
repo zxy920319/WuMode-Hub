@@ -113,7 +113,7 @@ func (s *ownerServer) vaultHistory(w http.ResponseWriter, r *http.Request, owner
 			w.WriteHeader(400)
 			return
 		}
-		tag, err := pool.Exec(ctx, `UPDATE vault_runs r SET control=CASE WHEN $4='stop' AND NOT offered AND r.state='queued' THEN NULL ELSE $4 END,state=CASE WHEN $4='stop' AND NOT offered AND r.state='queued' THEN 'stopped' ELSE r.state END FROM vault_pairs d WHERE r.workspace_id=$1 AND r.id=$2 AND r.actor=$3 AND (r.workspace_id,r.device)=(d.workspace_id,d.device) AND NOT d.revoked
+		tag, err := pool.Exec(ctx, `UPDATE vault_runs r SET control=CASE WHEN $4='stop' AND NOT offered AND r.state='queued' THEN NULL ELSE $4 END,state=CASE WHEN $4='stop' AND NOT offered AND r.state='queued' THEN 'stopped' ELSE r.state END FROM vault_pairs d WHERE r.workspace_id=$1 AND r.id=$2 AND d.owner_id=$3 AND (r.workspace_id,r.device)=(d.workspace_id,d.device) AND NOT d.revoked
  AND (control IS NULL OR $4='stop') AND (($4='stop' AND r.state NOT IN ('finished','stopped','denied','failed','expired')) OR ($4='pause' AND r.state='running') OR ($4='resume' AND r.state='paused'))`, ws, in.ID, owner, in.Action)
 		if err != nil || tag.RowsAffected() != 1 {
 			w.WriteHeader(409)
@@ -133,7 +133,7 @@ func (s *ownerServer) vaultHistory(w http.ResponseWriter, r *http.Request, owner
  (d.seen>now()-interval '15 seconds' AND NOT d.revoked) AS online,
  (SELECT jsonb_agg(jsonb_build_object('state',state,'at',at,'sequence',device_sequence,'disposition',disposition) ORDER BY seq) FROM vault_events WHERE workspace_id=r.workspace_id AND execution=r.id) AS events
  FROM vault_runs r JOIN vault_pairs d USING(workspace_id,device)
- WHERE r.workspace_id=$1 AND r.actor=$2 AND r.task=$3 ORDER BY r.created DESC LIMIT 20) log`, ws, owner, task).Scan(&out)
+ WHERE r.workspace_id=$1 AND d.owner_id=$2 AND r.task=$3 ORDER BY r.created DESC LIMIT 20) log`, ws, owner, task).Scan(&out)
 	if err != nil {
 		w.WriteHeader(503)
 		return

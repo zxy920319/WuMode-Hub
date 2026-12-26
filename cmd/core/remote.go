@@ -47,7 +47,7 @@ func entryScope(action, kind string) authority.Scope {
 			scope = authority.ExecutionReport
 		case "labels", "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
-		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
+		case "vault_status", "vault_history", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
 		case "calendar", "occurrences":
 			scope = authority.CalendarRead
@@ -372,8 +372,33 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
-	if action == "manage" && in.Kind == "vault_status" {
-		out.Context, err = q.VaultStatus(ctx, workspace, in.Project, sid)
+	if action == "manage" && (in.Kind == "vault_status" || in.Kind == "vault_history") {
+		w.Header().Set("Cache-Control", "private, no-store")
+		if in.Kind == "vault_history" && (in.Ticket == uuid.Nil || len(in.Task) != 0 || in.Key != uuid.Nil) {
+			w.WriteHeader(400)
+			return
+		}
+		// Hold live grant and session locks through the read. A concurrent
+		// revocation must not turn a business caller into a legacy caller.
+		err = pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
+			q := db.New(tx)
+			if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
+				return err
+			}
+			business, err := q.HasBusinessAccess(ctx, workspace, out.Device, session.ActorID, id.Grant)
+			if err != nil {
+				return err
+			}
+			if in.Kind == "vault_history" && !business {
+				return db.ErrGrant
+			}
+			out.Context, err = q.VaultStatus(ctx, workspace, in.Project, sid, id.Grant, out.Device, in.Ticket, in.Object, business)
+			return err
+		})
+		if errors.Is(err, db.ErrGrant) || errors.Is(err, pgx.ErrNoRows) || errors.Is(err, authority.ErrUnknownCredential) {
+			w.WriteHeader(403)
+			return
+		}
 		if err != nil {
 			w.WriteHeader(503)
 			return
@@ -654,7 +679,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return q.TransferTickets(ctx, cmd, in, id.Grant)
 			}
 			if scope == authority.VaultManage {
-				return q.ManageVault(ctx, cmd, in, id.Grant)
+				return q.ManageVault(ctx, cmd, in, id.Grant, session.DeviceID)
 			}
 			if scope == authority.CalendarWrite {
 				return q.ManageCalendar(ctx, cmd, in)
@@ -801,6 +826,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	// A receipt hit skips both the preflight and the network. A miss for a
 	// code completion rolls back preflight, then repeats the guarded mutation.
 	guard := func(ctx context.Context, q *db.Queries) error {
+		if action == "manage" && in.Kind == "vault_dispatch" {
+			if err := q.LockVaultDispatch(ctx, workspace, in.Task); err != nil {
+				return err
+			}
+		}
 		return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
 	}
 	reply, _, err := db.ExecuteChecked(ctx, s.store.Pool, cmd, guard, apply)
@@ -811,6 +841,17 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			defer cancel()
 			reply, _, err = db.ExecuteChecked(commitCtx, s.store.Pool, cmd, guard, apply)
 		}
+	}
+	var vaultProblem db.VaultProblem
+	if errors.As(err, &vaultProblem) {
+		w.Header().Set("Content-Type", "application/json")
+		status := http.StatusConflict
+		if vaultProblem == "unsupported_action" || vaultProblem == "resource_unavailable" {
+			status = http.StatusUnprocessableEntity
+		}
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"machine_code": vaultProblem.Error()})
+		return
 	}
 	var conflict db.IdeaConflict
 	if errors.As(err, &conflict) {
