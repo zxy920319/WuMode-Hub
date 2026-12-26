@@ -69,6 +69,7 @@ type ProjectOption struct {
 	Key  string    `json:"key"`
 }
 type DeviceOption struct {
+	Previous        string    `json:"previous_access,omitempty"`
 	BusinessRevoked bool      `json:"business_revoked"`
 	Business        bool      `json:"business_access"`
 	Actor           uuid.UUID `json:"actor_id"`
@@ -95,18 +96,20 @@ type GrantOption struct {
 	Expires time.Time `json:"expires_at"`
 }
 type DeviceSettings struct {
-	Revision int64            `json:"revision"`
-	Pending  []AccessChange   `json:"pending"`
-	Activity []AccessActivity `json:"activity"`
-	Projects []ProjectOption  `json:"projects"`
-	Devices  []DeviceOption   `json:"devices"`
-	Grants   []GrantOption    `json:"grants"`
-	CanIssue bool             `json:"can_issue"`
+	BusinessSupported bool             `json:"business_supported"`
+	Revision          int64            `json:"revision"`
+	Pending           []AccessChange   `json:"pending"`
+	Activity          []AccessActivity `json:"activity"`
+	Projects          []ProjectOption  `json:"projects"`
+	Devices           []DeviceOption   `json:"devices"`
+	Grants            []GrantOption    `json:"grants"`
+	CanIssue          bool             `json:"can_issue"`
 }
 
 func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 	var out DeviceSettings
 	out.CanIssue = g.Keys != nil
+	out.BusinessSupported = true
 	err := pgx.BeginTxFunc(ctx, g.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, "SELECT id,name,project_key FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY project_key", g.Workspace)
 		if err != nil {
@@ -116,7 +119,9 @@ func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 		if err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, `SELECT EXISTS(SELECT FROM business_access ba WHERE ba.workspace_id=s.workspace_id AND ba.actor=s.actor_id AND ba.device=d.id AND ba.revoked_at IS NOT NULL),EXISTS(SELECT FROM business_access ba WHERE ba.workspace_id=s.workspace_id AND ba.actor=s.actor_id AND ba.device=d.id AND ba.revoked_at IS NULL),s.actor_id,coalesce(d.managed_by,d.id),EXISTS(SELECT FROM device_consents dc WHERE dc.workspace_id=d.workspace_id AND dc.device=d.id),s.ended_at IS NOT NULL,d.id,s.id,s.project_id,d.label,i.provider,i.profile_label,s.native_id,b.branch,b.local_path
+		rows, err = tx.Query(ctx, `SELECT coalesce((SELECT CASE WHEN g.revoked_at IS NOT NULL THEN 'revoked' WHEN g.expires_at<=now() THEN 'expired' ELSE '' END
+ FROM agent_grants g WHERE (g.workspace_id,g.project_id,g.session_id)=(s.workspace_id,s.project_id,s.id)
+ ORDER BY g.issued_at DESC LIMIT 1),''), EXISTS(SELECT FROM business_access ba WHERE ba.workspace_id=s.workspace_id AND ba.actor=s.actor_id AND ba.device=d.id AND ba.revoked_at IS NOT NULL),EXISTS(SELECT FROM business_access ba WHERE ba.workspace_id=s.workspace_id AND ba.actor=s.actor_id AND ba.device=d.id AND ba.revoked_at IS NULL),s.actor_id,coalesce(d.managed_by,d.id),EXISTS(SELECT FROM device_consents dc WHERE dc.workspace_id=d.workspace_id AND dc.device=d.id),s.ended_at IS NOT NULL,d.id,s.id,s.project_id,d.label,i.provider,i.profile_label,s.native_id,b.branch,b.local_path
  FROM collaboration_sessions s JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
  JOIN agent_instances i ON (i.workspace_id,i.device_id,i.id)=(s.workspace_id,s.device_id,s.profile_id)
  JOIN workspace_bindings b ON (b.workspace_id,b.project_id,b.device_id,b.id)=(s.workspace_id,s.project_id,s.device_id,s.binding_id)

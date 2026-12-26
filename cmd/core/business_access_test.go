@@ -106,6 +106,18 @@ func TestBusinessAccess(t *testing.T) {
 			}
 		}
 		call("/owner/consent", "", input, nil, 204)
+		receipt := map[string]any{"Challenge": input["Challenge"], "Label": input["Label"]}
+		var recorded struct{ Recorded bool }
+		call("/owner/consent/status", "", receipt, &recorded, 200)
+		if recorded.Recorded != business {
+			t.Fatal("receipt did not distinguish legacy and business decisions")
+		}
+		receipt["Label"] = "different device"
+		call("/owner/consent/status", "", receipt, &recorded, 200)
+		if recorded.Recorded {
+			t.Fatal("receipt for another device label")
+		}
+		call("/owner/consent/status", "invalid", receipt, nil, 401)
 		var bundle db.DeviceBundle
 		call(remote.Prefix+"connect", secret, login, &bundle, 200)
 		call(remote.Prefix+"connect", secret, login, nil, 404)
