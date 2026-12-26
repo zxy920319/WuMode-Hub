@@ -89,9 +89,9 @@ queries. The response is private and not cached.
 Leave both settings unset to disable this source. To enable it, configure
 `WUMODE_HA_ORIGIN` (HTTPS origin or `http://127.0.0.1:8123`) and
 `WUMODE_HA_TOKEN_FILE` (protected file containing a dedicated read token)
-on Hub before startup. The reader never follows redirects. Only the six
+on Hub before startup. The reader never follows redirects. Only the nine
 Home host monitor states are requested via GET, with a shared four-second
-deadline. For each of `rp4` and `pc` the entities are
+deadline. For each of `rp4`, `pc` and `rp5` the entities are
 `binary_sensor.rp4_host_<id>_online`, `sensor.rp4_host_<id>_sample_time`
 and `sensor.rp4_host_<id>_cpu_percent`.
 

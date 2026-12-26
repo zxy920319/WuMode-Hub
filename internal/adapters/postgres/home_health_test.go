@@ -36,7 +36,7 @@ func TestHomeReader(t *testing.T) {
 	}
 	const root = "https://ha.example/api/states/"
 	entities := map[string]string{}
-	for _, host := range []string{"rp4", "pc"} {
+	for _, host := range []string{"rp4", "pc", "rp5"} {
 		entities["binary_sensor.rp4_host_"+host+"_online"] = "on"
 		entities["sensor.rp4_host_"+host+"_sample_time"] = time.Now().Add(-time.Second).Format(time.RFC3339Nano)
 		entities["sensor.rp4_host_"+host+"_cpu_percent"] = "13.5"
@@ -77,7 +77,7 @@ func TestHomeReader(t *testing.T) {
 		}
 		switch h.Service {
 		case "up", "partial":
-			if len(h.Devices) != 2 || h.Devices[0].ID != "rp4" || h.Devices[1].ID != "pc" || h.Devices[0].CPU == nil || *h.Devices[0].CPU != 13.5 || (h.Devices[1].CPU != nil) != (h.Service == "up") {
+			if len(h.Devices) != 3 || h.Devices[2].ID != "rp5" || h.Devices[2].Collection != "fresh" || h.Devices[0].ID != "rp4" || h.Devices[1].ID != "pc" || h.Devices[0].CPU == nil || *h.Devices[0].CPU != 13.5 || (h.Devices[1].CPU != nil) != (h.Service == "up") {
 				t.Fatal(string(data))
 			}
 		default:

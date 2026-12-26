@@ -78,8 +78,8 @@ func homeReader(origin, token string, transport http.RoundTripper) HomeReader {
 	return func(ctx context.Context) HomeHealth {
 		ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
-		hosts := [...]string{"rp4", "pc"}
-		var values [2][3]haReading
+		hosts := [...]string{"rp4", "pc", "rp5"}
+		var values [len(hosts)][3]haReading
 		var wg sync.WaitGroup
 		for i, node := range hosts {
 			prefix := "rp4_host_" + node
@@ -103,7 +103,7 @@ func homeReader(origin, token string, transport http.RoundTripper) HomeReader {
 			return HomeHealth{Service: "unreachable"}
 		}
 		out := HomeHealth{Service: "up"}
-		if count < 6 {
+		if count < len(values)*len(values[0]) {
 			out.Service = "partial"
 		}
 		now := time.Now()
