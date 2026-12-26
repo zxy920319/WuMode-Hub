@@ -439,6 +439,7 @@ function Editor({
   );
 }
 
+import { AutomationCenter } from "./automation-center";
 import { Waza } from "./waza";
 import { Ideas } from "./ideas";
 import { Projects } from "./projects";
@@ -450,7 +451,8 @@ function Calendar() {
   const [route, setRoute] = useState(location.hash);
   const pending = modern && route.split("?")[0] === "#pending";
   const home = installed && (pending || !route || route === "#home" || route==="#notifications");
-  const waza = installed && route === "#waza";
+  const automation = installed && route.split("?")[0]==="#automation";
+  const waza = installed && (route === "#waza" || automation);
   const ideas=installed && (route==="#ideas"||route.startsWith("#ideas?"));
   const catalog=installed && route==="#projects";
   const onBoard =
@@ -863,6 +865,7 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
+  if(session && automation) return <AutomationCenter key={route+session.current} csrf={session.csrf} offline={offline} project={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
   if(session && waza) return <Waza session={session.current} key={session.current} csrf={session.csrf} offline={offline}/>;
   if(session && ideas) return <Ideas key={session.current+route} session={session.current} csrf={session.csrf} offline={offline} initial={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
   if(session && catalog) return <Projects key={session.current} session={session.current} csrf={session.csrf} offline={offline}/>;

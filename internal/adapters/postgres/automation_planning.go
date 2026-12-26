@@ -81,6 +81,9 @@ func (x *runner) planningInput() (json.RawMessage, json.RawMessage, error) {
 	}
 	d := src.Ticket.Definition
 	input := map[string]any{"goal": d.Goal, "scope": d.Scope, "out_of_scope": d.Excluded, "acceptance": d.Acceptance, "instructions": instruction.Body, "parent_id": p.Planning.Parent, "children": p.Planning.Children}
+	if p.Supplement != "" {
+		input["supplement"] = p.Supplement
+	}
 	var schema json.RawMessage
 	if x.plan.Steps[p.Position].Kind == "plan" {
 		input["analysis"] = p.Planning.Analysis

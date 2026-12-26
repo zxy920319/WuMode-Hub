@@ -372,3 +372,59 @@ an attempted delivery with ticket_id and run_id. Missing or invalid receipts
 leave uncertain. Further calls only query, including after cancellation.
 A confirmed receipt never reverses cancellation. Do not retry by creating a
 second intent.
+
+## Manage definitions and inspect runs
+
+Open Automation from workspace navigation or the project board menu. The
+owner can save a validated JSON draft, inspect an immutable revision, copy
+it to a draft, preview, publish, activate or disable new triggers. Use the
+project view to manage grants. Granting a device for new runs keeps the
+backlog on hold. Explicit transfer covers unfinished label-triggered runs
+in that project and revision. A controller cannot take over a caller lease.
+
+Migration 92 adds the initially empty automation_managers table and lookup
+indexes. Back up the database before migration. Rolling back removes these
+grants and indexes. Existing caller and device permissions remain separate.
+The owner can POST to /app/board/automation with CSRF protection and
+`{"kind":"manager","project_id":"<project>","request_id":"<key>","version":0,"manager":{"session_id":"<session>","rights":["monitor"]}}`.
+The session identifies a project actor. Replace the full rights list with
+the current version, using [] to revoke. Owner options returns the current
+versions. Rights are checked on each command and on replay.
+
+Use the same CLI manage envelope as for caller operations, for example
+
+```json
+{"kind":"automation","task":{"action":"admin","admin":{"kind":"capabilities"}}}
+{"kind":"automation","task":{"action":"admin","admin":{"kind":"trace","ticket_id":"<child>"}}}
+{"kind":"automation","task":{"action":"admin","admin":{"kind":"run","request":{"action":"get","ticket_id":"<source>","run_id":"<run>","cursor":0}}}}
+```
+
+Supply request_id on the outer envelope for writes. Use the authenticated
+project with live read and plan:write access. The task limit is 64 KiB.
+
+| Admin kind | Project rights | Input and output |
+| --- | --- | --- |
+| capabilities | session | current rights and protocol |
+| catalog, get | edit | offset in pages of 50 records, or id and optional revision_id |
+| draft | edit | id, version (0 for new), draft. Validates structure before saving |
+| preview, simulate | edit | id and optional revision_id. Preview adds sample_label and sample_create, hit projects, missing mappings, possible writes, unknown AI steps, live and proposed entry points, changes and in-flight count |
+| publish | edit + publish | id, version and draft preview digest |
+| select, disable | edit + activate | id and version. Selection also requires revision_id and that revision's preview digest |
+| history, pending | monitor | optional definition id, offset, 25 runs per page. Pending includes cancelled runs with unresolved deliveries |
+| trace, matches | monitor | ticket_id and offset. Trace includes the source ticket and matching effect sequence, step and receipt |
+| run | monitor | request with get, source ticket_id, run_id, cursor. Read the next 200 events after the last sequence |
+| run | monitor + control | pause, resume, cancel, retry or supplement with current cursor and reason |
+
+Edit includes access to referenced workspace Waza content. CLI definition
+management is limited to definitions whose draft and all revisions are
+confined to the authorized project. Workspace-wide definitions remain
+owner-managed. Preview uses saved inputs only and performs no inference,
+business mutation or delivery. Preview is advisory until version and digest
+checks pass. Disable leaves pinned runs intact.
+
+History is independent of the recent board timeline. Each view returns
+steps, progress, event actors, controls and next_action. Use the original
+source ticket from trace for controls. Supplement uses the reason as the
+missing planning input and records the intervention. Only the original
+caller can claim ready_ai via next. Device runs return to the authorized
+device. Creation confirmation and device transfers remain owner operations.

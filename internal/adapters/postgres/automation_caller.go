@@ -75,9 +75,13 @@ func (q *Queries) CallerCatalog(ctx context.Context, w, p, s uuid.UUID) (json.Ra
 func (q *Queries) TicketRuns(ctx context.Context, w, p, t uuid.UUID, offset int) (json.RawMessage, error) {
 	var raw json.RawMessage
 	err := q.db.QueryRow(ctx, `SELECT coalesce(json_agg(t),'[]') FROM (
- SELECT r.id run_id,r.created_at,r.progress->>'status' status,v.snapshot->>'title' title
+ SELECT r.id run_id,r.ticket_id,r.created_at,r.progress->>'status' status,v.snapshot->>'title' title,
+ (SELECT json_agg(json_build_object('step_id',e.step_id,'receipt',e.effect_id,'seq',e.seq) ORDER BY e.seq)
+ FROM automation_events e WHERE (e.workspace_id,e.project_id,e.run_id)=(r.workspace_id,r.project_id,r.id)
+ AND e.effect_id IS NOT NULL AND e.detail->>'ticket_id'=$3::uuid::text) effects
  FROM automation_runs r JOIN automation_revisions v ON (v.workspace_id,v.definition_id,v.id)=(r.workspace_id,r.definition_id,r.revision_id)
  JOIN projects p ON (p.workspace_id,p.id)=(r.workspace_id,r.project_id)
- WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.ticket_id=$3 AND NOT p.archived ORDER BY r.created_at DESC,r.id LIMIT 25 OFFSET $4) t`, w, p, t, offset).Scan(&raw)
+ WHERE r.workspace_id=$1 AND r.project_id=$2 AND (r.ticket_id=$3 OR EXISTS (SELECT FROM automation_events e
+ WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.run_id=r.id AND e.effect_id IS NOT NULL AND e.detail->>'ticket_id'=$3::uuid::text)) AND NOT p.archived ORDER BY r.created_at DESC,r.id LIMIT 25 OFFSET $4) t`, w, p, t, offset).Scan(&raw)
 	return raw, err
 }

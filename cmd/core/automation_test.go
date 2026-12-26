@@ -425,10 +425,72 @@ func TestAutomationCaller(t *testing.T) {
 	if got := inspect(batch.ID); got.Progress.Status != "succeeded" || got.Progress.Notice.State != "confirmed" || got.Progress.Batch.Items[0].Receipt == nil || got.Progress.Batch.Label != "unchanged" {
 		t.Fatal(got.Progress)
 	}
+	// The same receipt is addressable from the child, independent of
+	// the recent activity window. Caller grants do not imply management.
+	childID := inspect(batch.ID).Progress.Batch.Items[0].Ticket
+	admin := func(body any, want int) []byte {
+		t.Helper()
+		data, err := json.Marshal(body)
+		must(err)
+		return call(a.Request{Action: "admin", Admin: data}, uuid.New(), want)
+	}
+	rights := func(version int, names ...string) {
+		if names == nil {
+			names = []string{}
+		}
+		ownerCall(map[string]any{"kind": "manager", "version": version, "project_id": p, "request_id": uuid.New(), "manager": map[string]any{"session_id": sid, "rights": names}})
+	}
+	trace := map[string]any{"kind": "trace", "ticket_id": childID}
+	admin(trace, 403)
+	rights(0, "monitor")
+	pending := admin(map[string]any{"kind": "pending"}, 200)
+	if !bytes.Contains(pending, []byte(start.ID.String())) || bytes.Contains(pending, []byte(batch.ID.String())) {
+		t.Fatal("wrong pending runs")
+	}
+	admin(map[string]any{"kind": "run", "request": a.Request{Action: "pause", Ticket: firstTicket, Run: start.ID, Cursor: start.Cursor, Reason: "denied"}}, 403)
+	admin(map[string]any{"kind": "catalog"}, 403)
+	if !bytes.Contains(admin(trace, 200), []byte("children/")) {
+		t.Fatal("missing origin")
+	}
+	rights(1, "monitor", "edit", "publish", "activate", "control")
+	if !bytes.Contains(admin(map[string]any{"kind": "catalog"}, 200), []byte(def.String())) {
+		t.Fatal("empty catalog")
+	}
+	managementID := uuid.New()
+	draft.Title = "Simulated workflow"
+	admin(map[string]any{"kind": "draft", "id": managementID, "draft": draft}, 200)
+	var preview db.Preview
+	must(json.Unmarshal(admin(map[string]any{"kind": "preview", "id": managementID}, 200), &preview))
+	if len(preview.Hits) != 1 || len(preview.Unknown) != 3 || len(preview.Expected) != 3 || preview.Preview == "" {
+		t.Fatal(preview)
+	}
+	var pub db.DefinitionView
+	must(json.Unmarshal(admin(map[string]any{"kind": "publish", "id": managementID, "version": preview.Version, "preview": preview.Preview}, 200), &pub))
+	must(json.Unmarshal(admin(map[string]any{"kind": "preview", "id": managementID, "revision_id": pub.Revision}, 200), &preview))
+	admin(map[string]any{"kind": "select", "id": managementID, "version": preview.Version, "revision_id": pub.Revision, "preview": preview.Preview}, 200)
+	admin(map[string]any{"kind": "disable", "id": managementID, "version": preview.Version + 1}, 200)
+	admin(map[string]any{"kind": "history"}, 200)
+	wrongProject := uuid.New()
+	draft.Projects[wrongProject.String()] = draft.Projects[p.String()]
+	admin(map[string]any{"kind": "draft", "id": uuid.New(), "draft": draft}, 403)
+	delete(draft.Projects, wrongProject.String())
+	badID := uuid.New()
+	draft.Projects[p.String()] = a.Mapping{Label: "missing", Mode: "confirm", MaxChildren: 1, Channel: "demo"}
+	admin(map[string]any{"kind": "draft", "id": badID, "draft": draft}, 200)
+	var invalid db.Preview
+	must(json.Unmarshal(admin(map[string]any{"kind": "preview", "id": badID, "sample_label": "not present"}, 200), &invalid))
+	if len(invalid.Missing) != 1 || len(invalid.Hits) != 0 || len(invalid.Expected) != 0 || invalid.Preview != "" {
+		t.Fatal(invalid)
+	}
+	if posts.Load() != 1 {
+		t.Fatal("simulation sent notification")
+	}
+	rights(2)
+	admin(trace, 403)
 	ticket = firstTicket
 	if os.Getenv("WUMODE_TEST_CALLER_BROWSER") == "1" {
 		cmd := exec.CommandContext(ctx, "node", "automation.browser.mjs")
-		input, _ := json.Marshal(map[string]any{"origin": origin, "password": password, "ticket": ticket, "project": p, "completed": done.ID, "waiting": start.ID, "plan": plan.ID})
+		input, _ := json.Marshal(map[string]any{"origin": origin, "password": password, "ticket": ticket, "project": p, "completed": done.ID, "waiting": start.ID, "plan": plan.ID, "child": childID, "batch": batch.ID, "managed": managementID})
 		cmd.Stdin = bytes.NewReader(input)
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr

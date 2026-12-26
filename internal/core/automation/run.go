@@ -8,17 +8,19 @@ import (
 )
 
 type Request struct {
-	Action     string      `json:"action"`
-	Definition uuid.UUID   `json:"definition_id,omitempty"`
-	Ticket     uuid.UUID   `json:"ticket_id,omitempty"`
-	Label      string      `json:"label,omitempty"`
-	Run        uuid.UUID   `json:"run_id,omitempty"`
-	Cursor     int64       `json:"cursor,omitempty"`
-	Reason     string      `json:"reason,omitempty"`
-	Submission *Submission `json:"submission,omitempty"`
+	Admin      json.RawMessage `json:"admin,omitempty"`
+	Action     string          `json:"action"`
+	Definition uuid.UUID       `json:"definition_id,omitempty"`
+	Ticket     uuid.UUID       `json:"ticket_id,omitempty"`
+	Label      string          `json:"label,omitempty"`
+	Run        uuid.UUID       `json:"run_id,omitempty"`
+	Cursor     int64           `json:"cursor,omitempty"`
+	Reason     string          `json:"reason,omitempty"`
+	Submission *Submission     `json:"submission,omitempty"`
 }
 
 type Progress struct {
+	Supplement  string      `json:"supplement,omitempty"`
 	Notice      *Notice     `json:"notice,omitempty"`
 	Batch       *Batch      `json:"batch,omitempty"`
 	Prior       string      `json:"paused_from,omitempty"`
@@ -65,7 +67,10 @@ type Event struct {
 }
 
 type View struct {
-	Context json.RawMessage `json:"context,omitempty"`
+	Steps    []Operation     `json:"steps,omitempty"`
+	Controls []string        `json:"controls,omitempty"`
+	Next     string          `json:"next_action,omitempty"`
+	Context  json.RawMessage `json:"context,omitempty"`
 	Run
 	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
 	Events       []Event         `json:"events"`

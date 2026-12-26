@@ -13,13 +13,15 @@ import (
 )
 
 type DefinitionRequest struct {
-	Kind     string    `json:"kind"`
-	ID       uuid.UUID `json:"id"`
-	Key      uuid.UUID `json:"request_id"`
-	Version  int64     `json:"version"`
-	Revision uuid.UUID `json:"revision_id"`
-	Preview  string    `json:"preview"`
-	Draft    *a.Recipe `json:"draft,omitempty"`
+	SampleLabel  string    `json:"sample_label,omitempty"`
+	SampleCreate bool      `json:"sample_create,omitempty"`
+	Kind         string    `json:"kind"`
+	ID           uuid.UUID `json:"id"`
+	Key          uuid.UUID `json:"request_id"`
+	Version      int64     `json:"version"`
+	Revision     uuid.UUID `json:"revision_id"`
+	Preview      string    `json:"preview"`
+	Draft        *a.Recipe `json:"draft,omitempty"`
 }
 
 type DefinitionView struct {
@@ -111,6 +113,11 @@ func (q *Queries) Definition(ctx context.Context, w, actor uuid.UUID, in Definit
 	if !allowed || in.ID == uuid.Nil {
 		return out, ErrInvalidCommand
 	}
+	return q.definition(ctx, w, actor, in)
+}
+func (q *Queries) definition(ctx context.Context, w, actor uuid.UUID, in DefinitionRequest) (DefinitionView, error) {
+	var out DefinitionView
+	var err error
 	if in.Kind == "impact" {
 		// Include indirect references through legacy combo membership, even
 		// before the first publication. Old snapshots remain unchanged.

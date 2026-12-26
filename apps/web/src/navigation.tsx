@@ -12,6 +12,7 @@ import {
   Lightbulb,
   Search,
   ScrollText,
+  Workflow,
   WandSparkles,
   UserRound,
   X,
@@ -46,6 +47,7 @@ type Page =
   | "projects"
   | "ideas"
   | "reviews"
+  | "automation"
   | "waza"
   | "calendar"
   | "board";
@@ -83,6 +85,7 @@ export function Navigation({
     ["ideas", t("Ideas", "想法"), Lightbulb, "#ideas" + params],
     ["reviews", t("Reviews", "复盘"), ScrollText, "#board?reviews=1"],
     ["waza", t("Waza", "招式"), WandSparkles, "#waza"],
+    ["automation", t("Automation","自动化"), Workflow, "#automation"],
     ["calendar", t("Calendar", "日历"), CalendarDays, "#calendar" + params],
     ["board", t("Board", "看板"), Columns3, "#board" + params],
   ] as const;
@@ -216,8 +219,7 @@ export function Navigation({
           <strong>{t("More", "更多")}</strong>
           {dismiss}
         </div>
-        {list[6]}
-        {list[7]}
+        {list.slice(6)}
         {account}
         <Compare hash={hash} />
       </dialog>

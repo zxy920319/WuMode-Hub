@@ -1,0 +1,65 @@
+.automation-center, .automation-center * {box-sizing:border-box}
+.automation-center {
+  width: min(100%, 1200px);
+  margin-inline: auto;
+  padding: clamp(16px, 3vw, 40px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.automation-center :is(header,nav,.auto-tools) {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.automation-center header {justify-content:space-between;margin-bottom:24px}
+.automation-center h1 {margin:4px 0;font-size:clamp(24px,3vw,32px)}
+.automation-center h2 {margin:0 0 6px;font-size:20px}
+.automation-center h3 {margin:22px 0 12px;font-size:16px}
+.automation-center fieldset {border:0;padding:0;min-width:0;margin:0}
+.automation-center nav {border-bottom:1px solid var(--line);padding-bottom:14px}
+.automation-center button,.automation-center select,.automation-center input:not([type=checkbox]) {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  border:1px solid var(--line);border-radius:8px;padding:8px 12px;
+  min-height:38px;max-width:100%;font:inherit;font-size:14px;
+}
+.automation-center button:not(.primary),.automation-center :is(input,textarea,select) {color:inherit;background:var(--surface,#fff)}
+.automation-center button:not(:disabled),.automation-center summary {cursor:pointer}
+.automation-center button svg {width:17px;height:17px;flex-shrink:0}
+.automation-center .primary {background:var(--accent);color:white;border-color:var(--accent)}
+.automation-center nav .primary {margin-left:auto}
+.automation-center button:hover:not(:disabled),.automation-center button[aria-pressed=true] {
+  background:var(--accent-pale);color:var(--accent-dark);border-color:var(--accent)
+}
+.automation-center :disabled:not(fieldset) {opacity:.55}
+.automation-columns {display:grid;grid-template-columns:minmax(220px,32%) minmax(0,1fr);gap:clamp(16px,3vw,36px);padding-top:22px}
+.auto-list,.auto-detail {min-width:0}
+.auto-list>button {display:flex;justify-content:space-between;width:100%;text-align:left;padding:14px;margin-bottom:8px;white-space:normal;height:auto}
+.auto-list span {min-width:0}
+.automation-center small {display:block;font-size:12px;line-height:1.55;opacity:.8}
+.automation-center [role=alert] {color:var(--danger,#a52b23)}
+.auto-detail label {font-size:14px;display:block;font-weight:550}
+.auto-detail>label,.auto-access label {margin-top:16px}
+.auto-detail textarea,.auto-detail select {display:block;width:100%;margin:7px 0 12px}
+.auto-detail textarea,.automation-center pre,.automation-runs pre {
+  border-radius:8px;border:1px solid var(--line);font:13px/1.6 ui-monospace,Consolas,monospace;
+  padding:12px;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical
+}
+.auto-tools label {display:flex;align-items:center;gap:6px;margin:0}
+.auto-tools input:not([type=checkbox]) {flex:1;min-width:125px}
+.auto-preview,.auto-access {margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:12px}
+.auto-preview dl {margin:0 0 16px}
+.auto-preview dl>div {display:grid;grid-template-columns:32% 1fr;gap:10px;border-bottom:1px solid var(--line);padding:10px 0;font-size:14px}
+.auto-preview dt {opacity:.76}
+.auto-preview dd {margin:0}
+.auto-preview .auto-tools,.auto-access button,.auto-access select,.auto-access small {margin-top:12px}
+.automation-runs .run-controls button {height:auto;white-space:normal}
+.automation-runs textarea {width:100%;max-width:100%}
+@media(max-width:760px) {
+  .automation-columns {grid-template-columns:minmax(0,1fr)}
+  .auto-list {max-height:32vh;overflow:auto}
+  .automation-center nav {gap:6px}
+  .automation-center nav button {padding:8px;font-size:13px}
+  .automation-center nav .primary {margin-left:0}
+  .automation-center nav button:not([aria-label]) svg {display:none}
+}

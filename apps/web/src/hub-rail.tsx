@@ -12,7 +12,7 @@ export function HubRail({
   project, links, presence,
 }: {
   links?:Destination[]; presence?:(rows:Row[]|null)=>void;
-  page: "pending" | "home" | "calendar" | "projects" | "ideas" | "waza";
+  page: "pending" | "home" | "calendar" | "projects" | "ideas" | "waza" | "automation";
   project?: string; csrf?:string; attention?:(n:number)=>void;
 }) {
   if(modern)return <Navigation page={page} project={project} links={links}>
@@ -31,6 +31,7 @@ export function HubRail({
       <a href="#projects" aria-current={page==="projects"?"page":undefined}><HubIcon name="Layers" />{t("Projects","项目")}</a>
       <a href="#ideas" aria-current={page==="ideas"?"page":undefined}><HubIcon name="Lightbulb"/>Ideas</a>
       <a href="#board?reviews=1"><HubIcon name="AlignLeft"/>{t("Retrospectives","复盘")}</a>
+      <a href="#automation" aria-current={page==="automation"?"page":undefined}><HubIcon name="Activity"/>{t("Automation","自动化")}</a>
       <a href="#waza" aria-current={page==="waza"?"page":undefined}><HubIcon name="AlignLeft"/>Waza</a>
       <a href={project ? "#board?project=" + project : "#board"}>
         <HubIcon name="Columns3" />{t("Board", "看板")}

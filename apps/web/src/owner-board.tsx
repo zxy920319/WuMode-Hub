@@ -1501,6 +1501,9 @@ export function OwnerBoard({
                 >
                   {t("Settings", "设置")}
                 </button>}
+                <button disabled={!ready||!!title||busy} onClick={()=>{toggle(false);location.hash="automation?project="+encodeURIComponent(project)}}>
+                  {modern&&<Bot aria-hidden/>}{t("Automation","自动化")}
+                </button>
                 <small>{t("Board", "看板")}</small>
                 {(["labels","fields","archive"] as const).map(mode=><button key={mode} disabled={!ready||!!title}
                   onClick={()=>{toggle(false);props.open(mode)}}>
