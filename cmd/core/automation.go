@@ -16,6 +16,7 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
 	var in struct {
 		db.DefinitionRequest
+		Manager *db.Manager          `json:"manager,omitempty"`
 		Project uuid.UUID            `json:"project_id"`
 		Grant   *db.AutomationGrant  `json:"grant,omitempty"`
 		Caller  *db.CallerPermission `json:"caller,omitempty"`
@@ -29,6 +30,9 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
 	var result []byte
 	switch in.Kind {
+	case "catalog", "preview", "history", "pending", "capabilities", "options":
+		s.ownerPanel(w, r, owner, in.Project, in.DefinitionRequest, in.Offset)
+		return
 	case "get", "simulate", "impact":
 		var view db.DefinitionView
 		view, err = db.New(pool).Definition(ctx, ws, owner, in.DefinitionRequest)
@@ -42,8 +46,15 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 		}
 		s.ownerAutomationRun(w, r, owner, in.Project, in.Key, in.Kind, *in.Request, in.Offset)
 		return
-	case "draft", "publish", "select", "disable", "caller", "grant":
+	case "draft", "publish", "select", "disable", "caller", "grant", "manager":
 		cmd := db.Command{WorkspaceID: ws, ProjectID: s.app.project, ActorID: owner, Key: in.Key, Operation: "POST /app/board/automation", Payload: raw}
+		if in.Kind == "manager" {
+			if in.Project == uuid.Nil || in.Manager == nil {
+				w.WriteHeader(400)
+				return
+			}
+			cmd.ProjectID = in.Project
+		}
 		if in.Kind == "caller" || in.Kind == "grant" {
 			if (in.Kind == "caller" && in.Caller == nil) || (in.Kind == "grant" && in.Grant == nil) || in.Project == uuid.Nil {
 				w.WriteHeader(400)
@@ -53,6 +64,9 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 		}
 		var reply db.Reply
 		reply, _, err = db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+			if in.Kind == "manager" {
+				return q.SetManager(ctx, cmd, in.DefinitionRequest, *in.Manager)
+			}
 			if in.Kind == "grant" {
 				return q.SetGrant(ctx, cmd, in.DefinitionRequest, *in.Grant)
 			}

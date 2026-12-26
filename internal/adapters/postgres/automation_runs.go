@@ -80,6 +80,18 @@ func RunAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, ke
 				return err
 			}
 		}
+		if in.Action != "invoke" && x.run.Progress.Status == "running" && x.Session == nil && x.Device == uuid.Nil {
+			// A controller can release a step but never impersonate its executor.
+			if x.run.Session != nil {
+				x.run.Progress.Status = "ready_ai"
+				x.run.Progress.Wait = "caller_next"
+			} else if x.run.Progress.Grant > 0 {
+				x.run.Progress.Status = "waiting_device"
+				x.run.Progress.Wait = "next_step"
+			} else {
+				return a.Denied
+			}
+		}
 		if x.run.Progress.Status == "running" {
 			if err = x.advance(); err != nil {
 				return err
@@ -225,6 +237,11 @@ func (x *runner) change(in a.Request) error {
 		return nil
 	}
 	if in.Action == "next" {
+		if p.Status == "ready_ai" && x.Session != nil {
+			p.Status = "running"
+			p.Wait = ""
+			return nil
+		}
 		if p.Status != "waiting_ai" || p.Assignment == nil {
 			return a.Stale
 		}
@@ -243,8 +260,17 @@ func (x *runner) change(in a.Request) error {
 		return a.Conflict
 	}
 	switch in.Action {
+	case "supplement":
+		if p.Status != "needs_input" || p.Planning == nil || p.Wait != "missing_fields" {
+			return a.Conflict
+		}
+		p.Supplement = in.Reason
+		if err := x.event("", "supplement", nil, map[string]any{"input_revision": p.Input}); err != nil {
+			return err
+		}
+		return x.retryPlanning("supplement supplied")
 	case "pause":
-		if p.Status != "waiting_ai" {
+		if p.Status != "waiting_ai" && p.Status != "waiting_device" && p.Status != "ready_ai" {
 			return a.Conflict
 		}
 		p.Status = "paused"
@@ -257,7 +283,7 @@ func (x *runner) change(in a.Request) error {
 		if x.plan.Planning() && p.Position < 6 && in.Action == "retry" {
 			return x.retryPlanning(in.Reason)
 		}
-		if x.run.Session == nil && x.Session == nil {
+		if x.run.Session == nil && p.Grant == 0 {
 			return a.Denied
 		}
 		// Never rewind committed effects.
@@ -361,6 +387,7 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 			return err
 		}
 		view.Run = x.run
+		view.Steps = x.plan.Steps
 		if view.Progress.Grant != 0 && (view.Progress.Status == "waiting_device" || view.Progress.Status == "waiting_ai") {
 			var reason string
 			err := tx.QueryRow(ctx, `SELECT CASE
@@ -380,6 +407,7 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 				view.Progress.Wait = reason
 			}
 		}
+		view.Describe(true, false)
 		rows, err := tx.Query(ctx, `SELECT seq,step_id,event,actor_id,effect_id,detail,recorded_at FROM automation_events
  WHERE workspace_id=$1 AND project_id=$2 AND run_id=$3 AND seq>$4 ORDER BY seq LIMIT 200`, access.Workspace, access.Project, id, after)
 		if err != nil {
@@ -406,6 +434,7 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 				view.OutputSchema = a.SummarySchema
 				view.Title, view.Description = "", ""
 				view.Progress.Planning, view.Progress.Batch, view.Events = nil, nil, nil
+				view.Progress.Supplement = ""
 				return nil
 			}
 			card, err := x.input(false)

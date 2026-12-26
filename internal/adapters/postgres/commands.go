@@ -83,6 +83,11 @@ func (s findCommandParams) lockKey() int64 {
 // ExecuteOnce returns the original response and replay flag on a matching retry.
 // The caller must enforce current permissions before each call, including retries.
 func ExecuteOnce(ctx context.Context, pool *pgxpool.Pool, cmd Command, apply Mutation) (Reply, bool, error) {
+	return ExecuteChecked(ctx, pool, cmd, nil, apply)
+}
+
+// ExecuteChecked locks the current permission before both replay and mutation.
+func ExecuteChecked(ctx context.Context, pool *pgxpool.Pool, cmd Command, check func(context.Context, *Queries) error, apply Mutation) (Reply, bool, error) {
 	if cmd.Key == uuid.Nil || strings.TrimSpace(cmd.Operation) == "" || apply == nil {
 		return Reply{}, false, ErrInvalidCommand
 	}
@@ -104,6 +109,11 @@ func ExecuteOnce(ctx context.Context, pool *pgxpool.Pool, cmd Command, apply Mut
 		// Acquire in a separate statement so a waiting retry gets a fresh snapshot.
 		if err := q.lockRequest(ctx, scope.lockKey()); err != nil {
 			return err
+		}
+		if check != nil {
+			if err := check(ctx, q); err != nil {
+				return err
+			}
 		}
 		previous, err := q.findCommand(ctx, scope)
 		if err == nil {
