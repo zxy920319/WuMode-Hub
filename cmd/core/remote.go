@@ -229,7 +229,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		} else {
 			cmd.Project = in.Project
 		}
-		s.memoryWork(w, r, cmd, workCaller{actor: session.ActorID, session: sid, device: session.DeviceID, project: in.Project, mayWrite: scopes[authority.PlanWrite], readOnly: in.Kind == "memory_read", recheck: func(q *db.Queries) error {
+		s.memoryWork(w, r, cmd, workCaller{grant: id.Grant, actor: session.ActorID, session: sid, device: session.DeviceID, project: in.Project, mayWrite: scopes[authority.PlanWrite], readOnly: in.Kind == "memory_read", recheck: func(q *db.Queries) error {
 			if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
 				return err
 			}

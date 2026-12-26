@@ -87,7 +87,7 @@ func parseMemoryImport(name, data string) ([]db.PersonalMemory, error) {
 // Project packages are suggestions. Reissue IDs within the destination,
 // never carry over the source's grants, scope, revision or proof events.
 func (m *workSession) importLessons(in memoryCommand, head, slug string) (any, error) {
-	if !m.owner {
+	if !m.owner && !m.business {
 		return nil, deniedMemory
 	}
 	data, err := base64.StdEncoding.DecodeString(in.Data)

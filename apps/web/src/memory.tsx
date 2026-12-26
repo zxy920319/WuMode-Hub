@@ -46,7 +46,7 @@ async function request(
     body: JSON.stringify({ Project: project, Action, ...fields }),
     signal,
   });
-  if (!res.ok) throw Error(String(res.status));
+  if (!res.ok) throw Error(res.headers.get("WuMode-Memory-State") || String(res.status));
   if (res.status === 204) return {} as Data;
   const result = await res.json();
   if (
@@ -93,6 +93,8 @@ export function Memory(props: Props) {
   const [other, compare] = useState(""),
     [extra, load] = useState<Data>();
   const [locked, lock] = useState("");
+  const [changing, changeBusy] = useState(false);
+  const generation = useRef(0);
   useEffect(() => {
     const controller = new AbortController(),
       signal = controller.signal;
@@ -103,6 +105,8 @@ export function Memory(props: Props) {
     let busy = false;
     async function read() {
       if (busy || signal.aborted || document.hidden) return;
+      if (!navigator.onLine) {set(undefined);load(undefined);fail("offline");return;}
+      const requestVersion = ++generation.current;
       busy = true;
       let target = project;
       try {
@@ -111,14 +115,14 @@ export function Memory(props: Props) {
         const second = other
           ? await request(other, csrf, "library", {}, signal)
           : undefined;
-        if (!signal.aborted && !document.hidden) {
+        if (requestVersion === generation.current && !signal.aborted && !document.hidden) {
           set(main);
           load(second);
           fail("");
           lock("");
         }
       } catch (e) {
-        if (!signal.aborted) {
+        if (requestVersion === generation.current && !signal.aborted) {
           set(undefined);
           load(undefined);
           lock(target);
@@ -131,55 +135,82 @@ export function Memory(props: Props) {
     void read();
     const timer = setInterval(read, 60000);
     const channel = new BroadcastChannel("witchup-memory-scope");
-    channel.onmessage = (event) => {
-      if ([project, other].includes(event.data)) {
-        set(undefined);
-        load(undefined);
-        refresh((x) => x + 1);
-      }
+    function clear() {
+      generation.current++;
+      set(undefined);
+      load(undefined);
+    }
+    function reload() {
+      clear();
+      refresh(x => x + 1);
+    }
+    channel.onmessage = event => {
+      if ([project, other].includes(event.data)) reload();
     };
     function visibility() {
-      if (document.hidden) {
-        set(undefined);
-        load(undefined);
-      } else void read();
+      if (document.hidden) clear();
+      else reload();
     }
+    function offline() { clear(); fail("offline"); }
+    window.addEventListener("offline",offline);
+    window.addEventListener("online",reload);
+    window.addEventListener("pagehide",clear);
+    window.addEventListener("pageshow",reload);
     document.addEventListener("visibilitychange", visibility);
     return () => {
       channel.close();
       controller.abort();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("offline",offline);
+      window.removeEventListener("online",reload);
+      window.removeEventListener("pagehide",clear);
+      window.removeEventListener("pageshow",reload);
     };
   }, [version, project, csrf, other]);
   async function change(id: string, action: string) {
+    if (changing) return;
+    generation.current++;
+    changeBusy(true);
     set(undefined);
     load(undefined);
+    fail("");
     try {
       await request(id, csrf, action);
+      refresh(x => x + 1);
+    } catch (e) {
+      fail((e as Error).message === "403" ? "denied" : "503");
+    } finally {
+      changeBusy(false);
+      // Re-read in sibling views even when the response was lost.
       const notify = new BroadcastChannel("witchup-memory-scope");
       notify.postMessage(id);
       notify.close();
-      refresh((x) => x + 1);
-    } catch (e) {
-      fail((e as Error).message==="403"?"denied":"503");
     }
   }
+  const disabled = error === "browser_disabled";
   return (
     <div className="mem">
-      {data && !task && !compact && <MemoryTools key={project} project={project} csrf={csrf} reload={()=>{}}/>}
+      {data && !task && !compact && <MemoryTools key={project + data.snapshot + (extra?.snapshot || "")} project={project} csrf={csrf}
+        reload={()=>refresh(x=>x+1)} invalidate={()=>{set(undefined);load(undefined);refresh(x=>x+1)}}/>}
       {other && (
         <button type="button" onClick={() => compare("")}>
           {t("Current project only", "仅当前项目")}
         </button>
       )}
-      {error && <p role="alert">{!navigator.onLine?t("Offline","已离线"):error==="403"?t("Session memory access is disabled or restricted.","当前会话未开启记忆读取或访问受限。"):error==="denied"||error==="401"?t("Access denied. Check session and permissions.","访问被拒绝，请核对会话和权限。"):t("Memory service unavailable","记忆服务暂不可用")}</p>}
-      {error === "403" ? (
-        <button type="button" onClick={() => change(locked, "enable")}>
-          {t(
-            "Enable memory:read for this session",
-            "为当前会话启用记忆只读权限",
-          )}{" "}
+      {(disabled || (data && !task && !compact)) && <p>{t(
+        "Browser reading is private to this session and project. Agent access is managed separately in Devices and works across chats.",
+        "浏览器读取仅限本次登录和所选项目。Agent 授权在设备管理中单独设置，跨对话生效。")}</p>}
+      {error && <p role="alert">{
+        !navigator.onLine || error==="offline" ? t("Offline. Reconnect to check the library.","已离线，恢复连接后重新核对资料库。")
+        : disabled ? t("Reading is off in this browser session.","当前浏览器会话未开启读取。")
+        : ["401","403","denied"].includes(error) ? t("Access denied. Check your browser session and project.","读取被拒绝，请核对浏览器登录和项目。")
+        : error==="index_lag" || error==="409" ? t("The index is catching up. Retry when it is current.","索引尚未追上当前版本，请等待同步后重试。")
+        : t("Memory service unavailable. Retry later.","记忆服务暂不可用，请稍后重试。")
+      }</p>}
+      {disabled && navigator.onLine ? (
+        <button type="button" disabled={changing} onClick={() => change(locked, "enable")}>
+          {t("Allow reading in this browser session","允许本次浏览器会话读取")}
           · {props.projects?.find((p) => p.ID === locked)?.Name || locked}
         </button>
       ) : error ? (
@@ -199,7 +230,7 @@ export function Memory(props: Props) {
             set(undefined);
             compare(id);
           }}
-          invalidate={() => refresh((x) => x + 1)}
+          invalidate={() => {set(undefined);load(undefined);refresh(x=>x+1)}}
         />
       )}
       {data && !compact && !task && (
@@ -210,7 +241,7 @@ export function Memory(props: Props) {
               key={id}
               onClick={() => change(id, "disable")}
             >
-              {t("Revoke session access", "撤销本会话授权")} ·{" "}
+              {t("Stop reading in this browser session", "关闭本次浏览器会话读取")} ·{" "}
               {props.projects?.find((p) => p.ID === id)?.Name}
             </button>
           ))}
@@ -288,7 +319,7 @@ function Browser({
     if(kind && !types.includes(kind)){filter("");report(t("Filter no longer available.","原筛选已失效。"))}
   },[data.snapshot,extra?.snapshot]);
   function failed(e:Error) {
-    if(["401","403"].includes(e.message)){invalidate();return;}
+    if(["401","403","browser_disabled","409","index_lag"].includes(e.message)){invalidate();return;}
     report(t("Could not load memory. Check the connection and retry.","记忆读取失败，请核对连接后重试。"));
   }
   const source = data.library.Nodes.some((n) => n.ID === selected)

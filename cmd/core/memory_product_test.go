@@ -1,0 +1,194 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/google/uuid"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+)
+
+// Reuse the two projects and disposable Git library from TestMemoryWork.
+// Compile the Windows CLI and use its ordinary HTTPS + DPAPI storage paths.
+func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID, root string) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires Windows DPAPI")
+	}
+	if !filepath.IsAbs(root) {
+		t.Fatal("absolute CLI checkout required")
+	}
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "wumode.exe")
+	helper := filepath.Join(dir, "fixture.test.exe")
+	for _, args := range [][]string{{"build", "-o", exe, "./cmd/wumode"}, {"test", "-c", "-o", helper, "./cmd/wumode"}} {
+		build := exec.CommandContext(ctx, "go", args...)
+		build.Dir = root
+		build.Stderr = os.Stderr
+		must(build.Run())
+	}
+	server := httptest.NewUnstartedServer(nil)
+	origin := "https://" + server.Listener.Addr().String()
+	h, err := ownerHandler(s.store, origin, "")
+	must(err)
+	h.keys, h.memorySource, h.localMemory = s.keys, s.memorySource, s.localMemory
+	var unavailable atomic.Bool
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if unavailable.Load() && strings.HasPrefix(r.URL.Path, memoryPrefix) {
+			memoryError(w, 503)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+	server.StartTLS()
+	defer server.Close()
+	token, err := s.store.OpenBrowserSession(ctx)
+	must(err)
+	owner := func(action string, in any, want int) {
+		t.Helper()
+		data, err := json.Marshal(in)
+		must(err)
+		r := httptest.NewRequest("POST", "/owner/"+action, bytes.NewReader(data))
+		r.Host = server.Listener.Addr().String()
+		r.TLS = &tls.ConnectionState{}
+		r.AddCookie(&http.Cookie{Name: ownerCookie, Value: token})
+		r.Header.Set("X-CSRF-Token", csrf(token))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		if rec.Code != want {
+			t.Fatalf("%s got %d want %d", action, rec.Code, want)
+		}
+	}
+	var raw [32]byte
+	rand.Read(raw[:])
+	sum := sha256.Sum256(raw[:])
+	owner("consent", db.Consent{Business: true, Label: "memory-test", Challenge: hex.EncodeToString(sum[:])}, 204)
+	grants := db.Grants{Owners: s.store, Keys: s.keys}
+	first, second := uuid.New(), uuid.New()
+	b, err := grants.Connect(ctx, hex.EncodeToString(raw[:]), first, dir, "main")
+	must(err)
+	data, err := json.Marshal(map[string]any{"Origin": origin, "Roots": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), "Bundle": b})
+	must(err)
+	setup := exec.CommandContext(ctx, helper, "-test.run=^TestMemoryFixtureProfiles$")
+	setup.Dir = dir
+	setup.Env = append(os.Environ(), "WUMODE_TEST_MEMORY_FIXTURE=1")
+	setup.Stdin = bytes.NewReader(data)
+	must(setup.Run())
+	type fields = map[string]any
+	run := func(p, session uuid.UUID, action string, in fields, want string, ok bool) []byte {
+		t.Helper()
+		body, err := json.Marshal(in)
+		must(err)
+		cmd := exec.CommandContext(ctx, exe, "--project", p.String(), "memory", action)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "APPDATA="+filepath.Join(dir, "empty-config"), "WUMODE_SESSION_ID="+session.String())
+		cmd.Stdin = bytes.NewReader(body)
+		var log bytes.Buffer
+		cmd.Stderr = &log
+		out, err := cmd.Output()
+		if (err == nil) != ok || ok && (!json.Valid(out) || !bytes.Contains(out, []byte(want))) || !ok && (len(out) > 0 || !strings.Contains(log.String(), want)) {
+			t.Fatalf("unexpected CLI result for %s %v (success expected %v, status %v)", action, in["Action"], ok, err)
+		}
+		return out
+	}
+	run(project, first, "status", fields{}, `"business_access":true`, true)
+	read := fields{"Action": "list", "Scope": "personal", "Query": "retained"}
+	save := fields{"Action": "save", "Scope": "personal", "Decision": "explicit", "Category": "note", "ID": uuid.New(), "Title": "Sample", "Body": "retained context", "Origin": "user note", "RequestID": uuid.New()}
+	run(project, first, "work", save, "retained context", true)
+	run(peer, second, "work", read, "user note", true)
+	save["Body"] = "retained edit"
+	save["Revision"] = 1
+	save["RequestID"] = uuid.New()
+	run(peer, second, "work", save, "retained edit", true)
+	run(project, first, "work", fields{"Action": "history", "Scope": "personal", "ID": save["ID"]}, "retained context", true)
+	run(peer, second, "work", fields{"Action": "settings", "Mode": "auto", "RequestID": uuid.New()}, "403", false)
+	run(project, first, "work", fields{"Action": "lessons", "Project": peer}, "400", false)
+	run(peer, second, "work", fields{"Action": "save", "ID": uuid.New(), "RequestID": uuid.New(), "Category": "lesson", "Body": "not automatically recorded", "Title": "Auto", "Evidence": "fixture"}, "403", false)
+	lesson := fields{"Action": "save", "Decision": "explicit", "ID": uuid.New(), "RequestID": uuid.New(), "Category": "lesson", "Title": "Isolated", "Body": "retained project item", "Evidence": "fixture-463"}
+	run(peer, first, "work", lesson, "searchable", true)
+	lesson["Revision"] = 1
+	lesson["Body"] = "retained project revision"
+	lesson["RequestID"] = uuid.New()
+	run(peer, second, "work", lesson, "searchable", true)
+	run(peer, first, "work", fields{"Action": "history", "ID": lesson["ID"]}, "retained project item", true)
+	run(project, first, "work", fields{"Action": "lessons", "ID": lesson["ID"]}, `"Items":[]`, true)
+	query := fields{"query": "retained"}
+	var search struct {
+		Snapshot string
+		Hits     []struct {
+			ID string `json:"document_id"`
+		}
+	}
+	must(json.Unmarshal(run(peer, first, "search", query, "retained project revision", true), &search))
+	if len(search.Hits) == 0 {
+		t.Fatal("missing source")
+	}
+	expand := fields{"document_id": search.Hits[0].ID, "snapshot": search.Snapshot}
+	run(peer, second, "document", expand, "fixture-463", true)
+	shared := fields{"Action": "propose", "Decision": "explicit", "Scope": "global", "ID": uuid.New(), "RequestID": uuid.New(), "Category": "lesson", "Title": "General advice", "Body": "shared practice", "Evidence": "private origin"}
+	var candidate struct{ Proposal uuid.UUID }
+	must(json.Unmarshal(run(project, first, "work", shared, "pending", true), &candidate))
+	run(project, second, "work", fields{"Action": "pending"}, candidate.Proposal.String(), true)
+	accept := fields{"Action": "decide", "Decision": "accept", "Proposal": candidate.Proposal, "ID": shared["ID"], "RequestID": uuid.New(), "Confirm": true}
+	run(project, second, "work", accept, "403", false)
+	identity, err := s.store.Resolve(ctx, token)
+	must(err)
+	_, err = s.store.Pool.Exec(ctx, "INSERT INTO owner_memory_reads VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", s.store.Workspace, uuid.MustParse(identity.SessionID), project)
+	must(err)
+	accept["Project"] = project
+	owner("personal-memory", accept, 200)
+	result := run(peer, second, "work", fields{"Action": "lessons", "Shared": true}, "shared practice", true)
+	if bytes.Contains(result, []byte("private origin")) {
+		t.Fatal("private evidence in shared projection")
+	}
+	run(peer, second, "document", expand, "409", false)
+	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+	_, err = index.Target(ctx, strings.Repeat("a", 40))
+	must(err)
+	run(peer, second, "search", query, "index is catching up", false)
+	run(peer, second, "work", fields{"Action": "lessons"}, "index is catching up", false)
+	unavailable.Store(true)
+	run(peer, second, "search", query, "service unavailable", false)
+	unavailable.Store(false)
+	must(index.Sync(ctx, 42, "main", s.localMemory.Head, s.localMemory.Tree, false))
+	must(json.Unmarshal(run(peer, second, "search", query, "retained project revision", true), &search))
+	expand["snapshot"] = search.Snapshot
+	run(peer, second, "document", expand, "fixture-463", true)
+	settings, err := grants.Settings(ctx)
+	must(err)
+	var sid uuid.UUID
+	for _, d := range settings.Devices {
+		if d.ID == b.Device && d.Project == project && d.Native == first.String() {
+			sid = d.Session
+		}
+	}
+	owner("agent-access", fields{"Device": b.Device, "Session": sid, "Revision": settings.Revision, "Business": false}, 204)
+	run(peer, second, "document", expand, "401", false)
+	run(peer, first, "search", query, "401", false)
+	run(project, second, "work", read, "401", false)
+	run(project, first, "work", save, "401", false)
+	run(peer, second, "work", lesson, "401", false)
+	t.Log("Windows CLI + isolated Hub: 2 projects, 2 chats, explicit personal/project revisions, approved shared candidate, stale link, index lag and recovery, revoked reads and retries")
+}

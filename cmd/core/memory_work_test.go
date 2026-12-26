@@ -287,6 +287,9 @@ func TestMemoryWork(t *testing.T) {
 		t.Fatalf("concurrent saves %v %v", x, y)
 	}
 	testMemoryHandoff(t, &s, p)
+	if cli := os.Getenv("WUMODE_TEST_CLI_ROOT"); cli != "" {
+		t.Run("isolated CLI", func(t *testing.T) { testBusinessMemoryCLI(t, &s, p, peer, cli) })
+	}
 	must(s.localAdmin(ctx, "memory-local-freeze"))
 	restored := filepath.Join(t.TempDir(), "restored.git")
 	git("clone", "--bare", "--no-local", bare, restored)

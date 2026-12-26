@@ -122,7 +122,8 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	web("board", "project", "properties launch stream", false)
 	web("automation", "project", "impact runs", false)
 	web("automation", "project", "options manager caller grant", true)
-	web("memory", "project", "settings pending activity decide", true)
+	web("memory", "project", "settings decide", true)
+	web("memory.personal", "workspace", "settings decide forget import apply", true)
 	web("access", "workspace", "approve deny revoke pair", true)
 	web("account", "workspace", "settings recovery", true)
 
@@ -197,17 +198,36 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		}
 	}
 	add("board.agent_approve", "manage", "delivery", "manage delivery agent_approve", true, authority.ProjectManage, authority.ExecutionComplete)
-	for _, name := range strings.Fields("capabilities receipt lessons history changes diff export propose feedback save") {
+	memory := func(key, name, entry string, business, personal bool) {
 		kind := "memory_work"
 		if readMemoryAction(name) {
 			kind = "memory_read"
 		}
-		key := "memory." + name
-		add(key, "manage", kind, "manage "+kind+" "+name, name != "capabilities")
-		if op := ops[key]; op.Status != "denied" && !a.memory {
-			op.Status, op.Reason, op.Next = "denied", "missing_memory_access", "Check Memory access on this connection."
-			ops[key] = op
+		if entry == "" {
+			entry = "manage " + kind + " " + name
 		}
+		add(key, "manage", kind, entry, name != "capabilities")
+		op := ops[key]
+		if personal {
+			op.Target = "workspace"
+		}
+		if op.Status != "denied" {
+			if !a.memory {
+				op.Status, op.Reason, op.Next = "denied", "missing_memory_access", "Check Memory access on this connection."
+			} else if business && !a.business {
+				op.Status, op.Reason, op.Next = "denied", "business_access_required", "Ask the owner to check this device and agent."
+			}
+		}
+		ops[key] = op
+	}
+	for _, name := range strings.Fields("capabilities receipt lessons history changes diff export propose feedback save events reviews review pending activity preview import") {
+		memory("memory."+name, name, "", name == "pending" || name == "activity" || name == "preview" || name == "import", false)
+	}
+	for _, name := range strings.Fields("capabilities list history diff export propose preferences save receipt pending activity preview organize") {
+		memory("memory.personal."+name, name, "memory work personal "+name, name != "capabilities" && name != "preferences" && name != "propose" && name != "save", true)
+	}
+	for _, name := range strings.Fields("spaces graph search context ideas artifacts document chunk charter local-charter") {
+		memory("memory."+name, "lessons", "memory "+name, false, false)
 	}
 	for _, name := range strings.Fields("capabilities catalog draft get preview simulate publish select disable history pending trace matches run.get run.pause run.resume run.retry run.supplement run.cancel") {
 		kind, run, _ := strings.Cut(name, ".")

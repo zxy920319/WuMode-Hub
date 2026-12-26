@@ -20,6 +20,16 @@ const memoryPrefix = "/api/memory/v1/"
 
 type memoryResult map[string]any
 
+func memoryUnavailable(w http.ResponseWriter, err error) {
+	if errors.Is(err, errMemoryLag) {
+		w.Header().Set("WuMode-Memory-State", "index_lag")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(503)
+		_ = json.NewEncoder(w).Encode(memoryResult{"code": "index_lag", "message": "Memory index is catching up"})
+		return
+	}
+	memoryError(w, 503)
+}
 func memoryError(w http.ResponseWriter, status int) {
 	code := map[int]string{400: "invalid_request", 401: "unauthenticated", 404: "not_found", 409: "snapshot_changed", 422: "budget_exceeded", 503: "unavailable"}[status]
 	w.Header().Set("Content-Type", "application/json")
@@ -257,8 +267,8 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
-	if !s.memoryCurrent(ctx, index) {
-		memoryError(w, 503)
+	if readiness := s.memoryReadiness(ctx, index); readiness != nil {
+		memoryUnavailable(w, readiness)
 		return
 	}
 	v, err := index.View(ctx, who, req.shared)
@@ -335,8 +345,22 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	active, err := index.Active(ctx)
-	if err != nil || active.ID != v.Snapshot {
-		memoryError(w, 503)
+	if err != nil {
+		memoryUnavailable(w, s.memoryReadiness(ctx, index))
+		return
+	}
+	if active.ID != v.Snapshot {
+		memoryError(w, 409)
+		return
+	}
+	// Expansion, graph construction and context lookup may span a revocation.
+	// Recheck the exact grant before releasing any protected result.
+	if e := q.CheckMemorySession(ctx, v.Workspace, who.Device, who.Project, who.Grant); e != nil {
+		if errors.Is(e, pgx.ErrNoRows) {
+			memoryError(w, 401)
+		} else {
+			memoryError(w, 503)
+		}
 		return
 	}
 	if req.kind != "projects" {
