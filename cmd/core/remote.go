@@ -222,8 +222,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
-	if action == "manage" && (in.Kind == "waza" || in.Kind == "combo") {
-		s.agentPrompts(w, r, in, out, session.ActorID, func(ctx context.Context, q *db.Queries) error {
+	if action == "manage" && (in.Kind == "business" || in.Kind == "waza" || in.Kind == "combo") {
+		guard := func(ctx context.Context, q *db.Queries) error {
 			if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
 				return err
 			}
@@ -235,7 +235,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return pgx.ErrNoRows
 			}
 			return nil
-		})
+		}
+		if in.Kind == "business" {
+			s.business(w, r, in, out, session.ActorID, guard)
+		} else {
+			s.agentPrompts(w, r, in, out, session.ActorID, guard)
+		}
 		return
 	}
 	if action == "manage" && (in.Kind == "memory_work" || in.Kind == "memory_read") {

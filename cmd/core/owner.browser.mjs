@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chromium, request } from 'playwright-core';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { testBusinessDecision } from './business_decision.browser.mjs';
 
 const {password,access,ticket}=JSON.parse(readFileSync(0,'utf8'));
 const url = process.env.OWNER_TEST_ORIGIN + '/owner/';
@@ -19,6 +20,8 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   const [a,b]=browsers.map(browser=>browser.contexts()[0].pages()[0]);
+  const shots = (process.env.WUMODE_TEST_SETTINGS_SHOTS || process.env.WITCHUP_TEST_SETTINGS_SHOTS);
+  for (const page of [a,b]) await testBusinessDecision(page,url,shots);
   const nonce=randomBytes(32);
   await a.goto(url+'#connect='+createHash('sha256').update(nonce).digest('hex'));
   await a.reload();
@@ -111,7 +114,6 @@ try {
     } finally {await remote.dispose()}
   };
   await remoteStatus(200);
-  const shots = (process.env.WUMODE_TEST_SETTINGS_SHOTS || process.env.WITCHUP_TEST_SETTINGS_SHOTS);
   if (shots) {
     await a.screenshot({path:shots+'/desktop.png',fullPage:true});
     await b.screenshot({path:shots+'/mobile.png',fullPage:true});

@@ -34,7 +34,7 @@ func TestCapabilitiesCoverage(t *testing.T) {
 				t.Errorf("%s advertises nonexistent Agent entry", name)
 			}
 			if op.Status == "unsupported" {
-				t.Log("Agent coverage gap:", name)
+				t.Error("Agent coverage gap:", name)
 			}
 		case "available", "conditional", "denied":
 			if op.Entry == "" {
@@ -294,6 +294,45 @@ func TestCapabilities(t *testing.T) {
 	for _, action := range []string{"status", "manage"} {
 		if !bytes.Contains(call(action, query, token, 401), []byte("credential_inactive")) {
 			t.Fatal("revocation not distinguished")
+		}
+	}
+}
+
+// The published operation matrix doubles as the regression index. Each group
+// links success, refusal and recovery to test functions compiled by this suite.
+func TestBusinessEvidence(t *testing.T) {
+	raw, err := os.ReadFile("../../api/business-operations.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := map[string]any{
+		"testWorkspaceBusiness": testWorkspaceBusiness,
+		"testBusinessAssistant": testBusinessAssistant,
+		"testBusinessProject":   testBusinessProject,
+		"testBusinessCLI":       testBusinessCLI,
+		"TestBusinessCalendar":  TestBusinessCalendar,
+	}
+	covered := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		cols := strings.Split(line, "|")
+		if len(cols) != 7 || !strings.Contains(cols[1], ".") {
+			continue
+		}
+		for _, col := range cols[2:5] {
+			if tests[strings.TrimSpace(col)] == nil {
+				t.Errorf("missing success, refusal or recovery test for %s", cols[1])
+			}
+		}
+		for _, name := range strings.Fields(cols[1]) {
+			if _, ok := businessRules[name]; !ok || covered[name] {
+				t.Errorf("stale or duplicate operation %s", name)
+			}
+			covered[name] = true
+		}
+	}
+	for name := range businessRules {
+		if !covered[name] {
+			t.Errorf("add input and success/refusal/recovery evidence for %s", name)
 		}
 	}
 }

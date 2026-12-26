@@ -33,7 +33,7 @@ func AppendRetro(ctx context.Context, tx pgx.Tx, ws, project, owner uuid.UUID, r
 	var kind string
 	if r.Version > 0 {
 		if err := tx.QueryRow(ctx, `SELECT coalesce(report->>'ticket_id','00000000-0000-0000-0000-000000000000')::uuid,coalesce(report->>'kind','')
- FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND revision=$4 AND report->>'source'='owner-board'`, ws, project, r.ID, r.Version).Scan(&ticket, &kind); err != nil {
+ FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND revision=$4 AND report->>'source' IN ('owner-board','agent')`, ws, project, r.ID, r.Version).Scan(&ticket, &kind); err != nil {
 			return err
 		}
 	}
@@ -56,7 +56,7 @@ func AppendRetro(ctx context.Context, tx pgx.Tx, ws, project, owner uuid.UUID, r
 	// Freeze the evidence available at this revision. Later runs must not
 	// retroactively change the comparison shown for a previous revision.
 	_, err := tx.Exec(ctx, `INSERT INTO retrospectives(workspace_id,project_id,id,revision,actor_id,report)
- SELECT $1,$2,$3,$4::bigint+1,$5,json_build_object('title',$6::text,'body',$7::text,'source','owner-board',
+ SELECT $1,$2,$3,$4::bigint+1,$5,json_build_object('title',$6::text,'body',$7::text,'source',CASE WHEN EXISTS(SELECT FROM actors WHERE workspace_id=$1 AND id=$5 AND role='agent') THEN 'agent' ELSE 'owner-board' END,
  'kind',nullif($8::text,''),'ticket_id',$9::uuid,'runs',coalesce((
  SELECT json_agg(json_build_object('execution',e.id,'snapshot',e.snapshot_id,
  'checkout',e.workspace_report->>'checkout','branch',e.workspace_report->>'branch','base',e.workspace_report->>'base_commit',

@@ -48,13 +48,16 @@ func (f changeFact) valid() bool {
 	return false
 }
 func (s *ownerServer) recordFact(ctx context.Context, owner uuid.UUID, c panelCommand) error {
+	return s.recordFactIn(ctx, s.store.Pool, owner, c)
+}
+func (s *ownerServer) recordFactIn(ctx context.Context, pool businessStore, owner uuid.UUID, c panelCommand) error {
 	var f changeFact
 	id, err := uuid.Parse(c.Body)
 	if err != nil || c.ID == uuid.Nil || len(c.Note) > 20000 || json.Unmarshal([]byte(c.Note), &f) != nil || !f.valid() {
 		return db.ErrInvalidCommand
 	}
 	ws := s.store.Workspace
-	return pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var merged string
 		if err := tx.QueryRow(ctx, `SELECT d.sha FROM projects p JOIN project_deliveries d ON (p.workspace_id,p.id)=(d.workspace_id,d.project_id)
  WHERE p.workspace_id=$1 AND p.id=$2 AND NOT p.archived AND d.id=$3 AND d.status='merged' FOR UPDATE OF p,d`, ws, c.Project, id).Scan(&merged); err != nil {

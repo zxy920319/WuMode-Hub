@@ -49,7 +49,13 @@ func developmentReady(raw string) bool {
 		(req.Ticket.Type == "general" || req.Ticket.Type == "code") && len(req.Ticket.Definition.Acceptance) > 0
 }
 
-func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx, in assistantInput, owner uuid.UUID) {
+// The authenticated workspace owner may intervene on a delegated dispatch.
+// An interactive Agent can only manage its own requests. Preserve requested_by
+// and attribute subsequent interventions to the actual caller in events.
+const dispatchAuthority = `(requested_by=$5 OR EXISTS (
+ SELECT FROM actors WHERE workspace_id=$1 AND id=$5 AND role='owner' AND NOT disabled))`
+
+func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx, in assistantInput, actor uuid.UUID) {
 	ctx := r.Context()
 	ws, p, t := s.store.Workspace, in.ProjectID, in.TicketID
 	fail := func(reason string) {
@@ -63,7 +69,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		}
 		json.NewEncoder(w).Encode(map[string]any{"requestId": in.RequestID, "state": state})
 	}
-	if t == uuid.Nil || in.RequestID == uuid.Nil || owner == uuid.Nil {
+	if t == uuid.Nil || in.RequestID == uuid.Nil || actor == uuid.Nil {
 		w.WriteHeader(400)
 		return
 	}
@@ -82,13 +88,13 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
         control=CASE WHEN $7='resume' THEN control ELSE $7 END, note=CASE WHEN $7='resume' THEN note ELSE $8 END,
         phase=CASE WHEN $7='resume' THEN 'resuming' WHEN $7='stop' AND phase IN ('paused','retryable','waiting','needs_input') THEN 'stopped' ELSE phase END,
         state=CASE WHEN $7='stop' AND phase IN ('paused','retryable','waiting','needs_input') THEN 'reported' ELSE state END,
-        events=events||jsonb_build_array(jsonb_build_object('action',$7::text,'text',$8::text,'at',clock_timestamp())),
+        events=events||jsonb_build_array(jsonb_build_object('actor',$5::uuid,'action',$7::text,'text',$8::text,'at',clock_timestamp())),
         updated_at=clock_timestamp()
-        WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND requested_by=$5 AND seq=$6 AND state='claimed'
+        WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND `+dispatchAuthority+` AND seq=$6 AND state='claimed'
           AND (control='' OR ($7='stop' AND control IN ('pause','note')) OR ($7='resume' AND control='note'))
           AND (($7='resume' AND phase IN ('paused','retryable')) OR ($7 IN ('note','pause','stop') AND phase='running') OR ($7='stop' AND phase IN ('paused','retryable','waiting','needs_input')))
           AND ($7='stop' OR snapshot_id=$9)
-          AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL AND ($7 IN ('pause','stop') OR (d.development AND d.expires_at>clock_timestamp() AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver))))`, ws, p, t, in.RequestID, owner, in.Sequence, in.Control, note, current.SnapshotID)
+          AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL AND ($7 IN ('pause','stop') OR (d.development AND d.expires_at>clock_timestamp() AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver))))`, ws, p, t, in.RequestID, actor, in.Sequence, in.Control, note, current.SnapshotID)
 		if err != nil || tag.RowsAffected() != 1 {
 			fail("changed")
 			return
@@ -107,10 +113,10 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 			w.WriteHeader(400)
 			return
 		}
-		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET phase='answered',reply=$7,events=events||jsonb_build_array(jsonb_build_object('action','answer','question',question->>'text','text',$7::text,'at',clock_timestamp())),updated_at=clock_timestamp()
- WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND requested_by=$5 AND seq=$6 AND snapshot_id=$8 AND state='claimed' AND phase='needs_input' AND reply IS NULL
+		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET phase='answered',reply=$7,events=events||jsonb_build_array(jsonb_build_object('actor',$5::uuid,'action','answer','question',question->>'text','text',$7::text,'at',clock_timestamp())),updated_at=clock_timestamp()
+ WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND `+dispatchAuthority+` AND seq=$6 AND snapshot_id=$8 AND state='claimed' AND phase='needs_input' AND reply IS NULL
  AND EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$3 AND e.id=a.execution AND e.snapshot_id=a.snapshot_id AND e.state='active')
- AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL AND d.development AND d.expires_at>clock_timestamp() AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver))`, ws, p, t, in.RequestID, owner, in.Sequence, reply, current.SnapshotID)
+ AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL AND d.development AND d.expires_at>clock_timestamp() AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver))`, ws, p, t, in.RequestID, actor, in.Sequence, reply, current.SnapshotID)
 		if err != nil || tag.RowsAffected() != 1 {
 			fail("changed")
 			return
@@ -119,7 +125,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		return
 	}
 	if in.Action == "cancelDevelopment" {
-		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches SET state='cancelled' WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND requested_by=$5 AND state IN ('queued','cancelled')`, ws, p, t, in.RequestID, owner)
+		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches SET state='cancelled',events=CASE WHEN state='cancelled' THEN events ELSE events||jsonb_build_array(jsonb_build_object('actor',$5::uuid,'action','cancel','at',clock_timestamp())) END WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND `+dispatchAuthority+` AND state IN ('queued','cancelled')`, ws, p, t, in.RequestID, actor)
 		if err != nil || tag.RowsAffected() != 1 {
 			fail("changed")
 			return
@@ -167,7 +173,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
  ON CONFLICT(request_id) DO UPDATE SET request_id=a.request_id
  WHERE (a.workspace_id,a.project_id,a.ticket_id,a.device_id,a.lease_id,a.snapshot_id,a.ticket_version,a.requested_by,a.delivery) = ($2,$3,$4,$5,$6,$7,$8,$9,$10)
  AND a.agent=$11
-	RETURNING state`, in.RequestID, ws, p, t, in.DeviceID, in.LeaseID, in.SnapshotID, version, owner, in.Delivery, in.Agent).Scan(&state)
+	RETURNING state`, in.RequestID, ws, p, t, in.DeviceID, in.LeaseID, in.SnapshotID, version, actor, in.Delivery, in.Agent).Scan(&state)
 	if err != nil {
 		fail("duplicate")
 		return

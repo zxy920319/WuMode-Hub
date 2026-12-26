@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"github.com/google/uuid"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"net/http"
 )
 
@@ -17,20 +18,26 @@ type boardProperties struct {
 }
 
 func (s *ownerServer) boardProperties(w http.ResponseWriter, r *http.Request) {
-	var c struct {
-		Project uuid.UUID
-		Version int64
-		Data    *boardProperties
-	}
+	var c propertyCommand
 	if !readLimited(w, r, &c, 1<<20) || c.Project == uuid.Nil || c.Version < 0 {
 		w.WriteHeader(400)
 		return
 	}
+	s.properties(w, r, s.store.Pool, c)
+}
+
+type propertyCommand struct {
+	Project uuid.UUID
+	Version int64
+	Data    *boardProperties
+}
+
+func (s *ownerServer) properties(w http.ResponseWriter, r *http.Request, pool db.DBTX, c propertyCommand) {
 	ws, p := s.store.Workspace, c.Project
 	ctx := r.Context()
 	var result []byte
 	if c.Data == nil {
-		err := s.store.Pool.QueryRow(ctx, `SELECT json_build_object('Version',coalesce(b.version,0),'Data',b.data)
+		err := pool.QueryRow(ctx, `SELECT json_build_object('Version',coalesce(b.version,0),'Data',b.data)
  FROM projects p LEFT JOIN board_properties b ON b.workspace_id=p.workspace_id AND b.project_id=p.id
  WHERE p.workspace_id=$1 AND p.id=$2 AND NOT p.archived`, ws, p).Scan(&result)
 		if err != nil {
@@ -49,7 +56,7 @@ func (s *ownerServer) boardProperties(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	tag, err := s.store.Pool.Exec(ctx, `INSERT INTO board_properties AS b(workspace_id,project_id,version,data)
+	tag, err := pool.Exec(ctx, `INSERT INTO board_properties AS b(workspace_id,project_id,version,data)
  SELECT workspace_id,id,1,$3 FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived
  AND NOT EXISTS(SELECT FROM jsonb_object_keys($3::jsonb->'Values') AS item(id)
  WHERE NOT EXISTS(SELECT FROM ticket_work t WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=item.id::uuid))

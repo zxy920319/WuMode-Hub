@@ -418,7 +418,7 @@ defaults to general tasks. No new access is granted by creation.
 Require read. Optional project scopes are plan:write, project:manage, spec:publish, claim, execution:start,
 execution:report, execution:complete, instruction:publish and review:write.
 Only an explicit project:create grants workspace project creation. It gives
-no access to other projects. No owner or personal calendar scope exists.
+no access to other projects. Legacy scopes do not include personal calendars. See [business operations](business-operations.md) for the workspace decision and Agent commands.
 Call Grants.Authorize with server-resolved operation and target IDs before
 each operation including retries. Treat the returned identity as single-use.
 Grant changes and authorization decisions require durable audit writes.

@@ -36,6 +36,43 @@ type scheduledReminder struct {
 // ScheduleReminder commits the reminder and its job together. The key does
 // not depend on the caller's retry time or delivery attempt number.
 func ScheduleReminder(ctx context.Context, pool *pgxpool.Pool, r Reminder, policy ReminderPolicy) (OutboxJob, error) {
+	r, key, apply, err := prepareReminder(r, policy)
+	if err != nil {
+		return OutboxJob{}, err
+	}
+	body, err := json.Marshal(r)
+	if err != nil {
+		return OutboxJob{}, err
+	}
+	cmd := Command{WorkspaceID: r.WorkspaceID, ProjectID: r.ProjectID, ActorID: r.OwnerID, Key: key, Operation: reminderTopic, Payload: body}
+	_, _, err = ExecuteOnce(ctx, pool, cmd, apply)
+	if err != nil {
+		return OutboxJob{}, err
+	}
+	return New(pool).GetJob(ctx, GetJobParams{WorkspaceID: r.WorkspaceID, ProjectID: r.ProjectID, Topic: reminderTopic, DeliveryKey: key.String()})
+}
+
+// StageReminder leaves the receipt and outbox to the enclosing Agent
+// command, which retains the real actor and session. A second request for
+// the same slot and version must not enqueue a second notification.
+func (q *Queries) StageReminder(ctx context.Context, r Reminder, policy ReminderPolicy) (uuid.UUID, []Message, error) {
+	r, key, apply, err := prepareReminder(r, policy)
+	if err != nil {
+		return uuid.Nil, nil, err
+	}
+	var exists bool
+	err = q.db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM calendar_reminders WHERE workspace_id=$1 AND owner_id=$2 AND id=$3)`, r.WorkspaceID, r.OwnerID, key).Scan(&exists)
+	if err != nil {
+		return uuid.Nil, nil, err
+	}
+	if exists {
+		return uuid.Nil, nil, pgx.ErrNoRows
+	}
+	_, messages, err := apply(ctx, q)
+	return key, messages, err
+}
+
+func prepareReminder(r Reminder, policy ReminderPolicy) (Reminder, uuid.UUID, Mutation, error) {
 	if r.Channel == persistentService || mobileService.MatchString(r.Channel) {
 		policy.ProviderIdempotent = false
 	}
@@ -46,20 +83,15 @@ func ScheduleReminder(ctx context.Context, pool *pgxpool.Pool, r Reminder, polic
 		policy.MaxAttempts = 3
 	}
 	if policy.Grace < time.Millisecond || policy.MaxAttempts < 1 || policy.MaxAttempts > 100 || r.Due.IsZero() || strings.TrimSpace(r.Rule) == "" || strings.TrimSpace(r.Channel) == "" {
-		return OutboxJob{}, ErrInvalidCommand
+		return Reminder{}, uuid.Nil, nil, ErrInvalidCommand
 	}
 	r.Due = r.Due.UTC().Truncate(time.Microsecond)
 	identity, err := json.Marshal([]string{r.OwnerID.String(), r.ItemID.String(), r.OccurrenceID.String(), r.Rule, r.Channel})
 	if err != nil {
-		return OutboxJob{}, err
+		return Reminder{}, uuid.Nil, nil, err
 	}
 	key := uuid.NewSHA1(r.WorkspaceID, identity)
-	body, err := json.Marshal(r)
-	if err != nil {
-		return OutboxJob{}, err
-	}
-	cmd := Command{WorkspaceID: r.WorkspaceID, ProjectID: r.ProjectID, ActorID: r.OwnerID, Key: key, Operation: reminderTopic, Payload: body}
-	_, _, err = ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *Queries) (Reply, []Message, error) {
+	return r, key, func(ctx context.Context, q *Queries) (Reply, []Message, error) {
 		version, err := r.target(ctx, q.db)
 		if err != nil {
 			return Reply{}, nil, err
@@ -76,11 +108,7 @@ func ScheduleReminder(ctx context.Context, pool *pgxpool.Pool, r Reminder, polic
 			return Reply{}, nil, err
 		}
 		return Reply{Status: 201}, []Message{{Topic: reminderTopic, DeliveryKey: key.String(), Due: r.Due, Deadline: r.Due.Add(policy.Grace), Payload: payload, ProviderIdempotent: policy.ProviderIdempotent, MaxAttempts: policy.MaxAttempts}}, nil
-	})
-	if err != nil {
-		return OutboxJob{}, err
-	}
-	return New(pool).GetJob(ctx, GetJobParams{WorkspaceID: r.WorkspaceID, ProjectID: r.ProjectID, Topic: reminderTopic, DeliveryKey: key.String()})
+	}, nil
 }
 
 func (r Reminder) target(ctx context.Context, db DBTX) (int64, error) {

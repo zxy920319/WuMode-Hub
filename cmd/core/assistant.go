@@ -73,13 +73,18 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	ctx, ws := r.Context(), s.store.Workspace
+	ctx := r.Context()
 	tx, err := s.store.Pool.Begin(ctx)
 	if err != nil {
 		w.WriteHeader(503)
 		return
 	}
 	defer tx.Rollback(ctx)
+	s.assistantOperation(w, r, tx, owner, in)
+}
+func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request, tx pgx.Tx, owner uuid.UUID, in assistantInput) {
+	ctx, ws := r.Context(), s.store.Workspace
+	var err error
 	p, d := in.ProjectID, in.DeviceID
 	op := in.Action
 	native := owner == uuid.Nil

@@ -110,6 +110,8 @@ async function load() {
   if (!response.ok) throw Object.assign(Error(), {status:response.status});
   const data = await response.json();
   drafts.track(data.current, signedOut);
+  window.addEventListener('hashchange', onDecisionLink);
+  if (location.hash.startsWith('#decision=')) await reviewBusinessDecision(data.csrf);
   sessions.replaceChildren();
   sessionList.replaceChildren();
   const remaining = data.sessions.filter(s => s.id !== data.current);
@@ -863,4 +865,83 @@ function renderTrace(rows,data) {
       element('code',old.Digest));
     rows.append(item);
   }
+}
+
+// Decision links contain a reference, never an authorization. Render only
+// the server's pending input, and only after the owner has signed in.
+function onDecisionLink() {
+  document.getElementById('business-decision')?.close();
+  if (location.hash.startsWith('#decision=')) load().catch(() => {
+    message.textContent = t('Unable to load request. Reload to retry.', '请求加载失败，请刷新重试。');
+  });
+}
+
+async function reviewBusinessDecision(csrf) {
+  const match = /^#decision=([a-f0-9-]{36})$/.exec(location.hash);
+  if (!match || document.getElementById('business-decision')) return;
+  const id = match[1];
+  const response = await request('business-decision', {id}, csrf);
+  if (location.hash !== match[0] || document.getElementById('business-decision')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'business-decision';
+  dialog.setAttribute('aria-labelledby', 'decision-title');
+  const title = document.createElement('h2');
+  title.id = 'decision-title';
+  title.textContent = t('Review one Agent request', '核对本次 Agent 请求');
+  const details = document.createElement('pre');
+  details.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;overflow:auto;max-width:min(70vw,42rem)';
+  const status = document.createElement('p');
+  status.setAttribute('role','status');
+  const close = document.createElement('button');
+  close.textContent = t('Close','关闭');
+  close.onclick = () => dialog.close();
+  dialog.append(title,details,status,close);
+  dialog.onclose = () => dialog.remove();
+  if (!response.ok) {
+    status.textContent = t('Request unavailable. Check the link or sign in again.', '请求不可用，请核对链接或重新登录。');
+  } else {
+    const data = await response.json();
+    const effects = {
+      'workspace.record': t('Record the review decision', '记录这条建议的处理决定'),
+      'workspace.bind': t('Bind a GitHub repository', '绑定 GitHub 仓库'),
+      'assistant.review': t('Send this ticket to the Assistant for review', '将这张工单发给助手评审'),
+      'assistant.develop': data.target.delivery ? t('Start development and delivery', '派发开发和交付') : t('Start development', '派发开发'),
+      'calendar.personal.notify': t('Send a reminder via Messenger', '通过 Messenger 发送提醒'),
+    };
+    const effect = document.createElement('p');
+    effect.textContent = [data.project, effects[data.operation], data.target.title ?? data.target.repository,
+      data.target.scheduled_at && stamp(data.target.scheduled_at)].filter(Boolean).join(' · ');
+    const identity = document.createElement('p');
+    identity.textContent = [data.name, 'v' + data.target.version, t('Expires ', '有效期至 ') + stamp(data.expires)].join(' · ');
+    details.before(effect, identity);
+    details.textContent = JSON.stringify({target:data.target, input:data.input, device:data.device, agent:data.agent, project:data.project_id}, null, 2);
+    if (data.expired || data.approved !== null) {
+      status.textContent = data.applied ? t('Applied.', '已执行。')
+        : data.approved === false ? t('Declined.', '已拒绝。')
+        : data.expired ? t('Expired.', '已过期。')
+        : t('Approved. Return to the conversation.', '已允许，可返回对话继续。');
+    } else {
+      status.textContent = t('Approval lets this Agent submit exactly this action before expiry.', '允许后，该 Agent 可在到期前提交上方这一次操作。');
+      const buttons = [];
+      for (const approve of [false,true]) {
+        const button = document.createElement('button');
+        button.textContent = approve ? t('Allow once','允许本次操作') : t('Decline','拒绝');
+        button.onclick = async () => {
+          buttons.forEach(b => b.disabled = true);
+          try {
+            const saved = await request('business-decision', {id,approve}, csrf);
+            if (!saved.ok) throw Error();
+            status.textContent = approve ? t('Approved. Return to the conversation.', '已允许，可返回对话继续。') : t('Declined.','已拒绝。');
+          } catch {
+            status.textContent = t('Result unknown. Reload to check.', '结果待核实，请刷新查看。');
+          }
+          close.focus();
+        };
+        buttons.push(button);
+        dialog.append(button);
+      }
+    }
+  }
+  document.body.append(dialog);
+  dialog.showModal();
 }

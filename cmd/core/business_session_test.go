@@ -211,6 +211,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 		t.Fatal("missing capability guidance")
 	}
 	t.Log("skill list and skill sync wumode installed the bundled guide in a disposable profile")
+	checkRevokedBusiness := testBusinessCLI(t, run, server, browser, original, ticket, chat, other, guide)
 	command := func(id, project uuid.UUID, action string, request remote.Request, ok bool) []byte {
 		t.Helper()
 		input, err := json.Marshal(request)
@@ -357,6 +358,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 	must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: enrolled.Device, Session: a.Session, Revision: settings.Revision, Business: &off}))
 	count(0)
 	restart()
+	checkRevokedBusiness()
 	if !bytes.Contains(ticketCommand(other, false, "sync"), []byte("conflict")) {
 		t.Fatal("revoked offline write was not stopped")
 	}

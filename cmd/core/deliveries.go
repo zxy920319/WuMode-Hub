@@ -63,7 +63,10 @@ func (s *ownerServer) writeChange(ctx context.Context, owner uuid.UUID, c panelC
 	return s.importChange(ctx, owner, c, s.github.ReadPull)
 }
 func (s *ownerServer) importChange(ctx context.Context, owner uuid.UUID, c panelCommand, read func(context.Context, githubapp.PRSource) (githubapp.Pull, error)) error {
-	pool, ws := s.store.Pool, s.store.Workspace
+	return s.importChangeIn(ctx, s.store.Pool, owner, c, read)
+}
+func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, owner uuid.UUID, c panelCommand, read func(context.Context, githubapp.PRSource) (githubapp.Pull, error)) error {
+	ws := s.store.Workspace
 	if c.ID == uuid.Nil {
 		return db.ErrInvalidCommand
 	}

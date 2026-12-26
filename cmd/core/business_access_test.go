@@ -255,6 +255,7 @@ func TestBusinessAccess(t *testing.T) {
 		}
 	}
 	syncProjects(fresh, p3)
+	revokedBusiness := testWorkspaceBusiness(t, h, call, fresh, legacy, p1, native)
 	revokedPrompts := testAgentPrompts(t, h, call, fresh, legacy, p1, p2, native)
 	enable := edit(legacy.Device, oldSession, true)
 	call("/owner/agent-access", fresh.Hub[p1], enable, nil, 401)
@@ -303,6 +304,7 @@ func TestBusinessAccess(t *testing.T) {
 	}
 	revoked()
 	revokedPrompts()
+	revokedBusiness()
 	status(peer, p1, native, false)
 	replacement, _ := enroll(true)
 	status(replacement, p1, native, true)
