@@ -58,6 +58,9 @@ func (g Grants) changeBusiness(ctx context.Context, tx pgx.Tx, owner uuid.UUID, 
 		return err
 	}
 	if !*in.Business {
+		if _, err = tx.Exec(ctx, "DELETE FROM business_pickup WHERE workspace_id=$1 AND device=$2", w, d); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE business_access SET revoked_at=clock_timestamp()
  WHERE workspace_id=$1 AND device=$2 AND actor=$3 AND revoked_at IS NULL`, w, d, actor)
 		if err != nil {
@@ -166,7 +169,7 @@ func businessDeltas(ctx context.Context, tx pgx.Tx, w, d, p, actor, anchor uuid.
 
 // BusinessStatus is derived from the particular grant, never a provider name.
 func (g Grants) BusinessStatus(ctx context.Context, d, actor, grant uuid.UUID) (enabled, pending bool, err error) {
-	err = g.Pool.QueryRow(ctx, `SELECT true,c.memory_hash IS NULL OR NOT EXISTS(SELECT FROM vault_pairs v WHERE v.workspace_id=$1 AND v.device=$2) OR EXISTS (`+missingBusinessProjects+`)
+	err = g.Pool.QueryRow(ctx, `SELECT true,EXISTS(SELECT FROM business_pickup r WHERE r.workspace_id=$1 AND r.device=$2 AND r.anchor=$4) OR c.memory_hash IS NULL OR NOT EXISTS(SELECT FROM vault_pairs v WHERE v.workspace_id=$1 AND v.device=$2) OR EXISTS (`+missingBusinessProjects+`)
  FROM business_access b JOIN consent_projects c ON (c.workspace_id,c.device)=(b.workspace_id,b.device)
  WHERE b.workspace_id=$1 AND b.device=$2 AND b.actor=$3 AND c.grant_id=$4 AND b.revoked_at IS NULL`, g.Workspace, d, actor, grant).Scan(&enabled, &pending)
 	if err == pgx.ErrNoRows {

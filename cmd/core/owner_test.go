@@ -511,7 +511,7 @@ func TestOwnerSessions(t *testing.T) {
 			if verified != 2 {
 				t.Fatal("expected revoked first and converted registrations", verified)
 			}
-			_, err = pool.Exec(ctx, "TRUNCATE business_access,agent_access_pending,consent_projects,device_consents")
+			_, err = pool.Exec(ctx, "TRUNCATE business_pickup,business_access,agent_access_pending,consent_projects,device_consents")
 			must(err)
 			if handler.app != nil {
 				updated, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: editable})
