@@ -135,7 +135,7 @@ func TestAutomationChain(t *testing.T) {
 	tx, err := f.pool.Begin(f.ctx)
 	check(t, err)
 	defer tx.Rollback(f.ctx)
-	_, err = New(tx).appendRunLabel(f.ctx, access, BoardEdit{Project: f.p, ID: id, Title: "需求", Description: "scope", Tags: []string{"original", "Done", "Planned"}, Version: 3, Request: uuid.New()}, parent)
+	_, err = New(tx).commitRunEdit(f.ctx, access, BoardEdit{Project: f.p, ID: id, Title: "需求", Description: "scope", Tags: []string{"original", "Done", "Planned"}, Version: 3, Request: uuid.New()}, parent)
 	check(t, err)
 	check(t, tx.Commit(f.ctx))
 	m := f.matches(t, id, 2)[0]

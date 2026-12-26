@@ -215,6 +215,19 @@ func (x *runner) differences() (changes []string, current a.Progress, err error)
 	if err != nil {
 		return
 	}
+	if old.Batch != nil {
+		for i, item := range old.Batch.Items {
+			if item.Status != "created" {
+				continue
+			}
+			j := slices.IndexFunc(children, func(c a.Candidate) bool { return c.ID == item.Ticket && c.Title == old.Planning.Plan.Items[i].Title })
+			if j < 0 {
+				changes = append(changes, "created_child")
+				break
+			}
+			children = slices.Delete(children, j, j+1)
+		}
+	}
 	if !reflect.DeepEqual(children, old.Planning.Children) {
 		changes = append(changes, "children")
 	}
@@ -306,11 +319,20 @@ func (x *runner) submitPlanning(output json.RawMessage) error {
 		if field != "" {
 			return a.Fault("invalid_output." + field)
 		}
+		if x.plan.Creates() && len(plan.Items) > x.plan.Projects[x.Project.String()].MaxChildren {
+			return a.Fault("invalid_output.items")
+		}
 		p.Planning.Plan = &plan
 		p.Status = "plan_ready"
 		p.Assignment = nil
 		p.Position++
-		return x.event(step, "plan_ready", nil, map[string]any{"items": len(plan.Items), "snapshot_id": p.Snapshot})
+		if err = x.event(step, "plan_ready", nil, map[string]any{"items": len(plan.Items), "snapshot_id": p.Snapshot}); err != nil {
+			return err
+		}
+		if x.plan.Creates() {
+			return x.freezeBatch(plan)
+		}
+		return nil
 	}
 	value, field := a.Analyze(output)
 	if field != "" {

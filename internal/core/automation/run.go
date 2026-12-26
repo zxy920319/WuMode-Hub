@@ -19,6 +19,8 @@ type Request struct {
 }
 
 type Progress struct {
+	Batch       *Batch      `json:"batch,omitempty"`
+	Prior       string      `json:"paused_from,omitempty"`
 	Planning    *Planning   `json:"planning,omitempty"`
 	Grant       int64       `json:"grant_version,omitempty"`
 	Device      uuid.UUID   `json:"device_id,omitempty"`

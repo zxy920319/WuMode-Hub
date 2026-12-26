@@ -36,7 +36,7 @@ func (g AutomationGrant) permits(plan a.Snapshot) bool {
 	}
 	for _, action := range g.Actions {
 		switch action {
-		case "load", "analyze", "label", "lookup", "plan":
+		case "load", "analyze", "label", "lookup", "plan", "create":
 		default:
 			return false
 		}
