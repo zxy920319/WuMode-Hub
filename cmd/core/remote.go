@@ -235,7 +235,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
-		s.callerAutomation(w, r, in, out, session.ActorID, func(ctx context.Context, q *db.Queries) error {
+		s.callerAutomation(w, r, in, out, session.ActorID, id.Grant, func(ctx context.Context, q *db.Queries) error {
 			for _, scope := range []authority.Scope{authority.Read, authority.PlanWrite} {
 				required := op
 				required.Scope = scope
