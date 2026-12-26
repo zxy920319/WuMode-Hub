@@ -80,9 +80,20 @@ func (g Grants) Issue(ctx context.Context, owner uuid.UUID, in GrantRequest) (uu
 	}
 	id := uuid.New()
 	err = g.ownerChange(ctx, owner, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE", g.Workspace); err != nil {
+			return err
+		}
 		_, err := New(tx).lockLiveSession(ctx, lockLiveSessionParams{WorkspaceID: g.Workspace, ProjectID: in.Project, ID: in.Session})
 		if err != nil {
 			return err
+		}
+		var converted bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM business_access b JOIN collaboration_sessions s
+ ON (s.workspace_id,s.actor_id)=(b.workspace_id,b.actor) WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.id=$3)`, g.Workspace, in.Project, in.Session).Scan(&converted); err != nil {
+			return err
+		}
+		if converted {
+			return ErrGrant
 		}
 		if in.CodexDevice {
 			var ok bool
@@ -110,7 +121,10 @@ func (g Grants) Issue(ctx context.Context, owner uuid.UUID, in GrantRequest) (uu
 
 func (g Grants) RevokeGrant(ctx context.Context, owner, id uuid.UUID) error {
 	return g.ownerChange(ctx, owner, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2 AND revoked_at IS NULL", g.Workspace, id)
+		if _, err := tx.Exec(ctx, "SELECT id FROM workspaces WHERE id=$1 FOR NO KEY UPDATE", g.Workspace); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, "UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE workspace_id=$1 AND id=$2 AND revoked_at IS NULL AND NOT EXISTS (SELECT FROM business_access b JOIN consent_projects c USING(workspace_id,device) WHERE b.workspace_id=$1 AND c.grant_id=$2)", g.Workspace, id)
 		if err != nil {
 			return err
 		}

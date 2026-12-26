@@ -19,6 +19,8 @@ type AccessChange struct {
 	Expires                        time.Time
 }
 type AccessEdit struct {
+	Business     *bool     `json:",omitempty"`
+	Session      uuid.UUID `json:",omitempty"`
 	Device       uuid.UUID
 	Revision     int64
 	Label        string
@@ -80,6 +82,10 @@ func (g Grants) EditAccess(ctx context.Context, owner uuid.UUID, in AccessEdit) 
 		if rev != in.Revision {
 			return ErrGrant
 		}
+		if in.Business != nil {
+			// A management alias never expands a decision to other devices.
+			return g.changeBusiness(ctx, tx, owner, in)
+		}
 		var root uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT id FROM execution_devices WHERE workspace_id=$1 AND id=$2 AND managed_by IS NULL AND revoked_at IS NULL FOR UPDATE`, w, d).Scan(&root); err != nil {
 			return err
@@ -122,6 +128,13 @@ func (g Grants) EditAccess(ctx context.Context, owner uuid.UUID, in AccessEdit) 
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM device_consents WHERE workspace_id=$1 AND device=$2)
  FROM execution_devices WHERE workspace_id=$1 AND id=$2 AND coalesce(managed_by,id)=$3 AND revoked_at IS NULL FOR UPDATE`, w, c.Device, d).Scan(&unified); err != nil {
 				return err
+			}
+			var converted bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM business_access WHERE workspace_id=$1 AND device=$2)", w, c.Device).Scan(&converted); err != nil {
+				return err
+			}
+			if converted {
+				return ErrGrant
 			}
 			if err := g.editProject(ctx, tx, owner, c, unified); err != nil {
 				return err

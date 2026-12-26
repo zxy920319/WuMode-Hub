@@ -4,6 +4,8 @@ WuMode writes `WUMODE_*` environment variables, `WuMode-Version`, `X-WuMode-*` a
 
 [Delivery events, release approvals and completion gates](delivery.zh-CN.md) cover migration 49 and the CLI and board contracts.
 
+See [Headless v2 business access](business-access.md) for owner authorization, conversion, pickup and revocation.
+
 See [P13 device consent](device-consent.md) for the Windows connect flow,
 cross-project grants, Vault sync trust and Memory read validation.
 

@@ -405,6 +405,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "status" {
+		business, more, err := g.BusinessStatus(ctx, out.Device, session.ActorID, id.Grant)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
 		var unified, memory, pending bool
 		var manager uuid.UUID
 		err = s.store.Pool.QueryRow(ctx, `SELECT c.grant_id IS NOT NULL,c.memory_hash IS NOT NULL,coalesce(d.managed_by,d.id),EXISTS(SELECT FROM agent_access_pending a WHERE a.workspace_id=$1 AND a.anchor=$3 AND a.expires>now()) FROM execution_devices d LEFT JOIN consent_projects c ON c.workspace_id=d.workspace_id AND c.device=d.id AND c.project_id=$2 AND c.grant_id=$3 WHERE d.workspace_id=$1 AND d.id=$4`, workspace, in.Project, id.Grant, out.Device).Scan(&unified, &memory, &manager, &pending)
@@ -412,7 +417,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "managed_by": manager, "access_pending": pending, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
+		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "managed_by": manager, "business_access": business, "access_pending": pending || more, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
@@ -555,9 +560,6 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			if err := q.LockTicketProject(ctx, workspace, in.Project, action == "complete"); err != nil {
 				return db.Reply{}, nil, err
 			}
-		}
-		if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
-			return db.Reply{}, nil, err
 		}
 		if action == "manage" {
 			if chatMove {
@@ -748,13 +750,16 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	// A receipt hit skips both the preflight and the network. A miss for a
 	// code completion rolls back preflight, then repeats the guarded mutation.
-	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, apply)
+	guard := func(ctx context.Context, q *db.Queries) error {
+		return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
+	}
+	reply, _, err := db.ExecuteChecked(ctx, s.store.Pool, cmd, guard, apply)
 	if errors.Is(err, errVerifyDelivery) {
 		err = s.verifyDelivery(ctx, &check, in.Merges)
 		if err == nil {
 			commitCtx, cancel := context.WithDeadline(ctx, check.deadline)
 			defer cancel()
-			reply, _, err = db.ExecuteOnce(commitCtx, s.store.Pool, cmd, apply)
+			reply, _, err = db.ExecuteChecked(commitCtx, s.store.Pool, cmd, guard, apply)
 		}
 	}
 	var conflict db.IdeaConflict

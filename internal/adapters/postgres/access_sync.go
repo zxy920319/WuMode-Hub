@@ -39,16 +39,18 @@ func (g Grants) SyncAccess(ctx context.Context, token string, d, p uuid.UUID) (D
 		if err != nil {
 			return err
 		}
-		type item struct {
-			Selection AccessChange
-			Owner     uuid.UUID
-		}
-		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[pendingAccess])
 		if err != nil {
 			return err
 		}
+		deltas, err := businessDeltas(ctx, tx, w, d, p, actor, anchor)
+		if err != nil {
+			return err
+		}
+		legacyCount := len(items)
+		items = append(items, deltas...)
 		q := New(tx)
-		for _, it := range items {
+		for i, it := range items {
 			c, owner := it.Selection, it.Owner
 			project, gid := c.Project, c.Grant
 			if c.Device != d || c.Anchor != anchor || !c.Expires.After(time.Now()) {
@@ -113,11 +115,13 @@ func (g Grants) SyncAccess(ctx context.Context, token string, d, p uuid.UUID) (D
 				if err != nil {
 					return err
 				}
-				if tag.RowsAffected() != 1 {
+				// A disconnected local Vault stays disconnected. It does not
+				// disable project pickup for a business registration.
+				if tag.RowsAffected() != 1 && i < legacyCount {
 					return ErrGrant
 				}
 				var created bool
-				if err := tx.QueryRow(ctx, "SELECT token_hash=$3 FROM vault_pairs WHERE workspace_id=$1 AND device=$2", w, d, hash).Scan(&created); err != nil {
+				if err := tx.QueryRow(ctx, "SELECT coalesce(token_hash=$3,false) FROM vault_pairs WHERE workspace_id=$1 AND device=$2", w, d, hash).Scan(&created); err != nil {
 					return err
 				}
 				if created {
