@@ -48,7 +48,11 @@ func (s *ownerServer) waza(w http.ResponseWriter, r *http.Request, owner uuid.UU
 		return
 	}
 	raw, _ := json.Marshal(in)
-	cmd := db.Command{WorkspaceID: ws, ProjectID: s.app.project, ActorID: owner, Key: in.Key, Operation: "POST /app/board/waza", Payload: raw}
+	defaultID, found := s.requestProject(w, r, true)
+	if !found {
+		return
+	}
+	cmd := db.Command{WorkspaceID: ws, ProjectID: defaultID, ActorID: owner, Key: in.Key, Operation: "POST /app/board/waza", Payload: raw}
 	reply, _, err := db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 		return in.change(ctx, q, ws)
 	})

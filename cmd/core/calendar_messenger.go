@@ -45,7 +45,13 @@ func (s *ownerServer) importCollections(ctx context.Context) error {
 	if json.Unmarshal(data, &dates) != nil || len(dates) > 366 {
 		return errors.New("invalid calendar feed")
 	}
-	p := s.app.project
+	p, err := s.defaultProject(ctx)
+	if err != nil {
+		return err
+	}
+	if p == uuid.Nil {
+		return nil
+	}
 	w := s.store.Workspace
 	owner, err := s.store.MessengerOwner(ctx, p)
 	if err != nil {

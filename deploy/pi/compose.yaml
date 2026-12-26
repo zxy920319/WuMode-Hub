@@ -49,7 +49,7 @@ services:
       WUMODE_SYNC_PROJECT: ${WUMODE_SYNC_PROJECT:-${WITCHUP_SYNC_PROJECT:-}}
       WUMODE_CORE_ADDR: 127.0.0.1:29457
       WUMODE_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=wumode sslmode=disable pool_max_conns=8"
-      WUMODE_OWNER_PROJECT: ${PI_PROJECT:?explicit project UUID}
+      WUMODE_OWNER_PROJECT: "${PI_PROJECT:-}"
       WUMODE_OWNER_WORKSPACE: ${PI_WORKSPACE:?explicit workspace UUID}
       WUMODE_OWNER_ORIGIN: ${PI_ORIGIN:?canonical private HTTPS origin}
       WUMODE_OWNER_CERT: /tls/cert.pem
