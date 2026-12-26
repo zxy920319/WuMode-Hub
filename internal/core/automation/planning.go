@@ -31,7 +31,24 @@ type PlanItem struct {
 	DuplicateOf     *uuid.UUID `json:"duplicate_of,omitempty"`
 }
 
-func (r Recipe) Planning() bool { return len(r.Steps) == 4 && r.Steps[3].Kind == "plan" }
+func (r Recipe) Planning() bool {
+	return (len(r.Steps) == 4 || len(r.Steps) == 6) && r.Steps[3].Kind == "plan"
+}
+func (r Recipe) Creates() bool { return r.Planning() && len(r.Steps) >= 6 }
+
+type Batch struct {
+	Mode     string       `json:"mode"`
+	Approved bool         `json:"approved"`
+	Items    []ItemResult `json:"items"`
+	Label    string       `json:"label_result,omitempty"`
+}
+type ItemResult struct {
+	Key     uuid.UUID  `json:"item_key"`
+	Ticket  uuid.UUID  `json:"ticket_id"`
+	Status  string     `json:"status"`
+	Receipt *uuid.UUID `json:"receipt,omitempty"`
+}
+
 func normalize(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 func validText(s string, limit int) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= limit && !strings.ContainsRune(s, 0)

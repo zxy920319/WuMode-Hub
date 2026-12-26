@@ -313,3 +313,32 @@ can retry a granted device run. A candidate-only change resumes at lookup.
 Other material changes restart at load. Prior analysis stays in events.
 Unrelated changes are recorded without discarding the analysis.
 Read `progress.planning.plan` at plan_ready. No child is created.
+
+## Applying a plan
+
+Append `create` and `label` to the four planning steps. Each input names
+the immediately preceding step. Every project sets a valid label,
+`max_children` (1–12), and `mode`. Explicit grants on this revision are
+required. Unattended grants must include both new actions.
+
+* `suggest` stops at plan_ready without business writes.
+* `confirm` waits at waiting_confirmation. Only the authenticated owner
+  can send confirm to the board run endpoint with the ticket ID, run ID,
+  current cursor, request ID and reason. This releases the frozen batch.
+* `auto` releases the batch under the preauthorized revision.
+
+While ready, the assigned caller sends next with the observed cursor.
+Each call commits at most one child or the final parent label. A device
+claim pumps one such transaction while waiting_device. An idle reply
+contains no AI job. Poll again at the normal interval. Inspect progress.batch
+for stable item_key, ticket_id, status and receipt. Child events use
+`step_id/item_key`. Fetch the latest cursor after reconnect. Replay a lost
+request with the same key. Pause, resume, retry and cancel require the current
+cursor and reason. Cancel retains committed rows.
+
+Exact matches across the unarchived project and declared duplicates are
+skipped. A changed parent, candidate set or missing label stops writes.
+After a partial batch inspect reconcile_required. Retry rechecks existing
+children and the frozen inputs before proceeding. If incompatible, cancel
+and review the corrected requirement separately. A retry never reopens an
+ancestor, claims a child or marks a ticket complete.

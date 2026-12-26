@@ -346,6 +346,47 @@ func TestAutomationCaller(t *testing.T) {
 	if got := inspect(plan.ID); got.Progress.Status != "plan_ready" || got.Progress.Planning.Plan == nil {
 		t.Fatal(got.Progress)
 	}
+	// The same caller can apply a separately authorized revision, only
+	// after an owner confirms this exact plan.
+	def = uuid.New()
+	firstTicket := ticket
+	ticket = uuid.New()
+	e.ID, e.Request = ticket, uuid.New()
+	e.Tags = []string{"Reviewed"}
+	must(q.CaptureBoardTask(ctx, w, owner, e))
+	raw, err = json.Marshal(e)
+	must(err)
+	_, _, err = db.ExecuteOnce(ctx, pool, db.Command{WorkspaceID: w, ProjectID: p, ActorID: owner, Key: e.Request, Operation: "POST /app/board/edit/" + ticket.String(), Payload: raw}, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+		return q.ApplyBoardEdit(ctx, w, e)
+	})
+	must(err)
+	draft.Title = "Apply export"
+	draft.Projects[p.String()] = a.Mapping{Label: "Reviewed", Mode: "confirm", MaxChildren: 1}
+	draft.Steps = append(draft.Steps, a.Operation{Kind: "create", ID: "children", Input: "propose"}, a.Operation{Kind: "label", ID: "done", Input: "children"})
+	write("draft", uuid.Nil, 0, "")
+	sim = write("simulate", uuid.Nil, 0, "")
+	rev = write("publish", uuid.Nil, sim.Version, sim.Preview).Revision
+	sim = write("simulate", rev, 0, "")
+	write("select", rev, sim.Version, sim.Preview)
+	grant(0, true)
+	var batch a.Receipt
+	must(json.Unmarshal(call(a.Request{Action: "invoke", Definition: def, Ticket: ticket}, uuid.New(), 200), &batch))
+	for _, data := range []json.RawMessage{output, json.RawMessage(`{"items":[{"title":"Build CSV reader","acceptance":["Include header row"],"duplicate_reason":"No matching task"}]}`)} {
+		s := step(batch.ID)
+		must(json.Unmarshal(call(a.Request{Action: "submit", Run: batch.ID, Submission: &a.Submission{Step: s.Progress.Assignment.Step, Output: data}}, uuid.New(), 200), &batch))
+	}
+	if batch.Status != "waiting_confirmation" {
+		t.Fatal(batch)
+	}
+	call(a.Request{Action: "next", Run: batch.ID, Cursor: batch.Cursor}, uuid.New(), 409)
+	must(json.Unmarshal(ownerCall(map[string]any{"kind": "run", "project_id": p, "request_id": uuid.New(), "request": a.Request{Action: "confirm", Run: batch.ID, Ticket: ticket, Cursor: batch.Cursor, Reason: "reviewed isolated example"}}), &batch))
+	for range 2 {
+		must(json.Unmarshal(call(a.Request{Action: "next", Run: batch.ID, Cursor: batch.Cursor}, uuid.New(), 200), &batch))
+	}
+	if got := inspect(batch.ID); got.Progress.Status != "succeeded" || got.Progress.Batch.Items[0].Receipt == nil || got.Progress.Batch.Label != "unchanged" {
+		t.Fatal(got.Progress)
+	}
+	ticket = firstTicket
 	if os.Getenv("WUMODE_TEST_CALLER_BROWSER") == "1" {
 		cmd := exec.CommandContext(ctx, "node", "automation.browser.mjs")
 		input, _ := json.Marshal(map[string]any{"origin": origin, "password": password, "ticket": ticket, "project": p, "completed": done.ID, "waiting": start.ID, "plan": plan.ID})

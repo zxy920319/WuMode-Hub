@@ -147,6 +147,12 @@ func (q *Queries) DeviceStep(ctx context.Context, c DeviceCall) (DeviceReply, er
 				pr.Assignment = nil
 				pr.Generation++
 			}
+			if pr.Batch != nil {
+				if err = x.batchStep(); err != nil {
+					return out, err
+				}
+				break
+			}
 			_, err = x.input(false)
 			if err == nil && x.plan.Planning() {
 				err = x.parentAllowed()

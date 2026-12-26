@@ -68,6 +68,9 @@ func (x *runner) label(step string) error {
 		return err
 	}
 	if slices.Contains(e.Tags, label) {
+		if x.run.Progress.Batch != nil {
+			x.run.Progress.Batch.Label = "unchanged"
+		}
 		return x.event(step, "unchanged", nil, label)
 	}
 	e.Tags = append(e.Tags, label)
@@ -75,12 +78,15 @@ func (x *runner) label(step string) error {
 	if !e.Valid() {
 		return ErrInvalidCommand
 	}
-	effect, err := x.q.appendRunLabel(x.ctx, x.RunAccess, e, x.run.ID)
+	effect, err := x.q.commitRunEdit(x.ctx, x.RunAccess, e, x.run.ID)
 	if err != nil {
 		return err
 	}
 	if _, err = x.input(true); err != nil {
 		return err
+	}
+	if x.run.Progress.Batch != nil {
+		x.run.Progress.Batch.Label = "added"
 	}
 	return x.event(step, "label_added", &effect, map[string]any{"label": label, "before": e.Version, "after": e.Version + 1, "ticket_id": e.ID})
 }
@@ -88,7 +94,7 @@ func (x *runner) label(step string) error {
 // Commit the ordinary board command receipt so existing board, edit history
 // and context readers see exactly the same edit. The automation event links
 // the receipt to the real initiator and run. Never give an agent Owner mode.
-func (q *Queries) appendRunLabel(ctx context.Context, access RunAccess, e BoardEdit, parent uuid.UUID) (uuid.UUID, error) {
+func (q *Queries) commitRunEdit(ctx context.Context, access RunAccess, e BoardEdit, parent uuid.UUID) (uuid.UUID, error) {
 	id := uuid.New()
 	cmd := Command{WorkspaceID: access.Workspace, ProjectID: e.Project, ActorID: access.Actor, SessionID: access.Session, Key: e.Request}
 	var reply Reply
@@ -98,7 +104,11 @@ func (q *Queries) appendRunLabel(ctx context.Context, access RunAccess, e BoardE
 		session = pgtype.UUID{Bytes: *access.Session, Valid: true}
 		cmd.Operation = "POST /remote/v1/manage/task/" + e.ID.String()
 		raw, _ := json.Marshal(e)
-		req := remote.Request{Kind: "task", Project: e.Project, Key: e.Request, Object: e.ID, Version: e.Version, Task: raw}
+		version := e.Version
+		if e.Create {
+			version = 0
+		}
+		req := remote.Request{Kind: "task", Project: e.Project, Key: e.Request, Object: e.ID, Version: version, Task: raw}
 		cmd.Payload, _ = json.Marshal(req)
 		reply, _, err = q.ManageProject(ctx, cmd, req)
 	} else {
@@ -112,6 +122,11 @@ func (q *Queries) appendRunLabel(ctx context.Context, access RunAccess, e BoardE
 		}
 		cmd.Operation = "POST /app/board/edit/" + e.ID.String()
 		cmd.Payload, _ = json.Marshal(e)
+		if e.Create {
+			if err = q.CaptureBoardTask(ctx, access.Workspace, access.Actor, e); err != nil {
+				return id, err
+			}
+		}
 		e.automationWriter = access.Actor
 		reply, _, err = q.applyBoardEdit(ctx, access.Workspace, e, false, false)
 	}

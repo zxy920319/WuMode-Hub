@@ -112,7 +112,7 @@ func (s *ownerServer) ownerAutomationRun(w http.ResponseWriter, r *http.Request,
 	access := db.RunAccess{Workspace: ws, Project: project, Actor: owner, Lease: time.Minute}
 	access.Check = func(_ context.Context, _ *db.Queries, run a.Run, action string) error {
 		deviceRetry := action == "retry" && run.Session == nil && run.Progress.Grant > 0 && (run.Progress.Planning != nil || run.Progress.Wait == "target_changed")
-		if (!deviceRetry && action != "get" && action != "cancel") || run.Ticket != in.Ticket {
+		if (!deviceRetry && action != "confirm" && action != "get" && action != "cancel") || run.Ticket != in.Ticket {
 			return a.Denied
 		}
 		return nil
@@ -128,7 +128,7 @@ func (s *ownerServer) ownerAutomationRun(w http.ResponseWriter, r *http.Request,
 		result, err = db.New(pool).TicketRuns(ctx, ws, project, in.Ticket, offset)
 	case in.Action == "get":
 		result, err = db.ReadAutomation(ctx, pool, access, in.Run, in.Cursor, false)
-	case in.Action == "cancel" || in.Action == "retry":
+	case in.Action == "cancel" || in.Action == "retry" || in.Action == "confirm":
 		result, err = db.RunAutomation(ctx, pool, access, key, in)
 	default:
 		err = db.ErrInvalidCommand

@@ -20,6 +20,8 @@ type Recipe struct {
 }
 
 type Mapping struct {
+	Mode        string   `json:"mode,omitempty"`
+	MaxChildren int      `json:"max_children,omitempty"`
 	OnLabel     string   `json:"on_label,omitempty"`
 	OnCreate    bool     `json:"on_create,omitempty"`
 	Label       string   `json:"label,omitempty"`
@@ -66,6 +68,14 @@ func (r Recipe) Validate() error {
 	if r.Exclusive != "" && !stepName.MatchString(r.Exclusive) {
 		return fmt.Errorf("invalid exclusive group")
 	}
+	if r.Planning() {
+		want := []string{"load", "analyze", "lookup", "plan", "create", "label"}
+		for i, s := range r.Steps {
+			if s.Kind != want[i] || i > 0 && s.Input != r.Steps[i-1].ID || s.When != "" {
+				return fmt.Errorf("invalid planning step %s", s.ID)
+			}
+		}
+	}
 	kinds := map[string]string{}
 	for i, s := range r.Steps {
 		if !stepName.MatchString(s.ID) || kinds[s.ID] != "" {
@@ -81,8 +91,10 @@ func (r Recipe) Validate() error {
 			ok = i == 2 && r.Planning() && kinds[s.Input] == "analyze" && s.When == ""
 		case "plan":
 			ok = i == 3 && r.Planning() && kinds[s.Input] == "lookup" && s.When == "" && (s.Prompt != uuid.Nil) != (s.Combo != uuid.Nil)
+		case "create":
+			ok = r.Creates() && i == 4
 		case "label":
-			ok = kinds[s.Input] == "load" && (s.When == "" || kinds[strings.TrimPrefix(s.When, "!")] == "analyze")
+			ok = r.Creates() && i == 5 || kinds[s.Input] == "load" && (s.When == "" || kinds[strings.TrimPrefix(s.When, "!")] == "analyze")
 		}
 		if !ok || (s.Kind != "analyze" && s.Kind != "plan" && (s.Prompt != uuid.Nil || s.Combo != uuid.Nil)) {
 			return fmt.Errorf("invalid operation or reference at %s", s.ID)
@@ -90,6 +102,13 @@ func (r Recipe) Validate() error {
 		kinds[s.ID] = s.Kind
 	}
 	for project, m := range r.Projects {
+		if r.Creates() {
+			if m.Mode != "suggest" && m.Mode != "confirm" && m.Mode != "auto" || m.MaxChildren < 1 || m.MaxChildren > 12 {
+				return fmt.Errorf("explicit mode and child limit required")
+			}
+		} else if m.Mode != "" || m.MaxChildren != 0 {
+			return fmt.Errorf("invalid creation policy")
+		}
 		id, err := uuid.Parse(project)
 		if err != nil || id == uuid.Nil || id.String() != project || len(m.Choices) > 32 {
 			return fmt.Errorf("invalid project mapping")

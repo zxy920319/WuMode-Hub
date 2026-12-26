@@ -177,6 +177,9 @@ func (x *runner) change(in a.Request) error {
 	if p.Status == "cancelled" || p.Status == "succeeded" || p.Status == "plan_ready" {
 		return a.Stale
 	}
+	if p.Batch != nil {
+		return x.batchCommand(in)
+	}
 	if in.Action == "submit" {
 		if p.Status != "waiting_ai" || p.Assignment == nil || in.Submission == nil || (x.Session == nil && x.Device == uuid.Nil) {
 			return a.Stale
@@ -270,6 +273,8 @@ func (x *runner) advance() error {
 			return err
 		}
 		switch s.Kind {
+		case "create":
+			return x.batchStep()
 		case "load":
 			if _, err := x.input(true); err != nil {
 				return err
