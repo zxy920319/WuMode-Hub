@@ -74,6 +74,7 @@ async function expired() {
 }
 function signedOut() {
   resetTrace();
+  document.getElementById('workspace-status').textContent = '';
   dismiss();
   devices.replaceChildren();
   sessions.replaceChildren();
@@ -184,6 +185,7 @@ async function load() {
   account.querySelector('.access-head').after(message);
   let currentAccess;
   if (!settings.ok) {
+    document.getElementById('workspace-status').textContent = '';
     document.getElementById('add-agent').hidden = true;
     const reason = [403,429].includes(settings.status) ? failure(settings.status) : t('Could not load permissions. Refresh to retry.', '权限读取失败，请刷新重试。');
     devices.replaceChildren(element('p', reason));
@@ -195,7 +197,11 @@ async function load() {
   }
   if (login) login.hidden = true;
   account.hidden = false;
-  if (devices.querySelector('[data-consent]')) switchView('agents');
+  const consent = devices.querySelector('[data-consent]');
+  if (consent) {
+    switchView('agents');
+    consent.showModal();
+  }
   if (data.calendar && !account.querySelector('a[href="/app/#calendar"]')) {
     const link = document.createElement('a');
     link.href = '/app/#calendar';
@@ -315,8 +321,8 @@ document.querySelector('#add-agent').onclick = () =>
   accessPanel(
     t('Add Codex', '添加 Codex'),
     t(
-      'For a new device only, run this command from the project directory and verify the fingerprint.',
-      '仅在连接新设备时，在项目目录运行以下命令并核对指纹。',
+      'On the target computer, run this command in the project directory. Follow the link from Client and compare the fingerprint with the terminal before authorizing. Cancel if they differ.',
+      '在目标电脑的项目目录运行以下命令。从 Client 打开确认链接，核对终端与 Hub 的指纹。指纹不一致时请取消。',
     ),
     t('Close', '关闭'),
     '',
@@ -417,10 +423,13 @@ function accessPanel(name, help, button, csrf, build, danger=false) {
   modal.scrollTop = 0;
 }
 const businessScope = t(
-  'This agent on this device can read and change shared workspace resources, including Memory and Vault, create projects and work in all current and future projects. Access continues across chats until revoked. Only you can make owner decisions.',
-  '此设备上的这个 Agent 可读写工作区公共资源（包括 Memory 和 Vault）、创建项目，并操作所有现有和未来项目。授权跨对话生效，直到你撤销。需要本人决定的事项仍由你确认。',
+  'This agent can create projects, work in all current and future projects that are active, and read and change shared resources including Waza, Combos, Memory and Vault. Access continues across chats until revoked. Disconnected products stay disconnected. Owner decisions and local permissions still apply.',
+  '允许该 Agent 创建项目、处理现有和未来的活跃项目，读写共享资源（招式、组合技、Memory 和 Vault）。授权跨对话有效，直到你撤销。已断开的产品保持断开。本人确认和本机许可仍然有效。',
 );
-const pairAgain = t('To reconnect, use Add device and verify a new fingerprint.', '如需重新连接，请添加设备并核对新指纹。');
+const pairAgain = t('To reconnect, select Add device, start a new connection from Client and verify a new fingerprint.', '重新连接时，请选择「添加设备」，从 Client 发起连接并核对新指纹。');
+function workspaceLabel(data) {
+  return t('Workspace ', '工作区 ') + (data.workspace_id?.slice(0,8) || location.host);
+}
 function renderAgents(data, csrf, projects) {
   const groups = new Map();
   for (const d of data.devices) {
@@ -442,22 +451,32 @@ function renderAgents(data, csrf, projects) {
     const enabled = root.business_access === true && !revoked;
     const anchor = grants.find(g => g.unified_device && g.codex_device && (enabled || projects.has(g.project)));
     const capable = data.business_supported === true && root.actor_id && typeof root.business_access === 'boolean';
-    const identity = [root.label, root.profile, root.id.slice(0,8), root.actor_id?.slice(0,8)].filter(Boolean).join(' · ');
+    const agent = [root.label, root.profile, root.provider !== root.profile?.toLowerCase() && root.provider].filter(Boolean).join(' · ');
+    // A registration ID is not a fingerprint. Extend the prefix on collision.
+    const registration = root.id.slice(0,8);
+    const duplicate = data.devices.some(d => d.id !== root.id && d.id.startsWith(registration));
+    const shared = data.devices.some(d => d.id === root.id && d.actor_id !== root.actor_id);
+    const identifier = [t('Registration ', '登记号 ') + (duplicate ? root.id : registration),
+      shared && root.actor_id].filter(Boolean).join(' · ');
+    const identity = [workspaceLabel(data), agent, identifier].join(' · ');
     const card = element('article', null, 'device');
     const head = element('header');
     const who = element('div');
-    who.append(element('strong', root.label),element('small',
-      [root.profile, root.provider !== root.profile?.toLowerCase() && root.provider, root.id.slice(0,8), root.actor_id?.slice(0,8)].filter(Boolean).join(' · ')));
     const old = !enabled && !revoked && grants.length > 0;
-    const inactive = revoked || threads.some(d => d.previous_access === 'revoked')
+    const retired = revoked || (!enabled && !old && threads.some(d => d.previous_access === 'revoked'));
+    const inactive = retired
       ? t('Revoked','已撤销') : threads.some(d => d.previous_access === 'expired') ? t('Expired','已过期') : t('Off','未授权');
     const state = enabled ? t('Authorized','已授权') : old ? t('Legacy access','旧版授权') : inactive;
-    const toggle = accessButton(state, () => {
-      const action = enabled ? t('Revoke agent access','撤销 Agent 授权') : t('Authorize agent','授权 Agent');
+    const name = element('div', null, 'device-name');
+    const tone = enabled ? 'active' : old ? 'legacy' : retired ? 'revoked' : '';
+    name.append(element('strong', agent),element('span',state,'access-state ' + tone));
+    who.append(name,element('small', identifier));
+    const toggle = accessButton(t('Workspace access','工作区授权'), () => {
+      const action = enabled ? t('Revoke access','撤销授权') : t('Enable workspace access','开启工作区授权');
       const detail = enabled
-        ? t('Access stops for this agent across all chats and projects, including old credentials. Your browser stays signed in. Reconnecting requires a new fingerprint.',
-          '此 Agent 在所有对话和项目中的访问将停止，旧凭据同时失效。当前浏览器仍保持登录。重新连接需核对新指纹。')
-        : t('This replaces the previous project limits and expiry. ', '此次确认将替换旧版项目范围和有效期。') + businessScope;
+        ? t('This agent will lose access across all projects and chats. Linked credentials stop working. Previous access will not be restored. Completed work remains and your browser stays signed in. Check local processes and external actions separately. ',
+          '此 Agent 将失去所有项目和对话的访问权，关联凭据失效，旧授权不会恢复。已完成的操作保留，浏览器仍保持登录。本机进程和外部操作的运行状态需单独核实。') + pairAgain
+        : (old ? t('This replaces the previous project limits and expiry. ', '将替换之前的项目范围和有效期。') : '') + businessScope;
       accessPanel(action, identity, action, csrf, content => {
         content.append(element('p', detail));
         return () => ({Device:root.id, Session:anchor.session_id, Revision:data.revision, Business:!enabled});
@@ -468,10 +487,13 @@ function renderAgents(data, csrf, projects) {
     toggle.setAttribute('aria-label', t('Workspace access for ', '工作区授权 · ') + identity);
     toggle.dataset.session = anchor?.session_id || root.session_id;
     toggle.disabled = !capable || revoked || !anchor || (!enabled && !data.can_issue);
-    head.append(who,toggle);
+    head.append(who);
+    if (!retired) head.append(toggle);
     card.append(head);
-    if (old) card.append(element('p',t('Only previous permissions apply. Turning on workspace access replaces them.', '仅原有权限有效。开启工作区授权将替换原有权限。')));
+    if (enabled) card.append(element('p',t('Can create projects, work in current and future active projects and edit shared resources across chats until revoked.', '可创建项目、处理现有及未来的活跃项目，读写共享内容。跨对话有效，直到撤销。'),'access-summary'));
+    if (old) card.append(element('p',t('Only the original project limits and expiry apply. Enabling workspace access replaces them.', '仅原有项目范围和期限有效。开启工作区授权将替换旧版授权。'),'access-summary'));
     if (!capable) card.append(element('p',t('Update Hub and refresh to manage workspace access.', '请更新 Hub 后刷新，再管理工作区授权。')));
+    else if (retired) card.append(element('p',t('This registration cannot be reactivated. ', '此登记已失效，无法重新开启。') + pairAgain,'access-summary'));
     else if (toggle.disabled) card.append(element('p',!data.can_issue || enabled
       ? t('Connection unavailable. Refresh or contact the Hub owner.', '暂时无法连接，请刷新或联系 Hub 所有者。') : pairAgain));
     const members = [root.id];
@@ -563,7 +585,7 @@ function renderAgents(data, csrf, projects) {
     details.append(
       element('summary', t('Device and session details', '设备和会话详情')),
     );
-    details.append(element('small', [root.id, root.actor_id].filter(Boolean).join(' · ')));
+    details.append(element('small', [data.workspace_id, root.id, root.actor_id, root.provider].filter(Boolean).join(' · ')));
     for (const d of threads)
       details.append(
         element(
@@ -654,6 +676,8 @@ function renderAgents(data, csrf, projects) {
 }
 
 function renderDevices(data,csrf) {
+  document.getElementById('workspace-status').textContent = workspaceLabel(data) +
+    t(' · Checked ', ' · 上次核对 ') + stamp(Date.now());
   const projects = new Map(data.projects.map(p => [p.id,p.key + ' · ' + p.name]));
   document.getElementById('add-agent').hidden = data.can_issue === false;
   bindTrace(projects,csrf);
@@ -664,16 +688,19 @@ function renderDevices(data,csrf) {
   renderAgents(data,csrf,projects);
   const challenge=/^#connect=([a-f0-9]{64})$/.exec(location.hash)?.[1];
   if(challenge || location.hash.startsWith('#grant=')) switchView('agents');
-  if(challenge&&data.can_issue&&data.business_supported) showConsent(challenge,csrf);
+  if(challenge&&data.can_issue&&data.business_supported) showConsent(challenge,csrf,data);
   else if(challenge) devices.prepend(element('p',t('Device authorization unavailable.','设备授权暂不可用。')));
 }
-function showConsent(challenge,csrf){
-  const panel = element('article','','device');
+function showConsent(challenge,csrf,data){
+  const panel = element('dialog');
   panel.dataset.consent = 'true';
-  panel.append(element('h2',t('Connect Codex on this device','在此设备连接 Codex')),
-    element('p',t('Continue only if you started the connection and this fingerprint matches your terminal.', '请确认由你在本机发起，且以下指纹与终端一致。')),
-    element('strong',challenge.slice(0,12)),
-    element('p',businessScope));
+  const heading = element('h2',t('Connect Codex on this device','在此设备连接 Codex'));
+  heading.id = 'consent-heading';
+  panel.setAttribute('aria-labelledby',heading.id);
+  const fingerprint = element('p',t('Hub fingerprint','Hub 指纹'),'fingerprint');
+  fingerprint.append(element('strong',challenge.slice(0,12)));
+  panel.append(heading,element('p',workspaceLabel(data) + ' · ' + location.host),fingerprint,
+    element('p',t('Continue only if you started this connection and the fingerprint matches your terminal. Otherwise, cancel.', '请确认连接由你在本机发起，且指纹与终端一致。指纹不一致时请取消。')));
   const field = element('label',t('Device name','设备名称'));
   const label = element('input');
   label.placeholder = field.textContent;
@@ -682,12 +709,23 @@ function showConsent(challenge,csrf){
   field.append(label);
   const feedback = element('p');
   feedback.setAttribute('role','status');
-  const cancel = accessButton(t('Cancel','取消'),() => {
+  function closeConsent() {
     history.replaceState(null,'',location.pathname);
+    panel.close();
     panel.remove();
     document.getElementById('add-agent').focus();
-  });
-  const approve = accessButton(t('Authorize','授权'),() => run(async () => {
+  }
+  const cancel = accessButton(t('Cancel','取消'),closeConsent);
+  panel.oncancel = event => {
+    event.preventDefault();
+    if (!busy) closeConsent();
+  };
+  const approve = accessButton(t('Fingerprints match, authorize','一致，添加并授权'),() => run(async () => {
+    if (location.hash !== '#connect=' + challenge) {
+      feedback.textContent = t('Connection changed. Cancel and open the current link from Client.', '连接已变化，请取消并从 Client 打开当前链接。');
+      approve.hidden = true;
+      return;
+    }
     const Label = label.value.trim();
     if (!Label) {
       feedback.textContent = t('Name this device first.', '请先填写设备名称。');
@@ -713,13 +751,17 @@ function showConsent(challenge,csrf){
       if (receipt?.status === 401) return expired();
       if (receipt?.ok) recorded = (await receipt.json().catch(() => null))?.recorded === true;
     }
-    history.replaceState(null,'',location.pathname);
-    panel.replaceChildren(feedback);
-    feedback.textContent = recorded
+    closeConsent();
+    // run() re-enables Add device after this asynchronous action settles.
+    requestAnimationFrame(() => document.getElementById('add-agent').focus());
+    message.textContent = recorded
       ? t('Approval recorded. Return to the initiating app to verify connection.', '已记录授权决定，请返回发起应用核对连接。')
       : t('Result unknown. Check the initiating app and refresh the device list before reconnecting.', '结果未知。请返回发起应用并刷新设备列表核对，再决定是否重新连接。');
   }));
-  panel.append(field,approve,cancel,feedback);
+  approve.className = 'approve';
+  const actions = element('footer');
+  actions.append(cancel,approve);
+  panel.append(field,element('p',businessScope),feedback,actions);
   devices.prepend(panel);
 }
 run(load);

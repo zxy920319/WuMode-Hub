@@ -27,7 +27,7 @@ button{color:var(--accent-dark);font-weight:600;font-size:14px}
 button:disabled,select:disabled{opacity:.55;cursor:default}
 button:enabled:hover{background:var(--accent-pale)}
 button.danger{color:#982e2e}
-#login button,#add-agent,#confirm,[data-consent]>button:first-of-type{background:var(--accent);border-color:transparent;color:white}
+#login button,#add-agent,#confirm,[data-consent] .approve{background:var(--accent);border-color:transparent;color:white}
 :is(#login button,#add-agent,#confirm):enabled:hover{background:var(--accent-dark)}
 #confirm.danger{background:#982e2e}
 input:not([type=checkbox]),select{display:block;width:100%;margin:6px 0 16px}
@@ -97,6 +97,13 @@ dialog h2{padding:24px 24px 0;font-size:22px}
 .access-panel :focus-visible{scroll-margin-bottom:96px}
 .device header>div{flex:1;min-width:min(165px,100%)}
 .device header small{font-variant-numeric:tabular-nums}
+.device-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.access-state{font-size:14px;font-weight:600;border-radius:20px;padding:3px 10px;background:var(--well);color:var(--muted)}
+.access-state.active{background:var(--green-pale);color:var(--green)}
+.access-state.legacy{background:#fff0d6;color:#894811}
+.access-state.revoked{background:#f9e6e5;color:#922e29}
+.device header small{margin-top:4px}
+.device .access-summary{margin-top:9px}
 .device [role=switch]{display:flex;align-items:center;gap:8px;min-height:44px;background:transparent;padding:7px 4px;border:0;text-align:start}
 .device [role=switch]:disabled{opacity:1;color:var(--muted)}
 .device [role=switch]::after{content:"";flex:none;width:42px;height:24px;border-radius:20px;background:radial-gradient(circle at 12px 12px,white 8px,transparent 9px),#777381}
@@ -104,8 +111,12 @@ dialog h2{padding:24px 24px 0;font-size:22px}
 @media(forced-colors:active){.device [role=switch]{border:1px solid ButtonText}}
 .choice{display:flex;align-items:center;gap:10px;min-height:44px}
 .choice input{flex:none;margin:0;accent-color:var(--accent)}
-[data-consent] strong{display:block;font:600 19px/1.6 var(--mono);letter-spacing:.06em;margin-block:8px}
-[data-consent] button{margin:4px 8px 4px 0}
+dialog[data-consent]{border:0;border-radius:16px;padding:24px;width:min(94%,480px);color:inherit;overflow-wrap:anywhere}
+[data-consent] h2{padding:0}
+[data-consent] strong{display:block;font:600 19px/1.6 var(--mono);letter-spacing:.06em}
+[data-consent] footer{justify-content:end;margin-top:18px}
+[data-consent] button:hover{filter:brightness(.94)}
+[data-consent] .fingerprint{background:var(--accent-pale);color:var(--accent-dark);border-radius:8px;padding:10px 14px}
 [data-consent] label{display:block;margin-top:12px}
 @media(max-width:1130px){#account.hub-shell{grid-template-columns:190px minmax(0,1fr)}}
 @media(max-width:820px){
@@ -161,7 +172,7 @@ dialog h2{padding:24px 24px 0;font-size:22px}
 <section hidden id="account">
 <div class="account-content">
 <header class="access-head">
-  <div><h1 data-zh="访问管理">Access management</h1><p id="identity"></p></div>
+  <div><h1 data-zh="访问管理">Access management</h1><p id="identity"></p><small id="workspace-status"></small></div>
   <div class="access-tools">
     <select id="language" aria-label="Language"><option value="zh">简体中文</option><option value="en">English</option></select>
     <button id="refresh" data-zh="刷新">Refresh</button>
