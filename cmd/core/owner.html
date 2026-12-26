@@ -136,6 +136,16 @@ dialog h2{padding:24px 24px 0;font-size:22px}
  button,summary,.choice{min-height:44px}
 }
 @media(max-height:360px){.access-panel footer{position:static}}
+#business-decision{width:min(94%,500px);max-height:92dvh;border:0;border-radius:16px;padding:clamp(16px,4vw,26px);color:var(--ink);box-shadow:0 16px 58px #1c133333;overflow-wrap:anywhere;overscroll-behavior:contain}
+#business-decision h2{padding:0;margin-bottom:12px}
+#business-decision p{font-size:15px}
+#business-decision .decision-summary{margin:14px 0;padding:14px 16px;border-radius:9px;background:var(--accent-pale);color:var(--accent-dark);white-space:pre-wrap}
+#business-decision .decision-summary p{margin:5px 0 0;color:inherit}
+#business-decision pre{font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+#business-decision [role=status]{color:var(--ink);font-weight:600}
+#business-decision footer{margin-top:20px;justify-content:flex-end;gap:8px}
+#business-decision .decision-approve{background:var(--accent);border-color:transparent;color:white}
+#business-decision .decision-approve:enabled:hover{background:var(--accent-dark)}
 </style>
 <script src="/owner/app.js" defer></script>
 </head>

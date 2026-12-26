@@ -73,6 +73,7 @@ async function expired() {
   try { await caches.delete('witchup-shell-v1'); } catch {}
 }
 function signedOut() {
+  clearDecision();
   resetTrace();
   dismiss();
   devices.replaceChildren();
@@ -867,78 +868,144 @@ function renderTrace(rows,data) {
   }
 }
 
-// Decision links contain a reference, never an authorization. Render only
-// the server's pending input, and only after the owner has signed in.
+// The link identifies a request. Only an authenticated owner can inspect it.
+let decisionGeneration = 0;
+function clearDecision() {
+  decisionGeneration++;
+  const dialog = document.getElementById('business-decision');
+  dialog?.close();
+  dialog?.remove();
+}
+
 function onDecisionLink() {
-  document.getElementById('business-decision')?.close();
+  clearDecision();
   if (location.hash.startsWith('#decision=')) load().catch(() => {
     message.textContent = t('Unable to load request. Reload to retry.', '请求加载失败，请刷新重试。');
   });
 }
 
+function decisionSummary(data) {
+  const {target, input} = data;
+  const effects = {
+    'workspace.record': t('Record the review decision', '记录这条建议的处理决定'),
+    'workspace.bind': t('Bind a GitHub repository', '绑定 GitHub 仓库'),
+    'assistant.review': t('Send this ticket to the Assistant for review', '将这张工单发给助手评审'),
+    'assistant.develop': target.delivery ? t('Start development and delivery', '派发开发和交付') : t('Start development', '派发开发'),
+    'calendar.personal.notify': t('Send a reminder via Messenger', '通过 Messenger 发送提醒'),
+  };
+  const summary = element('div', '', 'decision-summary');
+  summary.append(element('strong', target.title || target.repository || data.operation));
+  const changes = {
+    approved: t('Proposed outcome: accept', '拟记录为采纳'),
+    rejected: t('Proposed outcome: reject', '拟记录为拒绝'),
+    deferred: t('Proposed outcome: defer', '拟记录为暂缓'),
+  };
+  const fields = [target.channel, target.scheduled_at && stamp(target.scheduled_at),
+    target.model, target.agent, changes[target.change] || target.change];
+  if (fields.some(Boolean)) summary.append(element('p', fields.filter(Boolean).join(' · ')));
+  if (data.operation === 'workspace.record') {
+    const body = Object.entries(input).find(([key]) => key.toLowerCase() === 'body')?.[1];
+    if (body) summary.append(element('p', body));
+  }
+  const details = element('details');
+  details.append(element('summary', t('Request details', '请求详情')), element('pre', JSON.stringify({
+    target, input, device:data.device, agent:data.agent, project:data.project_id,
+  }, null, 2)));
+  const content = document.createDocumentFragment();
+  content.append(
+    element('p', [data.name, data.profile, data.project].filter(Boolean).join(' · ')),
+    element('p', effects[data.operation] || data.operation),
+    summary,
+    element('small', 'v' + target.version + ' · ' + t('Expires ', '有效期至 ') + stamp(data.expires)),
+    element('small', t('Request ', '请求号 ') + data.request_id),
+    details,
+    element('p', t('This decision applies only to this request. Workspace access stays unchanged.',
+      '本次决定只对这条请求有效，工作区授权保持不变。'))
+  );
+  return content;
+}
+
 async function reviewBusinessDecision(csrf) {
   const match = /^#decision=([a-f0-9-]{36})$/.exec(location.hash);
   if (!match || document.getElementById('business-decision')) return;
+  const generation = ++decisionGeneration;
   const id = match[1];
   const response = await request('business-decision', {id}, csrf);
-  if (location.hash !== match[0] || document.getElementById('business-decision')) return;
-  const dialog = document.createElement('dialog');
+  const data = response.ok ? await response.json() : null;
+  if (generation !== decisionGeneration || location.hash !== match[0]) return;
+  if (response.status === 401) return expired();
+
+  const dialog = element('dialog');
   dialog.id = 'business-decision';
   dialog.setAttribute('aria-labelledby', 'decision-title');
-  const title = document.createElement('h2');
+  const title = element('h2', t('Review one Agent request', '这次操作需你确认'));
   title.id = 'decision-title';
-  title.textContent = t('Review one Agent request', '核对本次 Agent 请求');
-  const details = document.createElement('pre');
-  details.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-height:52vh;overflow:auto;max-width:min(70vw,42rem)';
-  const status = document.createElement('p');
+  const status = element('p');
   status.setAttribute('role','status');
-  const close = document.createElement('button');
-  close.textContent = t('Close','关闭');
+  const actions = element('footer');
+  const close = element('button', t('Close','关闭'));
+  close.autofocus = true;
   close.onclick = () => dialog.close();
-  dialog.append(title,details,status,close);
-  dialog.onclose = () => dialog.remove();
-  if (!response.ok) {
+  actions.append(close);
+  dialog.append(title,status,actions);
+  let timer;
+  dialog.onclose = () => {
+    clearTimeout(timer);
+    dialog.remove();
+  };
+  const approved = t('Approved. Return to the original conversation to continue.', '已批准，尚未执行。请回原对话继续。');
+  const declined = t('Declined.', '已拒绝。');
+  const timedOut = t('Expired.', '已过期。');
+  if (!data) {
     status.textContent = t('Request unavailable. Check the link or sign in again.', '请求不可用，请核对链接或重新登录。');
   } else {
-    const data = await response.json();
-    const effects = {
-      'workspace.record': t('Record the review decision', '记录这条建议的处理决定'),
-      'workspace.bind': t('Bind a GitHub repository', '绑定 GitHub 仓库'),
-      'assistant.review': t('Send this ticket to the Assistant for review', '将这张工单发给助手评审'),
-      'assistant.develop': data.target.delivery ? t('Start development and delivery', '派发开发和交付') : t('Start development', '派发开发'),
-      'calendar.personal.notify': t('Send a reminder via Messenger', '通过 Messenger 发送提醒'),
-    };
-    const effect = document.createElement('p');
-    effect.textContent = [data.project, effects[data.operation], data.target.title ?? data.target.repository,
-      data.target.scheduled_at && stamp(data.target.scheduled_at)].filter(Boolean).join(' · ');
-    const identity = document.createElement('p');
-    identity.textContent = [data.name, 'v' + data.target.version, t('Expires ', '有效期至 ') + stamp(data.expires)].join(' · ');
-    details.before(effect, identity);
-    details.textContent = JSON.stringify({target:data.target, input:data.input, device:data.device, agent:data.agent, project:data.project_id}, null, 2);
-    if (data.expired || data.approved !== null) {
-      status.textContent = data.applied ? t('Applied.', '已执行。')
-        : data.approved === false ? t('Declined.', '已拒绝。')
-        : data.expired ? t('Expired.', '已过期。')
-        : t('Approved. Return to the conversation.', '已允许，可返回对话继续。');
+    status.before(decisionSummary(data));
+    const remaining = Date.parse(data.expires) - Date.parse(data.server_time);
+    const deadline = performance.now() + remaining;
+    if (data.applied) status.textContent = t('Applied.', '已执行。');
+    else if (data.approved === false) status.textContent = declined;
+    else if (data.expired || remaining <= 0) status.textContent = timedOut;
+    else if (!data.active || !Number.isFinite(remaining)) {
+      status.textContent = t('Access unavailable. Check device access.', '当前授权不可用，请核对设备授权。');
     } else {
-      status.textContent = t('Approval lets this Agent submit exactly this action before expiry.', '允许后，该 Agent 可在到期前提交上方这一次操作。');
-      const buttons = [];
-      for (const approve of [false,true]) {
-        const button = document.createElement('button');
-        button.textContent = approve ? t('Allow once','允许本次操作') : t('Decline','拒绝');
-        button.onclick = async () => {
-          buttons.forEach(b => b.disabled = true);
-          try {
-            const saved = await request('business-decision', {id,approve}, csrf);
-            if (!saved.ok) throw Error();
-            status.textContent = approve ? t('Approved. Return to the conversation.', '已允许，可返回对话继续。') : t('Declined.','已拒绝。');
-          } catch {
-            status.textContent = t('Result unknown. Reload to check.', '结果待核实，请刷新查看。');
-          }
-          close.focus();
-        };
-        buttons.push(button);
-        dialog.append(button);
+      // The server owns the deadline. After approval, execution could have
+      // happened elsewhere, so don't infer the final result from the clock.
+      const recheck = t('Reload to check the latest result.', '请刷新查看最新执行结果。');
+      function deadlineReached() {
+        if (!dialog.open) return;
+        const pending = actions.childElementCount > 1;
+        actions.replaceChildren(close);
+        status.textContent = pending ? timedOut : recheck;
+        close.focus();
+      }
+      timer = setTimeout(deadlineReached, remaining);
+      if (data.approved === true) {
+        status.textContent = approved;
+      } else {
+        status.textContent = t('Approval lets this Agent submit exactly this action before expiry.', '允许后，该 Agent 可在到期前提交上方这一次操作。');
+        for (const approve of [false,true]) {
+          const button = element('button', approve ? t('Allow once','仅批准这次') : t('Decline','拒绝'));
+          if (approve) button.className = 'decision-approve';
+          button.onclick = async () => {
+            if (!dialog.open || generation !== decisionGeneration || location.hash !== match[0]) return;
+            if (performance.now() >= deadline) return deadlineReached();
+            for (const action of actions.children) if (action !== close) action.disabled = true;
+            clearTimeout(timer);
+            try {
+              const saved = await request('business-decision', {id,approve}, csrf);
+              if (generation !== decisionGeneration) return;
+              if (saved.status === 401) return expired();
+              if (!saved.ok) throw Error();
+              actions.replaceChildren(close);
+              status.textContent = approve ? approved : declined;
+              if (approve) timer = setTimeout(deadlineReached, Math.max(0, deadline - performance.now()));
+            } catch {
+              status.textContent = t('Result unknown. Reload to check.', '结果待核实，请刷新查看。');
+            }
+            if (dialog.open) close.focus();
+          };
+          actions.append(button);
+        }
       }
     }
   }
