@@ -35,6 +35,7 @@ type capabilityReport struct {
 // credential. Actual requests still authorize under their own grant locks.
 type capabilityAccess struct {
 	db.SessionAccess
+	business                              bool
 	archived, protected, memory, callable bool
 	management                            []string
 }
@@ -48,7 +49,12 @@ func (s *ownerServer) capabilities(w http.ResponseWriter, r *http.Request, id db
 			return err
 		}
 		q := db.New(tx)
-		err := q.CheckMemorySession(ctx, ws, out.Device, project, id.Grant)
+		var err error
+		access.business, err = q.HasBusinessAccess(ctx, ws, out.Device, actor, id.Grant)
+		if err != nil {
+			return err
+		}
+		err = q.CheckMemorySession(ctx, ws, out.Device, project, id.Grant)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -87,8 +93,20 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			ops[area+"."+name] = op
 		}
 	}
-	web("waza", "workspace", "list get choices save delete", false)
-	web("combo", "workspace", "list save delete", false)
+	for _, kind := range []string{"waza", "combo"} {
+		for _, action := range []string{"list", "get", "choices", "save", "delete"} {
+			if kind == "combo" && action == "choices" {
+				continue
+			}
+			op := businessOperation{Status: "available", Target: "workspace", Entry: "manage " + kind + " " + action}
+			if !a.business {
+				op.Status, op.Reason, op.Next = "denied", "business_access_required", "Ask the owner to check this device and Agent in workspace access."
+			} else if action == "save" || action == "delete" || action == "get" {
+				op.Status, op.Reason, op.Next = "conditional", "check_target", "Check ID, current version and ordered references."
+			}
+			ops[kind+"."+action] = op
+		}
+	}
 	web("home", "workspace", "health", false)
 	web("pending", "workspace", "list", false)
 	web("reviews", "project", "list get", false)
