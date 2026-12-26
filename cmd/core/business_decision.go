@@ -11,6 +11,26 @@ import (
 	"strings"
 )
 
+const businessDecisionJSON = `json_build_object('decision',id,'project',project_id,'operation',operation,'input',input,'expires',expires,
+ 'state',CASE WHEN used_at IS NOT NULL THEN 'applied' WHEN expires<=clock_timestamp() THEN 'expired' WHEN approved THEN 'approved' WHEN approved=false THEN 'cancelled' ELSE 'pending' END,
+ 'owner_path','/owner/#decision='||id::text)`
+
+// Lookup never creates, consumes or refreshes a decision. A missing row and
+// a binding mismatch are indistinguishable to the caller. Even after an
+// operation changes its target, the original caller can check for 'applied'.
+func checkBusinessDecision(ctx context.Context, tx pgx.Tx, c db.Command, device uuid.UUID, t businessTask, id uuid.UUID) ([]byte, error) {
+	digest := sha256.Sum256(t.Input)
+	var result []byte
+	err := tx.QueryRow(ctx, `SELECT `+businessDecisionJSON+` FROM business_decisions
+ WHERE workspace_id=$1 AND project_id=$2 AND device=$3 AND actor=$4 AND session_id=$5
+ AND request_key=$6 AND id=$7 AND operation=$8 AND input_digest=$9`,
+		c.WorkspaceID, c.ProjectID, device, c.ActorID, c.SessionID, c.Key, id, t.Operation, digest[:]).Scan(&result)
+	if err == pgx.ErrNoRows {
+		return nil, businessHTTPError(403)
+	}
+	return result, err
+}
+
 // A decision binds one immutable action to the original project, identity,
 // session and request key. Possessing the reference never confers approval.
 func requestBusinessDecision(ctx context.Context, tx pgx.Tx, c db.Command, d uuid.UUID, t businessTask) ([]byte, error) {
@@ -27,9 +47,7 @@ func requestBusinessDecision(ctx context.Context, tx pgx.Tx, c db.Command, d uui
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
  ON CONFLICT(workspace_id,project_id,actor,session_id,request_key) DO UPDATE SET request_key=b.request_key
  WHERE b.operation=excluded.operation AND b.input_digest=excluded.input_digest AND b.target=excluded.target
- RETURNING json_build_object('decision',id,'project',project_id,'operation',operation,'input',input,'expires',expires,
- 'state',CASE WHEN used_at IS NOT NULL THEN 'applied' WHEN expires<=clock_timestamp() THEN 'expired' WHEN approved THEN 'approved' WHEN approved=false THEN 'cancelled' ELSE 'pending' END,
- 'owner_path','/owner/#decision='||id::text)`, c.WorkspaceID, c.ProjectID, uuid.New(), d, c.ActorID, c.SessionID, c.Key, t.Operation, t.Input, target, digest[:]).Scan(&result)
+ RETURNING `+businessDecisionJSON, c.WorkspaceID, c.ProjectID, uuid.New(), d, c.ActorID, c.SessionID, c.Key, t.Operation, t.Input, target, digest[:]).Scan(&result)
 	return result, err
 }
 

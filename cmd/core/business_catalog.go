@@ -7,9 +7,10 @@ import (
 )
 
 type businessTask struct {
-	Operation string          `json:"operation"`
-	Input     json.RawMessage `json:"input,omitempty"`
-	Decision  uuid.UUID       `json:"decision,omitempty"`
+	Operation     string          `json:"operation"`
+	Input         json.RawMessage `json:"input,omitempty"`
+	Decision      uuid.UUID       `json:"decision,omitempty"`
+	CheckDecision json.RawMessage `json:"check_decision,omitempty"`
 }
 type businessRule struct {
 	target         string

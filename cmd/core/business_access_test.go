@@ -304,10 +304,10 @@ func TestBusinessAccess(t *testing.T) {
 	}
 	revoked()
 	revokedPrompts()
-	revokedBusiness()
 	status(peer, p1, native, false)
 	replacement, _ := enroll(true)
 	status(replacement, p1, native, true)
+	revokedBusiness(replacement)
 	revoked()
 	var count int
 	must(pool.QueryRow(ctx, "SELECT count(*) FROM idea_events WHERE idea_id=$1", saved.Object).Scan(&count))
