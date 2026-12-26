@@ -78,6 +78,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	if action == "sync-access" || action == "connect" || action == "memory-check" {
 		var input struct {
 			Native, Device, Project uuid.UUID
+			ReceiptVersion          int
+			Acknowledge             uuid.UUID
 			Path, Branch            string
 		}
 		raw := r.Header.Get("Authorization")
@@ -87,10 +89,28 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		g := db.Grants{Owners: s.store, Keys: s.keys}
 		token := strings.TrimPrefix(raw, "Bearer ")
+		if action != "sync-access" && (input.ReceiptVersion != 0 || input.Acknowledge != uuid.Nil) {
+			w.WriteHeader(400)
+			return
+		}
 		if action == "sync-access" {
-			b, err := g.SyncAccess(r.Context(), token, input.Device, input.Project)
+			var b db.DeviceBundle
+			var err error
+			switch {
+			case input.ReceiptVersion == 1 && input.Native != uuid.Nil:
+				b, err = g.PickupBusinessAccess(r.Context(), token, input.Device, input.Project, input.Native, input.Acknowledge)
+			case input.ReceiptVersion == 0 && input.Acknowledge == uuid.Nil:
+				b, err = g.SyncAccess(r.Context(), token, input.Device, input.Project)
+			default:
+				w.WriteHeader(400)
+				return
+			}
 			if err != nil {
-				w.WriteHeader(403)
+				if errors.Is(err, db.ErrGrant) || errors.Is(err, pgx.ErrNoRows) {
+					w.WriteHeader(403)
+				} else {
+					w.WriteHeader(503)
+				}
 				return
 			}
 			vaultJSON(w, b)
@@ -251,7 +271,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
-		s.callerAutomation(w, r, in, out, session.ActorID, func(ctx context.Context, q *db.Queries) error {
+		s.callerAutomation(w, r, in, out, session.ActorID, id.Grant, func(ctx context.Context, q *db.Queries) error {
 			for _, scope := range []authority.Scope{authority.Read, authority.PlanWrite} {
 				required := op
 				required.Scope = scope
@@ -492,7 +512,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, _ = json.Marshal(map[string]any{"capabilities_version": capabilitiesVersion, "workspace_id": workspace, "project_id": in.Project, "managed_by": manager, "business_access": business, "access_pending": pending || more, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
+		out.Context, _ = json.Marshal(map[string]any{"capabilities_version": capabilitiesVersion, "workspace_id": workspace, "project_id": in.Project, "managed_by": manager, "business_access": business, "access_receipt_version": 1, "access_pending": pending || more, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}

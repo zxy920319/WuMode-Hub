@@ -72,6 +72,15 @@ try {
   await simulate();
   await center.getByRole("button",{name:"Enable revision"}).click();
   await center.getByText("Revision enabled").waitFor();
+  await center.getByRole("heading",{name:"Interactive agents"}).waitFor();
+  await center.getByRole("link",{name:"Manage agent access"}).waitFor();
+  assert.equal(await center.getByText("Save project permissions").count(),0);
+  assert.equal(await center.getByText(/Allow caller|Revoke caller/).count(),0);
+  const background=center.locator("details.auto-access");
+  await background.locator("summary").click();
+  await background.getByLabel("Device",{exact:true}).waitFor();
+  await background.getByRole("button",{name:"Grant and transfer unfinished work"}).waitFor();
+  await background.locator("summary").click();
   await simulate();
   await center.getByRole("button",{name:"Disable new triggers"}).click();
   await center.getByText("New triggers disabled").waitFor();

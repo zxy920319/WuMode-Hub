@@ -119,14 +119,7 @@ func (q *Queries) definition(ctx context.Context, w, actor uuid.UUID, in Definit
 	var out DefinitionView
 	var err error
 	if in.Kind == "impact" {
-		// Include indirect references through legacy combo membership, even
-		// before the first publication. Old snapshots remain unchanged.
-		err = q.db.QueryRow(ctx, `SELECT coalesce(array_agg(d.id ORDER BY d.id),'{}')
- FROM automation_definitions d WHERE workspace_id=$1 AND EXISTS (
- SELECT FROM jsonb_array_elements(d.draft->'steps') s
- WHERE s->>'waza'=$2::uuid::text OR s->>'combo'=$2::uuid::text OR EXISTS (
- SELECT FROM waza_steps x WHERE x.workspace_id=$1 AND x.combo_id::text=s->>'combo' AND x.prompt_id=$2))`, w, in.ID).Scan(&out.Impacts)
-		return out, err
+		return q.automationImpact(ctx, w, uuid.Nil, in.ID)
 	}
 	if in.Kind == "draft" {
 		if in.Draft == nil || in.Version < 0 {
@@ -246,4 +239,20 @@ func DefinitionStatus(err error) int {
 	default:
 		return 503
 	}
+}
+
+func (q *Queries) automationImpact(ctx context.Context, w, project, source uuid.UUID) (DefinitionView, error) {
+	var out DefinitionView
+	// Include indirect references through legacy combo membership, even
+	// before the first publication. Old snapshots remain unchanged.
+	err := q.db.QueryRow(ctx, `SELECT coalesce(array_agg(d.id ORDER BY d.id),'{}')
+ FROM automation_definitions d WHERE workspace_id=$1 AND
+ ($3::uuid='00000000-0000-0000-0000-000000000000' OR
+ (d.draft->'projects' ? $3::uuid::text AND (d.draft->'projects')-($3::uuid::text)='{}'::jsonb AND NOT EXISTS(
+ SELECT FROM automation_revisions v WHERE v.workspace_id=$1 AND v.definition_id=d.id AND (v.snapshot->'projects')-($3::uuid::text)<>'{}'::jsonb)))
+ AND EXISTS (
+ SELECT FROM jsonb_array_elements(d.draft->'steps') s
+ WHERE s->>'waza'=$2::uuid::text OR s->>'combo'=$2::uuid::text OR EXISTS (
+ SELECT FROM waza_steps x WHERE x.workspace_id=$1 AND x.combo_id::text=s->>'combo' AND x.prompt_id=$2))`, w, source, project).Scan(&out.Impacts)
+	return out, err
 }

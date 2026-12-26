@@ -48,12 +48,22 @@ const permittedCaller = ` FROM automation_callers g
  JOIN automation_revisions v ON (v.workspace_id,v.definition_id,v.id)=(g.workspace_id,g.definition_id,g.revision_id)
  WHERE g.workspace_id=$1 AND g.project_id=$2 AND s.id=$3 AND s.ended_at IS NULL AND g.enabled AND NOT p.archived`
 
-func (q *Queries) PermitCaller(ctx context.Context, w, p, s uuid.UUID, r a.Run) error {
-	if r.Session == nil || *r.Session != s {
+// AutomationAccess is supplied by the authenticated Hub adapter. Each command
+// rechecks the grant inside the same transaction before using these IDs.
+type AutomationAccess struct{ Device, Grant uuid.UUID }
+
+func (q *Queries) PermitCaller(ctx context.Context, w, p, s, actor uuid.UUID, access AutomationAccess, r a.Run) error {
+	if r.Session == nil || *r.Session != s || r.Actor != actor {
 		return a.Denied
 	}
+	business, err := q.HasBusinessAccess(ctx, w, access.Device, actor, access.Grant)
+	// New runs resolve the active snapshot and its project mapping in start.
+	// Existing runs stay pinned to their original snapshot and caller.
+	if err != nil || business {
+		return err
+	}
 	var ok bool
-	err := q.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 "+permittedCaller+" AND g.definition_id=$4 AND g.revision_id=$5 AND g.actor_id=$6 FOR SHARE OF g,i)", w, p, s, r.Definition, r.Revision, r.Actor).Scan(&ok)
+	err = q.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 "+permittedCaller+" AND g.definition_id=$4 AND g.revision_id=$5 AND g.actor_id=$6 FOR SHARE OF g,i)", w, p, s, r.Definition, r.Revision, r.Actor).Scan(&ok)
 	if err != nil {
 		return err
 	}
@@ -63,19 +73,31 @@ func (q *Queries) PermitCaller(ctx context.Context, w, p, s uuid.UUID, r a.Run) 
 	return nil
 }
 
-// HasCallableAutomation uses the discovery predicate without loading definitions.
-func (q *Queries) HasCallableAutomation(ctx context.Context, w, p, s uuid.UUID) (bool, error) {
+// Only the selected project's mapping is visible. An Assistant grant does not
+// authorize an interactive call, and a business grant never schedules work.
+func callerSource(business bool) string {
+	if !business {
+		return permittedCaller + " AND d.active=g.revision_id"
+	}
+	return ` FROM collaboration_sessions s
+ JOIN projects p ON (p.workspace_id,p.id)=(s.workspace_id,s.project_id)
+ JOIN automation_definitions d ON d.workspace_id=s.workspace_id
+ JOIN automation_revisions v ON (v.workspace_id,v.definition_id,v.id)=(d.workspace_id,d.id,d.active)
+ WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.id=$3 AND s.ended_at IS NULL AND NOT p.archived
+ AND v.snapshot->'projects' ? p.id::text`
+}
+
+func (q *Queries) HasCallableAutomation(ctx context.Context, w, p, s uuid.UUID, business bool) (bool, error) {
 	var ok bool
-	err := q.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 "+permittedCaller+" AND d.active=g.revision_id)", w, p, s).Scan(&ok)
+	err := q.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 "+callerSource(business)+")", w, p, s).Scan(&ok)
 	return ok, err
 }
 
-// Discovery omits sources, other projects and inactive revisions.
-func (q *Queries) CallerCatalog(ctx context.Context, w, p, s uuid.UUID) (json.RawMessage, error) {
+func (q *Queries) CallerCatalog(ctx context.Context, w, p, s uuid.UUID, business bool) (json.RawMessage, error) {
 	var raw json.RawMessage
-	err := q.db.QueryRow(ctx, `SELECT coalesce(json_agg(t),'[]') FROM (SELECT g.definition_id,g.revision_id,v.snapshot->>'title' title,
- v.snapshot->'steps' steps,v.snapshot->'projects'->(p.id::text)->'choices' label_choices`+permittedCaller+
-		" AND d.active=g.revision_id ORDER BY g.definition_id LIMIT 100) t", w, p, s).Scan(&raw)
+	err := q.db.QueryRow(ctx, `SELECT coalesce(json_agg(t),'[]') FROM (SELECT d.id definition_id,v.id revision_id,v.snapshot->>'title' title,
+ v.snapshot->'steps' steps,v.snapshot->'projects'->(p.id::text)->'choices' label_choices`+callerSource(business)+
+		" ORDER BY d.id LIMIT 100) t", w, p, s).Scan(&raw)
 	return raw, err
 }
 

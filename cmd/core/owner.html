@@ -95,16 +95,18 @@ dialog h2{padding:24px 24px 0;font-size:22px}
 .access-content,#settings-error,#settings-progress{padding:6px 24px}
 .access-panel footer{position:sticky;bottom:0;background:white;justify-content:end;margin-top:14px;padding:14px 24px max(14px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 .access-panel :focus-visible{scroll-margin-bottom:96px}
-.access-project{padding:10px 14px;border:1px solid var(--line);border-radius:12px;margin:10px 0;min-width:0}
-.access-project>label{font-weight:650}
-.access-project summary{color:var(--accent)}
-.access-project fieldset{margin:12px 0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;min-width:0}
-.access-project legend{font-weight:650}
-.choice{display:flex;align-items:center;gap:10px;min-height:42px;padding:4px 0;cursor:pointer}
-.choice input{flex:none;padding:0;width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
-.choice span{overflow-wrap:anywhere}
-.choice.bulk{font-weight:600;border-bottom:1px solid var(--line)}
-#devices .access-project button,.access-content button,[data-consent] button{margin:4px 8px 4px 0}
+.device header>div{flex:1;min-width:min(165px,100%)}
+.device header small{font-variant-numeric:tabular-nums}
+.device [role=switch]{display:flex;align-items:center;gap:8px;min-height:44px;background:transparent;padding:7px 4px;border:0;text-align:start}
+.device [role=switch]:disabled{opacity:1;color:var(--muted)}
+.device [role=switch]::after{content:"";flex:none;width:42px;height:24px;border-radius:20px;background:radial-gradient(circle at 12px 12px,white 8px,transparent 9px),#777381}
+.device [role=switch][aria-checked=true]::after{background:radial-gradient(circle at 30px 12px,white 8px,transparent 9px),var(--accent)}
+@media(forced-colors:active){.device [role=switch]{border:1px solid ButtonText}}
+.choice{display:flex;align-items:center;gap:10px;min-height:44px}
+.choice input{flex:none;margin:0;accent-color:var(--accent)}
+[data-consent] strong{display:block;font:600 19px/1.6 var(--mono);letter-spacing:.06em;margin-block:8px}
+[data-consent] button{margin:4px 8px 4px 0}
+[data-consent] label{display:block;margin-top:12px}
 @media(max-width:1130px){#account.hub-shell{grid-template-columns:190px minmax(0,1fr)}}
 @media(max-width:820px){
  #account .hub-rail{padding:8px 14px;gap:4px}
@@ -166,12 +168,12 @@ dialog h2{padding:24px 24px 0;font-size:22px}
   </div>
 </header>
 <nav class="access-tabs" aria-label="Access management">
-  <button aria-controls="agents" aria-pressed="true" data-zh="设备与权限">Devices</button>
+  <button aria-controls="agents" aria-pressed="true" data-zh="设备授权">Devices</button>
   <button aria-controls="browsers" aria-pressed="false" data-zh="浏览器会话">Browser sessions</button>
   <button aria-controls="evidence" aria-pressed="false" data-zh="任务证据">Ticket evidence</button>
 </nav>
 <section id="agents" aria-labelledby="devices-title">
-<header><h2 id="devices-title" data-zh="已连接的设备">Connected devices</h2><button id="add-agent" data-zh="添加设备">Add device</button></header>
+<header><h2 id="devices-title" data-zh="设备与 Agent">Devices and agents</h2><button id="add-agent" data-zh="添加设备">Add device</button></header>
 <div id="devices"></div>
 </section>
 <section hidden id="browsers" aria-labelledby="browser-title">
