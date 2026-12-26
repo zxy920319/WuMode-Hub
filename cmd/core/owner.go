@@ -53,6 +53,7 @@ var dialogDismissJS []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	readiness        readinessCache
 	homeHealth       db.HomeReader
 	monitor          *monitorGateway
 	liveTabs         atomic.Int32

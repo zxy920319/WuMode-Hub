@@ -3,6 +3,7 @@ import { ArrowRight, Copy, Plus } from "lucide-react";
 import { labels, readBoard, type Card } from "./board-client";
 import { t } from "./pwa-language";
 import "./next-work.css";
+import { ProjectHealth } from "./project-health";
 
 type Summary = {project_id:string; repository:{full_name:string}|null; policy:{ticket:string; delivery:string; revision:number}|null};
 type Props = { project:string; csrf:string; recorded:string; code:boolean; cards:Card[]; capture:React.ReactNode; show:(card:Card)=>void; logout:()=>void };
@@ -104,6 +105,7 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
           <span role="status">{message}</span><details open={manualCopy} onToggle={e=>expandCopy(e.currentTarget.open)}><summary>{t("Read-only instructions","只读核对要求")}</summary><p>{requirements}</p></details></>}
           <button onClick={()=>pick("")}><Plus size={16}/>{t("Another goal","记录新目标")}</button>
         </section>}
+      <ProjectHealth project={project} csrf={csrf} inspect={inspectProject} dispatch={method==="dispatch"} />
       {(code||summary?.repository)&& (summary?<Presets summary={summary} save={async ticket=>{
         const s=await inspectProject(project,csrf,"savePolicy",{requestId:crypto.randomUUID(),policy:{revision:summary.policy?.revision||0,ticket,delivery:ticket==="optional"?"inherit":"pull_request"}});
         if(s.project_id!==project||s.policy?.ticket!==ticket)throw Error();
