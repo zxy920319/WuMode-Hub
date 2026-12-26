@@ -1,0 +1,118 @@
+.hub-next .hub-shell .calendar-content {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: clamp(24px, 3.4vw, 48px) clamp(20px, 4vw, 56px) 48px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  align-content: start;
+}
+.hub-next .calendar-content .top {margin-bottom:20px}
+.hub-next .calendar-content .top h1 {font-size:30px}
+.hub-next .calendar-content .connection {margin-bottom:18px; font-size:14px}
+.hub-next .calendar-content .connection select {max-width:min(100%,360px)}
+.hub-next .calendar-content .connection > button {color:var(--accent-dark); background:none; border-color:transparent}
+.hub-next .schedule-tools {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+  border-block:1px solid var(--line);
+  padding-block:14px;
+  margin-bottom:22px;
+}
+.hub-next .calendar-content .schedule-tools nav {
+  padding:0;
+  margin:0;
+  border:0;
+  gap:4px;
+  font-size:14px;
+}
+.hub-next .calendar-content .schedule-tools nav select {margin:0 0 0 8px}
+.hub-next .schedule-tools .period {order:-1; margin:0;gap:6px;min-width:0}
+.hub-next .schedule-tools .period button {font-size:15px; padding:0; display:grid;place-items:center}
+.hub-next .schedule-tools .period button:last-child {background:none;border-color:transparent; color:var(--muted)}
+.hub-next .schedule-tools .period h2 {min-width:0; padding:0 8px; font-size:18px; font-variant-numeric:tabular-nums}
+.hub-next .calendar-content .agenda > section {
+  grid-template-columns:150px minmax(0,1fr);
+  gap:8px 18px;
+  margin-bottom:18px;
+}
+.hub-next .calendar-content h3 button {display:flex; align-items:center; gap:8px;font-size:15px}
+.hub-next .calendar-content h3 svg {color:var(--accent)}
+.hub-next .calendar-content article {
+  min-width:0;
+  padding:12px 16px;
+  border:1px solid var(--line);
+  gap:12px;
+  border-radius:11px;
+}
+.hub-next .calendar-content .entry-time {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:80px;
+  font-variant-numeric:tabular-nums;
+  font-weight:600;
+  font-size:14px;
+}
+.hub-next .calendar-content .entry-time::before {
+  content:"";
+  width:9px;
+  height:9px;
+  border-radius:50%;
+  background:var(--color);
+}
+.hub-next .calendar-content .summary {min-width:0;line-height:1.55}
+.hub-next .calendar-content .summary small {font-size:13px;margin-top:3px}
+.hub-next .calendar-content .entry-reminder {
+  font-size:13px;
+  margin:0;
+  max-width:42%;
+  color:var(--muted);
+  overflow-wrap:anywhere;
+}
+.hub-next .calendar-content .entry-reminder summary {font-weight:500; min-height:40px}
+.hub-next .calendar-content .entry-reminder small {display:block; font-size:13px; line-height:1.6}
+.hub-next .calendar-content .undated {margin-top:22px;border-top:1px solid var(--line); padding-top:10px}
+.hub-next .calendar-content .undated input {width:min(380px,100%);margin:8px 0}
+.hub-next .calendar-content .undated article {margin:6px 0;padding:4px 12px}
+.hub-next .calendar-content .week article {padding:8px;gap:4px}
+.hub-next .calendar-content .week .entry-reminder {max-width:100%}
+.hub-next .calendar-content .week > section {min-width:0}
+.hub-next .calendar-content .week h3 button {gap:4px;font-size:14px}
+.hub-next .calendar-content .month button {min-width:0}
+@media (max-width:1140px) {
+  .hub-next .calendar-content .week {display:block}
+  .hub-next .calendar-content .week > section {margin-bottom:14px}
+}
+@media (max-width:850px) {
+  .hub-next .calendar-content .agenda > section {display:block;margin-bottom:12px}
+  .hub-next .calendar-content .agenda article {margin-bottom:8px}
+}
+@media (max-width:760px) {
+  .hub-next .hub-shell .calendar-content {padding:20px 16px 36px}
+  .hub-next .calendar-content .top h1 {font-size:26px}
+  .hub-next .calendar-content .connection {gap:4px;margin-bottom:10px}
+  .hub-next .calendar-content .schedule-tools {display:grid;grid-template-columns:minmax(0,1fr);margin-bottom:12px}
+  .hub-next .calendar-content .period h2 {font-size:15px;flex:1;padding:0;line-height:1.55;text-wrap:balance}
+  .hub-next .calendar-content .period h2 span {white-space:nowrap}
+  .hub-next .calendar-content .period {gap:3px}
+  .hub-next .calendar-content .schedule-tools nav button {flex:1; padding-inline:5px}
+  .hub-next .calendar-content .schedule-tools nav select {margin:6px 0 0;width:100%}
+  .hub-next .calendar-content .agenda article {padding:10px 12px;flex-wrap:wrap;gap:2px 6px}
+  .hub-next .calendar-content .agenda .summary {flex-basis:60%;padding-inline:0}
+  .hub-next .calendar-content .entry-time {min-width:55px;gap:6px;font-size:13px}
+  .hub-next .calendar-content .agenda .entry-reminder {max-width:100%;flex-basis:100%}
+  .hub-next .calendar-content .entry-reminder summary {padding-block:10px}
+}
+
+
+@media(max-width: 370px) {
+  .hub-next .collection-shell .next-bottom a,
+  .hub-next.calendar-page .hub-shell .next-bottom a {
+    padding-inline:0;
+    white-space:nowrap;
+  }
+}

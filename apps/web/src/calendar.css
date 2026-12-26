@@ -23,43 +23,43 @@
   margin: auto;
   padding: 36px 5%;
 }
-.calendar-page h1,
-.calendar-page h2,
-.calendar-page h3,
-.calendar-page p {
+.calendar-page :where(.calendar-content, .access) h1,
+.calendar-page :where(.calendar-content, .access) h2,
+.calendar-page :where(.calendar-content, .access) h3,
+.calendar-page :where(.calendar-content, .access) p {
   margin: 0;
 }
-.calendar-page h1 {
+.calendar-page :where(.calendar-content, .access) h1 {
   font-size: clamp(28px, 4vw, 40px);
   letter-spacing: -0.04em;
 }
-.calendar-page h2 {
+.calendar-page :where(.calendar-content, .access) h2 {
   font-size: 1.2rem;
 }
 .calendar-page .brand,
-.calendar-page small {
+.calendar-page :where(.calendar-content, .access) small {
   color: var(--muted);
 }
 .calendar-page .brand {
   letter-spacing: 0.04em;
 }
-.calendar-page header,
-.calendar-page nav,
-.calendar-page footer,
+.calendar-page :where(.calendar-content, .access) header,
+.calendar-page :where(.calendar-content, .access) nav,
+.calendar-page :where(.calendar-content, .access) footer,
 .calendar-page .pair,
-.calendar-page article {
+.calendar-page :where(.calendar-content, .access) article {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.calendar-page header,
-.calendar-page footer,
+.calendar-page :where(.calendar-content, .access) header,
+.calendar-page :where(.calendar-content, .access) footer,
 .calendar-page .pair {
   justify-content: space-between;
 }
-.calendar-page button,
-.calendar-page select,
-.calendar-page input {
+.calendar-page :where(.calendar-content, .access) button,
+.calendar-page :where(.calendar-content, .access) select,
+.calendar-page :where(.calendar-content, .access) input {
   font: inherit;
   color: inherit;
   min-width: 0;
@@ -69,17 +69,17 @@
   padding: 9px 13px;
   min-height: 44px;
 }
-.calendar-page button,
-.calendar-page select,
-.calendar-page summary {
+.calendar-page :where(.calendar-content, .access) button,
+.calendar-page :where(.calendar-content, .access) select,
+.calendar-page :where(.calendar-content, .access) summary {
   cursor: pointer;
 }
-.calendar-page button:hover,
-.calendar-page select:hover {
+.calendar-page :where(.calendar-content, .access) button:hover,
+.calendar-page :where(.calendar-content, .access) select:hover {
   border-color: var(--accent);
   background: var(--accent-pale);
 }
-.calendar-page button:disabled {
+.calendar-page :where(.calendar-content, .access) button:disabled {
   opacity: 0.55;
   cursor: wait;
 }
@@ -94,27 +94,27 @@
   font-weight: 600;
   padding-inline: 18px;
 }
-.calendar-page nav {
+.calendar-page :where(.calendar-content, .access) nav {
   flex-wrap: wrap;
   margin: 24px 0 16px;
   border-block: 1px solid var(--line);
   padding-block: 12px;
 }
-.calendar-page nav button,
-.calendar-page h3 button,
+.calendar-page :where(.calendar-content, .access) nav button,
+.calendar-page :where(.calendar-content, .access) h3 button,
 .calendar-page .summary {
   background: none;
   border-color: transparent;
 }
-.calendar-page nav button[aria-pressed="true"],
+.calendar-page :where(.calendar-content, .access) nav button[aria-pressed="true"],
 .calendar-page .today {
   color: var(--accent-dark);
   background: var(--accent-pale);
   border-radius: 10px;
 }
-.calendar-page nav select,
+.calendar-page :where(.calendar-content, .access) nav select,
 .calendar-page .period button:last-child,
-.calendar-page footer .primary {
+.calendar-page :where(.calendar-content, .access) footer .primary {
   margin-left: auto;
 }
 .calendar-page .period {
@@ -135,15 +135,15 @@
   gap: 8px;
   margin-bottom: 16px;
 }
-.calendar-page h3 {
+.calendar-page :where(.calendar-content, .access) h3 {
   font-size: 1rem;
   align-self: start;
 }
-.calendar-page h3 button {
+.calendar-page :where(.calendar-content, .access) h3 button {
   text-align: left;
   padding-inline: 6px;
 }
-.calendar-page article {
+.calendar-page :where(.calendar-content, .access) article {
   grid-column: 2;
   background: white;
   border-radius: 12px;
@@ -221,14 +221,14 @@
   background: var(--well);
   color: var(--muted);
 }
-.calendar-page details {
+.calendar-page :where(.calendar-content, .access) details {
   margin-top: 24px;
 }
-.calendar-page summary {
+.calendar-page :where(.calendar-content, .access) summary {
   font-weight: 600;
   padding-block: 12px;
 }
-.calendar-page dialog,
+.calendar-page :where(.calendar-content, .access) dialog,
 .calendar-page .access {
   width: min(440px, 94vw);
   margin: auto;
@@ -243,22 +243,23 @@
   margin: 12vh auto;
   width: min(100%, 420px);
 }
-.calendar-page dialog::backdrop {
+.calendar-page :where(.calendar-content, .access) dialog::backdrop {
   background: #21183459;
 }
-.calendar-page form,
-.calendar-page label {
+.calendar-page form.access,
+.calendar-page .calendar-content form,
+.calendar-page :where(.calendar-content, .access) label {
   display: grid;
   gap: 16px;
   min-width: 0;
 }
-.calendar-page label {
+.calendar-page :where(.calendar-content, .access) label {
   gap: 4px;
   font-weight: 600;
   font-size: 0.93rem;
 }
-.calendar-page label input,
-.calendar-page label select {
+.calendar-page :where(.calendar-content, .access) label input,
+.calendar-page :where(.calendar-content, .access) label select {
   display: block;
   max-width: 100%;
   width: 100%;
@@ -269,15 +270,15 @@
   align-items: center;
   gap: 8px;
 }
-.calendar-page input[type="checkbox"] {
+.calendar-page :where(.calendar-content, .access) input[type="checkbox"] {
   width: 18px;
   accent-color: var(--accent);
 }
 .calendar-page .danger,
-.calendar-page [role="alert"] {
+.calendar-page :where(.calendar-content, .access) [role="alert"] {
   color: #a82925;
 }
-.calendar-page [role="alert"] {
+.calendar-page :where(.calendar-content, .access) [role="alert"] {
   padding: 10px;
   background: #fff0eb;
   border-radius: 8px;
@@ -297,15 +298,15 @@
   .calendar-page main {
     padding: 18px 12px;
   }
-  .calendar-page nav {
+  .calendar-page :where(.calendar-content, .access) nav {
     gap: 2px;
     margin: 14px 0;
   }
-  .calendar-page nav button {
+  .calendar-page :where(.calendar-content, .access) nav button {
     padding-inline: 6px;
     flex: 1;
   }
-  .calendar-page nav select {
+  .calendar-page :where(.calendar-content, .access) nav select {
     width: 100%;
     margin-top: 6px;
   }
@@ -323,13 +324,13 @@
   .calendar-page .period button {
     padding-inline: 10px;
   }
-  .calendar-page article {
+  .calendar-page :where(.calendar-content, .access) article {
     padding: 6px;
     gap: 3px;
     margin: 6px 0;
     flex-wrap: wrap;
   }
-  .calendar-page article button {
+  .calendar-page :where(.calendar-content, .access) article button {
     padding-inline: 8px;
     font-size: 0.9rem;
   }

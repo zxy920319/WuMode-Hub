@@ -118,6 +118,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await catalog.getByText("Favorites · 1").waitFor();
   await catalog.getByRole("button",{name:"Cards",exact:true}).click();
   await catalog.getByLabel("Search projects").fill("Home");
+  await sourceCard.locator(".catalog-actions summary").click();
   await sourceCard.getByRole("button",{name:"Copy",exact:true}).click();
   const copy=page.locator(".workspace-panel");
   const copyName=copy.getByLabel("Project name");
@@ -152,6 +153,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await copy.waitFor({state:"hidden"});
   await catalog.getByRole("link",{name:"ZZ Template project"}).waitFor();
   const templateCard=catalog.locator("article").filter({hasText:"ZZ Template project"});
+  await templateCard.locator(".catalog-actions summary").click();
   await templateCard.getByText("Edit / archive").click();
   page.once("dialog",d=>d.accept());
   await copy.getByText("Archive project").click();
@@ -164,7 +166,9 @@ export async function testApp(browser, origin, password,access,ticket) {
   await copy.getByText("Archive project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
   await catalog.getByRole("button",{name:"Active projects"}).click();
+  await templateCard.locator(".catalog-actions summary").click();
   await templateCard.getByText("Edit / archive").waitFor();
+  await templateCard.locator(".catalog-actions summary").press("Escape");
   await page.setViewportSize({width:320,height:780});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.setViewportSize({width:390,height:844});

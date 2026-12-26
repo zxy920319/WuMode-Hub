@@ -8,6 +8,8 @@ import { t } from "./pwa-language";
 import { boardRoute } from "./board-route";
 import { readBoard } from "./board-client";
 import "./projects.css";
+import "./collection.css";
+import { Archive, Columns3, LayoutGrid, List, Pin, Search, Star, Ellipsis } from "lucide-react";
 
 type Item = {
   id: string;
@@ -226,6 +228,7 @@ export function Projects({
   }
   const open = (p: Item) => modern ? overviewLink(p.id) : boardRoute(p.id, {});
   function strip(title: string, items: Item[]) {
+    if (modern && !items.length) return null;
     return (
       <section>
         <h2>
@@ -251,12 +254,12 @@ export function Projects({
   }
   const title = t("Projects", "项目");
   return (
-    <div className="hub-shell">
+    <div className="hub-shell collection-shell">
       <HubRail links={active.map(p=>({label:p.name,href:open(p)}))} page="projects" csrf={offline?undefined:csrf} />
       <main className="library">
         <header>
           <div>
-            <small>{t("Personal workspace", "个人工作区")}</small>
+            {!modern && <small>{t("Personal workspace", "个人工作区")}</small>}
             <h1>{title}</h1>
           </div>
           <button
@@ -278,7 +281,8 @@ export function Projects({
         ) : null}
         {rows && !offline && (
           <>
-            <div className="project-tools">
+            <div className="project-tools catalog-filters">
+              {modern && <Search aria-hidden size={17} />}
               <input
                 type="search"
                 aria-label={t("Search projects", "搜索项目")}
@@ -313,6 +317,7 @@ export function Projects({
                 <option value="updated">{t("Last updated", "最近更新")}</option>
               </select>
               <button onClick={() => save({ list: !pref.list })}>
+                {modern && (pref.list ? <LayoutGrid aria-hidden size={16}/> : <List aria-hidden size={16}/>)}
                 {pref.list ? t("Cards", "卡片") : t("List", "列表")}
               </button>
               <button
@@ -323,6 +328,7 @@ export function Projects({
                   filter("");
                 }}
               >
+                {modern && <Archive aria-hidden size={16}/>}
                 {archive
                   ? t("Active projects", "活跃项目")
                   : t("Archived", "已归档") +
@@ -382,7 +388,7 @@ export function Projects({
                     >
                       <span>{s.icon || p.project_key.slice(0, 2)}</span>
                       <small>
-                        {s.pin ? "↑ " : ""}
+                        {s.pin ? modern ? <Pin size={14} aria-label={t("Pinned","已置顶")}/> : "↑ " : ""}
                         {p.project_key}
                       </small>
                       {!archive && (
@@ -391,7 +397,7 @@ export function Projects({
                           aria-pressed={!!s.star}
                           onClick={() => style(p.id, { star: !s.star })}
                         >
-                          {s.star ? "★" : "☆"}
+                          {modern ? <Star size={19} aria-hidden fill={s.star ? "currentColor" : "none"}/> : s.star ? "★" : "☆"}
                         </button>
                       )}
                     </div>
@@ -399,48 +405,52 @@ export function Projects({
                       <h3>
                         {archive ? p.name : <a href={open(p)}>{p.name}</a>}
                       </h3>
-                      <p>{p.description || p.category || "—"}</p>
+                      <p>{p.description || p.category || (modern ? "" : "—")}</p>
                       <div className="project-stats">
                         <span>
                           {t("In progress", "进行中")} {p.running}
                         </span>
                         <span>AI {p.agents}</span>
-                        <span>
+                        <span className={p.attention ? "needs-owner" : undefined}>
                           {t("Needs you", "需介入")} {p.attention}
                         </span>
                       </div>
-                      <small>
+                      <small className="catalog-date" title={new Date(p.updated).toLocaleString()}>
                         {t("Updated", "更新")}{" "}
-                        {new Date(p.updated).toLocaleString()}
+                        {modern ? new Date(p.updated).toLocaleString(t("en-GB","zh-CN"), {
+                          year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+                        }) : new Date(p.updated).toLocaleString()}
                       </small>
                       <div className="project-tools">
-                        {modern&&!archive&&<a className="next-board-link" href={boardRoute(p.id,{})}>{t("Board","看板")}</a>}
-                        <button onClick={() => show({ id: p.id })}>
-                          {archive
-                            ? t("Manage / restore", "管理与恢复")
-                            : t("Edit / archive", "编辑与归档")}
-                        </button>
-                        {!archive && (
-                          <>
-                            <button
-                              onClick={() =>
-                                show({ id: "", create: true, source: p })
-                              }
-                            >
-                              {t("Copy", "复制")}
-                            </button>
-                            <button
-                              onClick={() => style(p.id, { pin: !s.pin })}
-                            >
-                              {s.pin
-                                ? t("Unpin", "取消置顶")
-                                : t("Pin", "置顶")}
-                            </button>
-                          </>
-                        )}
+                        {modern&&!archive&&<a className="next-board-link" href={boardRoute(p.id,{})}><Columns3 size={15} aria-hidden/>{t("Board","看板")}</a>}
+                        <ProjectActions name={p.name} compact={modern && !archive}>
+                          <button onClick={() => show({ id: p.id })}>
+                            {archive
+                              ? t("Manage / restore", "管理与恢复")
+                              : t("Edit / archive", "编辑与归档")}
+                          </button>
+                          {!archive && (
+                            <>
+                              <button
+                                onClick={() =>
+                                  show({ id: "", create: true, source: p })
+                                }
+                              >
+                                {t("Copy", "复制")}
+                              </button>
+                              <button
+                                onClick={() => style(p.id, { pin: !s.pin })}
+                              >
+                                {s.pin
+                                  ? t("Unpin", "取消置顶")
+                                  : t("Pin", "置顶")}
+                              </button>
+                            </>
+                          )}
+                        </ProjectActions>
                       </div>
                       {!archive && (
-                        <details>
+                        <details className="project-appearance">
                           <summary>
                             {t("Appearance & order", "外观与顺序")}
                           </summary>
@@ -558,5 +568,43 @@ export function Projects({
         )}
       </main>
     </div>
+  );
+}
+
+function ProjectActions({ name, compact, children }: {
+  name: string; compact: boolean; children: React.ReactNode;
+}) {
+  const panel = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (panel.current && !panel.current.contains(event.target as Node))
+        panel.current.open = false;
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+  if (!compact) return <>{children}</>;
+  return (
+    <details ref={panel} className="catalog-actions"
+      onToggle={event => setOpen(event.currentTarget.open)}
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
+          event.currentTarget.open = false;
+      }}
+      onKeyDown={event => {
+        if (event.key === "Escape") {
+          event.currentTarget.open = false;
+          event.currentTarget.querySelector("summary")?.focus();
+        }
+      }}>
+      <summary aria-label={t("Manage ", "管理项目 ") + name}>
+        <Ellipsis size={19} aria-hidden/>
+      </summary>
+      <div onClick={() => { if (panel.current) panel.current.open = false; }}>
+        {children}
+      </div>
+    </details>
   );
 }
