@@ -69,18 +69,21 @@ type ProjectOption struct {
 	Key  string    `json:"key"`
 }
 type DeviceOption struct {
-	Manager  uuid.UUID `json:"manager"`
-	Unified  bool      `json:"unified"`
-	Ended    bool      `json:"ended"`
-	ID       uuid.UUID `json:"id"`
-	Session  uuid.UUID `json:"session_id"`
-	Project  uuid.UUID `json:"project_id"`
-	Label    string    `json:"label"`
-	Provider string    `json:"provider"`
-	Profile  string    `json:"profile"`
-	Native   string    `json:"native_id"`
-	Branch   string    `json:"branch"`
-	Path     string    `json:"local_path"`
+	BusinessRevoked bool      `json:"business_revoked"`
+	Business        bool      `json:"business_access"`
+	Actor           uuid.UUID `json:"actor_id"`
+	Manager         uuid.UUID `json:"manager"`
+	Unified         bool      `json:"unified"`
+	Ended           bool      `json:"ended"`
+	ID              uuid.UUID `json:"id"`
+	Session         uuid.UUID `json:"session_id"`
+	Project         uuid.UUID `json:"project_id"`
+	Label           string    `json:"label"`
+	Provider        string    `json:"provider"`
+	Profile         string    `json:"profile"`
+	Native          string    `json:"native_id"`
+	Branch          string    `json:"branch"`
+	Path            string    `json:"local_path"`
 }
 type GrantOption struct {
 	Unified bool      `json:"unified_device"`
@@ -113,7 +116,7 @@ func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 		if err != nil {
 			return err
 		}
-		rows, err = tx.Query(ctx, `SELECT coalesce(d.managed_by,d.id),EXISTS(SELECT FROM device_consents dc WHERE dc.workspace_id=d.workspace_id AND dc.device=d.id),s.ended_at IS NOT NULL,d.id,s.id,s.project_id,d.label,i.provider,i.profile_label,s.native_id,b.branch,b.local_path
+		rows, err = tx.Query(ctx, `SELECT EXISTS(SELECT FROM business_access ba WHERE ba.workspace_id=s.workspace_id AND ba.actor=s.actor_id AND ba.device=d.id AND ba.revoked_at IS NOT NULL),EXISTS(SELECT FROM business_access ba WHERE ba.workspace_id=s.workspace_id AND ba.actor=s.actor_id AND ba.device=d.id AND ba.revoked_at IS NULL),s.actor_id,coalesce(d.managed_by,d.id),EXISTS(SELECT FROM device_consents dc WHERE dc.workspace_id=d.workspace_id AND dc.device=d.id),s.ended_at IS NOT NULL,d.id,s.id,s.project_id,d.label,i.provider,i.profile_label,s.native_id,b.branch,b.local_path
  FROM collaboration_sessions s JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
  JOIN agent_instances i ON (i.workspace_id,i.device_id,i.id)=(s.workspace_id,s.device_id,s.profile_id)
  JOIN workspace_bindings b ON (b.workspace_id,b.project_id,b.device_id,b.id)=(s.workspace_id,s.project_id,s.device_id,s.binding_id)

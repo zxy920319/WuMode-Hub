@@ -44,6 +44,7 @@ func TestBusinessAccess(t *testing.T) {
 		h, err := ownerHandler(db.Owners{Pool: pool, Workspace: workspace}, "https://core.test", "")
 		must(err)
 		h.keys = testKeys{}
+		h.app = &installedCalendar{project: p1}
 		return h
 	}
 	h := start(w)
@@ -80,6 +81,7 @@ func TestBusinessAccess(t *testing.T) {
 		}
 	}
 
+	call(boardPath+"/stream", "invalid", nil, nil, 401)
 	native, chat := uuid.NewString(), uuid.NewString()
 	login := map[string]string{"Native": native, "Path": "/test", "Branch": "main"}
 	expires := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
@@ -177,6 +179,8 @@ func TestBusinessAccess(t *testing.T) {
 	call(remote.Prefix+"status", separate.Token, remote.Request{Project: p1, Native: native}, nil, 200)
 	fresh, secret := enroll(true)
 	sid, initial := status(fresh, p1, native, true)
+	// Web subscriptions are owner-only, even for an active business credential.
+	call(boardPath+"/stream", fresh.Hub[p1], nil, nil, 401)
 	if initial.Pending || fresh.Memory[p1] == "" || fresh.Vault == "" {
 		t.Fatal("incomplete business enrollment")
 	}
@@ -274,6 +278,7 @@ func TestBusinessAccess(t *testing.T) {
 				call(remote.Prefix+"status", token, remote.Request{Project: p, Native: thread}, nil, 401)
 			}
 		}
+		call(boardPath+"/stream", fresh.Hub[p1], nil, nil, 401)
 		call(manage, fresh.Hub[p1], saved, nil, 401)
 		call(remote.Prefix+"connect", secret, login, nil, 404)
 		anchor := map[string]uuid.UUID{"Device": fresh.Device, "Project": p1}
