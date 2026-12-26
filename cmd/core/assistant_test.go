@@ -173,6 +173,48 @@ func TestAssistant(t *testing.T) {
 	if !strings.Contains(call("owner:list", 200), "\"available\":true") {
 		t.Fatal("ready")
 	}
+	t.Run("operation health", func(t *testing.T) {
+		old := input
+		defer func() { input = old }()
+		input.Operation = "repository"
+		if got := call("owner:projectHealth", 200); strings.Count(got, `"state":"unknown"`) != 2 {
+			t.Fatal(got)
+		}
+		input.Operation = "development"
+		if got := call("owner:projectHealth", 200); !strings.Contains(got, "no_access") {
+			t.Fatal(got)
+		}
+		input.Handoff = []deviceCheck{{"PROJECT_MATCH", "development", "ready", time.Now().Unix(), 1}}
+		call("readiness", 403)
+		grant := true
+		input.SummaryRead = &grant
+		input.SummaryVersion = 2
+		call("owner:summaryAccess", 200)
+		input.LeaseID = uuid.New()
+		call("readiness", 403)
+		input.LeaseID = lease.LeaseID
+		input.Handoff[0].Observed -= 80
+		call("readiness", 400)
+		input.Handoff[0].Observed = time.Now().Unix()
+		call("readiness", 200)
+		if got := call("owner:projectHealth", 200); !strings.Contains(got, `"reason":"ready"`) || strings.Contains(got, lease.LeaseID.String()) {
+			t.Fatal(got)
+		}
+		input.Operation = "hook"
+		if got := call("owner:projectHealth", 200); strings.Contains(got, "PROJECT_MATCH") || !strings.Contains(got, "not_reported") {
+			t.Fatal(got)
+		}
+		input.DeviceID = uuid.New()
+		call("owner:projectHealth", 403)
+		input.DeviceID = d
+		input.Operation = "development"
+		grant = false
+		input.SummaryVersion = 3
+		call("owner:summaryAccess", 200)
+		if got := call("owner:projectHealth", 200); strings.Contains(got, "PROJECT_MATCH") {
+			t.Fatal("revoked summary")
+		}
+	})
 	input.RequestID = uuid.New()
 
 	input.TicketID = ticket

@@ -563,6 +563,7 @@ export function Projects({
                 style(id, { color, icon });
               }
               close();
+              return modern && !panel.source ? overviewLink(id) : undefined;
             }}
           />
         )}

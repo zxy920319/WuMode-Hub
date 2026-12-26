@@ -97,7 +97,7 @@ export function WorkspacePanel({
 }: {
   section?:string;
   seed?: Pick<Project,"name"|"description"|"category"|"background"|"dimming"|"default_ticket_type">;
-  created?:(id:string)=>void;
+  created?:(id:string)=>string|undefined;
   project: string;
   csrf: string;
   close: () => void;
@@ -149,6 +149,13 @@ export function WorkspacePanel({
   const [recordEditing, setRecordEditing] = useState(false);
   const discard = () =>
     (!recordEditing && !dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+  function finishProject(id:string) {
+    const destination=created?.(id);
+    if(!destination){closePanel();return}
+    ref.current?.close();
+    // Replace the dialog entry. A queued history.back would undo the new route.
+    window.location.replace(destination);
+  }
   function closePanel() {
     ref.current?.close();
     if (window.history.state?.workspacePanel) window.history.back();
@@ -297,7 +304,7 @@ export function WorkspacePanel({
       }
       mark(false);
       if(grantAfterCreate){setSavedForAccess(id);return}
-      if(created){closePanel();created(id);return}
+      if(created){finishProject(id);return}
       await load(id);
     } catch {
       checkProject(id);
@@ -376,7 +383,7 @@ export function WorkspacePanel({
         setSavedForAccess(p.id);
         return;
       }
-      if (!p.row_version && created) {closePanel();created(p.id);return;}
+      if (!p.row_version && created) {finishProject(p.id);return;}
       await load(p.id, d?.id);
     } catch {
       if(!p.row_version && !d){ await verifyProject(p.id);return }
@@ -670,7 +677,8 @@ export function WorkspacePanel({
                   }}
                 />
               </label>
-              {modern && <h4>{t("Repository","代码仓库")}</h4>}
+              {modern && !p.row_version && !p.repository.URL && <p className="full-field">{t("No repository needed. Save now to record work in Hub. You can connect tools later.","只记录工作？直接保存即可。仓库、电脑和 Agent 授权都可以稍后设置。")}</p>}
+              {modern && <h4>{t("Repository (optional)","代码仓库（可选）")}</h4>}
               <label className="full-field">
                 {t("Primary repository URL", "主仓库地址")}
                 <input

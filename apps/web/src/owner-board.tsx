@@ -363,6 +363,8 @@ export function OwnerBoard({
     warn("");
     reload((n) => n + 1);
   }
+  const [recorded, setRecorded] = useState("");
+  useEffect(()=>{if(!overview)setRecorded("")},[overview,project]);
   async function save() {
     if (!ready || busy || !title.trim()) return;
     const Reopen = pending.current ? undefined : confirmReopen(cards, scope);
@@ -408,6 +410,7 @@ export function OwnerBoard({
         edit("");
         setCapturing(false);
         notify(t("Task added", "已添加任务") + " · " + saved.Key);
+        if (overview) setRecorded(saved.ID);
         return true;
       }
       if (retry && (await reconcile())) return;
@@ -1833,6 +1836,13 @@ export function OwnerBoard({
           </nav>}
           {reviewPanel&&ready&&<section className="next-reviews"><button className="review-all" onClick={()=>reviews.browse(project)}>{t("Search project reviews","搜索项目复盘")}</button>{reviews.column}</section>}
           {modern&&overview&&!reviewPanel&&ready&&<ProjectOverview key={project} project={project} cards={cards}
+            csrf={csrf} recorded={recorded} code={projects.find(p=>p.ID===project)?.DefaultType==="code"}
+            capture={scope ? <button onClick={()=>create(null)}>{t("Record a goal","记录目标")}</button> :
+              <form className="goal-entry" onSubmit={e=>{e.preventDefault();void save()}}>
+                <input aria-label={t("Work goal","工作目标")} maxLength={200} value={title} readOnly={busy||retry}
+                  placeholder={t("What do you want to get done?","写下这次想完成的事")} onChange={e=>{warn("");edit(e.target.value)}}/>
+                <button disabled={busy||!title.trim()}>{retry?t("Verify and retry","核对并重试"):t("Record goal","记录目标")}</button>
+              </form>}
             board={()=>overviewMode(false)} about={()=>sectionPanel("about")} activity={()=>setTimeline(true)} show={show} logout={logout}/>}
           {offline && (
             <p role="status">

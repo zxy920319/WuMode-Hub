@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+export async function checkSetup(page,fixture,mobile){
+  const root="https://fixture.invalid/app/";
+  const projects=[], cards=[], writes=[], actions=[];
+  const width=mobile?320:1440;
+  await page.setViewportSize({width,height:844});
+  await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copied=text}}}));
+  await page.route("**/app/board/workspace/catalog",r=>r.fulfill({json:projects}));
+  await page.route("**/app/board/workspace",r=>{
+    if(r.request().method()==="GET")return r.fulfill({json:projects});
+    const p=r.request().postDataJSON();
+    projects.push({id:p.Project,name:p.Name,description:p.Description,project_key:p.Key,repository:p.Repository,row_version:1});
+    return r.fulfill({status:204});
+  });
+  await page.route("**/owner/assistant",r=>{
+    const input=r.request().postDataJSON();
+    actions.push(input.action);
+    if(input.action==="list")return r.fulfill({json:[]});
+    if(input.action==="projectHealth"){
+      const observed_at=Math.floor(Date.now()/1000);
+      const checks=(input.operation==="repository"?
+        [["PR_ENFORCED","off","review_rules"],["TICKET_ENFORCED","unknown","check_access"]]:
+        [["DEVICE_LEASE","no_device","manual"]]).map(([code,reason,next_action])=>({
+          code,reason,next_action,source:"Hub",scope:"main",revision:1,observed_at
+        }));
+      return r.fulfill({json:{project_id:input.projectId,operation:input.operation,checks,expires_at:observed_at+30}});
+    }
+    if(input.action==="project-summary")return r.fulfill({json:{project_id:input.projectId,repository:null,policy:null}});
+    return r.fulfill({status:403});
+  });
+  await page.route("**/app/board",r=>{
+    if(r.request().method()==="GET")return r.fulfill({json:projects.map(x=>({ID:x.id,Name:x.name}))});
+    const input=r.request().postDataJSON();
+    writes.push(input.ID);
+    cards.push({...fixture,...input,Key:"PR-001",State:"todo"});
+    return r.abort();
+  });
+  await page.route(/\/app\/board\/[a-f0-9-]{36}/,r=>r.fulfill({json:cards}));
+  await page.goto(root+"#projects");
+  await page.locator(".new-project").click();
+  await page.getByLabel("用一句话介绍你的想法").fill("整理搬家清单");
+  await page.getByRole("button",{name:"保存项目"}).click();
+  await page.waitForURL(/overview/);
+  assert.equal(projects.length,1);
+  assert.equal(projects[0].repository.URL,"");
+  const next=page.locator(".next-work");
+  const button=name=>next.getByRole("button",{name,exact:true});
+  await button("稍后再说").click();
+  await page.reload();
+  await button("继续设置").click();
+  assert.equal(writes.length,0);
+  await next.getByLabel("工作目标").fill("核对 README 安装步骤");
+  await button("记录目标").click();
+  await button("核对并重试").click();
+  await next.getByText(/PR-001/).filter({visible:true}).first().waitFor();
+  assert.equal(writes.length,1);
+  cards[0].State="done";
+  const readme=await import("node:fs").then(fs=>fs.readFileSync(new URL("../../../README.md",import.meta.url),"utf8"));
+  assert.match(readme,/npm ci --ignore-scripts[\s\S]*npm run check[\s\S]*npm run dev/);
+  cards[0].Outcomes=[{Summary:"已核对安装步骤，见 README.md 的 npm ci、check 和 dev 命令。"}];
+  await page.reload();
+  await next.getByText(/已核对安装步骤/).waitFor();
+  await next.getByLabel("工作方式").selectOption("manual");
+  await button("复制要求").click();
+  assert.match(await page.evaluate(()=>window.copied),/核对 README 安装步骤.*\n.*只读/);
+  await next.getByLabel("工作方式").selectOption("dispatch");
+  await next.getByText(/缺少授权/).waitFor();
+  await next.getByText(/暂无可用电脑/).waitFor();
+  await next.getByLabel("核对内容").selectOption("repository");
+  await next.getByText(/目标分支未保护/).waitFor();
+  await next.getByText(/未知.*核对规则读取权限/).waitFor();
+  assert.equal(writes.length,1);
+  assert.ok(actions.every(a=>["presence","project-summary","list","projectHealth"].includes(a)),JSON.stringify(actions));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log("Hub-only capture and recovery passed",width);
+}
