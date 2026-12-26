@@ -102,6 +102,18 @@ func TestCapabilitiesCoverage(t *testing.T) {
 			return true
 		})
 	}
+	// The setup panel sends several project-specific queries to one owner route.
+	for _, source := range []string{"next-work.tsx", "project-health.tsx"} {
+		scan("../../apps/web/src/"+source, `inspect(?:Project)?\(project,\s*csrf,\s*"([^"]+)"`, func(action string) bool { return ops["assistant."+action].Status != "" })
+	}
+	scan("project_health.go", `(?m)^\tcase ("[a-z_]+"(?:,\s*"[a-z_]+")*):`, func(actions string) bool {
+		for _, part := range strings.Split(actions, ",") {
+			if ops["assistant.projectHealth."+strings.Trim(strings.TrimSpace(part), `"`)].Status == "" {
+				return false
+			}
+		}
+		return true
+	})
 	for action := range remoteScopes {
 		if action != "manage" && action != "files" && ops["board."+action].Entry != action {
 			t.Errorf("unclassified remote action %s", action)
@@ -223,6 +235,8 @@ func TestCapabilities(t *testing.T) {
 	if ops["waza.list"].Reason != "no_agent_route" || ops["combo.save"].Status != "unsupported" || ops["automation.publish"].Reason != "missing_automation_right" || ops["automation.caller.invoke"].Reason != "no_callable_revision" || ops["projects.create_project"].Target != "workspace" || ops["projects.create_project"].Status == "denied" {
 		t.Fatal("scopes incorrectly imply API or manager access")
 	}
+	catalog := remote.Request{Kind: "automation", Task: json.RawMessage(`{"action":"admin","admin":{"kind":"catalog"}}`)}
+	call("manage", catalog, token, 403)
 	call("manage", remote.Request{Kind: "capabilities", Task: json.RawMessage(`{}`)}, token, 400)
 	call("manage", remote.Request{Kind: "capabilities", Project: uuid.New()}, token, 404)
 	if !bytes.Contains(call("manage", query, "unknown", 401), []byte("unauthorized")) {
@@ -233,7 +247,7 @@ func TestCapabilities(t *testing.T) {
 			t.Helper()
 			cmd := exec.CommandContext(ctx, cli, args...)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "APPDATA="+dir, "LOCALAPPDATA="+dir, "WUMODE_SESSION_ID="+native, "CODEX_THREAD_ID="+native)
+			cmd.Env = append(os.Environ(), "APPDATA="+dir, "LOCALAPPDATA="+dir, "XDG_CONFIG_HOME="+dir, "HOME="+dir, "WUMODE_SESSION_ID="+native, "CODEX_THREAD_ID="+native)
 			cmd.Stdin = strings.NewReader(input)
 			b, err := cmd.CombinedOutput()
 			if bytes.Contains(b, []byte(token)) {
@@ -254,6 +268,7 @@ func TestCapabilities(t *testing.T) {
 	}
 	_, _, err = q.SetManager(ctx, db.Command{WorkspaceID: w, ProjectID: p, ActorID: uuid.MustParse(who.ActorID)}, db.DefinitionRequest{}, db.Manager{Session: sid, Rights: []string{"edit", "publish"}})
 	must(err)
+	call("manage", catalog, token, 200)
 	ops = decode(call("manage", query, token, 200))
 	if ops["automation.publish"].Status != "conditional" || ops["automation.select"].Status != "denied" {
 		t.Fatal("stale or overbroad automation rights")

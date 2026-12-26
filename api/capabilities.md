@@ -2,7 +2,8 @@
 
 Run `wumode --project <project UUID> capabilities` with the same device selection
 as the intended operation. The CLI negotiates `status.context.capabilities_version`
-and compares the workspace, project, device and session with the query result.
+before issuing the read. Check the returned workspace, project, device and session
+against the intended connection.
 Clients using the RPC directly send `{"kind":"capabilities"}` through
 `POST /remote/v1/manage` with the usual native session and project identifiers,
 bearer and protocol headers. It requires project read access. Omit the ticket,
@@ -67,7 +68,10 @@ Diagnostics must leave pairing and configuration untouched.
 
 The server catalog in `cmd/core/capabilities.go` groups board and document
 operations, project administration, files, ideas, automation, calendar, Memory,
-Vault, Web-only workflows and owner controls. For a full list use the live query.
+Vault, Web-only workflows and owner controls. The [project health checks](project-health.zh-CN.md)
+are listed under `assistant.projectHealth.*`. These browser actions use owner
+sessions. The capability query does not invoke GitHub or contact devices.
+For a full list use the live query.
 For a source-level comparison run
 `go test ./cmd/core -run TestCapabilitiesCoverage -count=1 -v`.
 This compares navigation, board routes, multiplexed Web actions and remote
