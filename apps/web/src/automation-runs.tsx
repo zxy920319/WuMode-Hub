@@ -8,7 +8,7 @@ type Preview = {acceptance?:string[];instruction_revision?:number};
 type Proposal = {title:string;acceptance:string[];duplicate_reason:string;duplicate_of?:string};
 type Entry = {seq:number; step_id:string; event:string; at:string; effect_id?:string;
   actor_id:string;detail: {ticket_id?:string;label?:string; after?:number; ready?:boolean;fields?:string[];previous?:Preview;current?:Preview} | string | number};
-type Run = {run_id:string;ticket_id:string;controls?:string[];next_action?:string;steps:{id:string;kind:string;when?:string}[]; revision_id:string; actor_id:string; events:Entry[];
+type Run = {run_id:string;ticket_id:string;controls?:string[];next_action?:string;steps:{id:string;kind:string;when?:string}[]; revision_id:string; actor_id:string; session_id?:string; events:Entry[];
   progress:{parameters:{label:string;source:string};attempt:number;device_id?:string;
     batch?:{items:{status:string;ticket_id:string}[];label_result?:string};
     notice?:{state:string;key:string;receipt?:string;summary:{created:number;skipped:number;unconfirmed:number}};
@@ -160,7 +160,8 @@ export function AutomationRuns({csrf,project,ticket,initial}:{csrf:string;projec
     </button>)}
     {view && <section aria-busy={busy}>
       <h3>{labels[view.progress.status] || view.progress.status}</h3>
-      <small>Run · {view.run_id}<br/>{t("Revision","修订")} · {view.revision_id}<br/>{t("Caller","调用者")} · {view.actor_id}</small>
+      <small>Run · {view.run_id}<br/>{t("Revision","修订")} · {view.revision_id}<br/>{view.session_id?t("Interactive agent","交互式 Agent"):t("Triggering actor","触发者")} · {view.actor_id}</small>
+      {view.session_id?<small>{t("Session","会话")} · {view.session_id}</small>:<p>{t("Unattended Assistant · independent device policy","无人值守 Assistant · 独立设备策略")}</p>}
       <p>{t("Attempt","尝试")} {view.progress.attempt} · {view.progress.parameters.label} · {view.progress.parameters.source}</p>
       {view.progress.device_id && !view.progress.device_id.startsWith("00000000-") && <small>Assistant · {view.progress.device_id}</small>}
       {wait && <p>{labels[wait] || wait}</p>}
