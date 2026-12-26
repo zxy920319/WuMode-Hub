@@ -232,7 +232,7 @@ func TestCapabilities(t *testing.T) {
 		t.Fatal("missing status negotiation")
 	}
 	ops := decode(call("manage", query, token, 200))
-	if ops["waza.list"].Reason != "no_agent_route" || ops["combo.save"].Status != "unsupported" || ops["automation.publish"].Reason != "missing_automation_right" || ops["automation.caller.invoke"].Reason != "no_callable_revision" || ops["projects.create_project"].Target != "workspace" || ops["projects.create_project"].Status == "denied" {
+	if ops["waza.list"].Reason != "business_access_required" || ops["combo.save"].Status != "denied" || ops["automation.publish"].Reason != "missing_automation_right" || ops["automation.caller.invoke"].Reason != "no_callable_revision" || ops["projects.create_project"].Target != "workspace" || ops["projects.create_project"].Status == "denied" {
 		t.Fatal("scopes incorrectly imply API or manager access")
 	}
 	catalog := remote.Request{Kind: "automation", Task: json.RawMessage(`{"action":"admin","admin":{"kind":"catalog"}}`)}
@@ -262,8 +262,8 @@ func TestCapabilities(t *testing.T) {
 		must(os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw}), 0600))
 		run("", "config", origin, p.String(), cert)
 		run(token, "login")
-		if decode(run("", "capabilities"))["waza.list"].Status != "unsupported" {
-			t.Fatal("CLI lost unsupported distinction")
+		if decode(run("", "capabilities"))["waza.list"].Status != "denied" {
+			t.Fatal("CLI lost legacy grant denial")
 		}
 	}
 	_, _, err = q.SetManager(ctx, db.Command{WorkspaceID: w, ProjectID: p, ActorID: uuid.MustParse(who.ActorID)}, db.DefinitionRequest{}, db.Manager{Session: sid, Rights: []string{"edit", "publish"}})

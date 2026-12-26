@@ -202,6 +202,22 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
+	if action == "manage" && (in.Kind == "waza" || in.Kind == "combo") {
+		s.agentPrompts(w, r, in, out, session.ActorID, func(ctx context.Context, q *db.Queries) error {
+			if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
+				return err
+			}
+			ok, err := q.HasBusinessAccess(ctx, workspace, out.Device, session.ActorID, id.Grant)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return pgx.ErrNoRows
+			}
+			return nil
+		})
+		return
+	}
 	if action == "manage" && (in.Kind == "memory_work" || in.Kind == "memory_read") {
 		var cmd memoryCommand
 		if !decodeWork(in.Task, &cmd) || cmd.Project != uuid.Nil {
