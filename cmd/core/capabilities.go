@@ -117,7 +117,6 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	web("workspace", "project", "archive_file fact sync bind import annotate record retro project changes timeline", false)
 	web("workspace", "project", "charter review stop", true)
 	web("calendar.personal", "workspace", "agenda create edit delete move complete skip reopen future due rename notify remind", false)
-	web("vault", "project", "history", false)
 	web("assistant", "project", "list dispatch result history review take develop cancelDevelopment answerDevelopment controlDevelopment project-summary projectHealth", false)
 	web("assistant.projectHealth", "project", "record repository manual hook development", false)
 	web("assistant", "project", "savePolicy summaryAccess pair disconnect revoke", true)
@@ -200,6 +199,17 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			}
 			add(area+"."+kind, "manage", kind, entry, kind != "capabilities" && kind != "labels" && kind != "calendar" && kind != "vault_status", extra...)
 		}
+	}
+	add("vault.history", "manage", "vault_history", "manage vault_history", true)
+	if !a.business {
+		op := ops["vault.history"]
+		op.Status, op.Reason, op.Next = "denied", "business_access_required", "Use vault_status for this legacy session."
+		ops["vault.history"] = op
+	} else {
+		op := ops["vault.vault_pair"]
+		op.Entry = ""
+		op.Status, op.Reason, op.Next = "unsupported", "existing_registration", "Use the current Vault device registration and verify its local directory."
+		ops["vault.vault_pair"] = op
 	}
 	add("board.agent_approve", "manage", "delivery", "manage delivery agent_approve", true, authority.ProjectManage, authority.ExecutionComplete)
 	memory := func(key, name, entry string, business, personal bool) {

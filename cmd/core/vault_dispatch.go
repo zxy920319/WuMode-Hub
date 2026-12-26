@@ -4,9 +4,8 @@ import (
 	"context"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"io/fs"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"net/http"
-	"strings"
 )
 
 type vaultOrder struct {
@@ -16,7 +15,7 @@ type vaultOrder struct {
 
 func (s *ownerServer) vaultDispatch(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	var v vaultOrder
-	if !readBody(w, r, &v) || v.ID == uuid.Nil || v.Action != "read" || v.Agent != "codex" || !fs.ValidPath(v.File) || v.File == "." || strings.ContainsAny(v.File, "\\:\x00\r\n") || len(v.File) > 240 || strings.TrimSpace(v.Prompt) == "" || len(v.Prompt) > 2000 {
+	if !readBody(w, r, &v) || v.ID == uuid.Nil || v.Action != "read" || v.Agent != "codex" || !db.ValidVaultRead(v.File, v.Prompt) {
 		w.WriteHeader(400)
 		return
 	}

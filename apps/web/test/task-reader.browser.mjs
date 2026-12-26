@@ -39,7 +39,17 @@ export async function checkTaskReader(page, project, rows, mobile) {
     return status===200 ? r.fulfill({json:{snapshot:"example",library:{Nodes:[],Edges:[]},hits:[]}}) : r.fulfill({status});
   });
 
+  let run;
+  await page.route("**/app/board/vault/history/"+task.ID,r=>r.fulfill({json:[run]}));
+  await page.route("**/app/board/vault/control",r=>{
+    assert.deepEqual(r.request().postDataJSON(), {id:run.id,action:"stop"});
+    run.control="stop";
+    return r.fulfill({json:true});
+  });
   for(const width of mobile?[390,320]:[1440,1060,768]){
+    run={id:"run-1",device:"local",project_id:project.ID,actor:"Agent",file:"notes/guide.md",
+      created:new Date().toISOString(),expires:new Date(Date.now()+60000).toISOString(),
+      state:"running",offered:true,revoked:false,online:true};
     await page.goto("about:blank");
     await page.setViewportSize({width,height:width===320?690:mobile?844:900});
     for (const card of [task,full]) Object.assign(card,{State:"in_progress",Reason:""});
@@ -75,6 +85,23 @@ export async function checkTaskReader(page, project, rows, mobile) {
     await dialog.locator(".task-main").evaluate(el=>el.scrollTop=80);
     await press(tab("checks"));
     await dialog.getByText("已核对设备隔离",{exact:true}).waitFor();
+    const vault=dialog.locator(".vault-panel");
+    await press(vault.locator("summary").first());
+    await vault.getByText(/Codex · 运行中/).waitFor();
+    page.once("dialog", async confirmation=>{
+      assert.match(confirmation.message(), /需等待设备确认/);
+      await confirmation.accept();
+    });
+    const afterStop=page.waitForResponse(r=>r.url().endsWith("/vault/history/"+task.ID));
+    await press(vault.getByRole("button",{name:"停止",exact:true}));
+    await vault.getByText(/已请求，等待设备确认/).waitFor();
+    await afterStop;
+    assert.equal(run.control,"stop");
+    Object.assign(run,{revoked:true,online:false,observation:"observation_lost"});
+    ws.send("vault");
+    await vault.getByText(/本机停止未确认/).waitFor();
+    assert.equal(await vault.getByText(/已停止/).count(),0);
+    await press(vault.locator("summary").first());
     await press(tab("delivery"));
     await dialog.locator(".delivery-detail").waitFor();
     await dialog.getByText("附件",{exact:true}).first().waitFor();

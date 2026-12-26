@@ -28,6 +28,7 @@ import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
 import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
+import { VaultHistory } from "./vault-history";
 import {AssistantStatus} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
 import mark from "./assets/wumode.svg?raw";
@@ -2834,6 +2835,7 @@ export function OwnerBoard({
             )}
             </>}
             outcomes={<>
+            {!draft && <VaultHistory key={"vault-" + current.ID} task={current.ID} csrf={csrf} />}
             {record?.ID === current.ID && record.Scope?.closed && (
               <section className="detail-review">
                 <h2>{t("Closed as-is", "按现状关闭")}</h2>
