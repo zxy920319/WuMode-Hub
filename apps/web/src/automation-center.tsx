@@ -10,11 +10,10 @@ type Definition={id:string;title:string;version:number;active:string|null;revisi
 type RecordRow={run_id:string;ticket_id:string;project_id:string;title:string;status:string;wait_reason:string;effects:number;created_at:string};
 type Preview={version:number;preview?:string;active?:string;revision_id:string;current?:object;snapshot?:object;parameters?:object;
   Entries:string[];ActiveEntries:string[];Hits:string[];Missing:string[];Expected:string[];Unknown:string[];Changes:string[];InFlight:number};
-type Session={id:string;actor_id:string;provider:string;version:number;rights:string[];caller_version:number;enabled:boolean};
-type Options={projects:{id:string;name:string}[];devices:{device_id:string;model:string}[];sessions:Session[];
+type Options={projects:{id:string;name:string}[];devices:{device_id:string;model:string}[];interactive:{label:string;actor_id:string}[];interactive_active:boolean;
   grant?:{version:number;enabled:boolean;device_id:string;policy:object;until:string}};
 const pretty=(value:unknown)=>JSON.stringify(value,null,2);
-const blank={projects:[],sessions:[],devices:[]};
+const blank={projects:[],interactive:[],interactive_active:false,devices:[]};
 export function AutomationCenter({csrf,project,offline}:{csrf:string;project:string;offline:boolean}){
  const [rows,setRows]=useState<Definition[]>([]);
  const [runs,setRuns]=useState<RecordRow[]>([]);
@@ -34,8 +33,6 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
  const [dirty,setDirty]=useState(false);
  const [device,setDevice]=useState("");
  const [policy,setPolicy]=useState("");
- const [session,setSession]=useState("");
- const [rights,setRights]=useState<string[]>([]);
  const prior=useRef<{data:string;key:string}|null>(null);
  async function api<T>(body:object,write=false):Promise<T>{
    const data=JSON.stringify({project_id:project||undefined,...body});
@@ -63,7 +60,7 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
  }
  async function options(id?:string,rev?:string){
     const value=await api<Options>({kind:"options",id,revision_id:rev||undefined});
-    setOpts(value);setDevice("");setSession("");setRights([]);
+    setOpts(value);setDevice("");
     setPolicy(value.grant?pretty(value.grant.policy):"");
  }
  useEffect(()=>{if(!offline)void act(async()=>{await options();await list(false,0)})},[offline]);
@@ -94,13 +91,10 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
    setSaved(({draft:t("Draft saved","草稿已保存"),publish:t("Revision published. Simulate it before enabling.","已发布修订，请模拟后启用。"),select:t("Revision enabled","已启用"),disable:t("New triggers disabled","已停止新触发")} as Record<string,string>)[kind]);
  }
  const rev=revision||selected?.active;
- const agent=opts.sessions.find(s=>s.id===session);
- async function permit(kind:"manager"|"caller"|"grant",enabled=true,transfer=false){
+ async function permit(enabled=true,transfer=false){
    if(transfer&&!window.confirm(t("Transfer all unfinished label-triggered runs for this project and revision to the selected device?","把本项目此修订下所有未完成的标签触发运行转交给所选设备？")))return;
-   const spec=kind==="manager"?{manager:{session_id:session,rights},version:agent?.version}:
-   kind==="caller"?{caller:{session_id:session,provider:agent?.provider,enabled},version:agent?.caller_version}:
-   {grant:enabled?{...JSON.parse(policy),device_id:device,enabled,transfer}:{device_id:opts.grant?.device_id,enabled},version:opts.grant?.version||0};
-   await api({kind,id:selected?.id,revision_id:rev||undefined,...spec},true);
+   const spec={grant:enabled?{...JSON.parse(policy),device_id:device,enabled,transfer}:{device_id:opts.grant?.device_id,enabled},version:opts.grant?.version||0};
+   await api({kind:"grant",id:selected?.id,revision_id:rev||undefined,...spec},true);
    await options(selected?.id,rev||undefined);
    setSaved(t("Permissions updated","授权已更新"));
  }
@@ -121,7 +115,7 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
       <button aria-pressed={!history} onClick={()=>act(()=>list(false,0))}><Workflow/>{t("Definitions","定义")}</button>
       <button aria-pressed={history==="pending"} onClick={()=>act(()=>list("pending",0))}>{t("Pending","待处理")}</button>
       <button aria-pressed={history==="history"} onClick={()=>act(()=>list("history",0))}><Activity/>{t("Run history","运行历史")}</button>
-      <button aria-label={t("Refresh list","刷新列表")} onClick={()=>act(()=>list())}><RefreshCw/></button>
+      <button aria-label={t("Refresh list","刷新列表")} onClick={()=>act(async()=>{await list();if(!history)await options(selected?.id,rev||undefined)})}><RefreshCw/></button>
       {!history&&<button className="primary" disabled={!opts.projects.length} onClick={create}><Plus/>{t("New","新建")}</button>}
     </nav>
     <div className="automation-columns">
@@ -131,7 +125,7 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
         <small>{r.wait_reason&&((labels[r.wait_reason]||r.wait_reason)+" · ")}{new Date(r.created_at).toLocaleString()}</small></span><ChevronRight/></button>):
         rows.map(r=><button data-definition={r.id} key={r.id} aria-pressed={r.id===selected?.id} onClick={()=>canLeave()&&act(()=>read(r))}>
         <span><b>{r.title}</b><small>{r.active?t("Enabled","已启用"):t("Disabled","未启用")} · {r.revisions.length} {t("revisions","个修订")}</small></span><ChevronRight/></button>)}
-      {!(history?runs:rows).length&&!busy&&<p>{t("No records on this page.","此页暂无记录。")}</p>}
+      {!(history?runs:rows).length&&!busy&&<p>{history||page?t("No records on this page.","此页暂无记录。"):t("No definitions yet. Create a draft to start.","尚未配置自动化。请先创建草稿。")}</p>}
       <div className="auto-tools">
        {page>0&&<button onClick={()=>act(()=>list(history,page-len))}>{t("Previous","上一页")}</button>}
        {(history?runs:rows).length===len&&<button onClick={()=>act(()=>list(history,page+len))}>{t("Next","下一页")}</button>}
@@ -166,18 +160,21 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
          {selected.active&&<button onClick={()=>act(()=>mutate("disable"))}>{t("Disable new triggers","停止新触发")}</button>}
         </div></section>}
        </>}
-       {project&&!!selected.version&&<details className="auto-access"><summary>{t("Access and transfer","授权与转交")}</summary>
-        <p>{t("Project access is separate from permission to execute a revision.","项目管理权限与修订执行权限分别授予。")}</p>
-        <select aria-label={t("Agent","代理")} value={session} onChange={e=>{setSession(e.target.value);setRights(opts.sessions.find(s=>s.id===e.target.value)?.rights||[])}}>
-         <option value="">{t("Choose an agent","选择代理")}</option>{opts.sessions.map(s=><option key={s.id} value={s.id}>{s.provider} · {s.actor_id}</option>)}
-        </select>
-        {agent&&<>
-         <div className="auto-tools">{["edit","publish","activate","monitor","control"].map(k=><label key={k}><input type="checkbox" checked={rights.includes(k)} onChange={e=>setRights(e.target.checked?[...rights,k]:rights.filter(r=>r!==k))}/>{k}</label>)}</div>
-         <small>{t("Edit includes reading referenced workspace prompts. Monitor includes project run history.","编辑权限包括读取引用的工作区提示词。查看权限包括项目运行历史。")}</small>
-         <button onClick={()=>act(()=>permit("manager"))}>{t("Save project permissions","保存项目权限")}</button>
-         {rev&&<button onClick={()=>act(()=>permit("caller",!agent.enabled))}>{agent.enabled?t("Revoke caller","撤销调用"):t("Allow caller","授权调用")} · {rev}</button>}
-        </>}
-        {rev&&<><h3>Assistant</h3><small>{rev}</small>
+       {project&&!!selected.version&&<>
+        <section className="auto-access">
+         <h3>{t("Interactive agents","交互式 Agent")}</h3>
+         {opts.interactive?.length?<><p>{t("Agents with business access can manage and monitor this project's automations.","已开启业务授权的 Agent 可管理和监测本项目的自动化。")}</p>
+          <ul>{opts.interactive.map(agent=><li key={agent.actor_id}><small>{agent.label} · {agent.actor_id}</small></li>)}</ul>
+          {opts.interactive_active?<p>{t("Ready to invoke the active revision","可调用当前启用的修订")}</p>:
+            <p>{t("No active revision for this project. Check its mapping and simulate before enabling.","本项目暂无启用的修订。请检查项目映射，模拟后再启用。")}</p>}
+         </>:<p>{t("No agent has business access for this project. Existing limited access stays unchanged.","本项目尚无已开启业务授权的 Agent。原有受限授权保持不变。")}</p>}
+         <a href="/owner/">{t("Manage agent access","管理 Agent 授权")}</a>
+        </section>
+        {rev&&<details className="auto-access">
+         <summary>{t("Unattended Assistant · policy and transfer","无人值守 Assistant · 策略与转交")}</summary>
+         <p>{t("Interactive access never starts background work. Only a delegated device can run label triggers.","交互授权不会启动后台任务。只有单独委托的设备才能执行标签触发的任务。")}</p>
+         <small>{t("Revision","修订")} · {rev}</small>
+         {opts.grant?.enabled&&<p>{t("Delegated device","已委托设备")} · {opts.grant.device_id} · {t("Until","到期时间")} {new Date(opts.grant.until).toLocaleString()}</p>}
         <select value={device} aria-label={t("Device","设备")} onChange={e=>{
            const id=e.target.value;setDevice(id);
            const model=opts.devices.find(d=>d.device_id===id)?.model;
@@ -186,10 +183,11 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
          {opts.devices.map(d=><option value={d.device_id} key={d.device_id}>{d.model} · {d.device_id}</option>)}
         </select>
         <label>{t("Local model, fields, actions and expiry (ISO 8601)","本地模型、字段、操作与到期时间（ISO 8601）")}<textarea rows={9} value={policy} onChange={e=>setPolicy(e.target.value)}/></label>
-        {!opts.grant&&<button disabled={!device} onClick={()=>act(()=>permit("grant"))}>{t("Grant access for new runs","授权设备执行新运行")}</button>}
-        <button disabled={!device} onClick={()=>act(()=>permit("grant",true,true))}>{t("Grant and transfer unfinished work","授权并转交未完成工作")}</button>
-        {opts.grant?.enabled&&<button onClick={()=>act(()=>permit("grant",false))}>{t("Revoke device","撤销设备授权")}</button>}</>}
+        {!opts.grant?.enabled&&<button disabled={!device} onClick={()=>act(()=>permit())}>{t("Grant access for new runs","授权设备执行新运行")}</button>}
+        <button disabled={!device} onClick={()=>act(()=>permit(true,true))}>{t("Grant and transfer unfinished work","授权并转交未完成工作")}</button>
+        {opts.grant?.enabled&&<button onClick={()=>act(()=>permit(false))}>{t("Revoke device","撤销设备授权")}</button>}
        </details>}
+       </>}
       </>:<p>{t("Choose an automation or create a draft.","选择自动化或新建草稿。")}</p>}
      </section>
     </div>

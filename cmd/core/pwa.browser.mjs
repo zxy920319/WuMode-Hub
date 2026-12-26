@@ -125,7 +125,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await copyName.waitFor();
   assert.equal(await copyName.inputValue(),"Home copy");
   assert.equal(await copy.getByLabel("Primary repository URL").inputValue(),"");
-  assert.equal(await copy.getByLabel("Choose an agent and permissions after creation").isChecked(),false);
+  assert.equal(await copy.getByLabel("Choose an agent and permissions after creation").count(),0);
   await copyName.fill("ZZ Library copy");
   await copy.getByLabel("Project key").fill((await page.evaluate(async ()=>(await (await fetch("/app/board/workspace")).json()).find(p=>p.name==="Home").project_key)));
   await copy.getByText("This project key is already in use.").waitFor();

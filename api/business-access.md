@@ -30,3 +30,63 @@ to revoke. Existing sessions and product keys lose access. A fresh explicit
 enrollment with fresh credentials is required to reconnect. Completed
 effects remain recorded. Back up before upgrading. Migration 93 refuses
 to discard decisions on downgrade, including revoked registrations.
+
+## Session reuse and recoverable pickup (migration 94)
+
+Use `wumode projects --access` to match the Hub, workspace and project UUIDs.
+Keep the selected device and project prefix on `status` and `capabilities`.
+Each chat supplies its own native session. Hub records the resolved session
+on authorization and on versioned pickup. Use the existing continuation
+protocol only for an eligible `continuable_execution_id`. An occupied ticket
+does not justify pairing again or changing identity.
+
+With business access, `manage` / `create_project` is followed by project pickup
+in a compatible CLI. Confirm `project_access.status` is `verified`, select
+the new project UUID and read back its capabilities before writing.
+The checkout remains bound to its original target. After an interruption,
+reconcile creation with its original request ID and check the original
+project's status. Do not create a replacement project.
+
+When live status reports both `business_access: true` and
+`access_receipt_version: 1`, POST to `/remote/v1/sync-access` on the same
+credential with `Device`, `Project`, `Native` (canonical session UUID) and
+`ReceiptVersion: 1`. A nonempty delivery includes a `Receipt` UUID. Persist
+credentials in protected local storage, verify the project routes, then
+send the same fields with `Acknowledge` set to that UUID. A matching ACK
+deletes the receipt. Repeating an ACK is safe. An interrupted delivery keeps
+`access_pending` true on its original anchor. Repeat the request from a
+live session on that anchor, including after a client or service restart.
+
+The issuance transaction saves only an authenticated ciphertext per anchor.
+Its key is derived in memory from the presented random credential with HKDF.
+Workspace, device, grant and receipt bind the AES-GCM envelope. Replays
+recheck current access, including disconnected products. Owner revocation
+invalidates sessions and clears outstanding deliveries. Finish pickup or
+revoke before downgrading. Older clients keep the one-shot P13 exchange.
+
+For a disposable integration run set `WUMODE_TEST_POSTGRES` to the test
+database and `WUMODE_TEST_BUSINESS_EXE` to an absolute path to the built
+Windows client. Run `go test ./cmd/core -run TestBusinessSessionCLI -count=1 -v`.
+The fixture uses isolated profile and skill directories and a local TLS
+listener. It drops responses after commit and checks recovery and revocation.
+
+## Owner management and interrupted requests
+
+Use the same authenticated owner session for management through the web
+or the HTTP interface. GET `/owner/devices` returns `business_supported`,
+`revision` and one device record per session. Group by `id` and `actor_id`.
+Use a live shared `unified_device` grant and its matching `session_id`
+for the decision. An optional `previous_access` of `expired` or `revoked`
+describes the session's last grant. Never infer current workspace access
+from that field or from another session's permissions.
+
+POST requests require the matching origin and `X-CSRF-Token` from
+`/owner/sessions`. An agent bearer cannot approve these requests. After
+a timeout or stale edit, read the current device state before any new
+decision. To reconcile a lost first-approval response, POST
+`/owner/consent/status` with only the original `Challenge` and `Label`.
+The boolean `recorded` is a historical receipt for a matching business
+decision. It does not prove that the CLI connected or retains access.
+Check current access on the initiating device. Canceling before approval
+does not send an edit. A revoked or expired registration needs a fresh
+connection with a new fingerprint.

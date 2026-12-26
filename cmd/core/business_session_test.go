@@ -1,0 +1,377 @@
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/google/uuid"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
+)
+
+// The recovery contract runs with the regular database suite as well as the
+// optional compiled CLI journey. A receipt is never an authorization token.
+func TestBusinessPickupRecovery(t *testing.T) {
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool := migratedTestPool(t)
+	w, p, first, second := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	store := db.Owners{Pool: pool, Workspace: w}
+	must(store.Bootstrap(ctx, uuid.NewString()))
+	browser, err := store.OpenBrowserSession(ctx)
+	must(err)
+	who, err := store.Resolve(ctx, browser)
+	must(err)
+	owner := uuid.MustParse(who.SessionID)
+	create := func(id uuid.UUID, key string) {
+		_, err := db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: id, ProjectKey: key, Name: key, DefaultTicketType: "general"})
+		must(err)
+	}
+	create(p, "BASE")
+	grants := db.Grants{Owners: store, Keys: testKeys{}}
+	var raw [32]byte
+	rand.Read(raw[:])
+	challenge := sha256.Sum256(raw[:])
+	native := uuid.New()
+	must(grants.ApproveDevice(ctx, owner, db.Consent{Business: true, Label: "Recovery", Challenge: hex.EncodeToString(challenge[:])}))
+	enrolled, err := grants.Connect(ctx, hex.EncodeToString(raw[:]), native, t.TempDir(), "main")
+	must(err)
+	create(first, "ONE")
+	pickup := func(thread, ack uuid.UUID) (db.DeviceBundle, error) {
+		return grants.PickupBusinessAccess(ctx, enrolled.Hub[p], enrolled.Device, p, thread, ack)
+	}
+	sent, err := pickup(native, uuid.Nil)
+	must(err)
+	if sent.Receipt == uuid.Nil || sent.Hub[first] == "" || sent.Memory[first] == "" {
+		t.Fatal("missing initial delivery")
+	}
+	_, err = pool.Exec(ctx, "UPDATE collaboration_sessions SET ended_at=clock_timestamp() WHERE workspace_id=$1 AND native_id=$2", w, native.String())
+	must(err)
+	if _, err = pickup(native, sent.Receipt); err == nil {
+		t.Fatal("closed conversation acknowledged pickup")
+	}
+	replacement := uuid.New()
+	replay, err := pickup(replacement, uuid.Nil)
+	must(err)
+	if replay.Receipt != sent.Receipt || replay.Hub[first] != sent.Hub[first] || replay.Memory[first] != sent.Memory[first] {
+		t.Fatal("credentials rotated during recovery")
+	}
+	_, err = pickup(replacement, sent.Receipt)
+	must(err)
+	create(second, "TWO")
+	next, err := pickup(replacement, uuid.Nil)
+	must(err)
+	_, err = pickup(replacement, sent.Receipt)
+	must(err)
+	replay, err = pickup(replacement, uuid.Nil)
+	must(err)
+	if next.Receipt == sent.Receipt || replay.Receipt != next.Receipt || replay.Hub[second] == "" || replay.Hub[second] != next.Hub[second] {
+		t.Fatal("stale ACK discarded another delivery")
+	}
+	_, err = pickup(replacement, next.Receipt)
+	must(err)
+	empty, err := pickup(replacement, uuid.Nil)
+	must(err)
+	if empty.Receipt != uuid.Nil || len(empty.Hub) != 0 || len(empty.Memory) != 0 {
+		t.Fatal("acknowledged grant reissued")
+	}
+}
+
+// Exercise the compiled client and its installed skill, with a disposable user
+// profile. Owner operations are confined to fixture setup and revocation.
+func TestBusinessSessionCLI(t *testing.T) {
+	exe := os.Getenv("WUMODE_TEST_BUSINESS_EXE")
+	if exe == "" {
+		t.Skip("set WUMODE_TEST_BUSINESS_EXE to the compiled client")
+	}
+	if !filepath.IsAbs(exe) {
+		t.Fatal("absolute CLI path required")
+	}
+	ctx := t.Context()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pool := migratedTestPool(t)
+	w, original := uuid.New(), uuid.New()
+	store := db.Owners{Pool: pool, Workspace: w}
+	must(store.Bootstrap(ctx, uuid.NewString()))
+	browser, err := store.OpenBrowserSession(ctx)
+	must(err)
+	who, err := store.Resolve(ctx, browser)
+	must(err)
+	owner := uuid.MustParse(who.SessionID)
+	q := db.New(pool)
+	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: original, ProjectKey: "BASE", Name: "Base", DefaultTicketType: "general"})
+	must(err)
+	dir := t.TempDir()
+	actor := uuid.MustParse(who.ActorID)
+	_, err = pool.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$2,'instruction','','Review work')", w, original)
+	must(err)
+	_, err = q.Publish(ctx, db.PublishParams{WorkspaceID: w, ProjectID: original, ID: original, RowVersion: 1, ActorID: actor, ChangeNote: "initial"})
+	must(err)
+	chat, other := uuid.New(), uuid.New()
+	grants := db.Grants{Owners: store, Keys: testKeys{}}
+	var raw [32]byte
+	rand.Read(raw[:])
+	challenge := sha256.Sum256(raw[:])
+	must(grants.ApproveDevice(ctx, owner, db.Consent{Business: true, Label: "CLI fixture", Challenge: hex.EncodeToString(challenge[:])}))
+	enrolled, err := grants.Connect(ctx, hex.EncodeToString(raw[:]), chat, dir, "main")
+	must(err)
+	token := enrolled.Hub[original]
+	if token == "" {
+		t.Fatal("missing initial grant")
+	}
+	server := httptest.NewUnstartedServer(nil)
+	origin := "https://" + server.Listener.Addr().String()
+	var handler atomic.Pointer[ownerServer]
+	restart := func() {
+		h, err := ownerHandler(store, origin, "")
+		must(err)
+		h.keys = testKeys{}
+		h.app = &installedCalendar{project: original}
+		handler.Store(h)
+	}
+	restart()
+	ticket := uuid.New()
+	post := func(path string, data any) {
+		body, err := json.Marshal(data)
+		must(err)
+		req := httptest.NewRequest("POST", boardPath+path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.Load().board(rec, req, actor)
+		if rec.Code != 204 {
+			t.Fatalf("fixture %s: %d", path, rec.Code)
+		}
+	}
+	post("", map[string]any{"ID": ticket, "Project": original, "Title": "Shared work"})
+	post("/edit", db.BoardEdit{ID: ticket, Project: original, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
+	var loseResponse, loseReport, offlineReport atomic.Bool
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == remote.Prefix+"report" && offlineReport.Load() {
+			panic(http.ErrAbortHandler)
+		}
+		if r.URL.Path == remote.Prefix+"sync-access" && loseResponse.Swap(false) || r.URL.Path == remote.Prefix+"report" && loseReport.Swap(false) {
+			rec := httptest.NewRecorder()
+			handler.Load().ServeHTTP(rec, r)
+			if rec.Code != 200 {
+				t.Errorf("dropped sync returned %d", rec.Code)
+			}
+			// Commit on the server, then interrupt the first response.
+			panic(http.ErrAbortHandler)
+		}
+		handler.Load().ServeHTTP(w, r)
+	})
+	server.StartTLS()
+	defer server.Close()
+	cert := filepath.Join(dir, "fixture.pem")
+	must(os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600))
+	run := func(id uuid.UUID, ok bool, input string, args ...string) []byte {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, exe, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "APPDATA="+dir, "LOCALAPPDATA="+dir, "XDG_CONFIG_HOME="+dir, "USERPROFILE="+dir, "HOME="+dir, "WUMODE_SESSION_ID="+id.String(), "CODEX_THREAD_ID="+id.String())
+		cmd.Stdin = strings.NewReader(input)
+		out, err := cmd.CombinedOutput()
+		if bytes.Contains(out, []byte(token)) || bytes.Contains(out, []byte("wu2_")) {
+			t.Fatal("credential printed")
+		}
+		if (err == nil) != ok {
+			t.Fatalf("CLI %s %v expected success=%t, %s", args[len(args)-1], err, ok, out)
+		}
+		return out
+	}
+	run(chat, true, "", "config", origin, original.String(), cert)
+	run(chat, true, token, "login")
+	run(chat, true, "", "skill", "list")
+	run(chat, true, "", "skill", "sync", "wumode")
+	guide, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "wumode", "SKILL.md"))
+	must(err)
+	if !bytes.Contains(guide, []byte("capabilities")) {
+		t.Fatal("missing capability guidance")
+	}
+	t.Log("skill list and skill sync wumode installed the bundled guide in a disposable profile")
+	command := func(id, project uuid.UUID, action string, request remote.Request, ok bool) []byte {
+		t.Helper()
+		input, err := json.Marshal(request)
+		must(err)
+		return run(id, ok, string(input), "--project", project.String(), action)
+	}
+	read := func(id, project uuid.UUID, action string, request remote.Request) remote.Response {
+		t.Helper()
+		var response remote.Response
+		must(json.Unmarshal(command(id, project, action, request, true), &response))
+		if response.Device != enrolled.Device || response.Session == uuid.Nil {
+			t.Fatal("wrong session")
+		}
+		return response
+	}
+	labels := remote.Request{Kind: "labels"}
+	write := func(id, p uuid.UUID, name string) {
+		t.Helper()
+		v := read(id, p, "manage", labels)
+		task, _ := json.Marshal(map[string]any{"Labels": []map[string]string{{"Name": name, "Color": "#abcdef", "Description": "Fixture"}}})
+		read(id, p, "manage", remote.Request{Kind: "set_labels", Key: uuid.New(), Version: v.Version, Task: task})
+	}
+	check := func(id, p uuid.UUID, want string) {
+		t.Helper()
+		caps := read(id, p, "capabilities", remote.Request{})
+		var report capabilityReport
+		must(json.Unmarshal(caps.Context, &report))
+		if report.Project != p || report.Workspace != w || report.Operations["board.set_labels"].Entry == "" || report.Operations["board.set_labels"].Status == "denied" {
+			t.Fatal("incorrect project or authorization")
+		}
+		if !bytes.Contains(read(id, p, "manage", labels).Context, []byte(want)) {
+			t.Fatalf("missing label %s", want)
+		}
+	}
+	a := read(chat, original, "status", remote.Request{})
+	write(chat, original, "Primary")
+	restart()
+	b := read(other, original, "status", remote.Request{})
+	if a.Session == b.Session || a.Session != read(chat, original, "status", remote.Request{}).Session {
+		t.Fatal("session mapping did not survive restart")
+	}
+	check(other, original, "Primary")
+	write(other, original, "Continued")
+	check(chat, original, "Continued")
+	t.Log("same device, two auditable native sessions, restarted Hub, read/write verified")
+	view := read(chat, original, "context", remote.Request{Ticket: ticket})
+	if view.Snapshot == nil || view.TicketKey == "" {
+		t.Fatal("missing ticket context")
+	}
+	req := remote.Request{Ticket: ticket, Snapshot: *view.Snapshot, Version: view.Version, Key: uuid.New()}
+	req.Version = read(chat, original, "claim", req).Version
+	req.Key, req.Workspace = uuid.New(), json.RawMessage(`{"checkout":"isolated"}`)
+	started := read(chat, original, "start", req)
+	offered := read(other, original, "context", remote.Request{Ticket: ticket})
+	if started.Execution == nil || offered.Continuable == nil || *offered.Continuable != *started.Execution {
+		t.Fatal("missing eligible continuation")
+	}
+	ticketCommand := func(id uuid.UUID, ok bool, args ...string) []byte {
+		t.Helper()
+		return run(id, ok, "", append([]string{"--project", original.String()}, args...)...)
+	}
+	if !bytes.Contains(ticketCommand(other, false, "take", view.TicketKey, "--from", uuid.NewString(), "--confirm"), []byte("does not match")) {
+		t.Fatal("missing conflict reason")
+	}
+	ticketCommand(other, true, "take", view.TicketKey, "--from", started.Execution.String(), "--confirm")
+	resumed := read(other, original, "context", remote.Request{Ticket: ticket})
+	if resumed.Execution == nil || *resumed.Execution == *started.Execution {
+		t.Fatal("old execution reused")
+	}
+	ticketCommand(chat, false, "note", view.TicketKey, "stale")
+	loseReport.Store(true)
+	if !bytes.Contains(ticketCommand(other, true, "note", view.TicketKey, "delivered once"), []byte("queued")) {
+		t.Fatal("unknown delivery not retained")
+	}
+	if !bytes.Contains(ticketCommand(other, true, "sync"), []byte(`"status":"synced"`)) {
+		t.Fatal("original request did not reconcile")
+	}
+	t.Log("stale continuation refused, accepted explicit take and reconciled a lost report response")
+	create := func(name, want string) uuid.UUID {
+		t.Helper()
+		p := uuid.New()
+		var r struct {
+			Access struct {
+				Project uuid.UUID `json:"project_id"`
+				Status  string    `json:"status"`
+			} `json:"project_access"`
+		}
+		must(json.Unmarshal(command(other, original, "manage", remote.Request{Kind: "create_project", Title: name, Source: name, Key: uuid.New(), Object: p}, true), &r))
+		if r.Access.Project != p || r.Access.Status != want {
+			t.Fatalf("create %s: pickup %s, expected %s", name, r.Access.Status, want)
+		}
+		return p
+	}
+	added := create("ADDED", "verified")
+	write(other, added, "OnlyNew")
+	check(chat, added, "OnlyNew")
+	check(chat, original, "Continued")
+	must(os.MkdirAll(filepath.Join(dir, ".wumode"), 0700))
+	must(os.WriteFile(filepath.Join(dir, ".wumode", "project.yaml"), []byte("project_id: "+original.String()+"\n"), 0600))
+	if !bytes.Contains(run(chat, true, "", "status"), []byte(original.String())) {
+		t.Fatal("implicit default route switched to new project")
+	}
+	t.Log("create_project automatically installed and verified its own target, original labels unchanged")
+	loseResponse.Store(true)
+	recovered := create("RECOVER", "pending")
+	var sealed []byte
+	must(pool.QueryRow(ctx, "SELECT sealed FROM business_pickup WHERE workspace_id=$1 AND device=$2", w, enrolled.Device).Scan(&sealed))
+	if bytes.Contains(sealed, []byte("wu2_")) || bytes.Contains(sealed, []byte(token)) {
+		t.Fatal("plaintext in recovery record")
+	}
+	restart()
+	result := run(chat, true, "", "projects", "--access")
+	if !bytes.Contains(result, []byte(recovered.String())) || !bytes.Contains(result, []byte(`"business_access":true`)) {
+		t.Fatal("interrupted pickup did not recover")
+	}
+	write(chat, recovered, "Recovered")
+	check(other, recovered, "Recovered")
+	count := func(want int) {
+		t.Helper()
+		var n int
+		must(pool.QueryRow(ctx, "SELECT count(*) FROM business_pickup WHERE workspace_id=$1", w).Scan(&n))
+		if n != want {
+			t.Fatal("unexpected pending receipts", n)
+		}
+	}
+	count(0)
+	t.Log("recovered an interrupted post-commit response and acknowledged it after readback")
+	var sessions int
+	must(pool.QueryRow(ctx, "SELECT count(DISTINCT resolved_session_id) FROM agent_grant_audit WHERE workspace_id=$1 AND resolved_session_id IN ($2,$3)", w, a.Session, b.Session).Scan(&sessions))
+	if sessions != 2 {
+		t.Fatal("missing session audit")
+	}
+	loseResponse.Store(true)
+	create("REVOKE", "pending")
+	count(1)
+	offlineReport.Store(true)
+	if !bytes.Contains(ticketCommand(other, true, "note", view.TicketKey, "offline draft"), []byte("queued")) {
+		t.Fatal("missing queued draft")
+	}
+	offlineReport.Store(false)
+	settings, err := grants.Settings(ctx)
+	must(err)
+	off := false
+	must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: enrolled.Device, Session: a.Session, Revision: settings.Revision, Business: &off}))
+	count(0)
+	restart()
+	if !bytes.Contains(ticketCommand(other, false, "sync"), []byte("conflict")) {
+		t.Fatal("revoked offline write was not stopped")
+	}
+	for _, id := range []uuid.UUID{chat, other, uuid.New()} {
+		for _, p := range []uuid.UUID{original, added, recovered} {
+			if !bytes.Contains(command(id, p, "capabilities", remote.Request{}, false), []byte("credential_inactive")) {
+				t.Fatal("revocation not distinguished")
+			}
+			command(id, p, "manage", labels, false)
+			command(id, p, "manage", remote.Request{Kind: "set_labels", Key: uuid.New(), Version: 1, Task: json.RawMessage(`{"Labels":[]}`)}, false)
+		}
+		command(id, original, "sync-access", remote.Request{}, false)
+		if strings.TrimSpace(string(run(id, true, "", "projects", "--access"))) != "[]" {
+			t.Fatal("stale authorization still discovered")
+		}
+	}
+	t.Log("revocation blocked old profiles, two existing sessions, a new session and pending recovery")
+}

@@ -25,10 +25,11 @@ type Consent struct {
 	Expires        time.Time
 }
 type DeviceBundle struct {
-	Device uuid.UUID
-	Hub    map[uuid.UUID]string
-	Memory map[uuid.UUID]string
-	Vault  string
+	Receipt uuid.UUID `json:"Receipt,omitzero"`
+	Device  uuid.UUID
+	Hub     map[uuid.UUID]string
+	Memory  map[uuid.UUID]string
+	Vault   string
 }
 
 func (g Grants) ApproveDevice(ctx context.Context, owner uuid.UUID, c Consent) error {

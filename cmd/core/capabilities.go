@@ -35,9 +35,9 @@ type capabilityReport struct {
 // credential. Actual requests still authorize under their own grant locks.
 type capabilityAccess struct {
 	db.SessionAccess
-	business                              bool
-	archived, protected, memory, callable bool
-	management                            []string
+	business                                            bool
+	archived, protected, memory, callable, callerDenied bool
+	management                                          []string
 }
 
 func (s *ownerServer) capabilities(w http.ResponseWriter, r *http.Request, id db.SessionAccess, project uuid.UUID, out remote.Response) {
@@ -62,11 +62,15 @@ func (s *ownerServer) capabilities(w http.ResponseWriter, r *http.Request, id db
 		if !id.ProjectScopes[id.BoundProjectID][authority.PlanWrite] {
 			return nil
 		}
-		access.management, err = q.ManagementRights(ctx, ws, project, actor, &out.Session)
+		access.management, err = q.ManagementRights(ctx, ws, project, actor, &out.Session, db.AutomationAccess{Device: out.Device, Grant: id.Grant})
 		if err != nil {
 			return err
 		}
-		access.callable, err = q.HasCallableAutomation(ctx, ws, project, out.Session)
+		access.callable, err = q.HasCallableAutomation(ctx, ws, project, out.Session, access.business)
+		if err == nil && !access.business && !access.callable {
+			// Only report the distinction. Do not return titles, counts or IDs of hidden revisions.
+			access.callerDenied, err = q.HasCallableAutomation(ctx, ws, project, out.Session, true)
+		}
 		return err
 	})
 	if err != nil {
@@ -111,7 +115,6 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	web("vault", "project", "history", false)
 	web("assistant", "project", "savePolicy summaryAccess pair disconnect revoke", true)
 	web("assistant", "workspace", "pairWorkspace", true)
-	web("automation", "project", "impact runs", false)
 	web("automation", "project", "options manager caller grant", true)
 	web("memory", "project", "settings pending activity decide", true)
 	web("access", "workspace", "approve deny revoke pair", true)
@@ -200,7 +203,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			ops[key] = op
 		}
 	}
-	for _, name := range strings.Fields("capabilities catalog draft get preview simulate publish select disable history pending trace matches run.get run.pause run.resume run.retry run.supplement run.cancel") {
+	for _, name := range strings.Fields("capabilities catalog draft get preview simulate impact publish select disable history pending trace runs matches run.get run.pause run.resume run.retry run.supplement run.cancel") {
 		kind, run, _ := strings.Cut(name, ".")
 		key := "automation." + name
 		add(key, "manage", "automation", "manage automation admin "+strings.ReplaceAll(name, ".", " "), name != "capabilities" && name != "catalog", authority.Read)
@@ -213,7 +216,10 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		key := "automation.caller." + name
 		add(key, "manage", "automation", "manage automation "+name, name != "discover", authority.Read)
 		if op := ops[key]; op.Status != "denied" && name == "invoke" && !a.callable {
-			op.Status, op.Reason, op.Next = "conditional", "no_callable_revision", "Check active revisions and the caller binding with automation discovery."
+			op.Status, op.Reason, op.Next = "conditional", "no_callable_revision", "Activate a revision with a mapping for this project."
+			if a.callerDenied {
+				op.Status, op.Reason, op.Next = "denied", "missing_caller_permission", "Check business access for this agent."
+			}
 			ops[key] = op
 		}
 	}
