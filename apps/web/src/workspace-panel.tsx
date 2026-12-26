@@ -670,7 +670,8 @@ export function WorkspacePanel({
                   }}
                 />
               </label>
-              {modern && <h4>{t("Repository","代码仓库")}</h4>}
+              {modern && !p.row_version && !p.repository.URL && <p className="full-field">{t("No repository needed. Save now to record work in Hub. You can connect tools later.","只记录工作？直接保存即可。仓库、电脑和 Agent 授权都可以稍后设置。")}</p>}
+              {modern && <h4>{t("Repository (optional)","代码仓库（可选）")}</h4>}
               <label className="full-field">
                 {t("Primary repository URL", "主仓库地址")}
                 <input
