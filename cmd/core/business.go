@@ -89,6 +89,12 @@ func (s *ownerServer) business(w http.ResponseWriter, r *http.Request, in remote
 		w.WriteHeader(400)
 		return
 	}
+	var lookup uuid.UUID
+	if task.CheckDecision != nil && (!rule.confirm || task.Decision != uuid.Nil ||
+		json.Unmarshal(task.CheckDecision, &lookup) != nil || lookup == uuid.Nil) {
+		w.WriteHeader(400)
+		return
+	}
 	ctx, ws, p := r.Context(), s.store.Workspace, in.Project
 	check := func(ctx context.Context, q *db.Queries) error {
 		err := guard(ctx, q)
@@ -125,6 +131,11 @@ func (s *ownerServer) business(w http.ResponseWriter, r *http.Request, in remote
 		err = pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
 			if e := check(ctx, db.New(tx)); e != nil {
 				return e
+			}
+			if lookup != uuid.Nil {
+				var err error
+				reply.Body, err = checkBusinessDecision(ctx, tx, cmd, out.Device, task, lookup)
+				return err
 			}
 			data, e := requestBusinessDecision(ctx, tx, cmd, out.Device, task)
 			reply.Body = data

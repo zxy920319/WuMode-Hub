@@ -115,6 +115,28 @@ func testBusinessCLI(t *testing.T, run func(uuid.UUID, bool, string, ...string) 
 	check("pending")
 	check("pending")
 	resume := map[string]any{"request_id": request["request_id"], "input": candidate, "decision": decision.Decision}
+	lookup := func(thread uuid.UUID, state string) {
+		t.Helper()
+		if !bytes.Contains(guide, []byte("business <operation> --check")) {
+			return // Older Client versions retain the existing request flow.
+		}
+		raw := run(thread, state != "", encode(resume), "--project", project.String(), "business", "workspace.record", "--check")
+		if state == "" {
+			if bytes.Contains(raw, []byte(`"context"`)) || bytes.Contains(raw, []byte(decision.Decision.String())) {
+				t.Fatal("decision leaked across sessions or after revocation")
+			}
+			return
+		}
+		var reply remote.Response
+		must(json.Unmarshal(raw, &reply))
+		var observed businessDecisionView
+		must(json.Unmarshal(reply.Context, &observed))
+		if observed.Decision != decision.Decision || observed.State != state {
+			t.Fatalf("unexpected decision in read-only check, want %s", state)
+		}
+	}
+	lookup(chat, "pending")
+	lookup(other, "")
 	call(chat, "workspace.record", resume, 403)
 
 	// The test owner uses an independent browser session. The CLI has no
@@ -151,8 +173,11 @@ func testBusinessCLI(t *testing.T, run func(uuid.UUID, bool, string, ...string) 
 	}
 	owner(map[string]any{"id": decision.Decision, "approve": true}, 204, nil)
 	check("approved")
+	lookup(chat, "approved")
+	lookup(other, "")
 	call(other, "workspace.record", resume, 403)
 	call(chat, "workspace.record", resume, 200)
+	lookup(chat, "applied")
 	call(chat, "workspace.record", resume, 200)
 	check("applied")
 	var records struct {
@@ -178,6 +203,7 @@ func testBusinessCLI(t *testing.T, run func(uuid.UUID, bool, string, ...string) 
 		call(other, "board.stream", nil, 401)
 		call(chat, "board.save_properties", save, 401)
 		call(chat, "workspace.record", resume, 401)
+		lookup(chat, "")
 		t.Log("revocation blocked the second chat and both old write receipts")
 	}
 }

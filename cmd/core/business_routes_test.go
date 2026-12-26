@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, string, any, any, ...int), fresh, legacy db.DeviceBundle, p uuid.UUID, native string) func() {
+func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, string, any, any, ...int), fresh, legacy db.DeviceBundle, p uuid.UUID, native string) func(db.DeviceBundle) {
 	t.Helper()
 	const route = remote.Prefix + "manage"
 	must := func(err error) {
@@ -102,21 +102,59 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 		t.Helper()
 		call(owner, "", map[string]any{"id": id, "approve": ok}, nil, 204)
 	}
+	lookup := func(key, id, project uuid.UUID, session string, input any, want int, state string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"operation": "workspace.record", "input": input, "check_decision": id})
+		must(err)
+		req := remote.Request{Kind: "business", Project: project, Native: session, Task: body, Key: key}
+		var reply remote.Response
+		if want != 200 {
+			call(route, fresh.Hub[project], req, nil, want)
+			return
+		}
+		call(route, fresh.Hub[project], req, &reply, want)
+		var got struct {
+			Decision uuid.UUID
+			State    string
+		}
+		must(json.Unmarshal(reply.Context, &got))
+		if got.Decision != id || got.State != state {
+			t.Fatalf("check returned %s, expected %s", got.State, state)
+		}
+	}
 	k := uuid.New()
 	denied := ask(k)
 	approved(denied, false)
+	lookup(k, denied, p, native, c, 200, "cancelled")
 	run(k, "workspace.record", c, denied, 403)
 	k = uuid.New()
 	expired := ask(k)
 	_, err := h.store.Pool.Exec(t.Context(), "UPDATE business_decisions SET expires=now()-interval '1 minute' WHERE id=$1", expired)
 	must(err)
 	call(owner, "", map[string]any{"id": expired, "approve": true}, nil, 409)
+	lookup(k, expired, p, native, c, 200, "expired")
 	run(k, "workspace.record", c, expired, 403)
 	staleKey := uuid.New()
 	stale := ask(staleKey)
 	approved(stale, true)
 	k = uuid.New()
 	id := ask(k)
+	lookup(k, id, p, native, c, 200, "pending")
+	lookup(k, id, p, uuid.NewString(), c, 403, "")
+	lookup(uuid.New(), id, p, native, c, 403, "")
+	lookup(k, uuid.New(), p, native, c, 403, "")
+	lookup(k, uuid.Nil, p, native, c, 400, "")
+	for other := range fresh.Hub {
+		if other != p {
+			lookup(k, id, other, native, c, 403, "")
+			break
+		}
+	}
+	var count int
+	must(h.store.Pool.QueryRow(t.Context(), "SELECT count(*) FROM business_decisions WHERE request_key=$1", k).Scan(&count))
+	if count != 1 {
+		t.Fatal("lookup created an extra confirmation")
+	}
 	if id != ask(k) {
 		t.Fatal("duplicate decision")
 	}
@@ -135,6 +173,10 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 		t.Fatal("unverified decision target")
 	}
 	approved(id, true)
+	both, err := json.Marshal(map[string]any{"operation": "workspace.record", "input": c, "check_decision": id, "decision": id})
+	must(err)
+	call(route, fresh.Hub[p], remote.Request{Kind: "business", Project: p, Native: native, Task: both, Key: k}, nil, 400)
+	lookup(k, id, p, native, c, 200, "approved")
 	call(owner, "", map[string]any{"id": id, "approve": true}, nil, 409)
 	call(owner, "", map[string]any{"id": id}, &shown, 200)
 	if shown.Applied {
@@ -142,8 +184,10 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	}
 	altered := c
 	altered.Title = "another target"
+	lookup(k, id, p, native, altered, 403, "")
 	run(k, "workspace.record", altered, id, 403)
 	run(k, "workspace.record", c, id, 200)
+	lookup(k, id, p, native, c, 200, "applied")
 	run(k, "workspace.record", c, id, 200)
 	call(owner, "", map[string]any{"id": id}, &shown, 200)
 	if !shown.Applied {
@@ -169,7 +213,7 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 		}
 		call(route, legacy.Hub[p], req, nil, 403)
 	}
-	return func() {
+	return func(replacement db.DeviceBundle) {
 		call(owner, "", map[string]any{"id": id}, &shown, 200)
 		if shown.Active || !shown.Applied {
 			t.Fatal("revocation must disable access and preserve completed results")
@@ -183,6 +227,14 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 			call(route, fresh.Hub[p], req, nil, 401)
 		}
 		run(k, "workspace.record", c, id, 401)
+		lookup(k, id, p, native, c, 401, "")
+		// Even a freshly authorized registration using the same native chat
+		// cannot inspect or replay a receipt from the original registration.
+		for _, field := range []string{"check_decision", "decision"} {
+			body, err := json.Marshal(map[string]any{"operation": "workspace.record", "input": c, field: id})
+			must(err)
+			call(route, replacement.Hub[p], remote.Request{Kind: "business", Project: p, Native: native, Task: body, Key: k}, nil, 403)
+		}
 	}
 }
 
