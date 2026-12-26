@@ -14,13 +14,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 	a "github.com/zxy920319/WuMode-Hub/internal/core/automation"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
-	"time"
 )
 
 // Exercise the actual consent, dispatch and run paths with no legacy caller or

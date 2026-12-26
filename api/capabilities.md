@@ -28,7 +28,7 @@ current grant. The Assistant grant remains owner-controlled.
     "operations": {
       "board.overview": {"target":"project","status":"available","entry":"overview"},
       "projects.create_project": {"target":"workspace","status":"conditional","entry":"manage create_project","reason":"check_target","next":"Check the target state, version and business prerequisites before submitting."},
-      "waza.list": {"target":"workspace","status":"unsupported","reason":"no_agent_route","next":"Use the Web interface or add an Agent entry point."},
+      "waza.list": {"target":"workspace","status":"denied","entry":"manage waza list","reason":"business_access_required","next":"Ask the owner to check this device and Agent in workspace access."},
       "automation.publish": {"target":"project","status":"denied","entry":"manage automation admin publish","reason":"missing_automation_right","next":"Check automation management rights for this actor and project."},
       "access.approve": {"target":"workspace","status":"owner_required","reason":"owner_only","next":"The owner must perform this action in the Web interface."}
     }
@@ -85,3 +85,37 @@ For integration, set `WUMODE_TEST_POSTGRES` to a disposable database and
 optionally `WUMODE_TEST_CAPABILITIES_EXE` to an absolute path to the matching
 CLI executable. Run `go test ./cmd/core -run TestCapabilities -count=1`.
 The test uses temporary identities, a loopback TLS Hub and an isolated CLI profile.
+
+## Workspace prompts and combos
+
+Run `wumode capabilities` and check `waza.list` and `combo.save` for the
+intended device and project. A legacy grant with every project scope still
+needs explicit workspace business access. Use the same CLI prefix and send
+one JSON object on stdin to `wumode manage`. Read results from `context`.
+
+```json
+{"kind":"waza","task":{"kind":"list","query":"","offset":0}}
+{"kind":"waza","task":{"kind":"get","id":"<prompt UUID>"}}
+{"kind":"waza","request_id":"<new UUID>","task":{"kind":"save","id":"<new prompt UUID>","title":"Review","body":"Review this draft.","version":0}}
+{"kind":"combo","request_id":"<new UUID>","task":{"kind":"save","id":"<combo UUID>","title":"Review cycle","steps":["<first prompt UUID>","<second prompt UUID>"],"version":0}}
+{"kind":"combo","task":{"kind":"get","id":"<combo UUID>"}}
+{"kind":"combo","request_id":"<new UUID>","task":{"kind":"delete","id":"<combo UUID>","version":1}}
+```
+
+Replace placeholders with actual UUIDs. List either library in pages of 25.
+Increase offset by 25 until the returned array is shorter. Search matches
+titles and, for prompts, the full body without regard to case. Use
+`waza choices` (task kind `choices`) for the title and ID index.
+Read all pages before deduplication. Reuse an existing ID when the intended
+text already exists. Save the full updated record with its current version,
+including the full ordered ID list for a combo. Get the record again to
+verify text and order. A combo get expands each reference to its latest
+version. Publishing an automation pins a separate snapshot.
+
+Use delete with the current version for either kind. Removing a combo keeps
+the prompts. A referenced prompt cannot be removed (422). A stale version,
+missing step or reused key with a different payload yields 409. Refresh
+before editing. Retry a lost response with the same project, session,
+request ID and payload. After a session or project change, reconcile by ID
+first. An expired or revoked credential cannot replay a receipt. No browser
+cookie or Owner impersonation is used.
