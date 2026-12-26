@@ -6,11 +6,11 @@ import { randomUUID } from 'node:crypto';
 export async function testBusinessDecision(page, url, shots) {
   const mobile = page.viewportSize().width === 390;
   const text = (en, zh) => mobile ? zh : en;
-  const dialog = page.getByRole('dialog', {name:text('Review one Agent request','核对本次 Agent 请求')});
+  const dialog = page.getByRole('dialog', {name:text('Review one Agent request','这次操作需你确认')});
   const button = name => dialog.getByRole('button', {name, exact:true});
   const close = button(text('Close','关闭'));
   const decline = button(text('Decline','拒绝'));
-  const allow = button(text('Allow once','允许本次操作'));
+  const allow = button(text('Allow once','仅批准这次'));
   const status = async (en, zh) => {
     await dialog.getByText(text(en,zh), {exact:true}).waitFor();
     assert.equal(await dialog.getByRole('status').innerText(),text(en,zh));
@@ -19,9 +19,9 @@ export async function testBusinessDecision(page, url, shots) {
   const title = text('Review checklist','检查清单');
   const target = {title,id:randomUUID(),version:7,change:'approved'};
   const fixture = {
-    project:'Demo',project_id:randomUUID(),name:'Test device',device:randomUUID(),agent:randomUUID(),
-    operation:'workspace.record',target,input:{ID:target.id,Version:target.version,Title:title,Kind:'approved'},
-    expires:'2090-02-01T10:00:00Z',approved:null,expired:false,applied:false,
+    project:'Demo',project_id:randomUUID(),name:'Test device',profile:'Codex',device:randomUUID(),agent:randomUUID(),
+    operation:'workspace.record',target,input:{ID:target.id,Version:target.version,Title:title,Kind:'approved',Body:text('Keep the checklist.', '保留这份检查清单。')},
+    active:true,request_id:randomUUID(),server_time:'2090-02-01T09:50:00Z',expires:'2090-02-01T10:00:00Z',approved:null,expired:false,applied:false,
   };
   const writes = [];
   let id, state, unavailable, loseReceipt, release;
@@ -70,7 +70,8 @@ export async function testBusinessDecision(page, url, shots) {
     await open();
     await status('Approval lets this Agent submit exactly this action before expiry.','允许后，该 Agent 可在到期前提交上方这一次操作。');
     const info = await dialog.innerText();
-    for (const value of ['Demo','Test device',title,'v7',text('Expires','有效期至'),text('Record the review decision','记录这条建议的处理决定')]) {
+    for (const value of ['Demo','Test device',fixture.profile,fixture.input.Body,fixture.request_id,title,'v7',
+      text('Proposed outcome: accept','拟记录为采纳'),text('Expires','有效期至'),text('Record the review decision','记录这条建议的处理决定')]) {
       assert.ok(info.includes(value),value);
     }
     assert.deepEqual(JSON.parse(await dialog.locator('pre').textContent()),{
@@ -122,13 +123,22 @@ export async function testBusinessDecision(page, url, shots) {
     assert.ok(await focused(close));
     assert.ok(await allow.isDisabled() && await decline.isDisabled());
     await page.reload();
-    await readOnly('Approved. Return to the conversation.','已允许，可返回对话继续。');
+    await readOnly('Approved. Return to the original conversation to continue.','已批准，尚未执行。请回原对话继续。');
     assert.deepEqual(writes,[{id:declined,approve:false},{id,approve:true}]);
 
     await open({approved:true,expired:true});
     await readOnly('Expired.','已过期。');
     await open({approved:true,expired:true,applied:true});
     await readOnly('Applied.','已执行。');
+    await open({active:false});
+    await readOnly('Access unavailable. Check device access.', '当前授权不可用，请核对设备授权。');
+    await open({operation:'calendar.personal.notify',
+      target:{title:'<external reminder>',channel:'Messenger',version:12,scheduled_at:fixture.expires,zone:'UTC'},
+      expires:'2090-02-01T09:50:01Z'});
+    assert.ok((await dialog.innerText()).includes('<external reminder>'));
+    assert.ok((await dialog.innerText()).includes('Messenger'));
+    assert.equal(await dialog.locator('pre').isVisible(),false);
+    await readOnly('Expired.', '已过期。');
     assert.equal(writes.length,2);
   } finally {
     release();

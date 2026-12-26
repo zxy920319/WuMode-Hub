@@ -95,6 +95,7 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 			t.Fatal("no decision")
 		}
 		call(owner, fresh.Hub[p], map[string]any{"id": d.Decision, "approve": true}, nil, 401)
+		call(owner, fresh.Hub[p], map[string]any{"id": d.Decision}, nil, 401)
 		return d.Decision
 	}
 	approved := func(id uuid.UUID, ok bool) {
@@ -111,6 +112,9 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	must(err)
 	call(owner, "", map[string]any{"id": expired, "approve": true}, nil, 409)
 	run(k, "workspace.record", c, expired, 403)
+	staleKey := uuid.New()
+	stale := ask(staleKey)
+	approved(stale, true)
 	k = uuid.New()
 	id := ask(k)
 	if id != ask(k) {
@@ -118,21 +122,40 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	}
 	run(k, "workspace.record", c, uuid.New(), 403)
 	var shown struct {
-		Target struct {
+		RequestID       uuid.UUID `json:"request_id"`
+		Active, Applied bool
+		ServerTime      string `json:"server_time"`
+		Target          struct {
 			Title   string
 			Version int
 		}
 	}
 	call(owner, "", map[string]any{"id": id}, &shown, 200)
-	if shown.Target.Title != c.Title || shown.Target.Version != 1 {
+	if shown.Target.Title != c.Title || shown.Target.Version != 1 || shown.RequestID != k || !shown.Active || shown.Applied || shown.ServerTime == "" {
 		t.Fatal("unverified decision target")
 	}
 	approved(id, true)
+	call(owner, "", map[string]any{"id": id, "approve": true}, nil, 409)
+	call(owner, "", map[string]any{"id": id}, &shown, 200)
+	if shown.Applied {
+		t.Fatal("approval alone is not execution")
+	}
 	altered := c
 	altered.Title = "another target"
 	run(k, "workspace.record", altered, id, 403)
 	run(k, "workspace.record", c, id, 200)
 	run(k, "workspace.record", c, id, 200)
+	call(owner, "", map[string]any{"id": id}, &shown, 200)
+	if !shown.Applied {
+		t.Fatal("missing execution receipt")
+	}
+	// A second approval for the previous version must not apply after the
+	// first request changed the target, or acquire a false execution receipt.
+	run(staleKey, "workspace.record", c, stale, 409)
+	call(owner, "", map[string]any{"id": stale}, &shown, 200)
+	if shown.Applied {
+		t.Fatal("stale target marked as applied")
+	}
 	if !bytes.Contains(read("workspace.records"), []byte("approved")) {
 		t.Fatal("missing decision")
 	}
@@ -147,6 +170,10 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 		call(route, legacy.Hub[p], req, nil, 403)
 	}
 	return func() {
+		call(owner, "", map[string]any{"id": id}, &shown, 200)
+		if shown.Active || !shown.Applied {
+			t.Fatal("revocation must disable access and preserve completed results")
+		}
 		for name, rule := range businessRules {
 			req.Task, _ = json.Marshal(businessTask{Operation: name})
 			req.Key = uuid.Nil

@@ -75,9 +75,17 @@ func (s *ownerServer) businessDecision(w http.ResponseWriter, r *http.Request, o
 	ws, ctx, pool := s.store.Workspace, r.Context(), s.store.Pool
 	var raw []byte
 	if in.Approve == nil {
-		err := pool.QueryRow(ctx, `SELECT json_build_object('project',p.name,'project_id',p.id,'agent',b.actor,'device',b.device,'name',d.label,'operation',b.operation,'target',b.target,'input',b.input,'expires',b.expires,'approved',b.approved,'expired',b.expires<=clock_timestamp(),'applied',b.used_at IS NOT NULL)
+		err := pool.QueryRow(ctx, `SELECT json_build_object(
+   'project',p.name,'project_id',p.id,'agent',b.actor,'device',b.device,'name',d.label,'profile',i.profile_label,
+   'operation',b.operation,'target',b.target,'input',b.input,'request_id',b.request_key,
+   'expires',b.expires,'server_time',clock_timestamp(),'approved',b.approved,
+   'expired',b.expires<=clock_timestamp(),'applied',b.used_at IS NOT NULL,
+   'active',d.revoked_at IS NULL AND EXISTS (SELECT FROM business_access a
+     WHERE (a.workspace_id,a.device,a.actor)=(b.workspace_id,b.device,b.actor) AND a.revoked_at IS NULL))
    FROM business_decisions b JOIN projects p ON (b.workspace_id,b.project_id)=(p.workspace_id,p.id)
-   JOIN execution_devices d ON (d.workspace_id,d.id)=(b.workspace_id,b.device) WHERE b.workspace_id=$1 AND b.id=$2`, ws, in.ID).Scan(&raw)
+   JOIN execution_devices d ON (d.workspace_id,d.id)=(b.workspace_id,b.device)
+   LEFT JOIN agent_instances i ON (i.workspace_id,i.device_id,i.actor_id)=(b.workspace_id,b.device,b.actor)
+   WHERE b.workspace_id=$1 AND b.id=$2`, ws, in.ID).Scan(&raw)
 		if err != nil {
 			w.WriteHeader(404)
 			return
