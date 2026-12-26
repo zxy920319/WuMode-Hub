@@ -47,7 +47,20 @@ The checkout remains bound to its original target. After an interruption,
 reconcile creation with its original request ID and check the original
 project's status. Do not create a replacement project.
 
-When live status reports both `business_access: true` and
+The C2 client retries a lost creation reply once with the unchanged request
+and project UUID after confirming the original device, session and workspace.
+It checks the source status before each pickup. With no pending delivery,
+explicit sync returns zero counts locally. Read-only callers can inspect
+`projects --access-read-only` without receiving any credentials. They must
+treat an empty result as inconclusive until they check diagnostics.
+For versioned delivery the target must match the workspace, device and
+capability actor and grant `board.overview` before local publication.
+After a lost ACK reply the client checks pending state on the original route
+and verifies the installed target again. TestBusinessSessionCLI covers both
+lost replies, counts committed projects and restarts Hub before retrying an
+interrupted pickup with the same registration.
+
+When live status reports pending access and both `business_access: true` and
 `access_receipt_version: 1`, POST to `/remote/v1/sync-access` on the same
 credential with `Device`, `Project`, `Native` (canonical session UUID) and
 `ReceiptVersion: 1`. A nonempty delivery includes a `Receipt` UUID. Persist

@@ -166,12 +166,14 @@ func TestBusinessSessionCLI(t *testing.T) {
 	}
 	post("", map[string]any{"ID": ticket, "Project": original, "Title": "Shared work"})
 	post("/edit", db.BoardEdit{ID: ticket, Project: original, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
-	var loseResponse, loseReport, offlineReport atomic.Bool
+	var syncCalls atomic.Int32
+	var loseCreate, loseResponse, loseReport, offlineReport atomic.Bool
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == remote.Prefix+"report" && offlineReport.Load() {
 			panic(http.ErrAbortHandler)
 		}
-		if r.URL.Path == remote.Prefix+"sync-access" && loseResponse.Swap(false) || r.URL.Path == remote.Prefix+"report" && loseReport.Swap(false) {
+		dropACK := r.URL.Path == remote.Prefix+"sync-access" && syncCalls.Add(1) == 2
+		if dropACK || r.URL.Path == remote.Prefix+"manage" && loseCreate.Swap(false) || r.URL.Path == remote.Prefix+"sync-access" && loseResponse.Swap(false) || r.URL.Path == remote.Prefix+"report" && loseReport.Swap(false) {
 			rec := httptest.NewRecorder()
 			handler.Load().ServeHTTP(rec, r)
 			if rec.Code != 200 {
@@ -305,6 +307,24 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		return p
 	}
+	projectCount := func() int {
+		var n int
+		must(pool.QueryRow(ctx, "SELECT count(*) FROM projects WHERE workspace_id=$1", w).Scan(&n))
+		return n
+	}
+	before := projectCount()
+	syncCalls.Store(0)
+	loseCreate.Store(true)
+	replayed := create("REPLAY", "verified")
+	if loseCreate.Load() || syncCalls.Load() != 2 || projectCount() != before+1 {
+		t.Fatal("lost create and ACK replies did not reconcile exactly once")
+	}
+	run(other, true, "", "--project", original.String(), "sync-access")
+	if syncCalls.Load() != 2 {
+		t.Fatal("received credentials without pending access")
+	}
+	write(other, replayed, "Once")
+	check(chat, replayed, "Once")
 	added := create("ADDED", "verified")
 	write(other, added, "OnlyNew")
 	check(chat, added, "OnlyNew")
@@ -323,6 +343,10 @@ func TestBusinessSessionCLI(t *testing.T) {
 		t.Fatal("plaintext in recovery record")
 	}
 	restart()
+	preview := run(chat, true, "", "projects", "--access-read-only")
+	if !bytes.Contains(preview, []byte(`"access_pending":true`)) || bytes.Contains(preview, []byte(recovered.String())) {
+		t.Fatal("preview consumed pickup or hid pending")
+	}
 	result := run(chat, true, "", "projects", "--access")
 	if !bytes.Contains(result, []byte(recovered.String())) || !bytes.Contains(result, []byte(`"business_access":true`)) {
 		t.Fatal("interrupted pickup did not recover")
