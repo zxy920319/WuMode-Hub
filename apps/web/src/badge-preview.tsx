@@ -79,7 +79,10 @@ export function BadgePreview({ logout }: { logout: () => void }) {
             <>
               <b>HA · {ha}</b>
               <span>
-                {t("Pi", "树莓派")} · {device("rp4")}
+                {t("Pi 4", "树莓派 4")} · {device("rp4")}
+              </span>
+              <span>
+                {t("Pi 5", "树莓派 5")} · {device("rp5")}
               </span>
               <span>
                 {t("PC", "电脑")} · {device("pc")}

@@ -190,7 +190,7 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
           ? {
               service: source,
               as_of: now,
-              devices: ["rp4", "pc"].map((id, i) => ({
+              devices: ["rp4", "pc", "rp5"].map((id, i) => ({
                 id,
                 state: "up",
                 collection: "fresh",
@@ -210,7 +210,7 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
   source = "unreachable";
   await refreshHealth.click();
   await health.getByText("来源不可达").waitFor();
-  assert.equal(await health.getByText(/最后采样/).count(), 2);
+  assert.equal(await health.getByText(/最后采样/).count(), 3);
   assert.equal(await health.getByText(/CPU|在线|关机/).count(), 0);
   source = "denied";
   await refreshHealth.click();
@@ -219,6 +219,7 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
   source = "up";
   await refreshHealth.click();
   await health.getByText("CPU 12%").waitFor();
+  await health.getByText("CPU 14%").waitFor();
   await panel.getByText("会话 · 3").waitFor();
   await panel.getByText("等待审批").waitFor();
   await panel.getByText("已断开", { exact: true }).waitFor();
@@ -337,8 +338,9 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
   await dial.getByText("电脑 · CPU 13%").waitFor();
   stalePi = true;
   await refresh.click();
-  await dial.getByText("树莓派 · 已过期").waitFor();
+  await dial.getByText("树莓派 4 · 已过期").waitFor();
   assert.equal(await dial.getByText("电脑 · CPU 13%").count(), 1);
+  assert.equal(await dial.getByText("树莓派 5 · CPU 14%").count(), 1);
   stalePi = false;
   await page.context().setOffline(true);
   await page.locator(".badge-dial").getByText("等待重新连接").waitFor();

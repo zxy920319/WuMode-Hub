@@ -20,7 +20,7 @@ const collection = {
   unknown: t("Collector unknown", "采集未知"),
 };
 type Device = {
-  id: "rp4" | "pc";
+  id: "rp4" | "pc" | "rp5";
   state: "up" | "unknown";
   collection: keyof typeof collection;
   sample_at?: string;
@@ -108,7 +108,7 @@ export function useHomeHealth(logout: () => void) {
       }
       set((old) => ({
         ...data,
-        devices: (["rp4", "pc"] as const).map((id) => {
+        devices: (["rp4", "pc", "rp5"] as const).map((id) => {
           const d = data.devices?.find((x) => x.id === id);
           const previous = old?.devices?.find((x) => x.id === id);
           return {
@@ -167,7 +167,11 @@ export function HomeHealth({ logout }: { logout: () => void }) {
       </div>
       {view.devices?.map((d) => (
         <div key={d.id}>
-          <b>{d.id === "pc" ? t("PC", "电脑") : t("Raspberry Pi", "树莓派")}</b>
+          <b>
+            {d.id === "pc"
+              ? t("PC", "电脑")
+              : t("Raspberry Pi ", "树莓派 ") + d.id.slice(2)}
+          </b>
           <span data-state={d.state === "up" ? "running" : "unknown"}>
             {d.state === "up" ? t("Online", "在线") : service.unknown}
           </span>
