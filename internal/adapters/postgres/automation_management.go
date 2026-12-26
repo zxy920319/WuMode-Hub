@@ -14,6 +14,7 @@ import (
 )
 
 type Management struct {
+	Access AutomationAccess `json:"-"`
 	DefinitionRequest
 	Ticket  uuid.UUID  `json:"ticket_id,omitempty"`
 	Offset  int        `json:"offset,omitempty"`
@@ -45,7 +46,7 @@ func (q *Queries) SetManager(ctx context.Context, cmd Command, in DefinitionRequ
 	return Reply{Body: data, Status: 200}, nil, err
 }
 
-func (q *Queries) ManagementRights(ctx context.Context, w, p, actor uuid.UUID, session *uuid.UUID) ([]string, error) {
+func (q *Queries) ManagementRights(ctx context.Context, w, p, actor uuid.UUID, session *uuid.UUID, access AutomationAccess) ([]string, error) {
 	var rights []string
 	if session == nil {
 		var ok bool
@@ -58,7 +59,14 @@ func (q *Queries) ManagementRights(ctx context.Context, w, p, actor uuid.UUID, s
 		}
 		return managerRights, nil
 	}
-	err := q.db.QueryRow(ctx, `SELECT g.rights FROM automation_managers g JOIN collaboration_sessions s USING(workspace_id,project_id,actor_id)
+	business, err := q.HasBusinessAccess(ctx, w, access.Device, actor, access.Grant)
+	if err != nil {
+		return nil, err
+	}
+	if business {
+		return managerRights, nil
+	}
+	err = q.db.QueryRow(ctx, `SELECT g.rights FROM automation_managers g JOIN collaboration_sessions s USING(workspace_id,project_id,actor_id)
  JOIN projects p ON (p.workspace_id,p.id)=(g.workspace_id,g.project_id)
  JOIN actors ac ON ac.workspace_id=g.workspace_id AND ac.id=g.actor_id
  WHERE g.workspace_id=$1 AND g.project_id=$2 AND g.actor_id=$3 AND s.id=$4 AND s.ended_at IS NULL AND NOT ac.disabled AND NOT p.archived FOR SHARE OF g`, w, p, actor, *session).Scan(&rights)
@@ -69,7 +77,7 @@ func (q *Queries) ManagementRights(ctx context.Context, w, p, actor uuid.UUID, s
 }
 
 func (q *Queries) CheckManagement(ctx context.Context, cmd Command, m Management) error {
-	rights, err := q.ManagementRights(ctx, cmd.WorkspaceID, cmd.ProjectID, cmd.ActorID, cmd.SessionID)
+	rights, err := q.ManagementRights(ctx, cmd.WorkspaceID, cmd.ProjectID, cmd.ActorID, cmd.SessionID, m.Access)
 	if err != nil {
 		return err
 	}
@@ -94,11 +102,11 @@ func checkManagementRights(rights []string, m Management, owner bool) error {
 		}
 	case "capabilities":
 		return nil
-	case "history", "pending", "trace", "matches", "run":
+	case "history", "pending", "trace", "runs", "matches", "run":
 		if !allowed("monitor") || m.Kind == "run" && (m.Request == nil || m.Request.Action != "get" && !allowed("control")) {
 			return a.Denied
 		}
-	case "catalog", "draft", "get", "preview", "simulate", "publish", "select", "disable":
+	case "catalog", "draft", "get", "preview", "simulate", "impact", "publish", "select", "disable":
 		if !allowed("edit") || m.Kind == "publish" && !allowed("publish") || (m.Kind == "select" || m.Kind == "disable") && !allowed("activate") {
 			return a.Denied
 		}
@@ -131,14 +139,26 @@ func (q *Queries) Management(ctx context.Context, cmd Command, m Management) (an
           LEFT JOIN automation_managers g ON (g.workspace_id,g.project_id,g.actor_id)=(s.workspace_id,s.project_id,s.actor_id)
           LEFT JOIN automation_callers c ON (c.workspace_id,c.project_id,c.actor_id)=(s.workspace_id,s.project_id,s.actor_id) AND c.definition_id=$3 AND c.revision_id=$4
           WHERE s.workspace_id=$1 AND s.project_id=$2 AND (s.ended_at IS NULL OR g.version IS NOT NULL OR c.version IS NOT NULL) ORDER BY s.actor_id,s.ended_at DESC NULLS FIRST,s.started_at DESC)t),
-        'devices',(SELECT coalesce(json_agg(t),'[]') FROM (SELECT device_id,model,expires_at FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL)t),
+        'interactive_active',EXISTS(SELECT FROM automation_definitions d JOIN automation_revisions v
+          ON (v.workspace_id,v.definition_id,v.id)=(d.workspace_id,d.id,d.active)
+          WHERE d.workspace_id=$1 AND d.id=$3 AND v.snapshot->'projects' ? $2::uuid::text),
+        'interactive',(SELECT coalesce(json_agg(t),'[]') FROM (SELECT d.label,s.actor_id
+ `+consentJoins+`JOIN business_access b ON (b.workspace_id,b.device,b.actor,b.profile)=(s.workspace_id,s.device_id,s.actor_id,s.profile_id)
+ WHERE c.workspace_id=$1 AND c.project_id=$2 AND NOT a.disabled AND NOT p.archived AND d.revoked_at IS NULL
+ AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp() AND g.codex_device AND b.revoked_at IS NULL ORDER BY d.label,s.actor_id)t),
+ 'devices',(SELECT coalesce(json_agg(t),'[]') FROM (SELECT device_id,model,expires_at FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL)t),
         'grant',(SELECT json_build_object('version',version,'device_id',device_id,'enabled',enabled,'policy',policy,'until',until_at)
           FROM automation_grants WHERE workspace_id=$1 AND project_id=$2 AND definition_id=$3 AND revision_id=$4))`, w, p, m.ID, m.Revision).Scan(&raw)
 		return raw, err
 	case "capabilities":
-		rights, err := q.ManagementRights(ctx, w, p, actor, cmd.SessionID)
+		rights, err := q.ManagementRights(ctx, w, p, actor, cmd.SessionID, m.Access)
 		return map[string]any{"rights": rights, "protocol_version": a.Protocol}, err
-	case "trace":
+	case "impact":
+		if m.ID == uuid.Nil {
+			return nil, ErrInvalidCommand
+		}
+		return q.automationImpact(ctx, w, p, m.ID)
+	case "trace", "runs":
 		if m.Ticket == uuid.Nil {
 			return nil, ErrInvalidCommand
 		}

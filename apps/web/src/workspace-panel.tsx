@@ -102,9 +102,7 @@ export function WorkspacePanel({
   csrf: string;
   close: () => void;
 }) {
-  const [grantAfterCreate, setGrantAfterCreate] = useState(false);
   const [uncertain,checkProject]=useState('');
-  const [savedForAccess, setSavedForAccess] = useState("");
   const ref = useRef<HTMLDialogElement>(null);
   const [projects, list] = useState<Project[]>([]),
     [p, select] = useState<Project>(),
@@ -276,10 +274,6 @@ export function WorkspacePanel({
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
   }, [dirty, recordEditing]);
-  useEffect(() => {
-    // Let the unsaved-changes guard detach before leaving this dialog.
-    if (savedForAccess && !dirty) window.location.replace("/owner/#grant=" + savedForAccess);
-  }, [savedForAccess, dirty]);
   function edit(next: Doc) {
     open(next);
     mark(true);
@@ -303,7 +297,6 @@ export function WorkspacePanel({
         return;
       }
       mark(false);
-      if(grantAfterCreate){setSavedForAccess(id);return}
       if(created){finishProject(id);return}
       await load(id);
     } catch {
@@ -378,11 +371,6 @@ export function WorkspacePanel({
       }
       if([401,403].includes(res.status)){warn(t("Not saved. Check project permissions.","未保存，请核对项目权限。"));return}
       if (!res.ok) throw Error();
-      if (!p.row_version && grantAfterCreate) {
-        mark(false);
-        setSavedForAccess(p.id);
-        return;
-      }
       if (!p.row_version && created) {finishProject(p.id);return;}
       await load(p.id, d?.id);
     } catch {
@@ -778,13 +766,6 @@ export function WorkspacePanel({
                   <option value="code">{t("Code", "代码")}</option>
                 </select>
               </label>
-              {!p.row_version && (
-                <label>
-                  <input type="checkbox" checked={grantAfterCreate}
-                    onChange={event => setGrantAfterCreate(event.target.checked)} />
-                  {t("Choose an agent and permissions after creation", "创建后选择 Agent 并授权")}
-                </label>
-              )}
               <button
                 className="primary"
                 disabled={

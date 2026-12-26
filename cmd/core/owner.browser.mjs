@@ -24,25 +24,20 @@ try {
   await a.reload();
   await a.getByPlaceholder('Device name',{exact:true}).fill('P13 test device');
   const consent = a.locator('[data-consent]');
-  const projects = consent.getByLabel('Select all projects');
-  const permissions = consent.getByLabel('Select all permissions');
-  await projects.check();
-  await permissions.check();
-  const create=consent.getByLabel('Create projects across workspace');
-  assert.equal(await create.isChecked(),false);
-  assert.equal(await consent.locator('input[type=checkbox]:not(:checked)').count(),1);
-  await create.check();
-  await create.uncheck();
-  await consent.getByLabel('Memory · read').uncheck();
-  assert.ok(await permissions.evaluate(box => box.indeterminate));
-  await permissions.check();
-  await permissions.uncheck();
-  await projects.uncheck();
-  assert.equal(await consent.locator('input:checked').count(),1);
-  await a.locator('#devices label').filter({hasText:'HOME · Home'}).locator('input').check();
-  await consent.getByLabel('Claim tickets').check();
-  await a.getByRole('button',{name:'Allow selected access'}).click();
-  await a.getByText('Approved. Return to the initiating app to verify connection.').waitFor();
+  assert.equal(await consent.locator('input[type=checkbox],select').count(),0);
+  assert.match(await consent.innerText(), /all current and future projects/);
+  assert.equal(await consent.locator('strong').innerText(),createHash('sha256').update(nonce).digest('hex').slice(0,12));
+  // Lose the first response after a real commit. Reconciliation must never resubmit.
+  let approvals=0;
+  await a.route('**/owner/consent',async route=>{
+    approvals++;
+    assert.equal((await route.fetch()).status(),204);
+    await route.abort();
+  });
+  await consent.getByRole('button',{name:'Authorize'}).press('Enter');
+  await a.getByText('Approval recorded. Return to the initiating app to verify connection.').waitFor();
+  assert.equal(approvals,1);
+  let paired;
   const client=await request.newContext({ignoreHTTPSErrors:true});
   try {
     const origin=process.env.OWNER_TEST_ORIGIN;
@@ -51,6 +46,7 @@ try {
       data:{Native:randomUUID(),Path:'C:/Work Space/Project',Branch:'main'}
     });
     assert.equal(result.status(),200);
+    paired=await result.json();
   } finally { await client.dispose(); }
   await a.reload();
   await a.getByText('This browser',{exact:false}).waitFor();
@@ -90,32 +86,43 @@ try {
     await page.locator('[aria-controls="agents"]').click();
   }
   const device = page => page.locator('#devices > .device').filter({hasText:'P13 test device'});
-  await device(a).getByRole('button',{name:'Manage access'}).waitFor();
+  const toggle = page => device(page).getByRole('switch');
+  await toggle(a).waitFor();
+  assert.equal(await toggle(a).getAttribute('aria-checked'),'true');
   const originalCount = await a.locator('#devices > .device').count();
-  assert.equal(await a.locator('#add,#manual-device,#issued,#enroll,#permissions').count(),0);
-  assert.equal(await a.getByRole('button',{name:'Grant access'}).count(),0);
+  assert.equal(await a.locator('.access-project,#permissions').count(),0);
   await b.locator('#refresh').click();
-  await device(b).getByRole('button',{name:'管理权限'}).click();
+  await toggle(b).tap();
   const panel=b.locator('#settings-modal');
-  const home=panel.locator('.access-project').filter({hasText:'HOME · Home'});
-  assert.equal(await home.getByLabel('HOME · Home').isChecked(),true);
-  await home.getByText(/所有对话.*直到撤销/).click();
-  assert.equal(await home.getByLabel('领取任务').isChecked(),true);
-  await home.getByLabel('领取任务').uncheck();
-  await panel.getByRole('button',{name:'取消'}).click();
-  await device(b).getByRole('button',{name:'管理权限'}).click();
-  assert.equal(await home.getByLabel('领取任务').isChecked(),true);
-  await panel.getByRole('button',{name:'取消'}).click();
+  await panel.getByRole('button',{name:'取消'}).tap();
+  assert.equal(await toggle(b).getAttribute('aria-checked'),'true');
   assert.equal(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  const [project,token]=Object.entries(paired.Hub)[0];
+  const native=randomUUID();
+  const remoteStatus = async (expected,credential=token) => {
+    const remote=await request.newContext({ignoreHTTPSErrors:true});
+    try {
+      const origin=process.env.OWNER_TEST_ORIGIN;
+      const response=await remote.post(origin+'/remote/v1/status',{
+        headers:{'WuMode-Version':'1',Origin:origin,Authorization:'Bearer '+credential},
+        data:{project_id:project,native_id:native}
+      });
+      assert.equal(response.status(),expected);
+    } finally {await remote.dispose()}
+  };
+  await remoteStatus(200);
   const shots = (process.env.WUMODE_TEST_SETTINGS_SHOTS || process.env.WITCHUP_TEST_SETTINGS_SHOTS);
   if (shots) {
     await a.screenshot({path:shots+'/desktop.png',fullPage:true});
     await b.screenshot({path:shots+'/mobile.png',fullPage:true});
   }
-  await device(b).locator('.device-more > summary').click();
-  await device(b).getByRole('button',{name:'撤销 Agent 授权'}).click();
-  await b.locator('#confirm').click();
-  await device(b).getByText(/无有效授权/).waitFor();
+  await toggle(b).tap();
+  await b.locator('#confirm').tap();
+  await device(b).getByText('已撤销',{exact:true}).waitFor();
+  await remoteStatus(401);
+  await a.reload();
+  await device(a).getByText('Revoked',{exact:true}).waitFor();
+  assert.equal(await toggle(a).isDisabled(),true);
   await device(b).locator('.device-more > summary').click();
   await device(b).getByRole('button',{name:'撤销设备'}).click();
   await b.locator('#confirm').click();
@@ -123,6 +130,54 @@ try {
   await a.locator('#refresh').click();
   await device(a).waitFor({state:'hidden'});
   assert.equal(await a.locator('#devices > .device').count(),originalCount-1);
+  // The documented owner HTTP interface can inspect the registration, but
+  // a remote agent bearer cannot stand in for the owner's decision.
+  const ownerOrigin=process.env.OWNER_TEST_ORIGIN;
+  const ownerSessions=await a.request.get(url+'sessions');
+  const headers={Origin:ownerOrigin,'X-CSRF-Token':(await ownerSessions.json()).csrf};
+  const oldNonce=randomBytes(32);
+  const oldChallenge=createHash('sha256').update(oldNonce).digest('hex');
+  const approval=await a.request.post(url+'consent',{headers,data:{
+    Challenge:oldChallenge,Label:'Legacy test registration',Projects:[project],Scopes:['read'],
+  }});
+  assert.equal(approval.status(),204);
+  const cli=await request.newContext({ignoreHTTPSErrors:true});
+  try {
+    const credential=await cli.post(ownerOrigin+'/remote/v1/connect',{
+      headers:{'WuMode-Version':'1',Origin:ownerOrigin,Authorization:'Bearer '+oldNonce.toString('hex')},
+      data:{Native:randomUUID(),Path:'/fixture',Branch:'main'}
+    });
+    assert.equal(credential.status(),200);
+    const old=await credential.json();
+    const settings=await (await a.request.get(url+'devices')).json();
+    const session=settings.devices.find(d=>d.id===old.Device);
+    assert.equal(session.business_access,false);
+    const decision={Device:old.Device,Session:session.session_id,Revision:settings.revision,Business:true};
+    const denied=await cli.post(url+'agent-access',{
+      headers:{Origin:ownerOrigin,Authorization:'Bearer '+old.Hub[project]},data:decision,
+    });
+    assert.equal(denied.status(),401);
+    const legacy = page => page.locator('#devices > .device').filter({hasText:'Legacy test registration'});
+    await a.reload();
+    await legacy(a).getByRole('switch').press('Space');
+    await a.keyboard.press('Escape');
+    assert.equal(await legacy(a).getByRole('switch').getAttribute('aria-checked'),'false');
+    await legacy(a).getByRole('switch').press('Space');
+    await a.locator('#confirm').press('Enter');
+    await legacy(a).getByText('Authorized',{exact:true}).waitFor();
+    assert.equal((await a.request.post(url+'agent-access',{headers,data:decision})).status(),400);
+    await remoteStatus(200,old.Hub[project]);
+    await b.reload();
+    await legacy(b).getByText('已授权',{exact:true}).waitFor();
+    await legacy(b).getByRole('switch').tap();
+    await b.locator('#confirm').tap();
+    await legacy(b).getByText('已撤销',{exact:true}).waitFor();
+    await remoteStatus(401,old.Hub[project]);
+    await legacy(b).locator('.device-more > summary').tap();
+    await legacy(b).getByRole('button',{name:'撤销设备'}).tap();
+    await b.locator('#confirm').tap();
+    await legacy(b).waitFor({state:'hidden'});
+  } finally {await cli.dispose()}
   await b.locator('[aria-controls="browsers"]').click();
   await b.locator('#other-sessions > summary').click();
   b.once("dialog", d=>d.dismiss());

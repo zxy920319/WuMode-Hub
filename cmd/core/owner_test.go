@@ -502,12 +502,16 @@ func TestOwnerSessions(t *testing.T) {
 			must(err)
 			// The browser now redeems a real consent in this disposable schema.
 			// Verify both revocations before removing its fixture for downgrade tests.
-			var browserDevice uuid.UUID
-			must(pool.QueryRow(ctx, `DELETE FROM consent_projects c USING execution_devices d, agent_grants g
- WHERE c.workspace_id=$1 AND c.project_id=$2 AND (d.workspace_id,d.id)=(c.workspace_id,c.device)
- AND (g.workspace_id,g.id)=(c.workspace_id,c.grant_id) AND d.revoked_at IS NOT NULL AND g.revoked_at IS NOT NULL
- RETURNING c.device`, store.Workspace, projectID).Scan(&browserDevice))
-			_, err = pool.Exec(ctx, "DELETE FROM device_consents WHERE workspace_id=$1 AND device=$2", store.Workspace, browserDevice)
+			var verified int
+			must(pool.QueryRow(ctx, `SELECT count(*) FROM business_access b JOIN execution_devices d
+ ON (d.workspace_id,d.id)=(b.workspace_id,b.device)
+ WHERE b.workspace_id=$1 AND d.revoked_at IS NOT NULL AND b.revoked_at IS NOT NULL
+ AND NOT EXISTS (SELECT FROM consent_projects c JOIN agent_grants g ON (g.workspace_id,g.id)=(c.workspace_id,c.grant_id)
+ WHERE c.workspace_id=b.workspace_id AND c.device=b.device AND g.revoked_at IS NULL)`, store.Workspace).Scan(&verified))
+			if verified != 2 {
+				t.Fatal("expected revoked first and converted registrations", verified)
+			}
+			_, err = pool.Exec(ctx, "TRUNCATE business_pickup,business_access,agent_access_pending,consent_projects,device_consents")
 			must(err)
 			if handler.app != nil {
 				updated, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: editable})

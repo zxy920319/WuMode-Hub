@@ -69,3 +69,24 @@ database and `WUMODE_TEST_BUSINESS_EXE` to an absolute path to the built
 Windows client. Run `go test ./cmd/core -run TestBusinessSessionCLI -count=1 -v`.
 The fixture uses isolated profile and skill directories and a local TLS
 listener. It drops responses after commit and checks recovery and revocation.
+
+## Owner management and interrupted requests
+
+Use the same authenticated owner session for management through the web
+or the HTTP interface. GET `/owner/devices` returns `business_supported`,
+`revision` and one device record per session. Group by `id` and `actor_id`.
+Use a live shared `unified_device` grant and its matching `session_id`
+for the decision. An optional `previous_access` of `expired` or `revoked`
+describes the session's last grant. Never infer current workspace access
+from that field or from another session's permissions.
+
+POST requests require the matching origin and `X-CSRF-Token` from
+`/owner/sessions`. An agent bearer cannot approve these requests. After
+a timeout or stale edit, read the current device state before any new
+decision. To reconcile a lost first-approval response, POST
+`/owner/consent/status` with only the original `Challenge` and `Label`.
+The boolean `recorded` is a historical receipt for a matching business
+decision. It does not prove that the CLI connected or retains access.
+Check current access on the initiating device. Canceling before approval
+does not send an edit. A revoked or expired registration needs a fresh
+connection with a new fingerprint.

@@ -11,22 +11,28 @@ export async function checkAccess(page, projects, mobile) {
     created: "2026-12-26T06:25:08Z",
     expires: "2027-01-26T06:25:08Z",
   }));
-  const devices = ["工作电脑", "家庭服务器"].map((label, i) => ({
+  const devices = ["工作电脑", "家庭服务器", "到期设备", "撤销设备"].map((label, i) => ({
     id: "device" + i, manager: "device" + i, session_id: "session" + i,
-    profile: i ? "CLI" : "Codex", label, project_id: projects[i].ID,
+    profile: i ? "CLI" : "Codex", actor_id:"actor"+i, business_access:false,
+    previous_access:["","","expired","revoked"][i], label, project_id: projects[i%2].ID,
   }));
-  const grants = devices.map(({session_id}, i) => ({
-    id: "grant" + i, session_id, scopes: ["read","claim"],
-    memory_read: !i, unified_device: true, codex_device: true,
+  // One agent, two conversations. Neither a partial nor a full legacy
+  // selection may be treated as an explicit business decision.
+  devices.push({...devices[0],session_id:"chat2"});
+  const grants = devices.slice(0,2).map(({session_id}, i) => ({
+    id: "grant" + i, session_id, scopes: i ? ["read","claim","execution:start","execution:report","execution:complete",
+      "plan:write","instruction:publish","spec:publish","vault:manage","calendar:read",
+      "calendar:write","project:manage","review:write","project:create"] : ["read","claim"],
+    memory_read: true, unified_device: true, codex_device: true,
     expires_at: "9999-12-31T00:00:00Z",
   }));
-  let reads = 0, writes = 0, status = 403, release, unavailable = false;
+  let revision = 1, decisions = 0, reads = 0, writes = 0, status = 403, release, unavailable = false;
   await page.route("**/owner/", r => r.fulfill({ contentType:"text/html; charset=utf-8", body:html }));
   await page.route("**/owner/sessions", r => r.fulfill({json:{
     current:sessions[0].id, csrf:"test", calendar:true, sessions,
   }}));
   await page.route("**/owner/devices", r => r.fulfill(unavailable ? {status:429} : {json:{
-    revision:1, can_issue:true, devices, grants, pending:[], activity:[],
+    revision, business_supported:true, can_issue:true, devices, grants, pending:[], activity:[],
     projects:projects.map(({ID,Name}, i) => ({id:ID, key:["HUB","VAULT","HOME"][i], name:Name})),
   }}));
   await page.route("**/owner/evidence", r => {
@@ -36,6 +42,23 @@ export async function checkAccess(page, projects, mobile) {
       [{ID:"ticket-1",Label:"HUB-1 · 检查构建结果"}]});
   });
   await page.route("**/owner/agent-access", async r => {
+    const input=r.request().postDataJSON();
+    if (typeof input.Business === "boolean") {
+      decisions++;
+      assert.deepEqual(input,{Device:"device0",Session:"session0",Revision:revision,Business:decisions!==3});
+      if (decisions===1) {
+        revision++;
+        return r.fulfill({status:400});
+      }
+      await new Promise(resolve=>{ release=resolve; });
+      revision++;
+      for (const device of devices.filter(d=>d.id==="device0")) {
+        device.business_access=input.Business;
+        device.business_revoked=!input.Business;
+      }
+      if (!input.Business) grants.splice(0,1);
+      return r.abort();
+    }
     writes++;
     assert.equal(r.request().postDataJSON().Label, "新名称");
     if (status === 200) {
@@ -73,7 +96,11 @@ export async function checkAccess(page, projects, mobile) {
     }
     await page.goto(owner);
     await visible(".device");
-    assert.equal(await page.locator(".device").count(),2);
+    assert.equal(await page.locator(".device").count(),4);
+    assert.equal(await page.locator('[role="switch"][aria-checked=false]').count(),4);
+    assert.equal(await page.locator('[role="switch"]:disabled').count(),2);
+    assert.match(await el('#devices').innerText(),/已过期/);
+    assert.match(await el('#devices').innerText(),/已撤销/);
     assert.equal(await el("#browsers").isVisible(),false);
     assert.match(await el("#identity").textContent(),/Tailscale/);
     await fits();
@@ -93,12 +120,13 @@ export async function checkAccess(page, projects, mobile) {
     assert.match(warning,/Tailscale/);
     await press('[aria-controls="agents"]');
     await press(".device header button");
-    await press("#settings-modal .access-project summary");
+    assert.match(await el("#settings-modal").innerText(), /公共资源.*现有和未来项目/);
+    assert.equal(await page.locator("#settings-modal input").count(),0);
     await shot("rights-" + width);
     if (width === 320) await page.addStyleTag({content:
       "#settings-modal :is(label,summary,span,button,legend,p){font-size:28px!important}"});
     await fits();
-    await el("#settings-modal fieldset:last-of-type").scrollIntoViewIfNeeded();
+
     for (const id of ["#confirm","#cancel"]) await el(id).click({trial:true});
     await press("#cancel");
   }
@@ -150,12 +178,37 @@ export async function checkAccess(page, projects, mobile) {
   await page.goto(owner + "#grant=" + projects[1].ID);
   await page.reload();
   await visible("#devices > p:has-text('WuMode Vault')");
-  await press(".device header button");
-  assert.ok(await el("#settings-modal .access-project:nth-child(2) input").isChecked());
-  await press("#cancel");
+  assert.equal(decisions,0);
+  const control = () => el(".device [role=switch]");
+  const activate = async () => mobile ? control().tap() : control().press("Space");
+  await activate();
+  await el("#confirm").press("Enter");
+  await visible("#message:text('核对已刷新的设备列表')");
+  assert.equal(await control().getAttribute("aria-checked"),"false");
+  for (const on of [true,false]) {
+    await activate();
+    const sent=page.waitForRequest("**/owner/agent-access");
+    release=undefined;
+    await el("#confirm").press("Enter");
+    await sent;
+    await visible("#settings-progress");
+    assert.ok(await el("#confirm").isDisabled());
+    assert.equal(await control().getAttribute("aria-checked"),String(!on));
+    await page.keyboard.press("Escape");
+    assert.ok(await el("#settings-modal").isVisible());
+    release();
+    await visible("#message:text('已核实')");
+    assert.equal(await control().getAttribute("aria-checked"),String(on));
+    await page.reload();
+    await visible(".device");
+    assert.equal(await control().getAttribute("aria-checked"),String(on));
+  }
+  assert.equal(decisions,3);
+  assert.ok(await control().isDisabled());
   await page.goto(owner + "#connect=" + "a".repeat(64));
   await page.reload();
   await visible("[data-consent]");
+  assert.equal(await page.locator("[data-consent] input[type=checkbox], [data-consent] select").count(),0);
   await press('[data-consent] button:text-is("取消")');
   assert.equal(await el("[data-consent]").count(),0);
   assert.equal(writes,3);

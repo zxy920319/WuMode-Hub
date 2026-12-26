@@ -43,7 +43,7 @@ func (s *ownerServer) manageAutomation(ctx context.Context, cmd db.Command, m db
 			if err != nil {
 				return nil, err
 			}
-			rights, err := db.New(pool).ManagementRights(ctx, cmd.WorkspaceID, cmd.ProjectID, cmd.ActorID, cmd.SessionID)
+			rights, err := db.New(pool).ManagementRights(ctx, cmd.WorkspaceID, cmd.ProjectID, cmd.ActorID, cmd.SessionID, m.Access)
 			v.Describe(slices.Contains(rights, "control"), false)
 			return v, err
 		case "pause", "resume", "retry", "supplement", "cancel":
