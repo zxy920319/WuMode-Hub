@@ -11,7 +11,10 @@ object, task and mutation key. The query creates no business records and changes
 no grants. Normal session binding and grant auditing apply.
 
 A response excerpt for a fully scoped project grant, workspace project creation
-and no Automation manager rights follows.
+and no Automation manager rights follows. This example uses a legacy
+registration without [business access](automation.md#interactive-caller-and-ticket-activity).
+With business access the interactive administration checks derive from the
+current grant. The Assistant grant remains owner-controlled.
 
 ```json
 {

@@ -77,7 +77,8 @@ compatibility tests do not establish that a real device has registered.
 ## Definition API
 
 POST JSON to `/app/board/automation` with the Owner session, Origin and
-CSRF header. Limit 256 KiB. Only the Owner can see drafts and source text.
+CSRF header. Limit 256 KiB. Agent definition access uses the project-bound
+management endpoint below. Workspace-wide editing remains owner-only.
 Use a UUID id for the workspace definition. Each write needs a fresh
 request_id UUID, reused with the identical body on uncertain delivery.
 
@@ -142,6 +143,38 @@ leaves prior changes in place. Inspect events after a sequence number in
 pages of 200. Advance the page offset using the last returned event.
 
 ## Interactive caller and ticket activity
+
+For a registration with business access, the live project grant authorizes
+interactive calls and definition management. The Agent can discover active
+revisions mapped to the selected project, edit single-project definitions,
+publish and activate an inspected snapshot, and monitor or control runs.
+The actual invocation still checks the project mapping and requested inputs.
+Only the originating session can request or submit its assigned prompt step.
+A revoked registration cannot use an old manager entry, caller permission,
+lease or retry key. Existing effects and separately delegated work remain
+in the run history.
+
+Use `wumode capabilities` for current business operations. An authorized
+caller with no mapped active revision sees `no_callable_revision`. A denied
+management operation reports missing access separately. In the project view
+the Automation center lists registrations with business access and whether
+this definition has an active project mapping. Follow **Manage agent access**
+to change the registration. The **Unattended Assistant** panel retains its
+own revision, device, model, action, field, expiry and transfer policy.
+Turning on business access, saving a draft and publishing a revision do
+not enqueue any work. The original owner confirmation and trusted external
+receiver checks still apply.
+
+The CLI supports `wumode automation discover` and
+`wumode automation admin <kind>` in the same project and device context.
+Pipe the action fields as JSON without the wrapper, using an outer request
+ID for writes. For instance `automation admin runs` takes
+`{"ticket_id":"<ticket>"}` and `automation admin impact` takes
+`{"id":"<prompt or combo>"}`. Use `automation reconcile` with
+`{"request_id":"<original invocation key>"}` after interruption.
+The existing manage envelope remains supported.
+
+### Legacy registrations
 
 Migration 88 creates **empty** caller permissions. Back up first. Keep
 the tables on rollback. The down script removes the permission records.
@@ -318,8 +351,9 @@ Read `progress.planning.plan` at plan_ready. No child is created.
 
 Append `create` and `label` to the four planning steps. Each input names
 the immediately preceding step. Every project sets a valid label,
-`max_children` (1–12), and `mode`. Explicit grants on this revision are
-required. Unattended grants must include both new actions.
+`max_children` (1–12), and `mode`. Interactive execution uses the current business registration
+or the legacy revision permission. Unattended grants must include both new
+actions.
 
 * `suggest` stops at plan_ready without business writes.
 * `confirm` waits at waiting_confirmation. Only the authenticated owner
@@ -385,7 +419,8 @@ in that project and revision. A controller cannot take over a caller lease.
 Migration 92 adds the initially empty automation_managers table and lookup
 indexes. Back up the database before migration. Rolling back removes these
 grants and indexes. Existing caller and device permissions remain separate.
-The owner can POST to /app/board/automation with CSRF protection and
+For legacy profiles only, the owner can POST to /app/board/automation
+with CSRF protection and
 `{"kind":"manager","project_id":"<project>","request_id":"<key>","version":0,"manager":{"session_id":"<session>","rights":["monitor"]}}`.
 The session identifies a project actor. Replace the full rights list with
 the current version, using [] to revoke. Owner options returns the current
@@ -402,7 +437,7 @@ Use the same CLI manage envelope as for caller operations, for example
 Supply request_id on the outer envelope for writes. Use the authenticated
 project with live read and plan:write access. The task limit is 64 KiB.
 
-| Admin kind | Project rights | Input and output |
+| Admin kind | Legacy rights | Input and output |
 | --- | --- | --- |
 | capabilities | session | current rights and protocol |
 | catalog, get | edit | offset in pages of 50 records, or id and optional revision_id |
@@ -411,7 +446,8 @@ project with live read and plan:write access. The task limit is 64 KiB.
 | publish | edit + publish | id, version and draft preview digest |
 | select, disable | edit + activate | id and version. Selection also requires revision_id and that revision's preview digest |
 | history, pending | monitor | optional definition id, offset, 25 runs per page. Pending includes cancelled runs with unresolved deliveries |
-| trace, matches | monitor | ticket_id and offset. Trace includes the source ticket and matching effect sequence, step and receipt |
+| impact | edit | Waza or combo id. Returns referenced definitions within the selected project |
+| trace, runs, matches | monitor | ticket_id and offset. Trace includes the source ticket and matching effect sequence, step and receipt |
 | run | monitor | request with get, source ticket_id, run_id, cursor. Read the next 200 events after the last sequence |
 | run | monitor + control | pause, resume, cancel, retry or supplement with current cursor and reason |
 

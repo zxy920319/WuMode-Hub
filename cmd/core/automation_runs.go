@@ -41,7 +41,7 @@ func automationFailure(w http.ResponseWriter, err error) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
 
-func (s *ownerServer) callerAutomation(w http.ResponseWriter, r *http.Request, in remote.Request, out remote.Response, actor uuid.UUID, recheck func(context.Context, *db.Queries) error) {
+func (s *ownerServer) callerAutomation(w http.ResponseWriter, r *http.Request, in remote.Request, out remote.Response, actor, grant uuid.UUID, recheck func(context.Context, *db.Queries) error) {
 	w.Header().Set("Cache-Control", "no-store")
 	var request a.Request
 	if len(in.Task) > 64<<10 || a.Strict(in.Task, &request) != nil || in.TicketKey != "" || in.Ticket != uuid.Nil || in.Object != uuid.Nil {
@@ -58,12 +58,13 @@ func (s *ownerServer) callerAutomation(w http.ResponseWriter, r *http.Request, i
 			return
 		}
 	}
+	connection := db.AutomationAccess{Device: out.Device, Grant: grant}
 	access := db.RunAccess{Workspace: ws, Project: in.Project, Actor: actor, Session: &out.Session, Lease: lease}
 	access.Check = func(ctx context.Context, q *db.Queries, run a.Run, action string) error {
 		if err := recheck(ctx, q); err != nil {
 			return err
 		}
-		return q.PermitCaller(ctx, ws, in.Project, out.Session, run)
+		return q.PermitCaller(ctx, ws, in.Project, out.Session, actor, connection, run)
 	}
 	var value any
 	var err error
@@ -74,6 +75,7 @@ func (s *ownerServer) callerAutomation(w http.ResponseWriter, r *http.Request, i
 			w.WriteHeader(400)
 			return
 		}
+		m.Access = connection
 		value, err = s.manageAutomation(ctx, db.Command{WorkspaceID: ws, ProjectID: in.Project, ActorID: actor, SessionID: &out.Session, Key: in.Key, Payload: in.Task}, m, recheck)
 	case "discover":
 		var catalog json.RawMessage
@@ -82,8 +84,11 @@ func (s *ownerServer) callerAutomation(w http.ResponseWriter, r *http.Request, i
 			if err := recheck(ctx, q); err != nil {
 				return err
 			}
-			var e error
-			catalog, e = q.CallerCatalog(ctx, ws, in.Project, out.Session)
+			business, e := q.HasBusinessAccess(ctx, ws, out.Device, actor, grant)
+			if e != nil {
+				return e
+			}
+			catalog, e = q.CallerCatalog(ctx, ws, in.Project, out.Session, business)
 			return e
 		})
 		value = map[string]any{"protocol_version": a.Protocol, "definitions": catalog, "actions": []string{"invoke", "get", "next", "step", "submit", "pause", "resume", "retry", "supplement", "cancel", "reconcile", "delivery", "admin"}}
