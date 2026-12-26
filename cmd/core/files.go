@@ -37,12 +37,7 @@ func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Re
 			cmd.SessionID = &out.Session
 		}
 		var reply db.Reply
-		reply, _, err = db.ExecuteOnce(ctx, pool, cmd, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
-			if check != nil {
-				if e := check(ctx, q); e != nil {
-					return db.Reply{}, nil, e
-				}
-			}
+		reply, _, err = db.ExecuteChecked(ctx, pool, cmd, check, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 			return q.ChangeFile(ctx, disk, cmd, in)
 		})
 		if err == nil {

@@ -110,12 +110,17 @@ func ExecuteChecked(ctx context.Context, pool *pgxpool.Pool, cmd Command, check 
 		if err := q.lockRequest(ctx, scope.lockKey()); err != nil {
 			return err
 		}
+		// Looking up a receipt can itself block. Recheck after the wait,
+		// before inspecting or returning any previously committed result.
+		previous, err := q.findCommand(ctx, scope)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		if check != nil {
 			if err := check(ctx, q); err != nil {
 				return err
 			}
 		}
-		previous, err := q.findCommand(ctx, scope)
 		if err == nil {
 			if !bytes.Equal(previous.RequestHash, digest[:]) {
 				return ErrKeyReused
@@ -123,9 +128,6 @@ func ExecuteChecked(ctx context.Context, pool *pgxpool.Pool, cmd Command, check 
 			reply = Reply{Status: previous.StatusCode, Body: previous.Response, ETag: previous.Etag}
 			replay = true
 			return nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
 		}
 		var messages []Message
 		reply, messages, err = apply(ctx, q)

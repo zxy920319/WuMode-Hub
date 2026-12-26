@@ -15,6 +15,7 @@ import (
 )
 
 type Consent struct {
+	Business       bool
 	Challenge      string
 	Label          string
 	Projects       []uuid.UUID
@@ -31,8 +32,24 @@ type DeviceBundle struct {
 }
 
 func (g Grants) ApproveDevice(ctx context.Context, owner uuid.UUID, c Consent) error {
+	if c.Business {
+		if len(c.Projects) != 0 || len(c.Scopes) != 0 || c.CreateProjects || c.MemoryRead || !c.Expires.IsZero() {
+			return ErrGrant
+		}
+		rows, err := g.Pool.Query(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id", g.Workspace)
+		if err != nil {
+			return err
+		}
+		c.Projects, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		c.Scopes = businessScopes()
+		c.MemoryRead = true
+		c.CreateProjects = true
+	}
 	raw, err := hex.DecodeString(c.Challenge)
-	if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != c.Challenge || len(c.Projects) == 0 || len(c.Projects) > 32 || strings.TrimSpace(c.Label) == "" || len(c.Label) > 160 || strings.ContainsAny(c.Label, "\x00\r\n") || g.Keys == nil {
+	if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != c.Challenge || len(c.Projects) == 0 || (!c.Business && len(c.Projects) > 32) || strings.TrimSpace(c.Label) == "" || len(c.Label) > 160 || strings.ContainsAny(c.Label, "\x00\r\n") || g.Keys == nil {
 		return ErrGrant
 	}
 	if c.Expires.IsZero() {
@@ -128,6 +145,11 @@ func (g Grants) Connect(ctx context.Context, verifier string, native uuid.UUID, 
 		}
 		if _, err = tx.Exec(ctx, `UPDATE device_consents SET device=$3,redeemed_at=clock_timestamp() WHERE workspace_id=$1 AND challenge=$2`, w, challenge, d); err != nil {
 			return err
+		}
+		if c.Business {
+			if err = g.enableBusiness(ctx, tx, owner, d, profile, actor); err != nil {
+				return err
+			}
 		}
 		scopes := []string{}
 		if c.CreateProjects {
