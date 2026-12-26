@@ -130,3 +130,29 @@
     padding: 0 4px;
   }
 }
+
+/* Optical alignment uses the ribbon, not the two stars above it. */
+.hub-brand .hub-name {
+  display: inline-block;
+  white-space: nowrap;
+  font: 700 22px/1 Corbel, "Segoe UI", system-ui, sans-serif;
+  letter-spacing: -.035em;
+  transform: translateY(2px);
+}
+.hub-name > span {
+  color: #c6b3ff;
+  font-weight: 400;
+  letter-spacing: -.025em;
+}
+.hub-shell .hub-rail .hub-brand img,
+.hub-brand > svg { width: 30px; height: 30px; flex: none; }
+@media (max-width: 1130px) {
+  .hub-brand .hub-name {font-size: 19px}
+  .hub-shell .hub-rail .hub-brand img,
+  .hub-brand > svg { width: 26px; height: 26px; }
+  .hub-shell .hub-rail .hub-brand { gap: 7px; padding-inline: 5px }
+}
+@media (min-width:821px) and (max-width:1060px) {
+  html:not(.hub-next) .hub-shell .hub-rail .hub-brand {padding:0;gap:6px}
+  html:not(.hub-next) .hub-rail .hub-name {font-size:17px}
+}

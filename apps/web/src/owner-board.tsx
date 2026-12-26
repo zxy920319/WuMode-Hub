@@ -1251,7 +1251,7 @@ export function OwnerBoard({
         <HubIcon name="CalendarDays" />{t("Calendar", "日历")}
       </a>
     ),
-    account = <a href="/owner/">{t("Account & sign out", "账户")}</a>;
+    account = <a href="/owner/">{t("Access management", "访问管理")}</a>;
   function jump(id: string) {
     document.getElementById(id)?.scrollIntoView({ block: "start" });
   }

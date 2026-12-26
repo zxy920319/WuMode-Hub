@@ -23,7 +23,7 @@ export function HubRail({
     <div role="navigation" aria-label="WuMode Hub" className="hub-rail">
       <strong className="hub-brand">
         <img src={logo} alt="" />
-        WuMode Hub
+        <span className="hub-name">WuMode <span>Hub</span></span>
       </strong>
       <a href="#home" aria-current={page === "home" ? "page" : undefined}>
         <HubIcon name="House" />{t("Home", "首页")}
@@ -45,7 +45,7 @@ export function HubRail({
       <AssistantStatus csrf={csrf}/>
       {csrf&&<Inbox csrf={csrf} attention={attention}/>}
       <a className="hub-account" href="/owner/">
-        <HubIcon name="CircleUserRound" />{t("Account & sign out", "账户")}
+        <HubIcon name="ShieldCheck" />{t("Access management", "访问管理")}
       </a>
       <Compare/>
     </div>

@@ -1145,7 +1145,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     await page.locator(".next-bottom").getByRole("button", { name: "More" }).click();
     const more = page.locator(".next-dialog[open]");
     await more.getByRole("link", { name: "Classic view" }).waitFor();
-    return more.getByRole("link", { name: "Account & sign out" });
+    return more.getByRole("link", { name: "Access management" });
   }
   await (await accountLink()).click();
   await page.getByText("Install WuMode Hub", { exact: true }).click();
@@ -1302,6 +1302,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     const drafts = window.witchupDrafts;
     return !(await drafts.hasDraft("absent"));
   }));
+  await page.locator('.access-tabs [aria-controls="browsers"]').click();
   const signOut = async accept => {
     const dialog = page.waitForEvent("dialog");
     const click = button("Sign out").click();
