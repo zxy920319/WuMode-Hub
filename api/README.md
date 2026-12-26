@@ -2,6 +2,9 @@
 
 WuMode writes `WUMODE_*` environment variables, `WuMode-Version`, `X-WuMode-*` and `wumode-core://`. During upgrade, matching `WITCHUP_*`, `Witchup-Version`, `X-Witchup-*` and `witchup-core://` names are still accepted.
 
+[Headless business capabilities](capabilities.md) documents the read-only Agent query,
+caller and target checks, availability reasons and Web coverage test.
+
 [Delivery events, release approvals and completion gates](delivery.zh-CN.md) cover migration 49 and the CLI and board contracts.
 
 See [Headless v2 business access](business-access.md) for owner authorization, conversion, pickup and revocation.

@@ -63,6 +63,13 @@ func (q *Queries) PermitCaller(ctx context.Context, w, p, s uuid.UUID, r a.Run) 
 	return nil
 }
 
+// HasCallableAutomation uses the discovery predicate without loading definitions.
+func (q *Queries) HasCallableAutomation(ctx context.Context, w, p, s uuid.UUID) (bool, error) {
+	var ok bool
+	err := q.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 "+permittedCaller+" AND d.active=g.revision_id)", w, p, s).Scan(&ok)
+	return ok, err
+}
+
 // Discovery omits sources, other projects and inactive revisions.
 func (q *Queries) CallerCatalog(ctx context.Context, w, p, s uuid.UUID) (json.RawMessage, error) {
 	var raw json.RawMessage

@@ -73,10 +73,23 @@ func (q *Queries) CheckManagement(ctx context.Context, cmd Command, m Management
 	if err != nil {
 		return err
 	}
+	return checkManagementRights(rights, m, cmd.SessionID == nil)
+}
+
+// AllowsAgentManagement shares the execution policy with capability discovery.
+func AllowsAgentManagement(rights []string, kind, action string) bool {
+	m := Management{DefinitionRequest: DefinitionRequest{Kind: kind}}
+	if action != "" {
+		m.Request = &a.Request{Action: action}
+	}
+	return checkManagementRights(rights, m, false) == nil
+}
+
+func checkManagementRights(rights []string, m Management, owner bool) error {
 	allowed := func(k string) bool { return slices.Contains(rights, k) }
 	switch m.Kind {
 	case "options":
-		if cmd.SessionID != nil {
+		if !owner {
 			return a.Denied
 		}
 	case "capabilities":

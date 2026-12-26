@@ -1,0 +1,212 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
+)
+
+const capabilitiesVersion = 1
+
+type businessOperation struct {
+	Status string `json:"status"`
+	Target string `json:"target"`
+	Entry  string `json:"entry,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	Next   string `json:"next,omitempty"`
+}
+
+type capabilityReport struct {
+	Version    int                          `json:"protocol_version"`
+	Workspace  uuid.UUID                    `json:"workspace_id"`
+	Project    uuid.UUID                    `json:"project_id"`
+	Actor      uuid.UUID                    `json:"actor_id"`
+	Operations map[string]businessOperation `json:"operations"`
+}
+
+// This snapshot describes the current actor's entry points. It is never a
+// credential. Actual requests still authorize under their own grant locks.
+type capabilityAccess struct {
+	db.SessionAccess
+	archived, protected, memory, callable bool
+	management                            []string
+}
+
+func (s *ownerServer) capabilities(w http.ResponseWriter, r *http.Request, id db.SessionAccess, project uuid.UUID, out remote.Response) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	ctx, ws, actor := r.Context(), s.store.Workspace, uuid.MustParse(id.ActorID)
+	access := capabilityAccess{SessionAccess: id, protected: s.app != nil && project == s.app.project}
+	err := pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, "SELECT archived FROM projects WHERE workspace_id=$1 AND id=$2", ws, project).Scan(&access.archived); err != nil {
+			return err
+		}
+		q := db.New(tx)
+		err := q.CheckMemorySession(ctx, ws, out.Device, project, id.Grant)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		access.memory = err == nil
+		if !id.ProjectScopes[id.BoundProjectID][authority.PlanWrite] {
+			return nil
+		}
+		access.management, err = q.ManagementRights(ctx, ws, project, actor, &out.Session)
+		if err != nil {
+			return err
+		}
+		access.callable, err = q.HasCallableAutomation(ctx, ws, project, out.Session)
+		return err
+	})
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	out.Context, _ = json.Marshal(capabilityReport{capabilitiesVersion, ws, project, actor, access.operations()})
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (a capabilityAccess) operations() map[string]businessOperation {
+	ops := make(map[string]businessOperation)
+	scopes := a.ProjectScopes[a.BoundProjectID]
+	// Never infer an Agent route from a Web permission. Unsupported entries stay
+	// visible, including for grants with every scope.
+	web := func(area, target, actions string, owner bool) {
+		op := businessOperation{Status: "unsupported", Target: target, Reason: "no_agent_route", Next: "Use the Web interface or add an Agent entry point."}
+		if owner {
+			op.Status = "owner_required"
+			op.Reason = "owner_only"
+			op.Next = "The owner must perform this action in the Web interface."
+		}
+		for _, name := range strings.Fields(actions) {
+			ops[area+"."+name] = op
+		}
+	}
+	web("waza", "workspace", "list get choices save delete", false)
+	web("combo", "workspace", "list save delete", false)
+	web("home", "workspace", "health", false)
+	web("pending", "workspace", "list", false)
+	web("reviews", "project", "list get", false)
+	web("workspace", "project", "archive_file fact sync bind import annotate record retro project changes timeline", false)
+	web("workspace", "project", "charter review stop", true)
+	web("calendar.personal", "workspace", "agenda create edit delete move complete skip reopen future due rename notify remind", false)
+	web("vault", "project", "history", false)
+	web("assistant", "project", "list dispatch result history review take develop cancelDevelopment answerDevelopment controlDevelopment project-summary projectHealth", false)
+	web("assistant.projectHealth", "project", "record repository manual hook development", false)
+	web("assistant", "project", "savePolicy summaryAccess pair disconnect revoke", true)
+	web("assistant", "workspace", "pairWorkspace", true)
+	web("assistant", "workspace", "presence", false)
+	web("board", "project", "properties launch stream", false)
+	web("automation", "project", "impact runs", false)
+	web("automation", "project", "options manager caller grant", true)
+	web("memory", "project", "settings pending activity decide", true)
+	web("access", "workspace", "approve deny revoke pair", true)
+	web("account", "workspace", "settings recovery", true)
+
+	// Conditional means the route exists and the grant passed, but the operation
+	// has a target / state check that cannot be decided by a project-wide query.
+	add := func(key, action, kind, entry string, conditional bool, extra ...authority.Scope) {
+		op := businessOperation{Target: "project", Entry: entry, Status: "available"}
+		if strings.HasPrefix(kind, "idea_") {
+			op.Target = "workspace"
+		}
+		for _, required := range append([]authority.Scope{entryScope(action, kind)}, extra...) {
+			allowed := scopes[required]
+			if required == authority.ProjectCreate {
+				op.Target = "workspace"
+				allowed = a.WorkspaceScopes[required]
+			}
+			if !allowed {
+				op.Status, op.Reason, op.Next = "denied", "missing_scope", "Check existing access for "+string(required)+" on this target."
+				ops[key] = op
+				return
+			}
+		}
+		switch {
+		case kind == "archive_project" && a.protected:
+			op.Status, op.Reason, op.Next = "conditional", "protected_project", "Select a project other than the installed default."
+		case kind == "restore_project" && !a.archived:
+			op.Status, op.Reason, op.Next = "conditional", "project_active", "Restore only archived projects."
+		case a.archived && op.Target == "project" && kind != "restore_project" && action != "status" && kind != "capabilities":
+			op.Status, op.Reason, op.Next = "conditional", "project_archived", "Check project status before continuing."
+		case conditional:
+			op.Status, op.Reason, op.Next = "conditional", "check_target", "Check the target state, version and business prerequisites before submitting."
+		}
+		ops[key] = op
+	}
+	for _, name := range strings.Fields("status overview history evidence context resume-check claim start report block resume ack handoff retarget complete") {
+		add("board."+name, name, "", name, name != "status" && name != "overview" && name != "history")
+	}
+	add("board.publication", "context", "publication", "context publication", true)
+	add("board.close_parent", "complete", "close_parent", "complete close_parent", true)
+	for _, kind := range []string{"continue_active", "continue_blocked"} {
+		key := "board." + kind
+		add(key, "start", kind, "start "+kind, true, authority.Claim)
+		if op := ops[key]; op.Status != "denied" && !a.Shared {
+			op.Status, op.Reason, op.Next = "denied", "session_bound", "Use the original session for this execution."
+			ops[key] = op
+		}
+	}
+	for _, name := range strings.Fields("list get artifacts artifact derive put delete restore link unlink cover") {
+		add("files."+name, "files", name, "files "+name, true)
+	}
+	for area, kinds := range map[string]string{
+		"access":   "capabilities request_access",
+		"board":    "activity_observe activity_snapshot force_close_preview force_close continue_work_preview continue_work labels set_labels delivery delivery_status task discussion_task reference message receipt offer_tickets accept_tickets",
+		"projects": "create_project edit_project archive_project restore_project",
+		"spec":     "spec publish_spec instruction publish_instruction",
+		"ideas":    "idea_portable idea_evidence idea_sources idea_export idea_search idea_get idea_version idea_links idea_history idea_brief idea_excerpt idea_trace idea_untrace idea_write",
+		"vault":    "vault_status vault_pair vault_dispatch vault_control",
+		"calendar": "calendar occurrences move_occurrence complete_occurrence skip_occurrence create_entry edit_entry cancel_entry create_reminder edit_reminder cancel_reminder",
+	} {
+		for _, kind := range strings.Fields(kinds) {
+			entry := "manage " + kind
+			var extra []authority.Scope
+			switch kind {
+			case "force_close", "force_close_preview":
+				extra = []authority.Scope{authority.ExecutionComplete}
+			case "continue_work", "continue_work_preview":
+				extra = []authority.Scope{authority.Claim, authority.ExecutionStart}
+			case "capabilities":
+				entry = "capabilities"
+			}
+			add(area+"."+kind, "manage", kind, entry, kind != "capabilities" && kind != "labels" && kind != "calendar" && kind != "vault_status", extra...)
+		}
+	}
+	add("board.agent_approve", "manage", "delivery", "manage delivery agent_approve", true, authority.ProjectManage, authority.ExecutionComplete)
+	for _, name := range strings.Fields("capabilities receipt lessons history changes diff export propose feedback save") {
+		kind := "memory_work"
+		if readMemoryAction(name) {
+			kind = "memory_read"
+		}
+		key := "memory." + name
+		add(key, "manage", kind, "manage "+kind+" "+name, name != "capabilities")
+		if op := ops[key]; op.Status != "denied" && !a.memory {
+			op.Status, op.Reason, op.Next = "denied", "missing_memory_access", "Check Memory access on this connection."
+			ops[key] = op
+		}
+	}
+	for _, name := range strings.Fields("capabilities catalog draft get preview simulate publish select disable history pending trace matches run.get run.pause run.resume run.retry run.supplement run.cancel") {
+		kind, run, _ := strings.Cut(name, ".")
+		key := "automation." + name
+		add(key, "manage", "automation", "manage automation admin "+strings.ReplaceAll(name, ".", " "), name != "capabilities" && name != "catalog", authority.Read)
+		if op := ops[key]; op.Status != "denied" && !db.AllowsAgentManagement(a.management, kind, run) {
+			op.Status, op.Reason, op.Next = "denied", "missing_automation_right", "Check automation management rights for this actor and project."
+			ops[key] = op
+		}
+	}
+	for _, name := range strings.Fields("discover invoke get step delivery reconcile next submit pause resume cancel retry supplement") {
+		key := "automation.caller." + name
+		add(key, "manage", "automation", "manage automation "+name, name != "discover", authority.Read)
+		if op := ops[key]; op.Status != "denied" && name == "invoke" && !a.callable {
+			op.Status, op.Reason, op.Next = "conditional", "no_callable_revision", "Check active revisions and the caller binding with automation discovery."
+			ops[key] = op
+		}
+	}
+	return ops
+}

@@ -20,6 +20,54 @@ const resolveTicketSQL = `SELECT t.id FROM ticket_numbers n JOIN ticket_work t
  ON (t.workspace_id,t.project_id,t.id)=(n.workspace_id,n.project_id,n.ticket_id)
  WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.ticket_key=$3`
 
+var remoteScopes = map[string]authority.Scope{
+	"files": authority.PlanWrite, "manage": authority.PlanWrite,
+	"history": authority.Read, "resume-check": authority.Read, "overview": authority.Read,
+	"status": authority.Read, "evidence": authority.Read, "context": authority.Read,
+	"claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport,
+	"block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart,
+	"handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete,
+}
+
+// The catalog and the request handler must resolve the same entry scope.
+func entryScope(action, kind string) authority.Scope {
+	scope := remoteScopes[action]
+	if action == "files" && fileRead(kind) {
+		scope = authority.Read
+	}
+	if action == "manage" {
+		switch kind {
+		case "activity_observe":
+			scope = authority.ExecutionReport
+		case "activity_snapshot", "memory_read", "capabilities":
+			scope = authority.Read
+		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
+			scope = authority.ProjectManage
+		case "delivery":
+			scope = authority.ExecutionReport
+		case "labels", "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+			scope = authority.Read
+		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
+			scope = authority.VaultManage
+		case "calendar", "occurrences":
+			scope = authority.CalendarRead
+		case "move_occurrence", "complete_occurrence", "skip_occurrence", "create_entry", "edit_entry", "cancel_entry", "create_reminder", "edit_reminder", "cancel_reminder":
+			scope = authority.CalendarWrite
+		case "request_access":
+			scope = authority.Read
+		case "create_project":
+			scope = authority.ProjectCreate
+		case "set_labels", "edit_project", "archive_project", "restore_project":
+			scope = authority.ProjectManage
+		case "publish_spec":
+			scope = authority.SpecPublish
+		case "publish_instruction":
+			scope = authority.InstructionPublish
+		}
+	}
+	return scope
+}
+
 func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	compat.SetHeader(w.Header(), compat.VersionHeader, compat.LegacyVersionHeader, remote.Version)
 	if !compat.SingleHeader(r, compat.VersionHeader, compat.LegacyVersionHeader, remote.Version) {
@@ -72,7 +120,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		vaultJSON(w, bundle)
 		return
 	}
-	scope, ok := map[string]authority.Scope{"files": authority.PlanWrite, "manage": authority.PlanWrite, "history": authority.Read, "resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart, "handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete}[action]
+	_, ok := remoteScopes[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
 		return
@@ -92,39 +140,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	if action == "files" && fileRead(in.Kind) {
-		scope = authority.Read
-	}
-	if action == "manage" {
-		switch in.Kind {
-		case "activity_observe":
-			scope = authority.ExecutionReport
-		case "activity_snapshot", "memory_read":
-			scope = authority.Read
-		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
-			scope = authority.ProjectManage
-		case "delivery":
-			scope = authority.ExecutionReport
-		case "labels", "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
-			scope = authority.Read
-		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
-			scope = authority.VaultManage
-		case "calendar", "occurrences":
-			scope = authority.CalendarRead
-		case "move_occurrence", "complete_occurrence", "skip_occurrence", "create_entry", "edit_entry", "cancel_entry", "create_reminder", "edit_reminder", "cancel_reminder":
-			scope = authority.CalendarWrite
-		case "request_access":
-			scope = authority.Read
-		case "create_project":
-			scope = authority.ProjectCreate
-		case "set_labels", "edit_project", "archive_project", "restore_project":
-			scope = authority.ProjectManage
-		case "publish_spec":
-			scope = authority.SpecPublish
-		case "publish_instruction":
-			scope = authority.InstructionPublish
-		}
-	}
+	scope := entryScope(action, in.Kind)
 	ctx := r.Context()
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	workspace := s.store.Workspace
@@ -140,6 +156,16 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	switch decision {
 	case authority.Allowed:
 	case authority.Unauthenticated, authority.TokenRevoked:
+		if action == "status" || action == "manage" && in.Kind == "capabilities" {
+			code := "unauthorized"
+			if decision == authority.TokenRevoked {
+				code = "credential_inactive"
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(401)
+			_ = json.NewEncoder(w).Encode(map[string]string{"machine_code": code})
+			return
+		}
 		w.WriteHeader(401)
 		return
 	case authority.NotFound:
@@ -196,6 +222,14 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "manage" && in.Kind == "capabilities" {
+		if in.Ticket != uuid.Nil || in.Object != uuid.Nil || in.TicketKey != "" || len(in.Task) != 0 {
+			w.WriteHeader(400)
+			return
+		}
+		s.capabilities(w, r, id, in.Project, out)
+		return
+	}
 	if action == "manage" && in.Kind == "automation" {
 		if !scopes[authority.Read] || !scopes[authority.PlanWrite] {
 			w.WriteHeader(403)
@@ -417,7 +451,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "managed_by": manager, "business_access": business, "access_pending": pending || more, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
+		out.Context, _ = json.Marshal(map[string]any{"capabilities_version": capabilitiesVersion, "workspace_id": workspace, "project_id": in.Project, "managed_by": manager, "business_access": business, "access_pending": pending || more, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
