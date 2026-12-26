@@ -40,3 +40,9 @@ Agent 在原设备和项目参数下先运行 `memory status`，再向 `memory w
 5. `/core memory-local-rollback` 在无新增时解除绑定，可恢复已核实的旧来源。有新增时维持当前完整链只读，禁止把落后来源覆盖上来。核对恢复副本全部新增提交后，再从该副本单独启用写入。不得直接降级丢弃有数据的表。
 
 验证入口见 cmd/core/memory_work_test.go、cmd/core/consent_test.go 和 cmd/core/pwa.browser.mjs。仅在一次性 PostgreSQL 上设置 WUMODE_TEST_POSTGRES。完整恢复演练另指定同一个临时容器 WUMODE_TEST_DRILL_CONTAINER。浏览器测试设置 WUMODE_TEST_OWNER_BROWSER 与 WUMODE_TEST_CALENDAR_BROWSER 为 1。
+
+## 多个会话编辑同一条项目经验
+
+保存时带上读到的 Revision、Evidence 和可选的 Note（修改理由）。Hub 按库串行提交。项目经验的 history、changes、diff 会在 Trace 返回本页对应的 Revision、Commit、RequestID、Note 和 Evidence。按 Commit 与 Items 对照。该记录仅供有权项目查询，不写入共享正文或导出包。
+
+遇到 409 时先保留草稿，按 ID 重读。如果版本变了，网页会同时展示草稿和新版。手动合并后明确选择以新版继续编辑，再保存。CLI 同样先核对 history，再以最新 Revision 和新 RequestID 提交合并结果。仅忙碌或回执未知时先对账，原样重试沿用原请求号。未获授权和待确认的提交不会覆盖已生效版本。
