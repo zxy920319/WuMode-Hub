@@ -174,11 +174,29 @@ func TestBusinessAccess(t *testing.T) {
 	oldGrant := db.GrantRequest{Session: oldSession, Project: p1, Scopes: []authority.Scope{authority.Read}, Expires: expires}
 	var separate struct{ Token string }
 	call("/owner/grants", "", oldGrant, &separate, 201)
+	call(remote.Prefix+"status", separate.Token, remote.Request{Project: p1, Native: native}, nil, 200)
 	fresh, secret := enroll(true)
 	sid, initial := status(fresh, p1, native, true)
 	if initial.Pending || fresh.Memory[p1] == "" || fresh.Vault == "" {
 		t.Fatal("incomplete business enrollment")
 	}
+	// A second agent on the same physical device has its own read-only session.
+	actor, profile, binding, peerSession := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	_, err = q.CreateActor(ctx, db.CreateActorParams{WorkspaceID: w, ID: actor, Role: "agent"})
+	must(err)
+	_, err = q.RegisterAgentInstance(ctx, db.RegisterAgentInstanceParams{WorkspaceID: w, DeviceID: fresh.Device, ID: profile, ActorID: actor, Provider: "codex", ProfileLabel: "peer"})
+	must(err)
+	_, err = q.BindWorkspace(ctx, db.BindWorkspaceParams{WorkspaceID: w, ProjectID: p1, DeviceID: fresh.Device, ID: binding, LocalPath: "/test", Branch: "main"})
+	must(err)
+	_, err = q.RegisterSession(ctx, db.RegisterSessionParams{WorkspaceID: w, ProjectID: p1, DeviceID: fresh.Device, ProfileID: profile, BindingID: binding, ID: peerSession, ActorID: actor, NativeID: native})
+	must(err)
+	var peerKey struct{ Token string }
+	peerGrant := oldGrant
+	peerGrant.Session = peerSession
+	call("/owner/grants", "", peerGrant, &peerKey, 201)
+	peer := db.DeviceBundle{Device: fresh.Device, Hub: map[uuid.UUID]string{p1: peerKey.Token}}
+	status(peer, p1, native, false)
+	call(manage, peerKey.Token, idea(p1), nil, 403)
 	saved := idea(p1)
 	writeRead(fresh.Hub[p1], saved)
 	call(manage, fresh.Hub[p1], saved, nil, 200)
@@ -229,7 +247,7 @@ func TestBusinessAccess(t *testing.T) {
 	call("/owner/agent-access", "", enable, nil, 204)
 	writeRead(legacy.Hub[p1], idea(p1))
 	syncProjects(legacy, p2, p3)
-	call(remote.Prefix+"status", separate.Token, remote.Request{Project: p1, Native: native}, nil, 200)
+	call(remote.Prefix+"status", separate.Token, remote.Request{Project: p1, Native: native}, nil, 401)
 	call("/owner/agent-access", "", edit(legacy.Device, oldSession, false), nil, 204)
 	call("/owner/agent-access", "", enable, nil, 400, 404)
 	call("/owner/grants", "", oldGrant, nil, 400, 404)
@@ -266,6 +284,7 @@ func TestBusinessAccess(t *testing.T) {
 		}
 	}
 	revoked()
+	status(peer, p1, native, false)
 	replacement, _ := enroll(true)
 	status(replacement, p1, native, true)
 	revoked()
@@ -273,5 +292,23 @@ func TestBusinessAccess(t *testing.T) {
 	must(pool.QueryRow(ctx, "SELECT count(*) FROM idea_events WHERE idea_id=$1", saved.Object).Scan(&count))
 	if count != 1 {
 		t.Fatalf("expected one durable write, got %d", count)
+	}
+	var audited bool
+	must(pool.QueryRow(ctx, `SELECT EXISTS (
+        SELECT FROM idea_events e JOIN collaboration_sessions s
+          ON (e.workspace_id,e.session_id,e.actor_id)=(s.workspace_id,s.id,s.actor_id)
+        JOIN agent_grant_audit a ON a.workspace_id=e.workspace_id AND a.resolved_session_id=s.id
+        WHERE e.workspace_id=$1 AND e.idea_id=$2 AND s.device_id=$3 AND s.id=$4
+          AND a.grant_id=$5 AND a.scope='plan:write' AND a.decision='ALLOWED')`,
+		w, saved.Object, fresh.Device, sid, initial.Grant).Scan(&audited))
+	if !audited {
+		t.Fatal("write cannot be traced to authorizing device and session")
+	}
+	var settings json.RawMessage
+	call("/owner/devices", "", nil, &settings, 200)
+	for _, credential := range []string{browser, secret, fresh.Hub[p1], fresh.Memory[p1], fresh.Vault, separate.Token, peerKey.Token} {
+		if bytes.Contains(settings, []byte(credential)) {
+			t.Fatal("credential in access activity")
+		}
 	}
 }
