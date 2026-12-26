@@ -2754,7 +2754,7 @@ export function OwnerBoard({
             {reason(current) && (
               <section className="detail-review">
                 <h2>{reason(current)}</h2>
-                <p>{current.Reason}</p>
+                <p>{current.State === "blocked" ? current.Reason?.trim() || t("No reason recorded.","未记录受阻原因。") : current.Reason}</p>
               </section>
             )}
             </>}

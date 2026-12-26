@@ -42,6 +42,7 @@ export async function checkTaskReader(page, project, rows, mobile) {
   for(const width of mobile?[390,320]:[1440,1060,768]){
     await page.goto("about:blank");
     await page.setViewportSize({width,height:width===320?690:mobile?844:900});
+    for (const card of [task,full]) Object.assign(card,{State:"in_progress",Reason:""});
     requests=0;reads=0;status=503;
     gate=new Promise(resolve=>{release=resolve});
     await page.goto(base+hash,{waitUntil:"domcontentloaded"});
@@ -131,6 +132,25 @@ export async function checkTaskReader(page, project, rows, mobile) {
     await page.locator("dialog.detail[open] .task-activity").waitFor();
     assert.equal(await page.locator("dialog.detail[open] summary").filter({hasText:"相关记忆"}).count(),1);
     assert.ok((await page.locator("dialog.detail[open] .view-swap").getAttribute("href")).includes("/app/"+hash));
+    const reason = "设备尚未完成配对。\n下一步：连接设备后恢复任务。";
+    for (const card of [task,full]) Object.assign(card,{State:"blocked",Reason:reason});
+    await page.goto("about:blank");
+    await page.goto(base+hash);
+    const blocker=dialog.locator(".reader-now .reader-attention");
+    await blocker.waitFor();
+    assert.equal(await blocker.textContent(),reason);
+    await dialog.locator(".reader-latest").waitFor();
+    assert.equal(await blocker.textContent(),reason);
+    assert.ok(await blocker.evaluate(el=>el.getBoundingClientRect().top < innerHeight));
+    assert.equal(await dialog.locator(".reader-attention").count(),1);
+    await page.goto(base+"classic/"+hash);
+    const classic=page.locator("dialog.detail[open] .task-main > .detail-review").filter({hasText:"设备尚未完成配对"});
+    await classic.waitFor();
+    assert.equal(await classic.count(),1);
+    for (const card of [task,full]) Object.assign(card,{State:"in_progress",Reason:""});
+    await page.goto(base+hash);
+    await dialog.locator(".reader-latest").waitFor();
+    assert.equal(await blocker.count(),0);
     console.log("Task reader",width,"memory y",y,"stable, loading, retry, revoke, tabs, live activity and classic passed");
   }
 }
