@@ -73,3 +73,16 @@ Owner 模式下，WUMODE_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WUM
 文档 ID 按 UTF-8 路径段编码一次，斜杠用 %2F，字面 %2F 用 %252F。代理须保留原始编码。搜索类型精确匹配，未知类型无匹配，空列表或重复类型返回 400。search 和 context 共用 1 MiB 请求体上限，按整个 JSON 字节计费，不截断。认证失败 401，不可见 404，仍有权但指定快照过期 409，无法取得一致视图 503。授权时的会话不代表当前调用者。
 
 复核使用 upstream.json 的固定提交。旧版 1.1 基线可在 Hub de7b4dc 查阅。运行 TestOwnerSessions 的 unified device consent 子测试 需要独立 PostgreSQL，覆盖撤权、快照和编码读取。部署后另经真实代理复查。
+
+## 统一授权与显式维护（#463）
+
+[工作区业务授权](../business-access.md)只对本人开启的设备和 Agent 生效。使用同一设备和目标项目的 `memory status` 核对 `business_access`。`memory work` 继续校验当前 Hub 会话、项目、产品凭据和实际资源。`memory:read` 本身不能写入。旧版授权继续遵守原有范围。不会使用其他项目的凭据、浏览器登录或缓存代替本次检查。
+
+`memory work` 的输入沿用 #451。一次发送一个 JSON 对象，项目由命令行前缀确定，正文不传 `Project`。每次写入提供独立 `RequestID`，结果不明时先查 `receipt`，按原请求核对。`capabilities` 的 `BusinessAccess` 说明此次会话是否已统一授权。`pending`、`activity` 可查看当前范围的候选和维护记录。`settings`、`decide`、永久删除与个人批量覆盖保留本人操作。
+
+- 用户要求主动维护时，`save` 或 `propose` 传 `Decision: "explicit"`，沿用 ID、Revision、来源和证据校验。自动采集仍遵守设置的关闭、候选或自动保存规则。
+- 项目经验使用 `Category: "lesson"`，读回用 `lessons`、`history`，项目资料导入只生成候选。个人内容传 `Scope: "personal"`，沿用[个人条目字段](personal.md)，可用 `list` 和 `history` 核对。`preferences` 仍受内容偏好控制。
+- 共享经验通过 `propose` 提交 `Scope: "global"` 或 `Scope: "space"` 及对应 `Space`。本人核对候选编号、内容、版本和分享范围后确认，服务复核空间成员资格。Agent 不能通过 `Confirm` 自行发布。共享正文不携带项目的私有依据。
+- HTTP 503 携带 `WuMode-Memory-State: index_lag` 表示索引落后，稍后重新查询。其他 503 检查服务或来源，409 核对请求版本或重新取得快照。401、403 是访问拒绝，旧凭据不再回读。不要将索引变化当作设备信任变化。
+
+浏览器 `/app/board/memory` 仍单独核对本次登录和所选项目。403 携带 `WuMode-Memory-State: browser_disabled` 时可开启本次浏览器读取。其他拒绝不显示授权按钮。关闭浏览器读取不改变 Agent 工作区授权。切换页面、离线或权限变化时清理旧视图，恢复连接后重新读取。

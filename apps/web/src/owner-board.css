@@ -1087,6 +1087,14 @@
   font-size: 14px;
   line-height: 1.55;
 }
+.board-page .vault-device,
+.board-page .vault-panel article {
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+}
+.board-page .vault-device p {
+  margin-block: 6px;
+}
 .board-page .vault-panel summary {
   cursor: pointer;
   font-weight: 600;

@@ -233,16 +233,29 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	granted := func() bool {
-		var ok bool
-		return pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM owner_memory_reads a JOIN projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id JOIN owner_sessions o ON o.workspace_id=a.workspace_id AND o.id=a.session_id WHERE a.workspace_id=$1 AND a.session_id=$2 AND a.project_id=$3 AND NOT p.archived AND o.revoked_at IS NULL AND o.expires_at>now())`, args...).Scan(&ok) == nil && ok
+		var enabled bool
+		e := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM owner_memory_reads a WHERE a.workspace_id=$1 AND a.session_id=$2 AND a.project_id=$3)
+        FROM projects p JOIN owner_sessions o ON o.workspace_id=p.workspace_id
+        WHERE p.workspace_id=$1 AND o.id=$2 AND p.id=$3 AND NOT p.archived AND o.revoked_at IS NULL AND o.expires_at>now()`, args...).Scan(&enabled)
+		switch {
+		case errors.Is(e, pgx.ErrNoRows):
+			w.WriteHeader(403)
+		case e != nil:
+			memoryError(w, 503)
+		case !enabled:
+			w.Header().Set("WuMode-Memory-State", "browser_disabled")
+			w.WriteHeader(403)
+		default:
+			return true
+		}
+		return false
 	}
 	if !granted() {
-		w.WriteHeader(403)
 		return
 	}
 	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
-	if !s.memoryCurrent(ctx, index) {
-		memoryError(w, 503)
+	if readiness := s.memoryReadiness(ctx, index); readiness != nil {
+		memoryUnavailable(w, readiness)
 		return
 	}
 	v, err := index.View(ctx, db.MemoryIdentity{Project: in.Project}, true)
@@ -276,7 +289,11 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 			} else {
 				tip, e = s.github.MemoryTip(ctx, *s.memorySource)
 			}
-			if e != nil || tip != v.Commit {
+			if e != nil {
+				memoryError(w, 503)
+				return
+			}
+			if tip != v.Commit {
 				memoryError(w, 409)
 				return
 			}
@@ -306,12 +323,15 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	active, e := index.Active(ctx)
-	if err != nil || e != nil || active.ID != v.Snapshot {
+	if err != nil || e != nil {
 		memoryError(w, 503)
 		return
 	}
+	if active.ID != v.Snapshot {
+		memoryError(w, 409)
+		return
+	}
 	if !granted() {
-		w.WriteHeader(403)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

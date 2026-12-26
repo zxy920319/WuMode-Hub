@@ -34,7 +34,7 @@ func TestCapabilitiesCoverage(t *testing.T) {
 				t.Errorf("%s advertises nonexistent Agent entry", name)
 			}
 			if op.Status == "unsupported" {
-				t.Log("Agent coverage gap:", name)
+				t.Error("Agent coverage gap:", name)
 			}
 		case "available", "conditional", "denied":
 			if op.Entry == "" {
@@ -334,5 +334,33 @@ func TestBusinessEvidence(t *testing.T) {
 		if !covered[name] {
 			t.Errorf("add input and success/refusal/recovery evidence for %s", name)
 		}
+	}
+}
+
+func TestMemoryCapabilitiesByRegistration(t *testing.T) {
+	a := capabilityAccess{memory: true}
+	a.BoundProjectID = "memory"
+	a.ProjectScopes = map[string]map[authority.Scope]bool{"memory": {authority.Read: true, authority.PlanWrite: true}}
+	old := a.operations()
+	a.business = true
+	current := a.operations()
+	for _, key := range []string{"memory.personal.list", "memory.pending", "memory.activity", "memory.import"} {
+		if old[key].Status != "denied" || current[key].Status != "conditional" {
+			t.Error(key, old[key], current[key])
+		}
+	}
+	for _, key := range []string{"memory.search", "memory.personal.save", "memory.events", "memory.document", "memory.review"} {
+		if current[key].Status != "conditional" {
+			t.Error(key, current[key])
+		}
+	}
+	for _, key := range []string{"memory.settings", "memory.decide", "memory.personal.forget"} {
+		if current[key].Status != "owner_required" {
+			t.Error(key, current[key])
+		}
+	}
+	a.memory = false
+	if a.operations()["memory.search"].Status != "denied" {
+		t.Fatal("product check skipped")
 	}
 }

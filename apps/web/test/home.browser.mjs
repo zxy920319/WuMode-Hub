@@ -148,6 +148,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_MEMORY_ACCESS_TEST) {
+    const {checkMemoryAccess}=await import("./memory-access.browser.mjs");
+    await checkMemoryAccess(page,projects[0]);
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_SETUP_TEST) {
     const {checkSetup}=await import("./setup.browser.mjs");
     await checkSetup(page, rows[0][0],process.env.WUMODE_SETUP_TEST==="mobile");
@@ -971,7 +978,7 @@ async function vaultLive(page, stream) {
   // Mock only the Vault API. A delayed response deliberately ignores abort.
   await page.evaluate(() => {
     const original = window.fetch;
-    const device = {Device:"Fixture Vault",Online:true,Revoked:false,Codex:true};
+    const device = {Device:"Fixture Vault",Online:true,Revoked:false,Codex:true,Business:true,Seen:new Date().toISOString(),Project:"11111111-1111-4111-8111-111111111110"};
     const timer = window.setTimeout;
     const fixture = window.vaultFixture = {original, timer, count:0};
     // Drive the Vault timeout explicitly in this fixture.
@@ -1016,7 +1023,7 @@ async function vaultLive(page, stream) {
   await panel.getByText(/设备读取失败/).waitFor();
   const retry = panel.getByRole("button",{name:"重试"});
   await retry.click();
-  await panel.getByText("暂无已连接设备。").waitFor();
+  await panel.getByText(/暂无 Vault 连接/).waitFor();
   const reopen = async () => {
     await toggle.click();
     await panel.locator("section").waitFor({state:"detached"});
@@ -1024,10 +1031,17 @@ async function vaultLive(page, stream) {
   };
   await reopen();
   await panel.getByText(/离线/).waitFor();
-  const revoke = panel.locator("p").filter({hasText:"Fixture Vault"}).getByRole("button",{name:"撤销 Vault 访问权限"});
+  const connected = panel.locator(".vault-device").filter({hasText:"Fixture Vault"});
+  await connected.getByText(/已开启统一授权/).waitFor();
+  await connected.getByText(/本机项目/).waitFor();
+  const revoke = connected.getByRole("button",{name:"断开 Vault 连接"});
   await revoke.waitFor();
   await panel.getByText(/在线/).waitFor();
-  page.once("dialog", dialog => dialog.dismiss());
+  page.once("dialog", dialog => {
+    assert.match(dialog.message(), /Agent 授权保持不变/);
+    assert.match(dialog.message(), /本机确认/);
+    return dialog.dismiss();
+  });
   await revoke.click();
   assert.equal(await page.evaluate(() => window.vaultFixture.post), undefined);
   assert.equal(await revoke.count(), 1);

@@ -32,13 +32,14 @@ type vaultDevice struct {
 	Device                 uuid.UUID
 	Project                *uuid.UUID
 	Codex, Online, Revoked bool
+	Business               bool
 	Seen                   *time.Time
 }
 
 func (s *ownerServer) vaultOwner(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
 	if r.Method == "GET" {
-		rows, err := pool.Query(ctx, `SELECT device,project_id,codex,COALESCE(seen>now()-interval '15 seconds',false) AND NOT revoked,revoked,seen FROM vault_pairs WHERE workspace_id=$1 AND owner_id=$2 AND token_hash IS NOT NULL ORDER BY device`, ws, owner)
+		rows, err := pool.Query(ctx, `SELECT device,project_id,codex,COALESCE(seen>now()-interval '15 seconds',false) AND NOT revoked,revoked,seen, EXISTS(SELECT FROM business_access b WHERE b.workspace_id=$1 AND b.device=d.device AND b.revoked_at IS NULL) FROM vault_pairs d WHERE workspace_id=$1 AND owner_id=$2 AND token_hash IS NOT NULL ORDER BY device`, ws, owner)
 		if err != nil {
 			w.WriteHeader(503)
 			return
@@ -47,7 +48,7 @@ func (s *ownerServer) vaultOwner(w http.ResponseWriter, r *http.Request, owner u
 		devices := []vaultDevice{}
 		for rows.Next() {
 			var d vaultDevice
-			if rows.Scan(&d.Device, &d.Project, &d.Codex, &d.Online, &d.Revoked, &d.Seen) != nil {
+			if rows.Scan(&d.Device, &d.Project, &d.Codex, &d.Online, &d.Revoked, &d.Seen, &d.Business) != nil {
 				w.WriteHeader(503)
 				return
 			}

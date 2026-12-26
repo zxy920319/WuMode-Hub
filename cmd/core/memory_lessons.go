@@ -24,7 +24,8 @@ type lessonRef struct {
 
 func (m *workSession) lessons(in memoryCommand) (any, error) {
 	ctx, tx, w, p := m.ctx, m.tx, m.ws, m.scope
-	if !m.owner && !readMemoryAction(in.Action) && m.settings.Mode == "off" {
+	manual := m.business && (in.Decision == "explicit" || in.Action == "feedback" || in.Action == "review" || in.Action == "import")
+	if !m.owner && !manual && !readMemoryAction(in.Action) && m.settings.Mode == "off" {
 		return nil, deniedMemory
 	}
 	if in.Action == "reviews" {
@@ -49,8 +50,8 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 		return nil, db.ErrMemoryUnavailable
 	}
 	idx := m.store.MemoryIndex(m.memorySource.RepositoryID, m.memorySource.Branch)
-	if !m.memoryCurrent(ctx, idx) {
-		return nil, db.ErrMemoryUnavailable
+	if err := m.memoryReadiness(ctx, idx); err != nil {
+		return nil, err
 	}
 	v, err := idx.View(ctx, db.MemoryIdentity{Project: p, Device: m.device}, in.Shared)
 	if err != nil {
@@ -149,7 +150,7 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	default:
 		return nil, badMemory
 	}
-	if !m.owner && (m.settings.Mode != "auto" || in.Revision != 0) {
+	if !m.owner && !manual && (m.settings.Mode != "auto" || in.Revision != 0) {
 		return nil, deniedMemory
 	}
 	if !validEntry(in.personalRequest) || in.Category != "lesson" || in.Disabled || strings.TrimSpace(in.Evidence) == "" || strings.TrimSpace(in.Title) != in.Title {

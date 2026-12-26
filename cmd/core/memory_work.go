@@ -25,6 +25,7 @@ type memoryCommand struct {
 	Selected                                                             []int
 }
 type workCaller struct {
+	grant                           uuid.UUID
 	owner                           bool
 	actor, session, project, device uuid.UUID
 	readOnly, mayWrite              bool
@@ -36,6 +37,7 @@ type workSettings struct {
 	Revision    int64
 }
 type workSession struct {
+	business bool
 	*ownerServer
 	workCaller
 	ctx       context.Context
@@ -62,6 +64,10 @@ func (s *ownerServer) memoryWork(w http.ResponseWriter, r *http.Request, in memo
 	w.Header().Set("Cache-Control", "no-store")
 	result, err := s.runMemory(r.Context(), in, c)
 	if err != nil {
+		if errors.Is(err, errMemoryLag) {
+			memoryUnavailable(w, err)
+			return
+		}
 		status := 503
 		switch {
 		case errors.Is(err, badMemory):
@@ -134,9 +140,22 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 			}
 		}
 		if c.recheck != nil {
-			if err := c.recheck(db.New(tx)); err != nil {
+			q := db.New(tx)
+			if err := c.recheck(q); err != nil {
 				return deniedMemory
 			}
+			if c.grant != uuid.Nil {
+				enabled, err := q.HasBusinessAccess(ctx, ws, c.device, c.actor, c.grant)
+				if err != nil {
+					return err
+				}
+				m.business = enabled
+			}
+		}
+		// Confirmations, erasure and automatic collection settings are never
+		// delegated by the business switch. Check before any receipt replay.
+		if !c.owner && (in.Confirm || in.Action == "decide" || in.Action == "forget" || in.Action == "settings") {
+			return deniedMemory
 		}
 		if !personal {
 			var ok bool
@@ -151,7 +170,10 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 		}
 		if personal {
 			direct := in.Action == "save" && m.settings.Mode == "auto" && in.Decision == "explicit" && in.Category == "preference" && in.Revision == 0 && !in.Disabled
-			if !c.owner && !direct && in.Action != "preferences" && in.Action != "propose" && in.Action != "capabilities" {
+			// Explicit maintenance is independent of automatic capture. A legacy
+			// grant retains only the original preference and proposal paths.
+			manual := m.business && (readMemoryAction(in.Action) || in.Action == "save" && in.Decision == "explicit")
+			if !c.owner && !manual && !direct && in.Action != "preferences" && in.Action != "propose" && in.Action != "capabilities" {
 				return deniedMemory
 			}
 			if err := m.replayErasure(); err != nil {
@@ -206,13 +228,20 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 			result, _ = json.Marshal(receipt)
 		}
 	}
+	if err == nil && publish && c.recheck != nil {
+		// Publication runs after commit. A revoked caller must not receive the
+		// reply even though an already committed operation remains durable.
+		if e := c.recheck(db.New(s.store.Pool)); e != nil {
+			return nil, deniedMemory
+		}
+	}
 	return result, err
 }
 func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 	ctx, tx, w, p := m.ctx, m.tx, m.ws, m.scope
 	switch in.Action {
 	case "capabilities":
-		info := map[string]any{"Settings": m.settings, "Owner": m.owner, "Write": m.owner || m.mayWrite, "LocalGit": m.localMemory != nil, "Personal": personal}
+		info := map[string]any{"Settings": m.settings, "Owner": m.owner, "BusinessAccess": m.business, "Write": m.owner || m.mayWrite, "LocalGit": m.localMemory != nil, "Personal": personal}
 		if !personal && m.localMemory != nil {
 			tip, err := m.localMemory.Head(ctx)
 			if err != nil {
@@ -236,24 +265,31 @@ func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 		_, err := tx.Exec(ctx, `INSERT INTO memory_settings(workspace_id,scope_id,mode,preferences,revision) VALUES($1,$2,$3,$4,1) ON CONFLICT(workspace_id,scope_id) DO UPDATE SET enabled_at=CASE WHEN memory_settings.mode='off' THEN clock_timestamp() ELSE memory_settings.enabled_at END,mode=excluded.mode,preferences=excluded.preferences,revision=memory_settings.revision+1`, w, p, in.Mode, in.Preferences)
 		return workSettings{in.Mode, in.Preferences, in.Revision + 1}, err
 	case "pending":
-		if !m.owner {
+		if !m.owner && !m.business {
 			return nil, deniedMemory
 		}
 		return m.jsonRows(`SELECT id AS "Proposal",payload AS "Entry",created_at AS "Time" FROM memory_proposals WHERE workspace_id=$1 AND scope_id=$2 AND status='pending' ORDER BY created_at DESC,id LIMIT 25 OFFSET $3`, w, p, in.Offset)
 	case "activity":
-		if !m.owner {
+		if !m.owner && !m.business {
 			return nil, deniedMemory
 		}
 		return m.jsonRows(`SELECT item AS "ID",request_id AS "RequestID",created_at AS "Time",CASE WHEN EXISTS (SELECT FROM memory_writes m WHERE m.workspace_id=$1 AND m.commit_sha=result->>'Commit' AND m.state='indexed') THEN 'searchable' ELSE coalesce(result->>'Status','saved') END AS "Status",result->>'Revision' AS "Revision" FROM memory_actions WHERE workspace_id=$1 AND scope_id=$2 ORDER BY created_at DESC LIMIT 25 OFFSET $3`, w, p, in.Offset)
 	case "propose":
-		if !m.owner && m.settings.Mode == "off" {
+		if !m.owner && !(m.business && in.Decision == "explicit") && m.settings.Mode == "off" {
 			return nil, deniedMemory
 		}
 		if in.ID == uuid.Nil || m.erased[in.ID] || !validEntry(in.personalRequest) || personal && in.Category == "lesson" || (!personal && (in.Evidence == "" || in.Category != "lesson")) {
 			return nil, badMemory
 		}
-		if !m.owner && (in.Scope != "" && in.Scope != "project" || personal && in.Revision != 0) {
+		if !m.owner && (!m.business || in.Decision != "explicit") && (in.Scope != "" && in.Scope != "project" || personal && in.Revision != 0) {
 			return nil, deniedMemory
+		}
+		if !personal && in.Scope != "" && in.Scope != "project" {
+			if in.Scope != "global" && in.Scope != "space" || in.Scope == "space" && in.Space == "" {
+				return nil, badMemory
+			}
+			// A proposal cannot publish shared content. The owner's accept
+			// operation rechecks the target space, current revision and Confirm.
 		}
 		// Only persist the reviewed fields. Never capture the request envelope.
 		proposal := memoryCommand{personalRequest: in.personalRequest, Evidence: in.Evidence, Note: in.Note, Event: in.Event, Scope: in.Scope, Space: in.Space, Project: in.Project}

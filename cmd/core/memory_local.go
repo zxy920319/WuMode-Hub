@@ -39,21 +39,45 @@ func (s *ownerServer) configureLibrary() (*githubapp.MemorySource, error) {
 	s.localMemory = r
 	return &githubapp.MemorySource{RepositoryID: repo, Branch: branch}, nil
 }
-func (s *ownerServer) memoryCurrent(ctx context.Context, index db.MemoryIndex) bool {
-	var sha string
-	err := s.store.Pool.QueryRow(ctx, `SELECT head FROM memory_local_refs WHERE workspace_id=$1 AND source_id=$2`, index.Workspace, index.Source).Scan(&sha)
+
+var errMemoryLag = errors.New("memory index pending")
+
+// Distinguish a known newer source from an unavailable source. Neither is
+// an identity failure and neither may serve an old copy as the current head.
+func (s *ownerServer) memoryReadiness(ctx context.Context, index db.MemoryIndex) error {
+	var head string
+	err := index.Pool.QueryRow(ctx, "SELECT head FROM memory_local_refs WHERE workspace_id=$1 AND source_id=$2", index.Workspace, index.Source).Scan(&head)
 	if s.localMemory == nil {
-		return errors.Is(err, pgx.ErrNoRows)
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return db.ErrMemoryUnavailable
+		}
+	} else {
+		if err != nil {
+			return db.ErrMemoryUnavailable
+		}
+		tip, err := s.localMemory.Head(ctx)
+		if err != nil {
+			return db.ErrMemoryUnavailable
+		}
+		if tip != head {
+			return errMemoryLag
+		}
+	}
+	active, err := db.New(index.Pool).MemoryActiveSnapshot(ctx, db.MemoryActiveSnapshotParams{WorkspaceID: index.Workspace, SourceID: index.Source})
+	if errors.Is(err, pgx.ErrNoRows) {
+		var target bool
+		if err = index.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM memory_source_state WHERE workspace_id=$1 AND source_id=$2)", index.Workspace, index.Source).Scan(&target); err == nil && target {
+			return errMemoryLag
+		}
+		return db.ErrMemoryUnavailable
 	}
 	if err != nil {
-		return false
+		return db.ErrMemoryUnavailable
 	}
-	tip, err := s.localMemory.Head(ctx)
-	if err != nil || tip != sha {
-		return false
+	if head != "" && active.CommitSha != head {
+		return errMemoryLag
 	}
-	active, err := index.Active(ctx)
-	return err == nil && active.CommitSha == tip
+	return nil
 }
 func (s *ownerServer) finishMemory(ctx context.Context) error { return s.localAdmin(ctx, "reconcile") }
 func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
