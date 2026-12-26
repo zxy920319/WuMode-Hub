@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -38,7 +40,7 @@ func TestSessionActivityPostgres(t *testing.T) {
 		_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: id, ProjectKey: key, Name: key, DefaultTicketType: "general"})
 		must(err)
 	}
-	h := ownerServer{store: store, keys: testKeys{}}
+	h := ownerServer{store: store, keys: testKeys{}, host: "core.test", origin: "https://core.test", app: &installedCalendar{project: p}}
 	g := db.Grants{Owners: store, Keys: h.keys}
 	native := uuid.NewString()
 	sid, device := registerBoundSession(t, ctx, q, ws, p, native, "private-worktree")
@@ -89,13 +91,28 @@ func TestSessionActivityPostgres(t *testing.T) {
 		must(json.Unmarshal(out.Context, &page))
 		return page
 	}
-	own := func(filter string) activityPage {
+	route := func(path string, signedIn bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.board(rec, httptest.NewRequest("GET", boardPath+"/activity"+filter, nil), uuid.MustParse(auth.ActorID))
-		if rec.Code != 200 {
-			t.Fatal(rec.Code)
+		req := httptest.NewRequest("GET", boardPath+path, nil)
+		req.Host, req.TLS = h.host, &tls.ConnectionState{}
+		if signedIn {
+			req.AddCookie(&http.Cookie{Name: ownerCookie, Value: browser})
 		}
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s got %d, want %d", path, rec.Code, want)
+		}
+		return rec
+	}
+	route("/activity?limit=5", true, 200)
+	route("/activity?limit=5", false, 401)
+	route("/activity?limit=5&limit=10", true, 400)
+	route("/activity?extra=1", true, 400)
+	route("/activity/extra?limit=5", true, 403)
+	own := func(filter string) activityPage {
+		t.Helper()
+		rec := route("/activity"+filter, true, 200)
 		var page activityPage
 		must(json.Unmarshal(rec.Body.Bytes(), &page))
 		return page
