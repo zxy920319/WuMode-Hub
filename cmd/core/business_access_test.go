@@ -62,7 +62,7 @@ func TestBusinessAccess(t *testing.T) {
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", "https://core.test")
 		r.Header.Set("WuMode-Version", remote.Version)
-		if token == "" && strings.HasPrefix(path, "/owner/") {
+		if token == "" && (strings.HasPrefix(path, "/owner/") || path == boardPath+"/waza") {
 			r.AddCookie(&http.Cookie{Name: ownerCookie, Value: browser})
 			r.Header.Set("X-CSRF-Token", csrf(browser))
 		} else {
@@ -243,6 +243,7 @@ func TestBusinessAccess(t *testing.T) {
 		}
 	}
 	syncProjects(fresh, p3)
+	revokedPrompts := testAgentPrompts(t, h, call, fresh, legacy, p1, p2, native)
 	enable := edit(legacy.Device, oldSession, true)
 	call("/owner/agent-access", fresh.Hub[p1], enable, nil, 401)
 	enable["Session"] = sid
@@ -289,6 +290,7 @@ func TestBusinessAccess(t *testing.T) {
 		}
 	}
 	revoked()
+	revokedPrompts()
 	status(peer, p1, native, false)
 	replacement, _ := enroll(true)
 	status(replacement, p1, native, true)

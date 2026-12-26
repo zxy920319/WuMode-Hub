@@ -177,3 +177,17 @@ func (g Grants) BusinessStatus(ctx context.Context, d, actor, grant uuid.UUID) (
 	}
 	return
 }
+
+// HasBusinessAccess tests the exact registration and its current project
+// projection. Callers authorize the operation and resolve the native session
+// separately. Keep the decision locked through a protected transaction.
+func (q *Queries) HasBusinessAccess(ctx context.Context, workspace, device, actor, grant uuid.UUID) (bool, error) {
+	var allowed bool
+	err := q.db.QueryRow(ctx, `SELECT true`+consentJoins+`
+ JOIN business_access b ON (b.workspace_id,b.device,b.actor,b.profile)=(s.workspace_id,s.device_id,s.actor_id,s.profile_id)`+deviceFilter+`
+ AND b.revoked_at IS NULL AND s.actor_id=$3 AND g.id=$4 AND g.codex_device FOR SHARE OF b,g,d,a,p`, workspace, device, actor, grant).Scan(&allowed)
+	if err == pgx.ErrNoRows {
+		return false, nil
+	}
+	return allowed, err
+}
