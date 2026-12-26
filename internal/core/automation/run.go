@@ -19,6 +19,7 @@ type Request struct {
 }
 
 type Progress struct {
+	Notice      *Notice     `json:"notice,omitempty"`
 	Batch       *Batch      `json:"batch,omitempty"`
 	Prior       string      `json:"paused_from,omitempty"`
 	Planning    *Planning   `json:"planning,omitempty"`

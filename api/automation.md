@@ -342,3 +342,33 @@ After a partial batch inspect reconcile_required. Retry rechecks existing
 children and the frozen inputs before proceeding. If incompatible, cancel
 and review the corrected requirement separately. A retry never reopens an
 ancestor, claims a child or marks a ticket complete.
+
+## Summary and notification
+
+The eight-step variant adds `summary` (Waza or Combo) after label and
+`notify` after summary. Each mapping needs a named channel. Device grants
+also require outcomes, summary and notify. The summary step sees only
+an ordered list of outcome states and its approved prompt. Return integer
+counts, e.g. `{"created":4,"skipped":1,"unconfirmed":0}`. Hub rejects any
+mismatch and constructs project-relative links from actual receipts and
+matches. No free text, model URLs, ticket bodies or credentials go to the
+receiver.
+
+No receiver is enabled by default. An operator can bind one local adapter
+via WUMODE_AUTOMATION_RECEIVER, for example
+`{"project":"<project UUID>","channel":"local","endpoint":"http://127.0.0.1:8085/notices"}`.
+Only that project and channel can use this fixed loopback endpoint. No proxy
+or redirects. The adapter receives POST /notices/{key} with Idempotency-Key,
+key, summary and items. A 2xx acknowledgement contains the matching UUID key,
+state accepted or confirmed and a UUID receipt. GET at that path checks the
+receipt by key. Both calls have a three-second timeout and 4 KiB reply limit.
+
+The submit receipt records queued. Read progress.notice for the latest
+state. Only the transaction committing queued → uncertain may send, outside
+the lock. A lost response triggers a receipt lookup. Action delivery with
+run_id lets the authorized caller drain a queued intent or check an attempted
+delivery. An idle device poll can recover queued intents. The owner can check
+an attempted delivery with ticket_id and run_id. Missing or invalid receipts
+leave uncertain. Further calls only query, including after cancellation.
+A confirmed receipt never reverses cancellation. Do not retry by creating a
+second intent.

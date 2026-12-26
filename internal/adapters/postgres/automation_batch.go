@@ -166,6 +166,13 @@ func (x *runner) batchStep() error {
 			return err
 		}
 		p.Position++
+		if x.plan.Notifies() {
+			p.Status, p.Wait = "running", ""
+			if x.Device != uuid.Nil {
+				p.Status, p.Wait = "waiting_device", "next_step"
+			}
+			return nil
+		}
 		p.Status, p.Wait = "succeeded", ""
 		return x.event("", "succeeded", nil, nil)
 	}

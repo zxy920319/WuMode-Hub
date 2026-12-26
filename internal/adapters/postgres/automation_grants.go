@@ -29,17 +29,20 @@ func (g AutomationGrant) permits(plan a.Snapshot) bool {
 	}
 	for _, f := range g.Fields {
 		switch f {
-		case "title", "description", "prompt", "requirements", "relations", "instructions", "candidates":
+		case "title", "description", "prompt", "requirements", "relations", "instructions", "candidates", "outcomes":
 		default:
 			return false
 		}
 	}
 	for _, action := range g.Actions {
 		switch action {
-		case "load", "analyze", "label", "lookup", "plan", "create":
+		case "load", "analyze", "label", "lookup", "plan", "create", "summary", "notify":
 		default:
 			return false
 		}
+	}
+	if plan.Notifies() && !slices.Contains(g.Fields, "outcomes") {
+		return false
 	}
 	if plan.Planning() {
 		for _, f := range []string{"description", "requirements", "relations", "instructions", "candidates"} {

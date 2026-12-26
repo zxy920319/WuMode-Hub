@@ -19,6 +19,7 @@ type DeviceCall struct {
 }
 
 type DeviceReply struct {
+	QueuedNotice uuid.UUID       `json:"-"`
 	Context      json.RawMessage `json:"context,omitempty"`
 	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
 	Idle         bool            `json:"idle,omitempty"`
@@ -42,37 +43,10 @@ func (q *Queries) DeviceStep(ctx context.Context, c DeviceCall) (DeviceReply, er
 		return out, err
 	}
 	var model string
-	live := func() error {
-		err := q.db.QueryRow(ctx, `SELECT model FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND instance_id=$4 AND generation=$5 AND lease_id=$6 AND expires_at>clock_timestamp() AND revoked_at IS NULL AND automation_provider='local' AND model<>'' FOR SHARE`, w, p, d, c.Instance, c.Generation, c.Lease).Scan(&model)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return a.Denied
-		}
-		return err
-	}
-	if err := live(); err != nil {
-		return out, err
-	}
 	var policy AutomationGrant
 	x := runner{q: q, ctx: ctx, RunAccess: RunAccess{Workspace: w, Project: p, Device: d, DeviceLease: c.Lease, Lease: 45 * time.Second}}
-	x.Check = func(_ context.Context, _ *Queries, r a.Run, op string) error {
-		if err := live(); err != nil {
-			return err
-		}
-		if r.Session != nil || r.Progress.Device != d || r.Progress.Grant == 0 {
-			return a.Denied
-		}
-		err := q.db.QueryRow(ctx, `SELECT g.policy,g.writer FROM automation_grants g JOIN actors a ON a.workspace_id=g.workspace_id AND a.id=g.writer AND NOT a.disabled
- WHERE g.workspace_id=$1 AND g.project_id=$2 AND g.device_id=$3 AND g.definition_id=$4 AND g.revision_id=$5 AND g.version=$6 AND g.enabled AND g.until_at>clock_timestamp() FOR SHARE OF g,a`, w, p, d, r.Definition, r.Revision, r.Progress.Grant).Scan(&policy, &x.Actor)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return a.Denied
-		}
-		if err != nil {
-			return err
-		}
-		if policy.Model != model || policy.Device != d || !policy.permits(x.plan) {
-			return a.Denied
-		}
-		return nil
+	if err := x.bindDevice(c, &policy, &model); err != nil {
+		return out, err
 	}
 	req := c.Request
 	raw, err := json.Marshal(req)
@@ -120,7 +94,17 @@ func (q *Queries) DeviceStep(ctx context.Context, c DeviceCall) (DeviceReply, er
  OR (r.progress->>'status'='waiting_ai' AND ((r.progress->'assignment'->>'expires_at')::timestamptz<=clock_timestamp() OR r.progress->>'device_lease'<>$5::uuid::text)))
  ORDER BY r.created_at,r.id LIMIT 1 FOR UPDATE OF r`, w, p, d, model, c.Lease).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return DeviceReply{Idle: true}, nil
+			// Recover a committed intent after a process exit, without ever
+			// repeating an uncertain send or blocking ordinary prompt jobs.
+			err = q.db.QueryRow(ctx, `SELECT r.id FROM automation_runs r JOIN automation_grants g USING(workspace_id,project_id,definition_id,revision_id)
+ WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.session_id IS NULL AND g.device_id=$3 AND g.enabled AND g.until_at>clock_timestamp()
+ AND g.version=(r.progress->>'grant_version')::bigint AND g.policy->>'model'=$4 AND r.progress->>'status'='queued'
+ ORDER BY r.created_at,r.id LIMIT 1`, w, p, d, model).Scan(&out.QueuedNotice)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return out, err
+			}
+			out.Idle = true
+			return out, nil
 		}
 		if err != nil {
 			return out, err
@@ -147,7 +131,7 @@ func (q *Queries) DeviceStep(ctx context.Context, c DeviceCall) (DeviceReply, er
 				pr.Assignment = nil
 				pr.Generation++
 			}
-			if pr.Batch != nil {
+			if pr.Batch != nil && pr.Position < 6 {
 				if err = x.batchStep(); err != nil {
 					return out, err
 				}
@@ -232,6 +216,12 @@ func (q *Queries) DeviceStep(ctx context.Context, c DeviceCall) (DeviceReply, er
 	}
 	out.Assignment = pr.Assignment
 	if c.Action == "claim" {
+		if pr.Position == 6 && x.plan.Notifies() {
+			out.Prompt = x.plan.Sources[pr.Assignment.ID].Prompts
+			out.Context = pr.Batch.SummaryInput()
+			out.OutputSchema = a.SummarySchema
+			return out, nil
+		}
 		card, err := x.input(false)
 		if err != nil {
 			return DeviceReply{}, err
@@ -249,4 +239,41 @@ func (q *Queries) DeviceStep(ctx context.Context, c DeviceCall) (DeviceReply, er
 		}
 	}
 	return out, nil
+}
+func (x *runner) bindDevice(c DeviceCall, policy *AutomationGrant, current *string) error {
+	ctx, q, w, p, d := x.ctx, x.q, c.Workspace, c.Project, c.Device
+	var model string
+	live := func() error {
+		err := q.db.QueryRow(ctx, `SELECT model FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND instance_id=$4 AND generation=$5 AND lease_id=$6 AND expires_at>clock_timestamp() AND revoked_at IS NULL AND automation_provider='local' AND model<>'' FOR SHARE`, w, p, d, c.Instance, c.Generation, c.Lease).Scan(&model)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return a.Denied
+		}
+		return err
+	}
+	if err := live(); err != nil {
+		return err
+	}
+	x.Check = func(_ context.Context, _ *Queries, r a.Run, op string) error {
+		if err := live(); err != nil {
+			return err
+		}
+		if r.Session != nil || r.Progress.Device != d || r.Progress.Grant == 0 {
+			return a.Denied
+		}
+		err := q.db.QueryRow(ctx, `SELECT g.policy,g.writer FROM automation_grants g JOIN actors a ON a.workspace_id=g.workspace_id AND a.id=g.writer AND NOT a.disabled
+ WHERE g.workspace_id=$1 AND g.project_id=$2 AND g.device_id=$3 AND g.definition_id=$4 AND g.revision_id=$5 AND g.version=$6 AND g.enabled AND g.until_at>clock_timestamp() FOR SHARE OF g,a`, w, p, d, r.Definition, r.Revision, r.Progress.Grant).Scan(policy, &x.Actor)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return a.Denied
+		}
+		if err != nil {
+			return err
+		}
+		if policy.Model != model || policy.Device != d || !policy.permits(x.plan) {
+			return a.Denied
+		}
+		return nil
+	}
+
+	*current = model
+	return nil
 }
