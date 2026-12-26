@@ -11,4 +11,7 @@
 .next-work summary{cursor:pointer;line-height:2;color:var(--muted)}
 .next-work details{border-top:1px solid var(--line,#ded9ed);padding-top:8px}
 .next-work .work-result button:first-child{text-align:left;font-weight:650}
+.project-health .check-result{display:grid;grid-template-columns:minmax(8em,25%) 1fr;gap:4px 12px;border-top:1px solid var(--line,#ded9ed);padding:12px 0;font-size:14px}
+.project-health .check-result small{grid-column:1/-1;color:var(--muted);font-size:12px}
+@media(max-width:600px){.project-health .check-result{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.next-work .goal-entry>* ,.next-work .work-choice select{width:100%}.next-overview>.next-work{padding:14px}}

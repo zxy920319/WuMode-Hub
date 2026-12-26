@@ -20,6 +20,8 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
+	Operation                                           string               `json:"operation,omitempty"`
+	Handoff                                             []deviceCheck        `json:"handoff,omitempty"`
 	AutomationVersion                                   int                  `json:"automationVersion,omitempty"`
 	Automation                                          json.RawMessage      `json:"automation,omitempty"`
 	DevelopmentAgents                                   []string             `json:"developmentAgents,omitempty"`
@@ -93,6 +95,10 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 		json.NewEncoder(w).Encode(value)
 	}
 	const key = "workspace_id=$1 AND project_id=$2 AND device_id=$3"
+	if !native && op == "projectHealth" {
+		s.projectHealth(w, r, tx, in, respond)
+		return
+	}
 	if !native && (op == "project-summary" || op == "savePolicy" || op == "summaryAccess") {
 		s.projectSummary(w, r, tx, in, owner, op, respond)
 		return
@@ -177,6 +183,10 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 				_, _ = db.DeliverNotice(ctx, s.store.Pool, db.RunAccess{Workspace: ws, Project: p, Device: d, DeviceLease: in.LeaseID}, &call, req.Run, configuredNotice())
 			}
 			json.NewEncoder(w).Encode(reply)
+			return
+		}
+		if op == "readiness" {
+			s.receiveChecks(w, r, tx, in, respond)
 			return
 		}
 		if op == "project-summary" {
