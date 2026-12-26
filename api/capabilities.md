@@ -67,6 +67,40 @@ unsupported. A failed connection or 503 means availability is unknown.
 Do not infer missing permissions from offline or unsupported responses.
 Diagnostics must leave pairing and configuration untouched.
 
+## Client handoff and recovery
+
+Keep the machine output of `status` and `capabilities` as JSON. The official
+skills explain the current target and outcome to the user. On both reads
+compare the top-level `device_id` and `session_id` and the project's
+`context.workspace_id` and `context.project_id`. Use the live capabilities
+`context.actor_id` to identify the registered Agent. The local tool name
+and the native session label cannot establish that identity.
+
+- A successful status authenticates the connection. Only
+  `context.business_access=true` establishes workspace access. Keep the
+  original limits on a legacy registration even if all old scopes are true.
+- When switching projects, reuse the selected registration and verify the
+  target again. Respect `use_device_flag`. Do not guess between devices,
+  silently replace a missing profile or change the checkout binding.
+- With business access and `access_pending=true`, use the original connection
+  for [project pickup](business-access.md). An occupied ticket instead needs
+  the original conversation, a handoff or an eligible explicit continuation.
+- For an inactive credential, stop and check its actual state in Hub. Do not
+  announce revocation based on the 401 alone. Never retry as another Agent.
+
+Run the following in a Windows checkout of WuMode-Cli. The tests use isolated
+HTTPS fixtures, temporary protected profiles and temporary skill installations.
+
+```powershell
+go test ./cmd/wumode -count=1 -run 'TestAccess|TestInitPending|TestCapabilities|TestLifecycleOccupied'
+```
+
+The process test starts a new CLI process for each status and capabilities read
+across two projects and two conversations. Check that the device and registered
+actor stay fixed, each conversation retains its own session, and no pairing or
+mutation occurs. The negative cases cover identity drift, offline and inactive
+credentials, unsupported versions, pending pickup and task ownership.
+
 ## Coverage and regression checks
 
 The server catalog in `cmd/core/capabilities.go` groups board and document
