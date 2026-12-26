@@ -8,7 +8,7 @@ try {
   const page = await browser.newPage({
     locale: "zh-CN",
     timezoneId: "Asia/Shanghai",
-    hasTouch: (process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
+    hasTouch: (process.env.WUMODE_COLLECTION_TEST || process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
     serviceWorkers: "block",
   });
   page.setDefaultTimeout(4000);
@@ -148,6 +148,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_COLLECTION_TEST) {
+    const {checkCollections} = await import("./collections.browser.mjs");
+    await checkCollections(page,projects,process.env.WUMODE_COLLECTION_TEST === "mobile");
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_DETAIL_TEST) {
     const {checkTaskReader} = await import("./task-reader.browser.mjs");
     await checkTaskReader(page,projects[0],rows[0],process.env.WUMODE_DETAIL_TEST==="mobile");
@@ -418,9 +425,9 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await main.locator("form input").fill("Review");
       await main.locator("textarea").fill("Check 中文");
       await main.locator(".primary").click();
-      await main.getByText("Check 中文").waitFor();
+      await main.locator("article").getByText("Check 中文").waitFor();
       await page.reload();
-      await main.getByText("Check 中文").waitFor();
+      await main.locator("article").getByText("Check 中文").waitFor();
       await main.getByRole("button",{name:"用于任务",exact:true}).click();
       const composer=page.locator("dialog.next-compose[open]");
       await composer.locator("select").selectOption(projects[0].ID);
@@ -428,14 +435,14 @@ if (process.env.WUMODE_DRAFT_TEST) {
       assert.equal(await composer.locator(".edit-ticket input").first().inputValue(),"Review");
       assert.equal(await composer.locator(".edit-ticket textarea").nth(1).inputValue(),"Check 中文");
       await composer.getByRole("button",{name:"关闭",exact:true}).click();
-      await main.locator("article button").nth(1).click();
+      await main.locator("article").getByRole("button",{name:"编辑",exact:true}).click();
       await main.locator("textarea").fill("Updated");
       await main.locator(".primary").click();
-      await main.getByText("Updated").waitFor();
+      await main.locator("article").getByText("Updated").waitFor();
       await main.locator("input").fill("missing");
       await main.locator("article").waitFor({state:"detached"});
       await main.locator("input").fill("Updated");
-      await main.getByText("Updated").waitFor();
+      await main.locator("article").getByText("Updated").waitFor();
       page.once("dialog", dialog => dialog.accept());
       await main.locator("article > button").last().click();
       await main.locator("article").waitFor({state:"detached"});

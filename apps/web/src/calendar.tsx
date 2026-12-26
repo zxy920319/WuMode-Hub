@@ -16,6 +16,7 @@ declare global {
 }
 import "../../../cmd/core/hub.css";
 import "./calendar.css";
+import "./schedule.css";
 import { HubRail } from "./hub-rail";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -503,6 +504,8 @@ function Calendar() {
       window.removeEventListener("focus", update);
     };
   }, []);
+  const [ticketQuery, searchTickets] = useState("");
+  useEffect(() => { searchTickets(""); }, [route, filter]);
   const first =
     view === 3
       ? monday(day.slice(0, 8) + "01")
@@ -914,6 +917,8 @@ function Calendar() {
     (r) => filter === "all" || (r.Project ? "project" : "personal") === filter,
   );
   const undated = filtered.filter((r) => !r.Start);
+  const term = ticketQuery.trim().toLowerCase();
+  const matches = term ? undated.filter(ticket => ticket.Title.toLowerCase().includes(term)) : undated;
   const byDay = days.map((d) =>
     filtered.filter(
       (r) =>
@@ -922,30 +927,41 @@ function Calendar() {
           (r.Start.slice(0, 10) < d && r.End > d + "T00:00:00")),
     ),
   );
+  const multiDay = modern && (view === 1 || view === 2);
+  const end = days[days.length - 1];
+  function deliveryInfo(r: Entry) {
+    return <>
+      {!modern && " · "}{t("Reminder", "提醒")}{" / "}
+      {r.DeliveryDetail?.channel === "local-preview"
+        ? t("Test only · no sender", "仅测试 · 不发送")
+        : r.DeliveryDetail?.channel}
+      {" · "}{r.Delivery === "delivered" ? t("Service accepted", "服务已受理") : r.Delivery}
+      {r.DeliveryDetail?.consumer === "not_running_here" && t(" · No local consumer", " · 本服务未启动消费程序")}
+      {r.DeliveryDetail?.last_attempt && <>
+        {" · "}{new Date(r.DeliveryDetail.last_attempt.started_at).toLocaleString()}
+        {" · "}{r.DeliveryDetail.last_attempt.outcome}
+        {r.DeliveryDetail.last_attempt.receipt && <> · {t("Receipt", "收据")} {r.DeliveryDetail.last_attempt.receipt}</>}
+      </>}
+      {t(" · Phone display unconfirmed", " · 手机是否显示未知")}
+    </>;
+  }
   function card(r: Entry) {
     const done = r.Status === "completed" || r.Status === "skipped";
     return (
       <article key={keyOf(r)} className={r.Kind + (done ? " done" : "")}>
+        {modern && r.Start && view !== 2 && (
+          <span className="entry-time">{r.AllDay ? t("All day","全天") : r.Start.slice(11,16)}</span>
+        )}
         <button className="summary" onClick={() => editor(r)}>
           <strong>{r.Title}</strong>
           <small>
-            {kinds[r.Kind]} ·{" "}
-            {r.AllDay
+            {kinds[r.Kind]}
+            {(!modern || view === 2) && r.Start && (" · " + (r.AllDay
               ? t("All day", "全天")
-              : r.Start.slice(11, 16) + " " + r.Zone}
-            {r.Delivery && <span>
-              {" · " + t("Reminder", "提醒") + " / "}
-              {r.DeliveryDetail?.channel === "local-preview"
-                ? t("Test only · no sender", "仅测试 · 不发送")
-                : r.DeliveryDetail?.channel}
-              {" · "}{r.Delivery === "delivered" ? t("Service accepted", "服务已受理") : r.Delivery}
-              {r.DeliveryDetail?.consumer === "not_running_here" && t(" · No local consumer", " · 本服务未启动消费程序")}
-              {r.DeliveryDetail?.last_attempt && <>
-                {" · "}{new Date(r.DeliveryDetail.last_attempt.started_at).toLocaleString()}
-                {" · "}{r.DeliveryDetail.last_attempt.outcome}
-                {r.DeliveryDetail.last_attempt.receipt && <> · {t("Receipt", "收据")} {r.DeliveryDetail.last_attempt.receipt}</>}
-              </>}
-              {t(" · Phone display unconfirmed", " · 手机是否显示未知")}
+              : r.Start.slice(11, 16) + " " + r.Zone))}
+            {modern && view !== 2 && r.Start && !r.AllDay && r.Zone && " · " + r.Zone}
+            {!modern && r.Delivery && <span>
+              {deliveryInfo(r)}
             </span>}
             {done
               ? " · " +
@@ -955,6 +971,16 @@ function Calendar() {
               : ""}
           </small>
         </button>
+        {modern && r.Delivery && (
+          <details className="entry-reminder">
+            <summary>{r.DeliveryDetail?.channel === "local-preview" ? t("Test only","仅测试") : t("Reminder","提醒")} · {
+              r.Delivery === "pending" ? t("Pending","等待处理") :
+              r.Delivery === "delivered" ? t("Service accepted","服务已受理") :
+              r.Delivery === "failed" ? t("Failed","发送失败") : r.Delivery
+            }</summary>
+            <small>{deliveryInfo(r)}</small>
+          </details>
+        )}
         {(r.Kind === "personal_task" || (r.Occurrence && !done)) && (
           <button
             disabled={busy}
@@ -1036,56 +1062,62 @@ function Calendar() {
           )}
         </aside>
       )}
-      <nav>
-        {views.map((v, i) => (
+      <div className="schedule-tools">
+        <nav>
+          {views.map((v, i) => (
+            <button
+              key={v}
+              aria-pressed={i === view && (!modern || i !== 0 || day === today)}
+              onClick={() => {
+                setView(i);
+                if (i === 0) select(today);
+              }}
+            >
+              {v}
+            </button>
+          ))}
+          <select
+            aria-label={t("Filter", "筛选")}
+            value={filter}
+            onChange={(e) => filterBy(e.target.value)}
+          >
+            <option value="all">{t("All calendars", "所有日历")}</option>
+            <option value="personal">{t("Personal", "个人")}</option>
+            <option value="project">{t("Project", "项目")}</option>
+          </select>
+        </nav>
+        <header className="period">
           <button
-            key={v}
-            aria-pressed={i === view}
+            aria-label={t("Previous", "上一页")}
+            onClick={() => navigate(-1)}
+          >
+            <HubIcon name="ChevronLeft" />
+          </button>
+          <h2>
+            <span>{label(multiDay ? first : day, {
+              year: "numeric",
+              month: multiDay ? "short" : "long",
+              day: view === 3 ? undefined : "numeric",
+            })}</span>
+            {multiDay && <> – <span>{label(end, {
+              year: end.slice(0,4) === first.slice(0,4) ? undefined : "numeric",
+              month: "short", day: "numeric",
+            })}</span></>}
+          </h2>
+          <button aria-label={t("Next", "下一页")} onClick={() => navigate(1)}>
+            <HubIcon name="ChevronRight" />
+          </button>
+          <button
+            aria-label={t("Refresh", "刷新")}
             onClick={() => {
-              setView(i);
-              if (i === 0) select(today);
+              warn("");
+              refresh((n) => n + 1);
             }}
           >
-            {v}
+            <HubIcon name="RefreshCw" />
           </button>
-        ))}
-        <select
-          aria-label={t("Filter", "筛选")}
-          value={filter}
-          onChange={(e) => filterBy(e.target.value)}
-        >
-          <option value="all">{t("All calendars", "所有日历")}</option>
-          <option value="personal">{t("Personal", "个人")}</option>
-          <option value="project">{t("Project", "项目")}</option>
-        </select>
-      </nav>
-      <header className="period">
-        <button
-          aria-label={t("Previous", "上一页")}
-          onClick={() => navigate(-1)}
-        >
-          <HubIcon name="ChevronLeft" />
-        </button>
-        <h2>
-          {label(day, {
-            year: "numeric",
-            month: "long",
-            day: view === 3 ? undefined : "numeric",
-          })}
-        </h2>
-        <button aria-label={t("Next", "下一页")} onClick={() => navigate(1)}>
-          <HubIcon name="ChevronRight" />
-        </button>
-        <button
-          aria-label={t("Refresh", "刷新")}
-          onClick={() => {
-            warn("");
-            refresh((n) => n + 1);
-          }}
-        >
-          <HubIcon name="RefreshCw" />
-        </button>
-      </header>
+        </header>
+      </div>
       {!edit && error && <p role="alert">{error}</p>}
       {receipt && !edit && !readError && <p role="status">{receipt}</p>}
         {readError && !offline && <div role="alert">{fail} {hasData && t("Showing last results.","当前为上次结果。")} <button onClick={()=>refresh(n=>n+1)}>{t("Retry","重试")}</button></div>}
@@ -1144,11 +1176,15 @@ function Calendar() {
             </section>
           )}
           {!!undated.length && (
-            <details>
+            <details className="undated" key={projectKey + filter}>
               <summary>
                 {t("Tickets without a date", "未排期工单")} · {undated.length}
               </summary>
-              {undated.map(card)}
+              {modern && <input type="search" aria-label={t("Search unscheduled tickets","搜索未排期工单")}
+                placeholder={t("Search by ticket title","按工单标题搜索")} value={ticketQuery}
+                onChange={event => searchTickets(event.target.value)} />}
+              {modern && !matches.length && <p role="status">{t("No matching tickets","没有匹配的工单")}</p>}
+              {matches.map(card)}
             </details>
           )}
         </>
