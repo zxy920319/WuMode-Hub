@@ -14,7 +14,7 @@ import {
   ScrollText,
   Workflow,
   WandSparkles,
-  UserRound,
+  ShieldCheck,
   X,
 } from "lucide-react";
 import { t } from "./pwa-language";
@@ -140,8 +140,8 @@ export function Navigation({
   ));
   const account = (
     <a href="/owner/">
-      <UserRound size={18} aria-hidden />
-      {t("Account & sign out", "账户与退出")}
+      <ShieldCheck size={18} aria-hidden />
+      {t("Access management", "访问管理")}
     </a>
   );
   const results = [
@@ -157,12 +157,12 @@ export function Navigation({
     <>
       <nav
         id={rail ? "board-sidebar" : undefined}
-        aria-label="WuMode"
+        aria-label="WuMode Hub"
         className={"hub-rail next-rail" + (page === "board" ? " rail" : "")}
       >
         <strong className="hub-brand">
           <img src={logo} alt="" />
-          WuMode
+          <span className="hub-name">WuMode <span>Hub</span></span>
         </strong>
         {list}
         {rail?.recent}

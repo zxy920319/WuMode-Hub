@@ -55,8 +55,10 @@ try {
   await a.reload();
   await a.getByText('This browser',{exact:false}).waitFor();
   for(const page of [a,b]) {
+    await page.locator('[aria-controls="evidence"]').click();
     await page.locator('#trace-project').selectOption({label:'HOME · Home'});
     await page.locator('#trace-ticket').selectOption({label:'HOME-001 · Trace fixture'});
+    await page.locator('.ledger > summary').click();
     await page.locator('.trace-panel').waitFor();
     assert.equal(await page.locator('#trace-ticket option:checked').textContent(),'HOME-001 · Trace fixture');
     assert.equal(await page.locator('.trace-missing').count(),5);
@@ -80,10 +82,12 @@ try {
     assert.equal(await page.locator('.trace-missing').count(),2);
     assert.equal(await page.locator('.trace-unknown').count(),1);
     assert.match(await page.locator('.trace-old').innerText(),/Unverified|未验证/);
+    await page.locator('.ledger > summary').click();
     await page.locator('.trace-pass').first().click();
     assert.equal(await page.locator('#trace-rows a').getAttribute('href'),'https://github.com/example/project/pull/42');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.unroute('**/owner/evidence');
+    await page.locator('[aria-controls="agents"]').click();
   }
   const device = page => page.locator('#devices > .device').filter({hasText:'P13 test device'});
   await device(a).getByRole('button',{name:'Manage access'}).waitFor();
@@ -108,23 +112,28 @@ try {
     await a.screenshot({path:shots+'/desktop.png',fullPage:true});
     await b.screenshot({path:shots+'/mobile.png',fullPage:true});
   }
+  await device(b).locator('.device-more > summary').click();
   await device(b).getByRole('button',{name:'撤销 Agent 授权'}).click();
   await b.locator('#confirm').click();
   await device(b).getByText(/无有效授权/).waitFor();
-  await b.locator('#devices section .device').filter({hasText:'P13 test device'}).getByRole('button',{name:'撤销设备'}).click();
+  await device(b).locator('.device-more > summary').click();
+  await device(b).getByRole('button',{name:'撤销设备'}).click();
   await b.locator('#confirm').click();
   await device(b).waitFor({state:'hidden'});
   await a.locator('#refresh').click();
   await device(a).waitFor({state:'hidden'});
   assert.equal(await a.locator('#devices > .device').count(),originalCount-1);
+  await b.locator('[aria-controls="browsers"]').click();
+  await b.locator('#other-sessions > summary').click();
   b.once("dialog", d=>d.dismiss());
-  await b.locator('#sessions').getByRole('button',{name:'撤销'}).click();
+  await b.locator('#session-list').getByRole('button',{name:'撤销'}).click();
   b.once("dialog", d=>d.accept());
-  await b.locator('#sessions').getByRole('button',{name:'撤销'}).click();
-  await b.locator('#sessions').getByRole('button',{name:'撤销'}).waitFor({state:'hidden'});
+  await b.locator('#session-list').getByRole('button',{name:'撤销'}).click();
+  await b.locator('#session-list').getByRole('button',{name:'撤销'}).waitFor({state:'hidden'});
   await a.reload();
   await a.getByLabel('Owner password').waitFor();
   await b.reload();
+  await b.locator('[aria-controls="browsers"]').click();
   await b.getByRole('button',{name:'退出登录'}).click();
   await b.getByLabel('所有者口令').waitFor();
   if ((process.env.WUMODE_TEST_CALENDAR_BROWSER || process.env.WITCHUP_TEST_CALENDAR_BROWSER) === '1') {

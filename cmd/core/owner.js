@@ -10,17 +10,61 @@ const zh = locale.startsWith('zh');
 const t = (en, cn) => zh ? cn : en;
 if (zh) {
   document.documentElement.lang = 'zh-CN';
-  document.title = 'WuMode Hub · 所有者';
+  document.title = 'WuMode Hub · 访问管理';
   if (login) login.querySelector('h1').textContent = '所有者登录';
   if (login) login.querySelector('span').textContent = '所有者口令';
   if (login) login.querySelector('button').textContent = '登录';
-  account.querySelector('h1').textContent = '浏览器会话';
-  account.querySelector('p').textContent = '撤销某个浏览器的访问权限，不会影响其他浏览器。';
-  document.querySelector('#refresh').textContent = '刷新会话';
   message.textContent = '正在检查会话…';
 }
+document.documentElement.lang = zh ? 'zh-CN' : 'en';
+const language = document.querySelector('#language');
+language.value = zh ? 'zh' : 'en';
+language.setAttribute('aria-label', t('Language','语言'));
+language.onchange = () => {
+  try {
+    localStorage.setItem('witchup-language', language.value);
+    location.reload();
+  } catch {
+    language.value = zh ? 'zh' : 'en';
+    message.textContent = t('Unable to save language.','无法保存语言设置。');
+  }
+};
+const stamp = date => new Date(date).toLocaleString(document.documentElement.lang, {
+  year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit'
+});
+const endNote = t('Opening Hub again automatically starts a new session through Tailscale.',
+  '再次打开 Hub 时，Tailscale 会自动验证身份并建立新会话。');
+document.querySelector('#identity').textContent = login
+  ? t('This browser · Owner password','当前浏览器 · 所有者口令验证')
+  : t('This browser · Verified by Tailscale','当前浏览器 · Tailscale 自动验证');
+document.querySelector('#browser-help').textContent =
+  (login ? '' : endNote + ' ') + t('Ending a browser session keeps device permissions in place.',
+    '结束浏览器会话不会撤销设备的项目权限。');
+const tabs = document.querySelector('.access-tabs');
+tabs.setAttribute('aria-label', t('Access management','访问管理'));
+let active = 'agents';
+let openTrace;
+function switchView(id) {
+  active = id;
+  for (const button of tabs.children) {
+    const target = button.getAttribute('aria-controls');
+    button.setAttribute('aria-pressed',String(target === id));
+    document.getElementById(target).hidden = target !== id;
+  }
+  if (id === 'evidence') openTrace?.();
+}
+for (const button of tabs.children)
+  button.onclick = () => switchView(button.getAttribute('aria-controls'));
 
-if (!login) account.querySelector('p').textContent = t('Tailscale verifies your account. Ending a session clears it. Reopening the app signs you in automatically.','当前由 Tailscale 验证身份。结束会话后，重新打开应用会自动登录。');
+const others = document.getElementById('other-sessions');
+const sessionList = document.getElementById('session-list');
+function failure(status) {
+  if (status === 403) return t('Permission denied. Check your access.','权限不足，操作被拒绝。请核对授权。');
+  if (status === 429) return t('Too many requests. Wait and try again.','请求过于频繁，请稍后重试。');
+  if (status === 409 || status === 404 || status === 400)
+    return t('Request rejected. Refresh and check the latest access.','请求未被接受，请刷新后核对最新权限和输入。');
+  return t('Result unconfirmed. Refresh and check before retrying.','结果暂时无法确认，请先刷新核对，再决定是否重试。');
+}
 
 const drafts = window.witchupDrafts;
 async function expired() {
@@ -33,6 +77,12 @@ function signedOut() {
   dismiss();
   devices.replaceChildren();
   sessions.replaceChildren();
+  sessionList.replaceChildren();
+  others.open = false;
+  others.querySelector('summary').textContent = '';
+  account.parentElement.classList.remove('access-ready','with-rail');
+  account.parentElement.append(message);
+  switchView('agents');
   account.hidden = true;
   account.parentElement.prepend(document.querySelector('#hub-wordmark'));
   account.querySelector('.hub-rail')?.remove();
@@ -40,6 +90,7 @@ function signedOut() {
   account.classList.remove('hub-shell');
   if (login) login.hidden = false;
   if (password) password.value = '';
+  if (!login) message.textContent = t('Session ended. Reload to reconnect through Tailscale.', '会话已结束，刷新即可通过 Tailscale 重新连接。');
 }
 
 async function request(action, body, csrf) {
@@ -55,34 +106,48 @@ async function request(action, body, csrf) {
 async function load() {
   const response = await request('sessions');
   if (response.status === 401) return expired();
-  if (!response.ok) throw Error();
+  if (!response.ok) throw Object.assign(Error(), {status:response.status});
   const data = await response.json();
   drafts.track(data.current, signedOut);
   sessions.replaceChildren();
-  for (const session of data.sessions) {
+  sessionList.replaceChildren();
+  const remaining = data.sessions.filter(s => s.id !== data.current);
+  others.hidden = !remaining.length;
+  others.querySelector('summary').textContent = t('Other sessions','其他会话') + ' · ' + remaining.length;
+  function sessionRow(session) {
     const current = session.id === data.current;
     const row = document.createElement('article');
     const info = document.createElement('div');
-    info.textContent = current ? t('This browser','当前浏览器') : t('Browser · ','浏览器 · ') + session.id.slice(0, 8);
+    const label = (current ? t('Current session · ','本次会话 · ') : t('Session · ','会话 · ')) + session.id.slice(0,8);
+    info.textContent = label;
     const time = document.createElement('small');
-    time.textContent = t('Signed in ','登录时间 ') + new Date(session.created).toLocaleString();
+    time.textContent = t('Started ', '建立于 ') + stamp(session.created);
+    if (session.expires) time.textContent += t(' · Expires ', ' · 到期于 ') + stamp(session.expires);
     const button = document.createElement('button');
-    button.textContent = current ? t('Sign out','退出登录') : t('Revoke','撤销');
+    button.textContent = current
+      ? login ? t('Sign out','退出登录') : t('End session','结束会话')
+      : t('Revoke','撤销');
     button.classList.toggle('danger', !current);
     button.onclick = () => run(async () => {
-      if (!current && !confirm(info.innerText + t('\nRevoke access for this browser only?','\n仅撤销此浏览器会话的访问权限，其他会话不受影响。确认撤销？'))) return;
-      if (current && await drafts.hasDraft(session.id) &&
-          !confirm(t('Signing out deletes unsaved drafts and pending retries in this session. Sign out?', '退出将清除此会话的未提交草稿和待重试内容。确定退出？'))) return;
+      const warning = login ? '' : '\n' + endNote;
+      if (!current && !confirm(label + '\n' + time.textContent + '\n' +
+          t('End this session only? Other sessions stay active.', '仅结束此会话？其他会话不受影响。') + warning)) return;
+      if (current) {
+        const unsaved = await drafts.hasDraft(session.id);
+        const prompt = unsaved
+          ? t('Signing out deletes unsaved drafts and pending retries in this session. Sign out?', '结束会话将清除未提交草稿和待重试内容。确定结束？')
+          : t('End the current browser session?', '确定结束当前浏览器会话？');
+        if ((unsaved || !login) && !confirm(prompt + warning)) return;
+      }
       const result = await request('revoke', {id: session.id}, data.csrf);
       if (result.status === 401) return expired();
-      if (!result.ok && result.status !== 404) throw Error();
+      if (!result.ok && result.status !== 404) { message.textContent = failure(result.status); return; }
       drafts.clear(session.id);
       if (current) {
         try { await caches.delete('witchup-shell-v1'); } catch {}
       }
       if (current && !login) {
         signedOut();
-        message.textContent = t('Session ended. Reload to sign in via Tailscale.', '会话已结束，刷新即可通过 Tailscale 登录。');
         return;
       }
       await load();
@@ -90,15 +155,40 @@ async function load() {
     });
     info.append(time);
     row.append(info, button);
-    sessions.append(row);
+    return row;
   }
-  const settings = await request('devices');
+  const current = data.sessions.find(s => s.id === data.current);
+  if (current) sessions.append(sessionRow(current));
+  let shown = 0;
+  function more() {
+    const batch = remaining.slice(shown, shown + 6);
+    sessionList.append(...batch.map(sessionRow));
+    shown += batch.length;
+    if (shown < remaining.length) {
+      const expand = accessButton(t('Show more','显示更多') + ' · ' + (remaining.length - shown), () => {
+        const next = shown;
+        expand.remove();
+        more();
+        sessionList.children[next]?.querySelector('button')?.focus();
+      });
+      sessionList.append(expand);
+    }
+  }
+  more();
+  const settings = await request('devices').catch(() => ({ok:false,status:0}));
   if (settings.status === 401) return expired();
-  if (!settings.ok) throw Error();
-  renderDevices(await settings.json(),data.csrf);
+  account.parentElement.classList.add('access-ready');
+  account.querySelector('.access-head').after(message);
+  if (!settings.ok) {
+    document.getElementById('add-agent').hidden = true;
+    const reason = [403,429].includes(settings.status) ? failure(settings.status) : t('Could not load permissions. Refresh to retry.', '权限读取失败，请刷新重试。');
+    devices.replaceChildren(element('p', reason));
+    resetTrace();
+    document.getElementById('trace-status').textContent = reason;
+  } else renderDevices(await settings.json(),data.csrf);
   if (login) login.hidden = true;
   account.hidden = false;
-  devices.querySelector('[data-consent]')?.scrollIntoView();
+  if (devices.querySelector('[data-consent]')) switchView('agents');
   if (data.calendar && !account.querySelector('a[href="/app/#calendar"]')) {
     const link = document.createElement('a');
     link.href = '/app/#calendar';
@@ -118,12 +208,13 @@ async function load() {
     current.className = 'hub-account';
     current.href = '/owner/';
     current.setAttribute('aria-current','page');
-    current.textContent = t('Account','账户');
+    current.textContent = t('Access management','访问管理');
     links.className = 'hub-rail';
     const icons = document.querySelector('#rail-icons').content.children;
     [home, board, link, current].forEach((a, i) => a.prepend(icons[i].cloneNode(true)));
     links.append(brand, home, board, link);
     account.classList.add('hub-shell');
+    account.parentElement.classList.add('with-rail');
     if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) account.querySelector('.account-content').append(install);
     links.append(current);
     account.prepend(links);
@@ -139,9 +230,9 @@ async function run(action) {
   enabled.forEach(button => button.disabled = true);
   sessions.setAttribute('aria-busy','true');
   try { await action(); }
-  catch {
-    signedOut();
-    message.textContent = t('Could not confirm the session. Reload to try again.','无法确认会话，请刷新重试。');
+  catch (error) {
+    if (account.hidden) signedOut();
+    message.textContent = error.status === 403 || error.status === 429 ? failure(error.status) : t('Could not confirm the session. Reload to try again.','无法确认会话，请刷新重试。');
   } finally {
     busy = false;
     enabled.forEach(button => button.disabled = false);
@@ -161,13 +252,19 @@ if (login) login.onsubmit = event => {
     else await load();
   });
 };
-document.querySelector('#refresh').onclick = () => run(load);
+document.querySelector('#refresh').onclick = () => run(async () => {
+  message.textContent = t('Refreshing…','正在刷新…');
+  await load();
+  if (!account.hidden && message.textContent === t('Refreshing…','正在刷新…'))
+    message.textContent = t('Updated', '已刷新');
+});
 const devices = document.querySelector('#devices');
 const modal = document.querySelector('#settings-modal');
 const form = document.querySelector('#settings-form');
 const submit = document.querySelector('#confirm');
 const cancel = document.querySelector('#cancel');
 const problem = document.querySelector('#settings-error');
+const progress = document.querySelector('#settings-progress');
 const title = document.querySelector('#dialog-title');
 const detail = document.querySelector('#detail');
 if (zh) document.querySelectorAll('[data-zh]').forEach(node => node.textContent = node.dataset.zh);
@@ -230,37 +327,6 @@ modal.oncancel = event => {
 };
 window.addEventListener('pagehide', dismiss);
 window.addEventListener('pageshow', event => { if (event.persisted) run(load); });
-function openSettings(action, heading, description, button, csrf, target) {
-  if (busy || saving) return;
-  title.textContent = heading;
-  detail.textContent = description;
-  problem.textContent = '';
-  cancel.textContent = t('Cancel','取消');
-  submit.textContent = button;
-  submit.hidden = false;
-  submit.classList.toggle('danger', action.endsWith('revoke'));
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (saving || submit.hidden) return;
-    problem.textContent = '';
-    const body = {id:target.id};
-    saving = submit.disabled = cancel.disabled = true;
-    try {
-      const result = await request(action,body,csrf);
-      if (result.status === 401) return expired();
-      if (!result.ok) throw Error();
-      await load();
-      dismiss();
-    } catch {
-      submit.hidden = true;
-      problem.textContent = t('Could not confirm the change. Refresh and check access before retrying.','无法确认更改。请刷新并检查授权后再试。');
-    } finally {
-      saving = submit.disabled = cancel.disabled = false;
-    }
-  };
-  modal.showModal();
-}
-
 document.querySelector('#add-agent').onclick = () =>
   accessPanel(
     t('Add Codex', '添加 Codex'),
@@ -295,6 +361,8 @@ function accessPanel(name, help, button, csrf, build, danger=false) {
   title.textContent = name;
   detail.textContent = help;
   problem.textContent = '';
+  progress.textContent = '';
+  cancel.hidden = !csrf;
   cancel.textContent = t('Cancel', '取消');
   submit.textContent = button;
   submit.hidden = false;
@@ -313,29 +381,42 @@ function accessPanel(name, help, button, csrf, build, danger=false) {
   const read = build(content);
   form.onsubmit = async (event) => {
     event.preventDefault();
-    if (saving) return;
+    if (saving || submit.hidden) return;
     const body = read();
     if (!body) return;
     saving = submit.disabled = cancel.disabled = true;
-    problem.textContent = t("Saving…","正在保存…");
+    problem.textContent = '';
+    progress.textContent = t('Saving…','正在保存…');
+    form.setAttribute('aria-busy','true');
     try {
       const response = await request('agent-access', body, csrf);
       if (response.status === 401) return expired();
-      if (!response.ok) throw Error();
+      if (!response.ok) {
+        problem.textContent = failure(response.status);
+        submit.hidden = ![400,429].includes(response.status);
+        return;
+      }
+      if (body.Changes && location.hash.startsWith('#grant=')) history.replaceState(null, '', location.pathname);
       dismiss();
-      await load();
-      message.textContent = name + t(" · Saved"," · 已保存");
+      try {
+        await load();
+        if (!account.hidden) message.textContent = name + t(" · Saved"," · 已保存");
+      } catch {
+        message.textContent = t('Saved. Could not reload access. Refresh before making another change.',
+          '已保存，但未能重新读取权限。请刷新后再操作。');
+      }
     } catch {
-      problem.textContent = t(
-        'Change unconfirmed. Refresh to check the latest access.',
-        '未能确认保存结果，请刷新核对最新授权。',
-      );
+      problem.textContent = failure(0);
       submit.hidden = true;
     } finally {
+      progress.textContent = '';
+      form.removeAttribute('aria-busy');
       saving = submit.disabled = cancel.disabled = false;
+      if (problem.textContent) problem.scrollIntoView({block:'nearest'});
     }
   };
   modal.showModal();
+  modal.scrollTop = 0;
 }
 const forever = '9999-12-31T00:00:00Z';
 function accessScopes(parent, scopes, memory, unified) {
@@ -367,7 +448,7 @@ function manageAgent(data, csrf, root, grants, projects, add) {
   );
   accessPanel(
     t('Manage access', '管理权限'),
-    root.profile + ' · ' + root.label,
+    root.profile + ' · ' + root.label + t(' · Reducing permissions can interrupt active work.', ' · 收回权限可能中断正在执行的任务。'),
     t('Save changes', '保存更改'),
     csrf,
     (parent) => {
@@ -411,7 +492,7 @@ function manageAgent(data, csrf, root, grants, projects, add) {
             scopes.length + t(' permissions', ' 项权限'),
             expiry.startsWith('9999')
               ? t('Until revoked', '直到撤销')
-              : new Date(expiry).toLocaleDateString(),
+              : new Date(expiry).toLocaleDateString(document.documentElement.lang),
           ]
             .filter(Boolean)
             .join(' · ');
@@ -482,6 +563,7 @@ function manageAgent(data, csrf, root, grants, projects, add) {
         element('summary', t('Change one permission across checked projects', '批量调整已选项目的单项权限')),
       );
       const permission = element('select');
+      permission.setAttribute('aria-label', t('Permission','权限'));
       for (const [key, value] of Object.entries({
         ...scopeLabels,
         'memory:read': t('Read Memory', '读取 Memory'),
@@ -516,7 +598,7 @@ function manageAgent(data, csrf, root, grants, projects, add) {
         const removed = Changes.filter((c) => c.Remove).length;
         if (
           !confirm(
-            t('Save changes to ', '将修改 ') +
+            root.label + ' · ' + t('Save changes to ', '将修改 ') +
               Changes.length +
               t(' grants, removing ', ' 份授权，其中撤销 ') +
               removed +
@@ -527,7 +609,6 @@ function manageAgent(data, csrf, root, grants, projects, add) {
           )
         )
           return;
-        if (add) window.history.replaceState(null, '', location.pathname);
         return { Device: root.id, Revision: data.revision, Changes };
       };
     },
@@ -536,10 +617,6 @@ function manageAgent(data, csrf, root, grants, projects, add) {
 function renderAgents(data, csrf, projects) {
   const sessions = new Map(data.devices.map((d) => [d.session_id, d]));
   const roots = [...new Map(data.devices.filter((d) => d.manager === d.id).map((d) => [d.id, d])).values()];
-  const trusted = element('section'),
-    history = element('section');
-  trusted.append(element('h2', t('Trusted devices', '受信任设备')));
-  history.append(element('h2', t('Access & activity', '授权与活动记录')));
   const add = /^#grant=([a-f0-9-]{36})$/.exec(location.hash)?.[1];
   if (projects.has(add))
     devices.append(element('p', t('Choose an agent for ', '请选择要授权的 Agent · ') + projects.get(add)));
@@ -559,7 +636,7 @@ function renderAgents(data, csrf, projects) {
       element('strong', root.profile + ' · ' + root.label),
       accessButton(t('Manage access', '管理权限'), manage),
     );
-    const products = ['Hub'];
+    const products = grants.length ? ['Hub'] : [];
     if (grants.some((g) => g.memory_read)) products.push('Memory');
     if (grants.some((g) => g.scopes.includes('vault:manage'))) products.push('Vault');
     const times = new Set(grants.map((g) => g.expires_at));
@@ -569,7 +646,7 @@ function renderAgents(data, csrf, projects) {
         : grants[0]?.expires_at.startsWith('9999')
           ? t('Until revoked', '直到撤销')
           : grants.length
-            ? new Date(grants[0].expires_at).toLocaleDateString()
+            ? new Date(grants[0].expires_at).toLocaleDateString(document.documentElement.lang)
             : '';
     card.append(
       head,
@@ -586,7 +663,7 @@ function renderAgents(data, csrf, projects) {
       ),
     );
     const activity = element('details');
-    activity.append(element('summary', t('View activity', '查看活动') + ' · ' + root.label));
+    activity.append(element('summary', t('Access history', '授权记录')));
     for (const a of data.activity || []) {
       if (!members.includes(a.Device)) continue;
       const c = a.Change;
@@ -605,7 +682,7 @@ function renderAgents(data, csrf, projects) {
       line.append(
         element(
           'summary',
-          [new Date(a.At).toLocaleString(), action, projects.get(c.Project), scopeLabels[c.Scope], c.Decision]
+          [stamp(a.At), action, projects.get(c.Project), scopeLabels[c.Scope], c.Decision]
             .filter(Boolean)
             .join(' · '),
         ),
@@ -613,18 +690,16 @@ function renderAgents(data, csrf, projects) {
       );
       activity.append(line);
     }
-    history.append(activity);
-    card.append(
-      accessButton(t('Activity', '查看活动'), () => {
-        activity.open = true;
-        activity.scrollIntoView();
-      }),
-    );
+    if (activity.childElementCount === 1)
+      activity.append(element('small',t('No activity yet','暂无活动记录')));
+    const more = element('details',null,'device-more');
+    more.append(element('summary', t('Device details & activity','设备详情与活动')));
+    const actions = element('div',null,'device-actions');
     const base = { Device: root.id, Revision: data.revision };
     const confirmChange = (label, help, patch) =>
       accessPanel(label, help, label, csrf, () => () => ({ ...base, ...patch }),true);
     if (grants.length)
-      card.append(
+      actions.append(
         accessButton(
           t('Revoke agent access', '撤销 Agent 授权'),
           () =>
@@ -660,7 +735,7 @@ function renderAgents(data, csrf, projects) {
       if (via) row.append(element('code', 'wumode projects --access'));
       row.append(
         accessButton(t('Cancel pickup', '取消领取'), () =>
-          confirmChange(t('Cancel pickup', '取消领取'), projects.get(pending.Project), {
+          confirmChange(t('Cancel pickup', '取消领取'), root.label + ' · ' + projects.get(pending.Project) + t(' · The new grant will no longer be available for pickup.', ' · 设备将无法再领取这份授权。'), {
             Changes: [{ Device: pending.Device, Project: pending.Project, Cancel: true }],
           }),
         ),
@@ -668,8 +743,7 @@ function renderAgents(data, csrf, projects) {
       card.append(row);
     }
     devices.append(card);
-    const device = element('article', null, 'device'),
-      details = element('details');
+    const details = element('details');
     details.append(
       element('summary', t('Device and session details', '设备和会话详情') + ' · ' + members.length),
     );
@@ -680,11 +754,11 @@ function renderAgents(data, csrf, projects) {
           [d.label, d.id, projects.get(d.project_id), d.native_id, d.local_path, d.branch].join(' · '),
         ),
       );
-    device.append(element('strong', root.label), details);
-    device.append(
+    actions.append(
       accessButton(t('Rename', '重命名'), () =>
         accessPanel(t('Rename device', '重命名设备'), root.label, t('Save', '保存'), csrf, (parent) => {
           const input = element('input');
+          input.setAttribute('aria-label', t('Device name','设备名称'));
           input.value = root.label;
           input.required = true;
           input.maxLength = 80;
@@ -700,7 +774,7 @@ function renderAgents(data, csrf, projects) {
         !data.devices.some((x) => x.manager === d.id && x.id !== d.id),
     );
     if (root.unified && candidates.length)
-      device.append(
+      actions.append(
         accessButton(t('Merge devices', '合并重复设备'), () =>
           accessPanel(
             t('Merge into ', '合并到 ') + root.label,
@@ -730,7 +804,7 @@ function renderAgents(data, csrf, projects) {
           ),
         ),
       );
-    device.append(
+    actions.append(
       accessButton(
         t('Revoke device', '撤销设备'),
         () =>
@@ -743,18 +817,22 @@ function renderAgents(data, csrf, projects) {
         true,
       ),
     );
-    trusted.append(device);
+    more.append(details,activity,actions);
+    card.append(more);
   }
-  devices.append(trusted, history);
 }
 
 function renderDevices(data,csrf) {
   const projects = new Map(data.projects.map(p => [p.id,p.key + ' · ' + p.name]));
+  document.getElementById('add-agent').hidden = data.can_issue === false;
   bindTrace(projects,csrf);
   devices.replaceChildren();
-  if (!data.devices.length) devices.append(element('small',t('No active devices.','暂无有效设备。')));
+  if (!data.devices.length) devices.append(element('p', data.can_issue === false
+    ? t('Device connections are unavailable on this service.', '当前服务未启用设备接入。')
+    : t('No devices yet. Add a device to grant access to selected projects.', '尚未连接设备。添加设备后，可以为它选择可访问的项目。'), 'empty-devices'));
   renderAgents(data,csrf,projects);
   const challenge=/^#connect=([a-f0-9]{64})$/.exec(location.hash)?.[1];
+  if(challenge || location.hash.startsWith('#grant=')) switchView('agents');
   if(challenge&&data.can_issue) showConsent(challenge,projects,csrf);
   if(challenge&&!data.can_issue) devices.prepend(element('p',t('Device authorization unavailable.','设备授权暂不可用。')));
 }
@@ -790,15 +868,20 @@ function showConsent(challenge,projects,csrf){
   const approve=element('button',t('Allow selected access','允许所选权限'));
   const cancel=element('button',t('Cancel','取消'));
   const feedback=element('p');
+  feedback.setAttribute('role','status');
+  label.setAttribute('aria-label',label.placeholder);
+  duration.setAttribute('aria-label',t('Duration','授权期限'));
   const selected=items=>items.filter(([,box])=>box.checked).map(([id])=>id);
   cancel.onclick=()=>{history.replaceState(null,'',location.pathname);panel.remove()};
   approve.onclick=()=>run(async()=>{
     const Projects=selected(targets);
     if(!Projects.length||!label.value.trim()){feedback.textContent=t('Name this device and select projects.','请填写设备名称并选择项目。');return}
     approve.disabled=true;
+    feedback.textContent=t('Saving…','正在保存…');
     const result=await request('consent',{Challenge:challenge,Label:label.value.trim(),Projects,Scopes:selected(scopes),CreateProjects:create.checked,MemoryRead:memory.checked,
       Expires:duration.value==='0'?undefined:new Date(Date.now()+900000).toISOString()},csrf);
-    if(!result.ok){feedback.textContent=t('Approval failed or already recorded.','授权失败或已处理。');return}
+    if(result.status===401) return expired();
+    if(!result.ok){feedback.textContent=result.status===400?t('Approval failed or already recorded.','授权失败或已处理。'):failure(result.status);return}
     history.replaceState(null,'',location.pathname);
     panel.replaceChildren(element('p',t('Approved. Return to the initiating app to verify connection.','已批准，请返回发起应用核对连接。')));
   });
@@ -809,6 +892,11 @@ run(load);
 let traceVersion = 0;
 function resetTrace() {
   traceVersion++;
+  openTrace = undefined;
+  document.getElementById('trace-status').textContent = '';
+  document.getElementById('trace-refresh').onclick = null;
+  document.getElementById('trace-project').onchange = null;
+  document.getElementById('trace-ticket').onchange = null;
   for (const id of ['trace-project','trace-ticket','trace-rows']) document.getElementById(id).replaceChildren();
 }
 function bindTrace(projects,csrf) {
@@ -818,18 +906,20 @@ function bindTrace(projects,csrf) {
   const rows = document.getElementById('trace-rows');
   project.replaceChildren(...Array.from(projects,([id,label]) => new Option(label,id)));
   const refresh = document.getElementById('trace-refresh');
+  const status = document.getElementById('trace-status');
   const [pid,tid]=location.hash.slice(1).split('/');
   let linked=tid && projects.has(pid) ? tid : '';
   if(linked) project.value=pid;
   async function show(list) {
     const version = ++traceVersion;
     if (list) ticket.replaceChildren();
-    rows.textContent = t('Loading evidence…','正在读取证据…');
-    if (!project.value) { rows.textContent = t('No project available','暂无项目'); return; }
+    rows.replaceChildren();
+    status.textContent = t('Loading evidence…','正在读取证据…');
+    if (!project.value) { status.textContent = t('No project available','暂无项目'); return; }
     const read = async body => {
       const result = await request('evidence',body,csrf);
       if (result.status===401 && version===traceVersion) expired();
-      if (!result.ok) throw Error();
+      if (!result.ok) throw Object.assign(Error(),{status:result.status});
       return result.json();
     };
     try {
@@ -840,18 +930,28 @@ function bindTrace(projects,csrf) {
       }
       if(linked) {
         ticket.value=linked; linked='';
-        rows.closest('section').scrollIntoView();
-        if(!ticket.value){rows.textContent=t('Ticket unavailable','任务不可用');return}
+        if(!ticket.value){status.textContent=t('Ticket unavailable','任务不可用');return}
       }
-      if (!ticket.value) { rows.textContent=t('No tickets yet','暂无任务'); return; }
+      if (!ticket.value) { status.textContent=t('No tickets yet','暂无任务'); return; }
       const data = await read({Project:project.value,Ticket:ticket.value});
-      if (version===traceVersion) renderTrace(rows,data);
-    } catch {
-      if (version===traceVersion) rows.textContent=t('Evidence unavailable. Refresh to retry.','证据暂不可用，请刷新重试。');
+      if (version===traceVersion) {
+        renderTrace(rows,data);
+        status.textContent = t('Evidence loaded · ','已读取证据 · ') +
+          (data.Observations?.length || 0) + t(' observations',' 条观察记录');
+      }
+    } catch (error) {
+      if (version===traceVersion) status.textContent = [403,429].includes(error.status)
+        ? failure(error.status) : t('Evidence unavailable. Refresh to retry.','证据暂不可用，请刷新重试。');
     }
   }
-  if(linked) void show(true);
-  project.onchange=()=>show(true);
+  openTrace = () => { openTrace = undefined; void show(true); };
+  if (tid && !linked) {
+    status.textContent = t('Linked project unavailable','链接中的项目不可用');
+    openTrace = undefined;
+    project.selectedIndex = -1;
+  }
+  if (tid || active === 'evidence') switchView('evidence');
+  project.onchange=()=>{linked=''; return show(true)};
   ticket.onchange=()=>show(false);
   refresh.onclick=()=>show(!ticket.value);
 }
@@ -862,9 +962,9 @@ function renderTrace(rows,data) {
   const observations=data.Observations||[];
   const current=new Set(data.CurrentObservationIDs||[]);
   for (const delivery of data.Deliveries||[]) {
-    const panel=element('section',null,'trace-panel');
+    const panel=element('details',null,'trace-panel');
     const git=delivery.Git;
-    panel.append(element('strong',delivery.Current?t('Current merge','当前合并'):t('Historical merge','历史合并')),
+    panel.append(element('summary',delivery.Current?t('Current merge','当前合并'):t('Historical merge','历史合并')),
       element('code',delivery.Completion),element('code',git.Target+' · '+git.Result),
       element('code',git.Snapshot||missing),element('code',delivery.Execution||t('Group decision','分组决议')));
     for (const pr of git.Merges||[]) panel.append(element('small','#'+pr.pr+' · '+pr.result+' · '+(pr.contribution||'')));
@@ -874,7 +974,9 @@ function renderTrace(rows,data) {
     const matches=observations.filter(e=>current.has(e.ID)&&e.Observation.Dimension===key);
     rows.append(element('small',t('Current ','当前 ')+label+' · '+(matches.map(e=>e.Observation.Outcome).join(', ')||t('Not collected','未采集'))));
   }
-  rows.append(element('strong',t('Observation ledger (all executions)','观察记录（含历史执行）')));
+  const ledger = element('details',null,'ledger');
+  ledger.append(element('summary',t('Observation ledger (all executions)','观察记录（含历史执行）')));
+  rows.append(ledger);
   const steps=[...(data.Steps||[])];
   for (const entry of observations) {
     const s=entry.Observation.Subject;
@@ -904,7 +1006,7 @@ function renderTrace(rows,data) {
           const detail=element('details');
           const labels={unknown:t('Unknown','未知'),pass:t('Passed','通过'),fail:t('Failed','失败')};
           detail.append(element('summary',(current.has(entry.ID)?t('Current','当前'):t('Historical or unmatched','历史或未匹配'))+' · '+(labels[o.Outcome]||labels.unknown)+' · '+entry.Source,'trace-'+o.Outcome));
-          detail.append(element('small',entry.ActorID+' · '+new Date(o.ObservedAt).toLocaleString()),
+          detail.append(element('small',entry.ActorID+' · '+stamp(o.ObservedAt)),
             element('code',entry.ID+' · '+o.Digest));
           if (o.PolicyRevision) detail.append(element('small',t('Policy revision ','规则版本 ')+o.PolicyRevision));
           if (entry.Source==='provider_verified' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(pull|commit)\//.test(entry.ExternalID)) {
@@ -920,7 +1022,12 @@ function renderTrace(rows,data) {
         panel.append(line);
       }
     }
-    rows.append(panel);
+    ledger.append(panel);
   }
-  for(const old of data.Legacy||[]) rows.append(element('div',t('Legacy · Unverified','历史记录 · 未验证')+' · '+old.Collection+' #'+old.Ordinal+' · '+old.Digest,'trace-old'));
+  for(const old of data.Legacy||[]) {
+    const item = element('details',null,'trace-old');
+    item.append(element('summary', t('Legacy · Unverified','历史记录 · 未验证')+' · '+old.Collection+' #'+old.Ordinal),
+      element('code',old.Digest));
+    rows.append(item);
+  }
 }
