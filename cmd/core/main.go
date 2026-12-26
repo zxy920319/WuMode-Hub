@@ -121,12 +121,8 @@ func run(ctx context.Context, addr string) error {
 		if err != nil {
 			return err
 		}
-		if project := compat.Getenv("WUMODE_OWNER_PROJECT"); project != "" {
-			id, err := uuid.Parse(project)
-			if err != nil || id == uuid.Nil {
-				return errors.New("invalid calendar project")
-			}
-			owner.app = &installedCalendar{root: "/web/calendar", project: id}
+		if err := owner.installApp("/web/calendar", compat.Getenv("WUMODE_OWNER_PROJECT")); err != nil {
+			return err
 		}
 		if _, err = owner.integrationConfig(); err != nil {
 			return err

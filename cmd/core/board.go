@@ -299,7 +299,11 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			}
 		}
 		var data json.RawMessage
-		err = pool.QueryRow(ctx, homeBoardSQL, workspace, date, recent, s.app.project).Scan(&data)
+		defaultID, found := s.requestProject(w, r, false)
+		if !found {
+			return
+		}
+		err = pool.QueryRow(ctx, homeBoardSQL, workspace, date, recent, defaultID).Scan(&data)
 		if err != nil {
 			w.WriteHeader(503)
 			return
@@ -335,7 +339,11 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		return
 	}
 	if r.URL.Path == boardPath {
-		rows, err := pool.Query(ctx, `SELECT category,background,dimming,default_ticket_type,id,name FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id=$2 DESC,name,id`, workspace, s.app.project)
+		defaultID, found := s.requestProject(w, r, false)
+		if !found {
+			return
+		}
+		rows, err := pool.Query(ctx, `SELECT category,background,dimming,default_ticket_type,id,name FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id=$2 DESC,name,id`, workspace, defaultID)
 		if err != nil {
 			w.WriteHeader(503)
 			return

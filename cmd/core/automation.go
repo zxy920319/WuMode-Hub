@@ -47,7 +47,11 @@ func (s *ownerServer) automation(w http.ResponseWriter, r *http.Request, owner u
 		s.ownerAutomationRun(w, r, owner, in.Project, in.Key, in.Kind, *in.Request, in.Offset)
 		return
 	case "draft", "publish", "select", "disable", "caller", "grant", "manager":
-		cmd := db.Command{WorkspaceID: ws, ProjectID: s.app.project, ActorID: owner, Key: in.Key, Operation: "POST /app/board/automation", Payload: raw}
+		defaultID, found := s.requestProject(w, r, true)
+		if !found {
+			return
+		}
+		cmd := db.Command{WorkspaceID: ws, ProjectID: defaultID, ActorID: owner, Key: in.Key, Operation: "POST /app/board/automation", Payload: raw}
 		if in.Kind == "manager" {
 			if in.Project == uuid.Nil || in.Manager == nil {
 				w.WriteHeader(400)
