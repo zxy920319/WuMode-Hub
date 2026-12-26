@@ -8,17 +8,23 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
 )
 
-// SeriesScope must come from an authorized owner. All generation and edits
+// CalendarStore supports a pool for browser requests or a transaction for
+// Agent commands. pgx.BeginFunc uses a savepoint inside an existing transaction.
+type CalendarStore interface {
+	DBTX
+	Begin(context.Context) (pgx.Tx, error)
+}
+
+// SeriesScope uses the authorized calendar resource owner. All generation and edits
 // lock the same series before accessing segments or individual slots.
 type SeriesScope struct {
 	WorkspaceID, OwnerID, SeriesID uuid.UUID
 }
 
-func (s SeriesScope) locked(ctx context.Context, pool *pgxpool.Pool, f func(*Queries, CalendarItem) error) error {
+func (s SeriesScope) locked(ctx context.Context, pool CalendarStore, f func(*Queries, CalendarItem) error) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := New(tx)
 		item, err := q.LockSeries(ctx, LockSeriesParams{WorkspaceID: s.WorkspaceID, OwnerID: s.OwnerID, ID: s.SeriesID})
@@ -37,14 +43,14 @@ func instant(slot calendar.Slot) pgtype.Timestamptz {
 
 // Agenda materializes a half-open date range and reads it back by effective
 // schedule, including exceptions moved into the window from another date.
-func (s SeriesScope) Agenda(ctx context.Context, pool *pgxpool.Pool, from time.Time, days int) ([]CalendarOccurrence, error) {
+func (s SeriesScope) Agenda(ctx context.Context, pool CalendarStore, from time.Time, days int) ([]CalendarOccurrence, error) {
 	rows, _, err := s.AgendaWithSegments(ctx, pool, from, days)
 	return rows, err
 }
 
 // AgendaWithSegments resolves the rules for the original dates under the
 // same series lock, including occurrences moved in from outside the window.
-func (s SeriesScope) AgendaWithSegments(ctx context.Context, pool *pgxpool.Pool, from time.Time, days int) ([]CalendarOccurrence, []CalendarSegment, error) {
+func (s SeriesScope) AgendaWithSegments(ctx context.Context, pool CalendarStore, from time.Time, days int) ([]CalendarOccurrence, []CalendarSegment, error) {
 	var rows []CalendarOccurrence
 	var segments []CalendarSegment
 	err := s.locked(ctx, pool, func(q *Queries, item CalendarItem) error {
@@ -152,7 +158,7 @@ type ScheduleChange struct {
 	FutureRule                       string
 }
 
-func (s SeriesScope) Reschedule(ctx context.Context, pool *pgxpool.Pool, change ScheduleChange) (CalendarOccurrence, error) {
+func (s SeriesScope) Reschedule(ctx context.Context, pool CalendarStore, change ScheduleChange) (CalendarOccurrence, error) {
 	var result CalendarOccurrence
 	err := s.locked(ctx, pool, func(q *Queries, item CalendarItem) error {
 		var err error
