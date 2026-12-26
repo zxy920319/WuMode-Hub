@@ -83,20 +83,23 @@ func (s *ownerServer) launchLink(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	list, err := s.linkedSessions(r.Context(), in.Project, in.Ticket)
+	s.issueLaunch(w, r, in.Project, in.Ticket, in.Session, uuid.Nil)
+}
+func (s *ownerServer) issueLaunch(w http.ResponseWriter, r *http.Request, project, ticket, session, device uuid.UUID) {
+	list, err := s.linkedSessions(r.Context(), project, ticket)
 	if err != nil {
 		w.WriteHeader(503)
 		return
 	}
 	for _, v := range list {
-		if v.ID != in.Session || v.Ended || !v.Live || v.Busy || v.Provider != "codex" || v.Directory == "" {
+		if v.ID != session || device != uuid.Nil && v.Device != device || v.Ended || !v.Live || v.Busy || v.Provider != "codex" || v.Directory == "" {
 			continue
 		}
 		n, e := uuid.Parse(v.Native)
 		if e != nil || n == uuid.Nil || n.String() != v.Native {
 			continue
 		}
-		key := s.launches.issue(launchGrant{in.Project, v.ID, v.Device, time.Now().Add(time.Minute)})
+		key := s.launches.issue(launchGrant{project, v.ID, v.Device, time.Now().Add(time.Minute)})
 		if key == uuid.Nil {
 			w.WriteHeader(429)
 			return
@@ -104,7 +107,7 @@ func (s *ownerServer) launchLink(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		// Installed PWAs and CLIs from before the rename still validate and open
 		// the legacy scheme. Current clients accept both forms for this transition.
-		_ = json.NewEncoder(w).Encode("witchup-core://ticket/" + in.Project.String() + "/" + v.Device.String() + "/" + v.ID.String() + "/" + v.Native + "/" + key.String())
+		_ = json.NewEncoder(w).Encode("witchup-core://ticket/" + project.String() + "/" + v.Device.String() + "/" + v.ID.String() + "/" + v.Native + "/" + key.String())
 		return
 	}
 	w.WriteHeader(409)

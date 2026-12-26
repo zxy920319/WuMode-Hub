@@ -214,3 +214,11 @@ func Finish(ctx context.Context, pool *pgxpool.Pool, job OutboxJob, outcome Outc
 	}
 	return updated, err
 }
+
+// ExecuteCheckedTx supplies the same transaction used for authorization
+// and receipt persistence to services that operate on pgx.Tx.
+func ExecuteCheckedTx(ctx context.Context, pool *pgxpool.Pool, cmd Command, check func(context.Context, *Queries) error, apply func(context.Context, pgx.Tx) (Reply, []Message, error)) (Reply, bool, error) {
+	return ExecuteChecked(ctx, pool, cmd, check, func(ctx context.Context, q *Queries) (Reply, []Message, error) {
+		return apply(ctx, q.db.(pgx.Tx))
+	})
+}

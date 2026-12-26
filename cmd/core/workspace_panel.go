@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -207,6 +208,60 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		w.WriteHeader(400)
 		return
 	}
+	affected, err := s.panelMutation(ctx, pool, owner, c)
+	var pg *pgconn.PgError
+	switch {
+	case err == nil:
+		w.WriteHeader(204)
+	case len(affected) > 0:
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(409)
+		json.NewEncoder(w).Encode(map[string]any{"affected": affected})
+	case errors.Is(err, pgx.ErrNoRows), errors.As(err, &pg) && pg.Code == "23505":
+		w.WriteHeader(409)
+	case errors.Is(err, db.ErrInvalidCommand):
+		w.WriteHeader(400)
+	default:
+		w.WriteHeader(503)
+	}
+}
+
+// Compare only documents actually adopted by the active execution.
+const documentImpact = `
+ SELECT e.ticket_id::text FROM executions e
+ JOIN context_snapshots s ON (s.workspace_id,s.project_id,s.ticket_id,s.id)=(e.workspace_id,e.project_id,e.ticket_id,e.snapshot_id)
+ CROSS JOIN LATERAL json_array_elements(json_build_array(s.canonical_json::json->'instruction')) a(doc)
+ WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.state='active'
+ AND EXISTS(SELECT FROM (SELECT a.doc AS ref UNION ALL SELECT value FROM json_array_elements(s.canonical_json::json->'specs')) refs
+ WHERE ref->>'id'=$3::uuid::text AND ($4 OR ($5 AND CASE WHEN ref->>'sha256' IS NOT NULL
+ THEN ref->>'sha256' IS DISTINCT FROM encode(sha256(convert_to($6::text,'UTF8')),'hex')
+ ELSE ref->>'body' IS DISTINCT FROM $6 END)))
+ ORDER BY e.ticket_id`
+
+const archiveSQL = `
+WITH entries AS (
+ SELECT 'spec' kind,id,title,archived,archived_at at,archived_by actor,row_version::text version
+ FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='spec'
+ UNION ALL
+ SELECT 'file',f.id,v.name,f.archived_at IS NOT NULL,f.archived_at,f.archived_by,f.current_version::text
+ FROM project_files f JOIN file_versions v ON (f.workspace_id,f.project_id,f.id,f.current_version)=(v.workspace_id,v.project_id,v.file_id,v.id)
+ WHERE f.workspace_id=$1 AND f.project_id=$2 AND f.deleted_at IS NULL
+ UNION ALL
+ (SELECT DISTINCT ON (s.ticket_id) 'task',s.ticket_id,'',true,cr.recorded_at,cr.actor_id,''
+ FROM context_snapshots s JOIN command_receipts cr ON (cr.workspace_id,cr.project_id,cr.etag)=(s.workspace_id,s.project_id,s.id::text)
+ WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.canonical_json::json->'ticket'->>'board_archive'='true'
+ AND cr.operation IN ('POST /app/board/edit/'||s.ticket_id::text,'POST /remote/v1/manage/task/'||s.ticket_id::text)
+ ORDER BY s.ticket_id,cr.recorded_at DESC)
+)
+SELECT coalesce(json_agg(e),'[]') FROM entries e WHERE EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived)`
+
+type businessStore interface {
+	db.DBTX
+	Begin(context.Context) (pgx.Tx, error)
+}
+
+func (s *ownerServer) panelMutation(ctx context.Context, pool businessStore, owner uuid.UUID, c panelCommand) ([]string, error) {
+	ws := s.store.Workspace
 	var affected []string
 	var err error
 	if c.Action == "archive_file" {
@@ -216,11 +271,11 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 	} else if c.Action == "charter" {
 		err = s.adopt(ctx, owner, c)
 	} else if c.Action == "fact" {
-		err = s.recordFact(ctx, owner, c)
+		err = s.recordFactIn(ctx, pool, owner, c)
 	} else if c.Action == "sync" && c.ID != uuid.Nil {
-		err = s.reconcile(ctx, c)
+		err = s.scanChangesIn(ctx, pool, c, s.github.ReadPull, s.github.Recent)
 	} else if c.Action == "bind" || c.Action == "import" || c.Action == "annotate" {
-		err = s.writeChange(ctx, owner, c)
+		err = s.importChangeIn(ctx, pool, owner, c, s.github.ReadPull)
 	} else {
 		err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			q := db.New(tx)
@@ -321,48 +376,6 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 			return nil
 		})
 	}
-	var pg *pgconn.PgError
-	switch {
-	case err == nil:
-		w.WriteHeader(204)
-	case len(affected) > 0:
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(409)
-		json.NewEncoder(w).Encode(map[string]any{"affected": affected})
-	case errors.Is(err, pgx.ErrNoRows), errors.As(err, &pg) && pg.Code == "23505":
-		w.WriteHeader(409)
-	case errors.Is(err, db.ErrInvalidCommand):
-		w.WriteHeader(400)
-	default:
-		w.WriteHeader(503)
-	}
+
+	return affected, err
 }
-
-// Compare only documents actually adopted by the active execution.
-const documentImpact = `
- SELECT e.ticket_id::text FROM executions e
- JOIN context_snapshots s ON (s.workspace_id,s.project_id,s.ticket_id,s.id)=(e.workspace_id,e.project_id,e.ticket_id,e.snapshot_id)
- CROSS JOIN LATERAL json_array_elements(json_build_array(s.canonical_json::json->'instruction')) a(doc)
- WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.state='active'
- AND EXISTS(SELECT FROM (SELECT a.doc AS ref UNION ALL SELECT value FROM json_array_elements(s.canonical_json::json->'specs')) refs
- WHERE ref->>'id'=$3::uuid::text AND ($4 OR ($5 AND CASE WHEN ref->>'sha256' IS NOT NULL
- THEN ref->>'sha256' IS DISTINCT FROM encode(sha256(convert_to($6::text,'UTF8')),'hex')
- ELSE ref->>'body' IS DISTINCT FROM $6 END)))
- ORDER BY e.ticket_id`
-
-const archiveSQL = `
-WITH entries AS (
- SELECT 'spec' kind,id,title,archived,archived_at at,archived_by actor,row_version::text version
- FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='spec'
- UNION ALL
- SELECT 'file',f.id,v.name,f.archived_at IS NOT NULL,f.archived_at,f.archived_by,f.current_version::text
- FROM project_files f JOIN file_versions v ON (f.workspace_id,f.project_id,f.id,f.current_version)=(v.workspace_id,v.project_id,v.file_id,v.id)
- WHERE f.workspace_id=$1 AND f.project_id=$2 AND f.deleted_at IS NULL
- UNION ALL
- (SELECT DISTINCT ON (s.ticket_id) 'task',s.ticket_id,'',true,cr.recorded_at,cr.actor_id,''
- FROM context_snapshots s JOIN command_receipts cr ON (cr.workspace_id,cr.project_id,cr.etag)=(s.workspace_id,s.project_id,s.id::text)
- WHERE s.workspace_id=$1 AND s.project_id=$2 AND s.canonical_json::json->'ticket'->>'board_archive'='true'
- AND cr.operation IN ('POST /app/board/edit/'||s.ticket_id::text,'POST /remote/v1/manage/task/'||s.ticket_id::text)
- ORDER BY s.ticket_id,cr.recorded_at DESC)
-)
-SELECT coalesce(json_agg(e),'[]') FROM entries e WHERE EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived)`

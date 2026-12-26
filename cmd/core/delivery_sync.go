@@ -152,7 +152,10 @@ func (s *ownerServer) reconcile(ctx context.Context, c panelCommand) error {
 	return s.scanChanges(ctx, c, s.github.ReadPull, s.github.Recent)
 }
 func (s *ownerServer) scanChanges(ctx context.Context, c panelCommand, read readPR, recent recentPR) error {
-	pool, ws := s.store.Pool, s.store.Workspace
+	return s.scanChangesIn(ctx, s.store.Pool, c, read, recent)
+}
+func (s *ownerServer) scanChangesIn(ctx context.Context, pool businessStore, c panelCommand, read readPR, recent recentPR) error {
+	ws := s.store.Workspace
 	var rev int64
 	var remote repository.Remote
 	if err := pool.QueryRow(ctx, activeBinding, ws, c.Project).Scan(&rev, &remote.ID, &remote.FullName); err != nil {
@@ -184,7 +187,7 @@ func (s *ownerServer) scanChanges(ctx context.Context, c panelCommand, read read
 			// Overlap and recovery can revisit the same provider revision.
 			// Preserve webhook delivery IDs separately from scan observations.
 			key := uuid.NewSHA1(c.Project, []byte(fmt.Sprintf("scan/%d/%d/%s/%s/%s", rev, remote.ID, src.URL(), pull.Updated.UTC().Format(time.RFC3339Nano), pull.SHA)))
-			importErr = s.importChange(ctx, uuid.Nil, panelCommand{Action: "import", Project: c.Project, ID: key, Body: src.URL()}, func(_ context.Context, chosen githubapp.PRSource) (githubapp.Pull, error) {
+			importErr = s.importChangeIn(ctx, pool, uuid.Nil, panelCommand{Action: "import", Project: c.Project, ID: key, Body: src.URL()}, func(_ context.Context, chosen githubapp.PRSource) (githubapp.Pull, error) {
 				if chosen.Remote.ID != src.Remote.ID {
 					return githubapp.Pull{}, githubapp.ErrInvalid
 				}

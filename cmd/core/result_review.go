@@ -35,8 +35,11 @@ func (s *ownerServer) reviews(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	s.readReviews(w, r, s.store.Pool, p, id)
+}
+func (s *ownerServer) readReviews(w http.ResponseWriter, r *http.Request, pool db.DBTX, p, id uuid.UUID) {
 	var raw []byte
-	err = s.store.Pool.QueryRow(r.Context(), `SELECT (SELECT coalesce(json_agg(json_build_object('kind',kind,'note',note,'at',recorded_at,'version',ticket_version,'id',request_id) ORDER BY seq),'[]') FROM result_reviews WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3)
+	err := pool.QueryRow(r.Context(), `SELECT (SELECT coalesce(json_agg(json_build_object('kind',kind,'note',note,'at',recorded_at,'version',ticket_version,'id',request_id) ORDER BY seq),'[]') FROM result_reviews WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3)
  FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3`, s.store.Workspace, p, id).Scan(&raw)
 	if err == pgx.ErrNoRows {
 		w.WriteHeader(http.StatusNotFound)

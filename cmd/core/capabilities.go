@@ -107,19 +107,10 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			ops[kind+"."+action] = op
 		}
 	}
-	web("home", "workspace", "health", false)
-	web("pending", "workspace", "list", false)
-	web("reviews", "project", "list get", false)
-	web("workspace", "project", "archive_file fact sync bind import annotate record retro project changes timeline", false)
 	web("workspace", "project", "charter review stop", true)
-	web("calendar.personal", "workspace", "agenda create edit delete move complete skip reopen future due rename notify remind", false)
 	web("vault", "project", "history", false)
-	web("assistant", "project", "list dispatch result history review take develop cancelDevelopment answerDevelopment controlDevelopment project-summary projectHealth", false)
-	web("assistant.projectHealth", "project", "record repository manual hook development", false)
 	web("assistant", "project", "savePolicy summaryAccess pair disconnect revoke", true)
 	web("assistant", "workspace", "pairWorkspace", true)
-	web("assistant", "workspace", "presence", false)
-	web("board", "project", "properties launch stream", false)
 	web("automation", "project", "impact runs", false)
 	web("automation", "project", "options manager caller grant", true)
 	web("memory", "project", "settings pending activity decide", true)
@@ -226,5 +217,11 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			ops[key] = op
 		}
 	}
+	// Device-only endpoints use a registered Assistant instance and lease.
+	for _, name := range []string{"take", "result"} {
+		ops["assistant."+name] = businessOperation{Status: "conditional", Target: "project", Entry: "assistant/v1/" + name, Reason: "device_lease", Next: "Only a live Assistant instance may claim or report its own job."}
+	}
+	addBusinessOperations(ops, a.business)
+	ops["assistant.dispatch"] = ops["assistant.develop"]
 	return ops
 }

@@ -315,7 +315,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "POST /owner/personal-memory":
 	case "POST /owner/assistant", "POST /owner/consent", "POST /owner/desktop/pair", "POST /owner/desktop/revoke":
-	case "POST /owner/agent-access", "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
+	case "POST /owner/business-decision", "POST /owner/agent-access", "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
 	default:
 		if !(s.app != nil && (messengerRoute(r) || (r.Method == "GET" && r.URL.Path == messengerPath+"stream"))) && !appRead && !appWrite && !boardRead && !boardWrite {
 			w.WriteHeader(404)
@@ -405,6 +405,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/owner/desktop/") {
 		s.desktopAPI(w, r, uuid.MustParse(event.SessionID))
+		return
+	}
+	if r.URL.Path == "/owner/business-decision" {
+		s.businessDecision(w, r, uuid.MustParse(event.SessionID))
 		return
 	}
 	if r.URL.Path == "/owner/personal-memory" {
