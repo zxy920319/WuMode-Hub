@@ -39,6 +39,22 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 		return result.Context
 	}
 	testBusinessAssistant(t, h, call, fresh, p, native)
+	testBusinessProject(t, h, call, fresh, p, native)
+	var chat remote.Response
+	call(remote.Prefix+"status", fresh.Hub[p], remote.Request{Project: p, Native: uuid.NewString()}, &chat, 200)
+	link := uuid.New()
+	ws, ctx := h.store.Workspace, t.Context()
+	must(db.New(h.store.Pool).RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: ws, ProjectID: p, ID: link}))
+	_, linkErr := h.store.Pool.Exec(ctx, "UPDATE ticket_work SET session_id=$1 WHERE id=$2", chat.Session, link)
+	must(linkErr)
+	run(uuid.Nil, "reviews.get", map[string]any{"Ticket": link}, uuid.Nil, 200)
+	run(uuid.Nil, "reviews.get", map[string]any{"Ticket": uuid.New()}, uuid.Nil, 404)
+	run(uuid.Nil, "board.launch", map[string]any{"Ticket": link, "Session": uuid.New()}, uuid.Nil, 403)
+	if !bytes.Contains(run(uuid.Nil, "board.launch", map[string]any{"Ticket": link, "Session": chat.Session}, uuid.Nil, 200), []byte("witchup-core://ticket/")) {
+		t.Fatal("missing launch grant")
+	}
+	_, linkErr = h.store.Pool.Exec(ctx, "UPDATE ticket_work SET session_id=NULL WHERE id=$1", link)
+	must(linkErr)
 	empty := map[string]any{}
 	read := func(op string) json.RawMessage { t.Helper(); return run(uuid.Nil, op, empty, uuid.Nil, 200) }
 	for _, op := range strings.Fields("home.health pending.list board.properties board.stream workspace.project_get workspace.changes workspace.records workspace.timeline workspace.archives workspace.retro_list reviews.list assistant.list assistant.presence assistant.project-summary assistant.projectHealth.record") {

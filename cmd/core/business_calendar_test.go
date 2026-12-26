@@ -91,6 +91,26 @@ func TestBusinessCalendar(t *testing.T) {
 	entry.Version = work("complete", entry)["version"].(int64)
 	entry.Version = work("reopen", entry)["version"].(int64)
 	call(actor, p, "notify", entry, db.ErrInvalidCommand)
+	// Build the real notification preview without invoking the external sender.
+	must(pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		raw, e := json.Marshal(entry)
+		if e != nil {
+			return e
+		}
+		target, e := decisionTarget(ctx, tx, db.Command{WorkspaceID: w, ProjectID: p}, businessTask{Operation: "calendar.personal.notify", Input: raw})
+		if e != nil {
+			return e
+		}
+		var plan struct {
+			Channel string
+			Title   string
+			At      string `json:"scheduled_at"`
+		}
+		if json.Unmarshal(target, &plan) != nil || plan.Channel != "messenger" || plan.Title != entry.Title || plan.At != "2090-02-01T10:00:00Z" {
+			t.Fatal("wrong notification preview")
+		}
+		return nil
+	}))
 	// Local preview returns a single outbox message for the outer actor's command.
 	// Rolling back the transaction must not leave a reminder or an Owner receipt.
 	tx, err := pool.Begin(ctx)

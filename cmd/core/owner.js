@@ -916,7 +916,10 @@ async function reviewBusinessDecision(csrf) {
     details.before(effect, identity);
     details.textContent = JSON.stringify({target:data.target, input:data.input, device:data.device, agent:data.agent, project:data.project_id}, null, 2);
     if (data.expired || data.approved !== null) {
-      status.textContent = t('Expired or already decided. See details above.', '已过期或已处理，请核对上方详情。');
+      status.textContent = data.applied ? t('Applied.', '已执行。')
+        : data.approved === false ? t('Declined.', '已拒绝。')
+        : data.expired ? t('Expired.', '已过期。')
+        : t('Approved. Return to the conversation.', '已允许，可返回对话继续。');
     } else {
       status.textContent = t('Approval lets this Agent submit exactly this action before expiry.', '允许后，该 Agent 可在到期前提交上方这一次操作。');
       const buttons = [];
