@@ -148,6 +148,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_MEMORY_ACCESS_TEST) {
+    const {checkMemoryAccess}=await import("./memory-access.browser.mjs");
+    await checkMemoryAccess(page,projects[0]);
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_SETUP_TEST) {
     const {checkSetup}=await import("./setup.browser.mjs");
     await checkSetup(page, rows[0][0],process.env.WUMODE_SETUP_TEST==="mobile");

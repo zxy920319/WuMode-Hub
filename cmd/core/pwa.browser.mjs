@@ -63,7 +63,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await savedMemory.getByText("Export JSON",{exact:true}).click();
   assert.match((await exported).suggestedFilename(), /-v3\.json$/);
   await memoryAction("Settings");
-  await memories.getByLabel("Agent contributions").selectOption("candidate");
+  await memories.getByText(/do not change device access/).waitFor();
+  await memories.getByLabel("Automatic capture").selectOption("candidate");
   await memoryAction("Save settings");
   await memories.getByRole("status").filter({hasText:"Saved"}).waitFor();
   const file={name:"sample.md",mimeType:"text/markdown",buffer:Buffer.from("Text only")};

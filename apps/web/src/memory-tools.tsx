@@ -10,7 +10,7 @@ type Proposal = { Proposal: string; Entry: Row };
 type Settings = { Mode: string; Preferences: boolean; Revision: number };
 type Preview = { Preview: string; Changes: {Action: string; Entry: Row; Current?: Row}[] };
 type Input = Record<string, unknown>;
-type Props = { project?: string; csrf: string; reload: () => void };
+type Props = { project?: string; csrf: string; reload: () => void; invalidate?: () => void };
 function show(row: Row) {
   return <><strong>{row.Title}</strong> <small>{row.Category || row.Scope} · v{row.Revision}</small>
     <pre>{row.Body}</pre><small>{[row.Context, row.Origin, row.Evidence, row.Commit].filter(Boolean).join(" · ")}</small></>;
@@ -21,7 +21,7 @@ export function exportFile(name: string, value: unknown) {
   link.href = url; link.download = name; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function MemoryTools({project, csrf, reload}: Props) {
+export function MemoryTools({project, csrf, reload, invalidate}: Props) {
   const [tab, select] = useState("");
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
@@ -46,21 +46,30 @@ export function MemoryTools({project, csrf, reload}: Props) {
     const res = await fetch("/owner/personal-memory", {method:"POST", cache:"no-store",
       headers:{"X-CSRF-Token":csrf,"Content-Type":"application/json"},
       body: JSON.stringify({...cmd, Project:project, RequestID:write ? key.current.id : undefined})});
-    if(!res.ok) throw Error(String(res.status));
+    if(!res.ok) throw Error(res.headers.get("WuMode-Memory-State") || String(res.status));
     const data = await res.json();
     if(write) {
       key.current={json:"",id:""};
       notify((data.Status || t("Saved","已保存"))+" · "+(data.Commit || ""));
-      reload();
+      if (!project || data.Commit) reload();
     }
     return data;
   }
   async function run(fn:()=>Promise<void>) {
     wait(true); fail(""); notify("");
     try { await fn(); }
-    catch(e) {fail(e instanceof Error && e.message==="409"
-      ? t("Changed since preview. Reload before applying.","版本已变化，请重新读取后再操作。")
-      : t("Operation unconfirmed. Verify access and the library, then retry.","操作未确认，请核对登录、资料库状态后原样重试。"));}
+    catch(e) {
+      const code=e instanceof Error?e.message:"";
+      if(["401","403","index_lag","503"].includes(code) || !navigator.onLine) {
+        select(""); list([]); pending([]); log([]); revise({}); edit(undefined); preview(undefined);
+        if(["401","403","index_lag"].includes(code)) invalidate?.();
+      }
+      fail(!navigator.onLine ? t("Offline. Reconnect before retrying.","已离线，请恢复连接后重试。")
+        : code==="409" ? t("Changed since preview. Reload before applying.","版本已变化，请重新读取后再操作。")
+        : code==="index_lag" ? t("Indexing. Try again after sync.","索引更新中，请在同步后重试。")
+        : ["401","403"].includes(code) ? t("Access denied. Check this browser session.","访问被拒绝，请核对本次浏览器登录。")
+        : t("Memory unavailable or result unknown. Check activity before retrying.","记忆服务不可用或结果未知。请先核对活动记录再重试。"));
+    }
     finally {wait(false);}
   }
   async function open(action:string, pos=0, row?:Row) {
@@ -106,7 +115,8 @@ export function MemoryTools({project, csrf, reload}: Props) {
       {error&&<p role="alert">{error}</p>}
       {message&&<small role="status">{message}</small>}
       {tab==="capabilities"&&options&&<>
-        <label>{t("Agent contributions","Agent 记忆写入")}
+        <p>{t("These preferences control automatic capture and suggestions. They do not change device access or explicit maintenance.","这些偏好控制自动记录和建议，不改变设备授权或主动维护权限。")}</p>
+        <label>{t("Automatic capture","自动记录")}
           <select value={options.Mode} onChange={e=>settings({...options,Mode:e.target.value})}>
             <option value="off">{t("Off","关闭")}</option><option value="candidate">{t("Suggest only","仅候选")}</option>
             <option value="auto">{project?t("Save new lessons","自动保存新经验"):t("Save explicit preferences","自动保存明确要求记住的偏好")}</option>
@@ -126,7 +136,9 @@ export function MemoryTools({project, csrf, reload}: Props) {
             <button key={Decision} onClick={()=>void run(async()=>{
               const edited=Decision==="accept"?edits[Proposal]:undefined;
               if(edited&&(!edited.Title.trim()||!edited.Body.trim()))throw Error();
-              await send({Action:"decide",ID:Entry.ID,Revision:Entry.Revision,Decision,Proposal,Title:edited?.Title,Body:edited?.Body},true);
+              const shared=Decision==="accept" && (Entry.Scope==="space" || Entry.Scope==="global");
+              if(shared&&!confirm(t("Publish these general steps without private project context?","确认已去除项目私有信息并发布共享内容？")+" "+(Entry.Space||Entry.Scope)+" · "+Entry.Title+" v"+Entry.Revision))return;
+              await send({Action:"decide",Confirm:shared,ID:Entry.ID,Revision:Entry.Revision,Decision,Proposal,Title:edited?.Title,Body:edited?.Body},true);
               revise({});
               await open("pending");
             })}>{name}</button>)}</div></article>))}
