@@ -182,6 +182,44 @@ func TestSessionActivityPostgres(t *testing.T) {
 			t.Fatalf("observation changed ownership or missed facts: %s", facts)
 		}
 	}
+	// Only the owner board, not the activity snapshot, includes the reason.
+	t.Run("owner block reason", func(t *testing.T) {
+		check := func(want string) {
+			t.Helper()
+			path := boardPath + "/" + p.String()
+			for _, suffix := range []string{"?index=1", "/" + ticket.String()} {
+				rec := httptest.NewRecorder()
+				h.board(rec, httptest.NewRequest("GET", path+suffix, nil), uuid.MustParse(auth.ActorID))
+				var cards []struct {
+					ID     uuid.UUID
+					Reason string
+				}
+				if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &cards) != nil {
+					t.Fatalf("board read %s: %d", suffix, rec.Code)
+				}
+				found := false
+				for _, c := range cards {
+					if c.ID == ticket {
+						found = true
+						if c.Reason != want {
+							t.Fatalf("%s: reason %q, want %q", suffix, c.Reason, want)
+						}
+					}
+				}
+				if !found {
+					t.Fatalf("%s: ticket missing", suffix)
+				}
+			}
+		}
+		check("private-reason")
+		exec("INSERT INTO run_events(workspace_id,project_id,ticket_id,version,execution_id,session_id,kind,reason,previous_target) VALUES($1,$2,$3,2,$4,$5,'resume','resuming',''),($1,$2,$3,3,$4,$5,'block','new reason','')", ws, p, ticket, run, sid)
+		check("new reason")
+		exec("UPDATE ticket_work SET state='in_progress' WHERE id=$1", ticket)
+		check("")
+		exec("UPDATE ticket_work SET state='blocked',assignment_epoch=2 WHERE id=$1", ticket)
+		check("")
+		exec("UPDATE ticket_work SET assignment_epoch=1 WHERE id=$1", ticket)
+	})
 	// Same trusted device, provider and thread bound to two projects.
 	otherSession, binding := uuid.New(), uuid.New()
 	exec("INSERT INTO workspace_bindings(workspace_id,project_id,device_id,id,local_path,branch,worktree) VALUES($1,$2,$3,$4,'private-other','main',true)", ws, other, device, binding)

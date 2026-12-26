@@ -33,6 +33,20 @@ const activeProgressSQL = `coalesce((SELECT pr.summary FROM executions ex JOIN r
  WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
  AND ex.state='active' ORDER BY pr.recorded_at DESC,pr.request_id DESC LIMIT 1),'')`
 
+// The owner board shows the current execution's reason. A progress report
+// or a block on a prior assignment is not the reason for this interruption.
+// Keep the original attention summary for imported cards and other notices.
+const boardReasonSQL = `CASE WHEN w.state='blocked' AND w.session_id IS NOT NULL THEN
+ coalesce((SELECT b.reason FROM executions ex JOIN run_events b
+ ON (b.workspace_id,b.project_id,b.ticket_id,b.execution_id)=(ex.workspace_id,ex.project_id,ex.ticket_id,ex.id)
+ WHERE (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)
+ = (w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
+ AND ex.state='active' AND b.kind='block' ORDER BY b.version DESC LIMIT 1),'')
+ WHEN w.state='blocked' THEN coalesce((SELECT nullif(m.note,'') FROM owner_board_moves m
+ WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)
+ = (w.workspace_id,w.project_id,w.id,` + db.BoardStateVersion + `,w.state)),r.record->'attention'->>'summary','')
+ ELSE coalesce(r.record->'attention'->>'summary','') END`
+
 type boardCard struct {
 	Outcomes                                                        []db.RecordedOutcome `db:"-" json:",omitempty"`
 	Checks                                                          []string             `json:",omitempty"`
@@ -430,7 +444,7 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  ) END,
  (w.session_id IS NULL OR w.state IN ('done','cancelled')) AND coalesce(r.record->'assignee'->>'kind','') IN ('agent','owner'),
  COALESCE((r.record->>'archived')::boolean,false) OR coalesce(ed.ticket->>'board_archive'='true',false),
- coalesce(r.record->'attention'->>'summary',''),coalesce((SELECT git->>'Result' FROM group_decisions WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND version=`+db.BoardResultVersion+`),res.payload->>'result_commit',done.record->'result'->>'result_commit',''),
+ `+boardReasonSQL+`,coalesce((SELECT git->>'Result' FROM group_decisions WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id AND version=`+db.BoardResultVersion+`),res.payload->>'result_commit',done.record->'result'->>'result_commit',''),
  `+activeProgressSQL+`,
  w.row_version, `+db.BoardContentEditable+`, `+db.BoardEditable+`,coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),`+db.EffectiveRank+`,EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(w.workspace_id,w.project_id,w.id,`+db.BoardStateVersion+`)),coalesce(w.state='cancelled' AND ed.ticket->>'board_state'='cancelled',false),
  coalesce(r.record->>'manual_acceptance'='true',false) OR EXISTS(SELECT FROM json_array_elements(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json) ac WHERE ac->>'verification'='human' AND ac->>'required'='true'),coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general')='general' AND w.state NOT IN ('done','cancelled') AND NOT EXISTS(SELECT FROM board_links l WHERE l.parent_ticket_id=w.id),

@@ -60,7 +60,9 @@ dialog.hub-modal.task-reader[open] { animation:none }
 .reader .reader-now h2 {font-size:21px}
 .reader .reader-now h2 svg {color:var(--accent);flex:none}
 .reader .reader-shipment {font-size:14px;color:var(--muted)}
-.reader-attention {padding:12px 16px; border-radius:9px}
+.reader-attention {padding:12px 16px; border-radius:9px;overflow-wrap:anywhere}
+.reader .reader-now .reader-attention {margin-top:10px;white-space:pre-wrap}
+.detail-review p {white-space:pre-wrap;overflow-wrap:anywhere}
 .reader .reader-now {margin-bottom:14px}
 .reader .reader-line button,.reader-copy button {color:var(--accent);padding:4px;min-height:38px;font-size:14px;font-weight:600}
 .reader .reader-content .task-description,.reader-latest,.reader-references {margin:20px 0 8px;padding-top:18px;border-top:1px solid var(--line)}

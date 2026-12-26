@@ -34,11 +34,11 @@ export function TaskLayout(p: Props) {
         <h1 id="board-detail-title">{p.card.Title}</h1>
         {p.properties}{p.childrenLink}
         {p.editing ? p.editor : <>
-          {p.notice}{p.fields}{p.goal}{p.description}{p.memory}{p.review}
+          {p.notice}{p.card.State==="blocked" && p.warnings}{p.fields}{p.goal}{p.description}{p.memory}{p.review}
           {p.criteria}{p.files}{p.background}
           <div className="task-actions">{p.move}{p.actions}{p.sibling}</div>
         </>}
-        {p.delivery}{p.warnings}{p.references}{p.contributions}{p.outcomes}
+        {p.delivery}{p.card.State!=="blocked" && p.warnings}{p.references}{p.contributions}{p.outcomes}
       </div>
       {p.activity}
     </div>
@@ -87,7 +87,8 @@ function Reader(p: Props) {
   const latest = resultFirst ? card.Summary : card.Progress;
   const state = labels[card.State] || card.State;
   const shipment = p.deliveryError ? "" : p.shipment.title;
-  const heading = card.ClosedAsIs || record?.Scope?.closed
+  const blocked = card.State === "blocked" && !card.Archived;
+  const heading = blocked ? t("Reason for block","受阻原因") : card.ClosedAsIs || record?.Scope?.closed
     ? t("Closed as-is, not verified","按现状关闭，未视为验收通过")
     : p.attention || shipment;
   const context = [heading!==shipment && shipment, !p.deliveryError && p.shipment.context].filter(Boolean).join(" / ");
@@ -140,11 +141,12 @@ function Reader(p: Props) {
                 <h2>{p.attention ? <TriangleAlert size={20} aria-hidden/> : <Clock3 size={20} aria-hidden/>}{heading}</h2>
                 {shipment && <button onClick={()=>jump("delivery")}>{t("View delivery","查看交付")} <ArrowRight size={16} aria-hidden/></button>}
               </div>
+              {blocked && <p className="reader-attention">{card.Reason?.trim() || t("No reason recorded.","未记录受阻原因。")}</p>}
               {context && <p className="reader-shipment">{context}</p>}
             </section>}
             {p.deliveryError && <p role="alert">{p.deliveryError}</p>}
-            {card.Reason && <p className="reader-attention">{card.Reason}</p>}
-            {card.Attention && !p.attention && !card.Reason && <p>{t("Notice","提示")} · {card.Attention}</p>}
+            {!blocked && card.Reason && <p className="reader-attention">{card.Reason}</p>}
+            {!blocked && card.Attention && !p.attention && !card.Reason && <p>{t("Notice","提示")} · {card.Attention}</p>}
             {!!record?.Checks?.length && !p.offline && !p.failed && !card.Archived &&
               !["done","cancelled"].includes(card.State) && (
                 <button className="reader-check" onClick={()=>jump("checks")}>
