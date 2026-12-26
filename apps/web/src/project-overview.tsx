@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { readBoard, type Card } from "./board-client";
 import { t } from "./pwa-language";
 import { ArrowRight, Columns3 } from "lucide-react";
+import { NextWork } from "./next-work";
 
 export function ProjectOverview({
+  csrf, code, recorded, capture,
   project,
   cards,
   show,
@@ -12,6 +14,7 @@ export function ProjectOverview({
   activity,
   logout,
 }: {
+  csrf: string; code:boolean; recorded:string; capture:React.ReactNode;
   project: string;
   cards: Card[];
   show: (c: Card) => void;
@@ -39,6 +42,7 @@ export function ProjectOverview({
   const active = cards.filter((c) => !c.Archived && c.State === "in_progress");
   return (
     <section className="next-overview">
+      <NextWork {...{project,csrf,code,cards,show,recorded,capture,logout}} />
       <div>
         <h2>{t("Project goal", "项目目标")}</h2>
         {description && <p>{description}</p>}
