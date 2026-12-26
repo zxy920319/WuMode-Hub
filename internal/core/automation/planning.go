@@ -32,7 +32,7 @@ type PlanItem struct {
 }
 
 func (r Recipe) Planning() bool {
-	return (len(r.Steps) == 4 || len(r.Steps) == 6) && r.Steps[3].Kind == "plan"
+	return (len(r.Steps) == 4 || len(r.Steps) == 6 || len(r.Steps) == 8) && r.Steps[3].Kind == "plan"
 }
 func (r Recipe) Creates() bool { return r.Planning() && len(r.Steps) >= 6 }
 

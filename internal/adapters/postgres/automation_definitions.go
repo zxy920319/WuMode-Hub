@@ -44,7 +44,7 @@ func (q *Queries) freeze(ctx context.Context, w uuid.UUID, recipe a.Recipe) (a.S
 	snap := a.Snapshot{Recipe: recipe, Sources: map[string]a.Source{}}
 	total := 0
 	for _, s := range recipe.Steps {
-		if s.Kind != "analyze" && s.Kind != "plan" {
+		if s.Kind != "analyze" && s.Kind != "plan" && s.Kind != "summary" {
 			continue
 		}
 		var source a.Source

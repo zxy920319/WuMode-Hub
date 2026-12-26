@@ -160,13 +160,23 @@ func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uu
 				w.WriteHeader(400)
 				return
 			}
-			reply, e := db.New(tx).DeviceStep(ctx, db.DeviceCall{Workspace: ws, Project: p, Device: d, Instance: in.InstanceID, Lease: in.LeaseID, Generation: in.Generation, Key: in.RequestID, Action: req.Action, Request: req})
+			call := db.DeviceCall{Workspace: ws, Project: p, Device: d, Instance: in.InstanceID, Lease: in.LeaseID, Generation: in.Generation, Key: in.RequestID, Action: req.Action, Request: req}
+			reply, e := db.New(tx).DeviceStep(ctx, call)
 			if e != nil {
 				automationFailure(w, e)
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			respond(reply)
+			if tx.Commit(ctx) != nil {
+				w.WriteHeader(503)
+				return
+			}
+			if reply.QueuedNotice != uuid.Nil {
+				_, _ = db.DeliverNotice(ctx, s.store.Pool, db.RunAccess{Workspace: ws, Project: p, Device: d, DeviceLease: in.LeaseID}, &call, reply.QueuedNotice, configuredNotice())
+			} else if reply.Accepted && (reply.Status == "queued" || reply.Status == "uncertain" || reply.Status == "accepted") {
+				_, _ = db.DeliverNotice(ctx, s.store.Pool, db.RunAccess{Workspace: ws, Project: p, Device: d, DeviceLease: in.LeaseID}, &call, req.Run, configuredNotice())
+			}
+			json.NewEncoder(w).Encode(reply)
 			return
 		}
 		if op == "project-summary" {

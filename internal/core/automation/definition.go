@@ -20,6 +20,7 @@ type Recipe struct {
 }
 
 type Mapping struct {
+	Channel     string   `json:"channel,omitempty"`
 	Mode        string   `json:"mode,omitempty"`
 	MaxChildren int      `json:"max_children,omitempty"`
 	OnLabel     string   `json:"on_label,omitempty"`
@@ -69,7 +70,7 @@ func (r Recipe) Validate() error {
 		return fmt.Errorf("invalid exclusive group")
 	}
 	if r.Planning() {
-		want := []string{"load", "analyze", "lookup", "plan", "create", "label"}
+		want := []string{"load", "analyze", "lookup", "plan", "create", "label", "summary", "notify"}
 		for i, s := range r.Steps {
 			if s.Kind != want[i] || i > 0 && s.Input != r.Steps[i-1].ID || s.When != "" {
 				return fmt.Errorf("invalid planning step %s", s.ID)
@@ -91,17 +92,24 @@ func (r Recipe) Validate() error {
 			ok = i == 2 && r.Planning() && kinds[s.Input] == "analyze" && s.When == ""
 		case "plan":
 			ok = i == 3 && r.Planning() && kinds[s.Input] == "lookup" && s.When == "" && (s.Prompt != uuid.Nil) != (s.Combo != uuid.Nil)
+		case "summary":
+			ok = r.Notifies() && i == 6 && (s.Prompt != uuid.Nil) != (s.Combo != uuid.Nil)
+		case "notify":
+			ok = r.Notifies() && i == 7
 		case "create":
 			ok = r.Creates() && i == 4
 		case "label":
 			ok = r.Creates() && i == 5 || kinds[s.Input] == "load" && (s.When == "" || kinds[strings.TrimPrefix(s.When, "!")] == "analyze")
 		}
-		if !ok || (s.Kind != "analyze" && s.Kind != "plan" && (s.Prompt != uuid.Nil || s.Combo != uuid.Nil)) {
+		if !ok || (s.Kind != "analyze" && s.Kind != "plan" && s.Kind != "summary" && (s.Prompt != uuid.Nil || s.Combo != uuid.Nil)) {
 			return fmt.Errorf("invalid operation or reference at %s", s.ID)
 		}
 		kinds[s.ID] = s.Kind
 	}
 	for project, m := range r.Projects {
+		if r.Notifies() && !stepName.MatchString(m.Channel) || !r.Notifies() && m.Channel != "" {
+			return fmt.Errorf("invalid channel mapping")
+		}
 		if r.Creates() {
 			if m.Mode != "suggest" && m.Mode != "confirm" && m.Mode != "auto" || m.MaxChildren < 1 || m.MaxChildren > 12 {
 				return fmt.Errorf("explicit mode and child limit required")

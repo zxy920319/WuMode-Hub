@@ -177,7 +177,15 @@ func (x *runner) change(in a.Request) error {
 	if p.Status == "cancelled" || p.Status == "succeeded" || p.Status == "plan_ready" {
 		return a.Stale
 	}
-	if p.Batch != nil {
+	if p.Notice != nil {
+		if in.Action != "cancel" || in.Cursor != p.Cursor || strings.TrimSpace(in.Reason) == "" || len(in.Reason) > 512 {
+			return a.Conflict
+		}
+		p.Status, p.Wait = "cancelled", ""
+		p.Generation++
+		return x.event("", "cancel", nil, in.Reason)
+	}
+	if p.Batch != nil && p.Position < 6 {
 		return x.batchCommand(in)
 	}
 	if in.Action == "submit" {
@@ -189,6 +197,9 @@ func (x *runner) change(in a.Request) error {
 			return a.Fault(code)
 		}
 		if x.plan.Planning() {
+			if p.Position == 6 {
+				return x.submitSummary(in.Submission.Output)
+			}
 			return x.submitPlanning(in.Submission.Output)
 		}
 		value, field := a.Analyze(in.Submission.Output)
@@ -243,7 +254,7 @@ func (x *runner) change(in a.Request) error {
 		if in.Action == "resume" && p.Status != "paused" || in.Action == "retry" && p.Status != "needs_input" && p.Status != "waiting_ai" {
 			return a.Conflict
 		}
-		if x.plan.Planning() && in.Action == "retry" {
+		if x.plan.Planning() && p.Position < 6 && in.Action == "retry" {
 			return x.retryPlanning(in.Reason)
 		}
 		if x.run.Session == nil && x.Session == nil {
@@ -294,7 +305,7 @@ func (x *runner) advance() error {
 			if err := x.lookup(s.ID); err != nil {
 				return err
 			}
-		case "analyze", "plan":
+		case "analyze", "plan", "summary":
 			if x.queueNext {
 				p.Status = "waiting_device"
 				p.Generation++
@@ -388,6 +399,14 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 			}
 			if !time.Now().Before(assignment.Expires) {
 				return a.Stale
+			}
+			if x.run.Progress.Position == 6 && x.plan.Notifies() {
+				view.Prompt = x.plan.Sources[assignment.ID].Prompts
+				view.Context = x.run.Progress.Batch.SummaryInput()
+				view.OutputSchema = a.SummarySchema
+				view.Title, view.Description = "", ""
+				view.Progress.Planning, view.Progress.Batch, view.Events = nil, nil, nil
+				return nil
 			}
 			card, err := x.input(false)
 			if err != nil {

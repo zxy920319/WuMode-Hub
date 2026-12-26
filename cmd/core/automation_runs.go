@@ -77,11 +77,13 @@ func (s *ownerServer) callerAutomation(w http.ResponseWriter, r *http.Request, i
 			catalog, e = q.CallerCatalog(ctx, ws, in.Project, out.Session)
 			return e
 		})
-		value = map[string]any{"protocol_version": a.Protocol, "definitions": catalog, "actions": []string{"invoke", "get", "next", "step", "submit", "pause", "resume", "retry", "cancel", "reconcile"}}
+		value = map[string]any{"protocol_version": a.Protocol, "definitions": catalog, "actions": []string{"invoke", "get", "next", "step", "submit", "pause", "resume", "retry", "cancel", "reconcile", "delivery"}}
 	case "get", "step":
 		var v a.View
 		v, err = db.ReadAutomation(ctx, pool, access, request.Run, request.Cursor, request.Action == "step")
 		value = v
+	case "delivery":
+		value, err = db.DeliverNotice(ctx, pool, access, nil, request.Run, configuredNotice())
 	case "reconcile":
 		var id uuid.UUID
 		err = pool.QueryRow(ctx, `SELECT run_id FROM automation_commands WHERE workspace_id=$1 AND project_id=$2 AND session_id=$3 AND actor_id=$4 AND request_id=$5 AND operation='invoke'`, ws, in.Project, out.Session, actor, in.Key).Scan(&id)
@@ -89,7 +91,13 @@ func (s *ownerServer) callerAutomation(w http.ResponseWriter, r *http.Request, i
 			value, err = db.ReadAutomation(ctx, pool, access, id, 0, false)
 		}
 	case "invoke", "next", "submit", "pause", "resume", "cancel", "retry":
-		value, err = db.RunAutomation(ctx, pool, access, in.Key, request)
+		var receipt a.Receipt
+		receipt, err = db.RunAutomation(ctx, pool, access, in.Key, request)
+		value = receipt
+		if err == nil && receipt.Status == "queued" && request.Action == "submit" {
+			// Return the stable command receipt even if the receiver is offline.
+			_, _ = db.DeliverNotice(ctx, pool, access, nil, receipt.ID, configuredNotice())
+		}
 	default:
 		err = db.ErrInvalidCommand
 	}
@@ -111,6 +119,9 @@ func (s *ownerServer) ownerAutomationRun(w http.ResponseWriter, r *http.Request,
 	ctx, ws, pool := r.Context(), s.store.Workspace, s.store.Pool
 	access := db.RunAccess{Workspace: ws, Project: project, Actor: owner, Lease: time.Minute}
 	access.Check = func(_ context.Context, _ *db.Queries, run a.Run, action string) error {
+		if action == "delivery" && run.Ticket == in.Ticket && run.Progress.Notice != nil && run.Progress.Notice.State != "queued" {
+			return nil
+		}
 		deviceRetry := action == "retry" && run.Session == nil && run.Progress.Grant > 0 && (run.Progress.Planning != nil || run.Progress.Wait == "target_changed")
 		if (!deviceRetry && action != "confirm" && action != "get" && action != "cancel") || run.Ticket != in.Ticket {
 			return a.Denied
@@ -126,6 +137,8 @@ func (s *ownerServer) ownerAutomationRun(w http.ResponseWriter, r *http.Request,
 		result, err = db.New(pool).TicketMatches(ctx, ws, project, in.Ticket, offset)
 	case kind == "runs":
 		result, err = db.New(pool).TicketRuns(ctx, ws, project, in.Ticket, offset)
+	case in.Action == "delivery":
+		result, err = db.DeliverNotice(ctx, pool, access, nil, in.Run, configuredNotice())
 	case in.Action == "get":
 		result, err = db.ReadAutomation(ctx, pool, access, in.Run, in.Cursor, false)
 	case in.Action == "cancel" || in.Action == "retry" || in.Action == "confirm":

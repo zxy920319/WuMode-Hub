@@ -361,8 +361,8 @@ func TestAutomationCaller(t *testing.T) {
 	})
 	must(err)
 	draft.Title = "Apply export"
-	draft.Projects[p.String()] = a.Mapping{Label: "Reviewed", Mode: "confirm", MaxChildren: 1}
-	draft.Steps = append(draft.Steps, a.Operation{Kind: "create", ID: "children", Input: "propose"}, a.Operation{Kind: "label", ID: "done", Input: "children"})
+	draft.Projects[p.String()] = a.Mapping{Label: "Reviewed", Mode: "confirm", MaxChildren: 1, Channel: "demo"}
+	draft.Steps = append(draft.Steps, a.Operation{Kind: "create", ID: "children", Input: "propose"}, a.Operation{Kind: "label", ID: "done", Input: "children"}, a.Operation{Kind: "summary", ID: "digest", Input: "done", Prompt: prompt}, a.Operation{Kind: "notify", ID: "notice", Input: "digest"})
 	write("draft", uuid.Nil, 0, "")
 	sim = write("simulate", uuid.Nil, 0, "")
 	rev = write("publish", uuid.Nil, sim.Version, sim.Preview).Revision
@@ -383,7 +383,46 @@ func TestAutomationCaller(t *testing.T) {
 	for range 2 {
 		must(json.Unmarshal(call(a.Request{Action: "next", Run: batch.ID, Cursor: batch.Cursor}, uuid.New(), 200), &batch))
 	}
-	if got := inspect(batch.ID); got.Progress.Status != "succeeded" || got.Progress.Batch.Items[0].Receipt == nil || got.Progress.Batch.Label != "unchanged" {
+	var posts, queries atomic.Int32
+	var delivered atomic.Value
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("Idempotency-Key")
+		if !strings.HasSuffix(r.URL.Path, "/"+key) || key == "" || r.Header.Get("Authorization") != "" {
+			t.Error("wrong envelope")
+		}
+		if r.Method == "POST" {
+			data, _ := io.ReadAll(r.Body)
+			if bytes.Contains(data, []byte("CSV")) || !bytes.Contains(data, []byte("/app/#board?project=")) {
+				t.Error("unsafe notice")
+			}
+			posts.Add(1)
+			delivered.Store(key)
+			panic(http.ErrAbortHandler)
+		}
+		queries.Add(1)
+		if key != delivered.Load() {
+			t.Error("wrong key")
+		}
+		json.NewEncoder(w).Encode(map[string]any{"key": key, "receipt": uuid.New(), "state": "confirmed"})
+	}))
+	defer receiver.Close()
+	config, _ := json.Marshal(noticeTarget{Project: p, Channel: "demo", Endpoint: receiver.URL})
+	t.Setenv("WUMODE_AUTOMATION_RECEIVER", string(config))
+	var summary a.View
+	must(json.Unmarshal(call(a.Request{Action: "step", Run: batch.ID}, uuid.Nil, 200), &summary))
+	if summary.Title != "" || summary.Description != "" || summary.Progress.Assignment.ID != "digest" {
+		t.Fatal("not minimized")
+	}
+	submission := a.Request{Action: "submit", Run: batch.ID, Submission: &a.Submission{Step: summary.Progress.Assignment.Step, Output: json.RawMessage(`{"created":1,"skipped":0,"unconfirmed":0}`)}}
+	submitKey := uuid.New()
+	for range 2 {
+		call(submission, submitKey, 200)
+	}
+	call(a.Request{Action: "delivery", Run: batch.ID}, uuid.New(), 200)
+	if posts.Load() != 1 || queries.Load() != 1 {
+		t.Fatal(posts.Load(), queries.Load())
+	}
+	if got := inspect(batch.ID); got.Progress.Status != "succeeded" || got.Progress.Notice.State != "confirmed" || got.Progress.Batch.Items[0].Receipt == nil || got.Progress.Batch.Label != "unchanged" {
 		t.Fatal(got.Progress)
 	}
 	ticket = firstTicket
