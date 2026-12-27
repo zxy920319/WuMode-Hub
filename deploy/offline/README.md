@@ -1,5 +1,38 @@
 # WuMode 本机 Docker 离线候选包
 
+## 本机备份、升级与回退
+
+只适用于本机离线包、同一 PostgreSQL 17 镜像的源实例及可信归档。目录和密钥须由当前用户独占。凭据、密钥文件与加密归档分开保管，不放在安装目录或共享盘。首次使用 `--new-backup-key` 创建 32 字节随机密钥，另行离线托管。丢失密钥无法恢复。原 Owner 口令仍需单独保存。
+
+先按下文校验 ZIP 并安装。备份时用原包 `--down` 停止写入，确认没有其他进程操作该实例，再在新版包目录执行下列命令。每次备份和恢复用新路径。安装目录、归档与密钥所在文件系统需支持硬链接。Windows 在仅本人可访问的目录使用 **cmd.exe** 的二进制重定向，避免文本转换。
+
+```bat
+wumode-setup.exe --new-backup-key E:\private\hub.key
+wumode-setup.exe --backup ..\my-hub ..\snapshot.wmb < E:\private\hub.key
+wumode-setup.exe --backup-status ..\my-hub ..\snapshot.wmb < E:\private\hub.key
+mkdir ..\restored
+wumode-setup.exe --restore ..\restored ..\snapshot.wmb < E:\private\hub.key
+wumode-setup.exe --up ..\restored
+wumode-setup.exe --check-local ..\restored
+```
+
+Linux 使用私有目录，在 Bash 中执行。
+
+```bash
+umask 077
+./wumode-setup --new-backup-key /private/key/hub.key
+./wumode-setup --backup ../my-hub ../snapshot.wmb < /private/key/hub.key
+./wumode-setup --backup-status ../my-hub ../snapshot.wmb < /private/key/hub.key
+mkdir ../restored
+./wumode-setup --restore ../restored ../snapshot.wmb < /private/key/hub.key
+./wumode-setup --up ../restored
+./wumode-setup --check-local ../restored
+```
+
+每步确认退出码为 0 再继续。归档包含数据库内的任务、文档、内嵌附件、成果及 Owner 密码哈希，采用 AES-256-GCM。备份只在内存处理，限制为 128 MiB 压缩转储，超限或存在外部文件记录会拒绝。状态返回已认证的快照时间和是否超过 24 小时。未管理计划任务，外部调度状态需在系统中核实。定期人工演练实际恢复，单靠文件认证不能证明可登录。
+
+恢复到空目录和新卷，按目标版本执行迁移，拒绝更高版本数据库。需要时在恢复前设 WUMODE_INSTALL_PORT。重新核验证书，用原口令登录，核对业务数据，设备需重新授权。旧会话、授权、日历订阅和旧设备密钥不可沿用。未完成的目录会保留 restoring.json，不能直接启动或复用，保留现场，用新目录重试。原目录及卷保持独立。升级也采用上述流程，验证期间冻结写入，回退先停新实例再用原包与原目录启动。新实例已有写入时先另行备份并对账。勿同时运行两个副本。
+
 仅供独立新实例试用。需要本机 Linux 容器引擎、Docker CLI 和 Compose v2 或更高版本。安装机无需源码、GitHub 帐号、Go、Node 或联网拉镜像。请在有权限使用 Docker 的本地用户下运行，切勿连接已有 Hub 或使用其他实例的卷。用 `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'` 选择 linux/amd64 或 linux/arm64。Windows x64 使用包中的 exe，Linux 使用同架构二进制。不要设置 DOCKER_HOST、DOCKER_DEFAULT_PLATFORM 或指向远端的上下文。
 
 ## 校验并启动

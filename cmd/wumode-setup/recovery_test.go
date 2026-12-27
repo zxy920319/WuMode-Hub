@@ -1,0 +1,82 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/zxy920319/WuMode-Hub/migrations"
+)
+
+func TestRecoveryEnvelope(t *testing.T) {
+	dir := t.TempDir()
+	key := filepath.Join(dir, "recovery.key")
+	if createRecoveryKey(key) != nil || createRecoveryKey(key) == nil {
+		t.Fatal("key replacement")
+	}
+	data, err := os.ReadFile(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(data)
+	c, e := recoveryCipher(bytes.NewReader(data))
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, bad := range [][]byte{nil, make([]byte, 32), data[:31], append(data[:32:32], 0)} {
+		if _, e := recoveryCipher(bytes.NewReader(bad)); e == nil {
+			t.Fatal("invalid key accepted")
+		}
+	}
+	ws := uuid.New()
+	raw := append(binary.BigEndian.AppendUint64(ws[:], uint64(time.Now().Unix())), []byte("PGDMPtestdata")...)
+	box := c.Seal(nil, nil, raw, []byte(format))
+	path := filepath.Join(dir, "snapshot")
+	if publishBytes(path, box) != nil || publishBytes(path, nil) == nil {
+		t.Fatal("archive overwrite")
+	}
+	s, e := readBackup(path, c)
+	if e != nil || s.workspace != ws || !bytes.Equal(s.dump, raw[headerSize:]) {
+		t.Fatal("archive readback", e)
+	}
+	data[0] ^= 1
+	other, _ := recoveryCipher(bytes.NewReader(data))
+	if _, e := readBackup(path, other); e == nil {
+		t.Fatal("wrong key accepted")
+	}
+	box[len(box)-1] ^= 1
+	for _, bad := range [][]byte{box, box[:8], nil} {
+		if os.WriteFile(path, bad, 0600) != nil {
+			t.Fatal("fixture")
+		}
+		if _, e := readBackup(path, c); e == nil {
+			t.Fatal("damaged archive accepted")
+		}
+	}
+}
+
+func TestInterruptedClone(t *testing.T) {
+	if migrations.LatestVersion() < 103 {
+		t.Fatal("invalid migration bound")
+	}
+	src := instance{Workspace: uuid.New()}
+	clone := src
+	clone.Storage = uuid.New()
+	dir := t.TempDir()
+	if src.name("db") == clone.name("db") || src.name("local") == clone.name("local") {
+		t.Fatal("restore reused original resources")
+	}
+	if publish(filepath.Join(dir, "restoring.json"), clone) != nil {
+		t.Fatal("fixture")
+	}
+	if _, _, e := load(dir); e == nil {
+		t.Fatal("interrupted restore treated as usable")
+	}
+	if e := src.restore(t.Context(), t.TempDir(), nil); e == nil {
+		t.Fatal("missing clone identity accepted")
+	}
+}

@@ -105,11 +105,17 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		fmt.Printf("Verified offline files for linux/%s, revision %s\n", k.Arch, k.Revision)
 		return nil
 	}
-	if len(args) != 2 {
-		return errors.New("specify --offline, --up, --check-local, --down or --uninstall-keep-data and the instance directory")
+	if len(args) == 2 && args[0] == "--new-backup-key" {
+		return createRecoveryKey(args[1])
 	}
 	if target := os.Getenv("DOCKER_DEFAULT_PLATFORM"); target != "" && target != "linux/"+k.Arch {
 		return errors.New("DOCKER_DEFAULT_PLATFORM differs from kit architecture")
+	}
+	if len(args) == 3 && (args[0] == "--backup" || args[0] == "--restore" || args[0] == "--backup-status") {
+		return k.recovery(ctx, root, args[0], args[1], args[2], input)
+	}
+	if len(args) != 2 {
+		return errors.New("specify --offline, --up, --check-local, --down or --uninstall-keep-data and the instance directory")
 	}
 	dir := args[1]
 	if err = localDocker(ctx); err != nil {
@@ -161,7 +167,7 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 			}
 			action = []string{"up", "--wait", "--wait-timeout", "90", "--pull", "never"}
 		}
-		for name, value := range map[string]string{"WORKSPACE": i.Workspace.String(), "CORE": i.Core, "POSTGRES": i.Postgres, "PORT": strconv.Itoa(i.Port)} {
+		for name, value := range map[string]string{"WORKSPACE": i.storageID(), "OWNER_WORKSPACE": i.Workspace.String(), "CORE": i.Core, "POSTGRES": i.Postgres, "PORT": strconv.Itoa(i.Port)} {
 			if err := os.Setenv("WUMODE_LOCAL_"+name, value); err != nil {
 				return err
 			}
