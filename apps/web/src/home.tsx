@@ -93,8 +93,9 @@ export function Home({
   });
   const [project, select] = useState<string>(saved?.project || ""),
     [title, edit] = useState<string>(saved?.title || ""),
-    [busy, lock] = useState(false),
+    [operation, setOperation] = useState<"save" | "check" | null>(null),
     [notice, say] = useState("");
+  const busy = operation !== null;
   const [pending, hold] = useState<string>(saved?.pending || ""),
     [all, expand] = useState(false);
   const [runningAll, showRunning] = useState(false);
@@ -169,18 +170,22 @@ export function Home({
     return () => ctrl.abort();
   }, [offline, revision, today]);
   const available = projects.some((p) => p.ID === project);
+  const fullEditor = useRef<HTMLButtonElement>(null);
   function fullTask(){
     if(!available || busy || pending || offline)return;
     persist(project,title,"");
     if(title && readSession(storageKey,session)?.title!==title){
       say(t("Draft storage unavailable. Copy the title first.","无法暂存，请先复制标题。"));return;
     }
+    if (modern) window.history.replaceState({
+      ...window.history.state, homeList: {all, blockedOnly, scroll: window.scrollY, capture: true}
+    }, "", location.href);
     window.history.pushState({fromCapture:{project,session,id:crypto.randomUUID()}},"",link(project));
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }
   async function save(checkOnly = false) {
     if (busy || offline || (!available && !checkOnly) || !title.trim()) return;
-    lock(true);
+    setOperation(checkOnly ? "check" : "save");
     say("");
     const id = pending || crypto.randomUUID();
     let submitted = !!pending;
@@ -244,9 +249,9 @@ export function Home({
         return;
       }
       hold(id);
-      say(t("Save uncertain. Retry to verify.", "保存结果未知，请重试核对。"));
+      say(pending ? t("Could not verify the previous save.", "暂时无法核对上次保存结果。") : "");
     } finally {
-      lock(false);
+      setOperation(null);
     }
   }
   const active = items.filter(
@@ -291,10 +296,18 @@ export function Home({
   const returnTo=useRef(window.history.state?.homeList);
   useLayoutEffect(()=>{
     if(loading || !returnTo.current)return;
-    expand(returnTo.current.all);
-    const y=returnTo.current.scroll;
+    const {scroll, capture, all: expanded} = returnTo.current;
+    expand(expanded);
     returnTo.current=null;
-    requestAnimationFrame(()=>window.scrollTo(0,y));
+    if (capture) {
+      window.history.replaceState({...window.history.state, homeList: {all: expanded, blockedOnly, scroll}}, "", location.href);
+      if (document.activeElement === document.body) {
+        const trigger = fullEditor.current;
+        if (trigger && !trigger.disabled) trigger.focus({preventScroll: true});
+        else document.querySelector<HTMLButtonElement>(".next-capture")?.focus({preventScroll: true});
+      }
+    }
+    requestAnimationFrame(()=>window.scrollTo(0,scroll));
   },[loading]);
   const history = recent.flatMap((v) => {
     const p = projects.find((p) => p.ID === v.project);
@@ -385,7 +398,7 @@ export function Home({
               maxLength={200}
               value={title}
               readOnly={busy || !!pending}
-              onChange={(e) => edit(e.target.value)}
+              onChange={(e) => { edit(e.target.value); say(""); }}
             />
             <select
               aria-label={t("Project", "项目")}
@@ -400,13 +413,14 @@ export function Home({
                 </option>
               ))}
             </select>
-            <button disabled={!title.trim() || offline || busy || !available}>
-              {pending ? t("Retry", "重试") : t("Add", "添加")}
+            <button disabled={!title.trim() || offline || busy || !available}
+              aria-busy={operation === "save"} aria-live="polite">
+              {operation === "save" ? t("Saving…", "保存中…") : pending ? t("Retry", "重试") : t("Add", "添加")}
             </button>
           </form>
           <div className="capture-options">
             <a href="#ideas">{t("Save an idea without a project","记想法，无需项目")}</a>
-            <button type="button" disabled={!available || busy || !!pending || offline} onClick={fullTask}>{t("Full task editor","完整新建任务")}</button>
+            <button ref={fullEditor} type="button" disabled={!available || busy || !!pending || offline} onClick={fullTask}>{t("Full task editor","完整新建任务")}</button>
           </div>
           {!loading && !!title && !available && (
             <p>{pending
@@ -414,9 +428,11 @@ export function Home({
               : t("Choose an available project to save this task.", "请选择可用项目后再保存，标题已保留。")}</p>
           )}
           {pending && <div className="wh-pending">
-            <strong role="status">{t("Save not confirmed. Check before retrying.","保存结果待核对，请先查询再重试。")}</strong>
+            <strong role="status">{t("Save not confirmed. Use “Check only” before retrying.","保存结果未知，请先点「仅核对」再重试。")}</strong>
             <details><summary>{t("Original request","原请求")}</summary><small>{projects.find(p=>p.ID===project)?.Name || project} · {pending}</small></details>
-            <button disabled={busy || offline} onClick={() => void save(true)}>{t("Check only", "仅核对")}</button>
+            <button disabled={busy || offline} onClick={() => void save(true)} aria-live="polite">
+              {operation === "check" ? t("Checking…", "核对中…") : t("Check only", "仅核对")}
+            </button>
             <button onClick={async () => {
               try { await navigator.clipboard.writeText(title); say(t("Title copied", "已复制标题")); }
               catch { say(t("Select and copy the title manually.", "请选中标题手动复制。")); }

@@ -39,10 +39,11 @@ export function Caption({ item }: { item: Item }) {
   return (
     <>
       <Icon size={20} aria-hidden />
-      <span>
+      <span className="queue-caption" data-action={needsAction(item)}>
         <b>{item.c.Title}</b>
-        <small>
-          {item.p.Name} · {item.c.Key} · {kinds[item.kind]}{" "}
+        <small>{item.p.Name} · {item.c.Key}</small>
+        <small className="queue-reason">
+          <strong>{kinds[item.kind]}</strong>{" "}
           {item.kind === 2 && item.c.Due}
           {item.kind === 1 && (item.c.Reason || t("Needs verification","待核实"))}
           {item.kind === 4 && item.c.WaitingFor?.join(", ")}

@@ -49,6 +49,24 @@ dialog.notice-drawer {
 .notice-drawer::backdrop {
   background: #1d143653;
 }
+.hub-next dialog.notice-drawer[open] {
+  max-block-size: 100dvh;
+  padding-bottom: calc(30px + env(safe-area-inset-bottom));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hub-next .notice-drawer[open] {
+    animation: notice-enter 160ms ease-out;
+  }
+  .hub-next .notice-drawer[open]::backdrop {
+    animation: notice-shade 140ms ease-out;
+  }
+  @keyframes notice-enter {
+    from { transform: translateX(12px); opacity: 0.7; }
+  }
+  @keyframes notice-shade {
+    from { opacity: 0; }
+  }
+}
 .notice-drawer :is(header, nav, fieldset, footer) {
   display: flex;
   align-items: center;
