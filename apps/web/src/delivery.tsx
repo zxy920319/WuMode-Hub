@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import {ReleaseInventory, pendingCount, releaseLabel, type ReleaseTarget} from "./release-inventory";
 import { t } from "./pwa-language";
 import { type Card, url } from "./board-client";
 import { sameTarget, templateOptions, type Binding, type Target } from "./template-options";
@@ -38,6 +39,7 @@ type Plan = {
   Abandoned: boolean;
 };
 type Ledger = {
+  Inventory?: ReleaseTarget[]|null;
   ProjectStage?:"developing"|"in_use"|"archived";
   ReviewStage?:boolean;
   Repository?: Binding;
@@ -240,10 +242,19 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     const body=pending.current.get(project);
     if(body) void save(JSON.parse(body).Change);
   };
+  const changes = new Map<string,{name:string;status:string;reason:string;sha:string}[]>();
+  for(const row of book?.Inventory||[])for(const m of row.Main||[]){
+    if(!m.Ticket)continue;
+    const items=changes.get(m.Ticket)||[];
+    items.push({name:[row.Product,row.Target.Environment].filter(Boolean).join(" · "),status:m.Status,reason:m.Reason,sha:m.SHA});
+    changes.set(m.Ticket,items);
+  }
   const plan = (c: Card) => book?.Plans?.[c.ID];
   function badge(c: Card) {
     if (!book) return "";
     const p = plan(c);
+    const entries=changes.get(c.ID);
+    if(entries?.length) return [...new Set(entries.map(x=>[x.name,book.ProjectStage==="developing"&&["confirm_target","await_batch","waiting"].includes(x.status)?"已合入 main":releaseLabel(x.status)].filter(Boolean).join(" · ")))].join(" / ");
     if (book.ProjectStage==="developing" && !Object.keys(p?.Units||{}).length) return p?.Verified?"已合入 main":"";
     if (!p)
       return c.Type === "code"
@@ -291,7 +302,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     }
   }
   return {
-    archive, busy, receipt, retry, pending:pending.current.has(project),
+    project,changes,reload:()=>{warn("");refresh(n=>n+1)},archive, busy, receipt, retry, pending:pending.current.has(project),
     book,
     plan,
     save,
@@ -299,6 +310,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     badge,
     overview: (c: Card) => {
       const p = plan(c);
+      if(changes.has(c.ID))return {title:badge(c),context:label(p?.Git||"")};
       const units = Object.entries(p?.Units || {});
       const unit = units.find(([, u]) => outstanding(u));
       if (!p || p.Abandoned || !unit) return { title: badge(c), context: "" };
@@ -338,18 +350,20 @@ export function DeliverySummary({
   const kinds = new Set(items.flatMap((x) => x.rows.map((r) => r.kind)));
   const matches = (kind: string) =>
     items.filter((x) => !kind || x.rows.some((r) => r.kind === kind));
-  if (!d.book && d.error) return <p role="alert">{d.error}</p>;
+  if (!d.book && d.error) return <details className="delivery-summary" open><summary>交付</summary><DeliveryFeedback d={d}/></details>;
   if (!d.book) return null;
+  const inventory=d.book.Inventory||[];
   return (
     <details className="delivery-summary">
       <summary>
-        {d.book.ProjectStage==="developing"?"开发中 · 项目成果":d.book.ProjectStage==="archived"?"已归档 · 交付历史":d.book.ProjectStage==="in_use"?"已投入使用 · 待交付":"待交付"} {items.length}　
+        {d.book.ProjectStage==="developing"?"开发中 · 项目成果":d.book.ProjectStage==="archived"?"已归档 · 交付历史":d.book.ProjectStage==="in_use"?"已投入使用 · 待发布":"待交付"} {inventory.length?(d.book.ProjectStage==="in_use"?pendingCount(inventory):inventory.reduce((n,r)=>n+(r.Main?.length||0),0)):items.length}　
         {[...kinds].map((k) => k + " " + matches(k).length).join(" · ")}
       </summary>
       <DeliveryFeedback d={d}/>
       {d.book.ReviewStage&&<p role="status">{t("Imported history is incomplete. Check running versions.","导入记录不完整，请核对实际运行版本。")}</p>}
       {d.book.ProjectStage==="developing"&&<p>{t("No release configuration needed for development. Configure a target to prepare your first release.","开发时无需配置部署。准备首次发布时再添加目标，验证运行成功后自动转为已投入使用。")}</p>}
-      {!items.length && !Object.keys(d.book.Releases || {}).length &&
+      <ReleaseInventory rows={inventory} project={d.project} stage={d.book.ProjectStage} cards={cards} open={open}/>
+      {!inventory.length && !items.length && !Object.keys(d.book.Releases || {}).length &&
         <p>{t("No delivery plans or releases recorded for this project.", "此项目尚未登记交付批次或待交付计划。")}</p>}
       {Object.entries(d.book.Releases || {}).reverse().map(([id, batch]) =>
         <section key={id}>
@@ -490,7 +504,7 @@ function TemplateForm({d,book}:{d:Delivery;book:Ledger}) {
 function DeliveryFeedback({d}:{d:Delivery}){
   return <>
     {d.busy && <p role="status">{t("Checking ledger…","正在核对交付台账…")}</p>}
-    {d.error && <p role="alert">{d.error}</p>}
+    {d.error && <p role="alert">{d.error} {!d.pending&&<button type="button" onClick={d.reload}>{t("Retry","重试")}</button>}</p>}
     {d.receipt && <p role="status">{d.receipt}</p>}
     {d.pending && !d.busy && <button type="button" onClick={d.retry}>{t("Verify and retry","核对并重试")}</button>}
   </>;
@@ -507,6 +521,8 @@ export function DeliveryDetail({
   updated: () => void;
 }) {
   const p = d.plan(c);
+  const versions=d.changes.get(c.ID)?.map(x=><p key={x.name+x.sha}>{x.name} · {releaseLabel(x.status)} · <code>{x.sha}</code> {x.reason}</p>);
+  if(d.book?.ProjectStage==="archived"||(!p&&versions))return <section className="delivery-detail">{versions}{p?.Reason}</section>;
   if (!p)
     return c.State === "done" && c.Type === "code" && d.book ? (
       <details>
@@ -538,7 +554,7 @@ export function DeliveryDetail({
     ) : null;
   return (
     <section className="delivery-detail">
-      <h3>交付 · {d.badge(c)}</h3>
+      <h3>交付 · {d.badge(c)}</h3>{versions}
       <p>{p.Reason}</p>
       {p.ReleaseStatus==="await_batch"&&<p>开发与发布分开记录。等待集中发布时请核对下列目标环境与版本。</p>}
       {p.ReleaseStatus==="confirm_target"&&<p>尚未确认运行目标。请在项目交付模板核对目标，或由本人明确记录此版本无需部署。</p>}

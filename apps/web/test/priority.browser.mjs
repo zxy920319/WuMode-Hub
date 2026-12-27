@@ -7,9 +7,16 @@ export async function checkPriority(page, projects, rows, mobile){
   const button=(name)=>page.getByRole("button",{name,exact:true});
   await page.setViewportSize(mobile?{width:390,height:844}:{width:1440,height:940});
   let history=[],writes=[],moves=[],stops=[];
-  await page.route("**/app/board/"+project+"/delivery",r=>r.fulfill({json:{Plans:{},Releases:{
+  let loaded=false;
+  const row={Product:"Hub",Target:{Environment:"RP4",FullName:"org/hub",Branch:"main",Repository:1},Pending:1,Running:"runtime-1",Build:"image-2",VerifiedAt:"2026-01-02T03:04:05Z",Main:[
+    {SHA:"a".repeat(40),PR:88,Ticket:task.ID,Status:"pending",Reason:"owner",At:"2026-01-03T03:04:05Z"},
+    {SHA:"b".repeat(40),PR:87,Ticket:"",Status:"delivered",Reason:"probe",At:"2026-01-02T03:04:05Z"}
+  ]};
+  await page.route("**/app/board/"+project+"/delivery",r=>{
+    if(!loaded){loaded=true;return r.fulfill({status:503})}
+    return r.fulfill({json:{ProjectStage:"in_use",Inventory:[row,{...row,Product:"Desktop",Target:{Environment:"Win"},Main:null,Pending:0}],Plans:{},Releases:{
     batch:{Product:"Hub",Version:"vTest",Target:{Environment:"RP4"},Tickets:[task.ID],Decision:"pending"}
-  }}}));
+  }}})});
   await page.route("**/app/board/workspace/reviews?*",r=>r.fulfill({json:history}));
   await page.route("**/app/board/workspace",r=>{
     const v=r.request().postDataJSON();
@@ -35,7 +42,21 @@ export async function checkPriority(page, projects, rows, mobile){
     history=[];writes=[];moves=[];stops=[];
     await page.goto(base);
     if(path==="/app/"){
+      await click(page.locator(".delivery-summary").getByRole("button",{name:"重试",exact:true}));
+      await page.locator(".release-inventory").waitFor({state:"attached"});
       await click(page.locator(".next-tabs").getByText("交付",{exact:true}));
+      const compare=page.locator(".release-inventory");
+      await compare.getByText("runtime-1").first().waitFor();
+      await compare.getByLabel("目标").selectOption({index:1});
+      await compare.getByLabel("状态").selectOption("delivered");
+      await compare.getByText("PR #87").waitFor();
+      assert.equal(await compare.locator(".release-line").count(),1);
+      for(const width of (mobile?[320,390]:[768,1060,1440])){
+        await page.setViewportSize({width,height:844});
+        assert.ok(await compare.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      }
+      await compare.getByLabel("状态").selectOption("pending");
+      await compare.getByText("PR #88").waitFor();
       await page.getByText("Hub · vTest · RP4").waitFor();
       await click(page.locator(".delivery-summary button").filter({hasText:task.Key}).first());
     } else {
@@ -95,6 +116,16 @@ export async function checkPriority(page, projects, rows, mobile){
     assert.equal(stops.length,1);
     await page.goto("about:blank");
     console.log(path, mobile?"touch":"desktop", "board, delivery, receipt, move and closure passed");
+  }
+  for(const stage of ["developing","archived"]){
+    await page.route("**/app/board/"+project+"/delivery",r=>r.fulfill({json:{ProjectStage:stage,Plans:{},Inventory:[],Releases:{}}}),{times:1});
+    await page.goto("https://fixture.invalid/app/#board?project="+project);
+    const panel=page.locator(".delivery-summary");
+    await panel.getByText("还没有同步主线或运行证据。").waitFor({state:"attached"});
+    await click(page.locator(".next-tabs").getByText("交付",{exact:true}));
+    if(stage==="developing")await panel.getByText("准备首次部署").waitFor();
+    else assert.equal(await panel.locator(".template-editor,.release-toolbar button").count(),0);
+    await page.goto("about:blank");
   }
   let fail=false;
   const seen=[];

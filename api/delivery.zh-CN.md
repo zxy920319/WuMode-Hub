@@ -92,6 +92,8 @@ T10 样例见 cmd/core/code_gate_test.go。主仓 plan 的 RequiredPRs 可明确
 
 自动化验证使用 TestOwnerSessions、TestNineTicketsIndependentDelivery、TestOwnerSuperseded。临时库配合 WUMODE_TEST_BUSINESS_EXE、WUMODE_TEST_BUSINESS_PARITY=1 和 WUMODE_TEST_TICKET_HOOK=1 运行 TestBusinessSessionCLI，可验证真实 CLI 进程与临时 Hub。GitHub 多 PR、九票发布及回滚使用测试数据。无外部模型、无实际发布。
 
+项目交付栏按授权范围内的目标与状态筛选，计数以完整清单为准。同一成果在两个环境待验证时分别计入。Main 显示最近登记项，展开可查看完整提交和工单。准备部署入口沿用项目模板，查看与配置不执行部署。
+
 ### 项目版本差异
 
 DeliveryView 的 Inventory 按产品、环境、仓库、分支返回 Main 中有证据的合并及 Pending，另列 Build、Artifacts、上次验证时间 VerifiedAt、Running、Evidence 和 Unknown。Main 只覆盖已同步的受信合并与本人记录，不承诺是实时远端 HEAD。仓库不可读时不能将空清单当作已同步。本机 HEAD、计划、CI 和构建都不能证明运行。未配置目标仍列出合并。无 PR 的主线提交可由本人通过 main_commit 记录，传 Product、Targets[Product] 中的 Repository 和 Branch、Version 完整 SHA 及 Evidence。

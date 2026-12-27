@@ -1413,7 +1413,7 @@ export function OwnerBoard({
         {blockedParents.has(c.ID) && (
           <span className="badge blocked">{t("Blocked subtask", "子任务受阻")}</span>
         )}
-        {(!modern || list || editing) && delivery.badge(c) && <span className="badge">{delivery.badge(c)}</span>}
+        {(!modern || list || editing || delivery.changes.has(c.ID)) && delivery.badge(c) && <span className="badge">{delivery.badge(c)}</span>}
         {c.Tags?.map((tag) => (
           <span key={tag} className="badge" title={props.data.Labels.find(x=>x.Name===tag)?.Description}
             style={{borderLeft:"5px solid "+(props.data.Labels.find(x=>x.Name===tag)?.Color||"#64748b")}}>
