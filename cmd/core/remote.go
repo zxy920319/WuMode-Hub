@@ -79,7 +79,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		s.proveOrigin(w, r)
 		return
 	}
-	if action == "sync-access" || action == "connect" || action == "memory-check" {
+	if action == "sync-access" || action == "connect" || action == "memory-check" || action == "vault-check" {
 		var input struct {
 			Native, Device, Project uuid.UUID
 			ReceiptVersion          int
@@ -118,6 +118,38 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			vaultJSON(w, b)
+			return
+		}
+		// Product relocation probes never invoke sync, acknowledge events,
+		// alter presence or release any product data.
+		if action == "vault-check" {
+			if input.Project == uuid.Nil || input.Device == uuid.Nil || input.Native != uuid.Nil || input.Path != "" || input.Branch != "" || len(token) != 43 {
+				w.WriteHeader(400)
+				return
+			}
+			err := pgx.BeginFunc(r.Context(), s.store.Pool, func(tx pgx.Tx) error {
+				var paired bool
+				if err := tx.QueryRow(r.Context(), "SELECT true FROM vault_pairs WHERE workspace_id=$1 AND device=$2 AND token_hash=$3 AND NOT revoked FOR SHARE", s.store.Workspace, input.Device, vaultHash(token)).Scan(&paired); err != nil {
+					return err
+				}
+				linked, err := db.New(tx).VaultConsent(r.Context(), s.store.Workspace, input.Device, &input.Project)
+				if err != nil {
+					return err
+				}
+				if !linked {
+					return db.ErrGrant
+				}
+				return nil
+			})
+			if err != nil {
+				if errors.Is(err, db.ErrGrant) || errors.Is(err, pgx.ErrNoRows) {
+					w.WriteHeader(403)
+				} else {
+					w.WriteHeader(503)
+				}
+				return
+			}
+			vaultJSON(w, map[string]string{"scope": "vault:manage"})
 			return
 		}
 		if action == "memory-check" {

@@ -53,15 +53,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		must(err)
 	}
 	native := uuid.New()
-	connect := func(extra ...authority.Scope) db.DeviceBundle {
+	connectWithMemory := func(memory bool, extra ...authority.Scope) db.DeviceBundle {
 		var raw [32]byte
 		rand.Read(raw[:])
 		hash := sha256.Sum256(raw[:])
-		must(grants.ApproveDevice(ctx, owner, db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "Same label", Projects: []uuid.UUID{p, q}, Scopes: append([]authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, extra...)}))
+		must(grants.ApproveDevice(ctx, owner, db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "Same label", MemoryRead: memory, Projects: []uuid.UUID{p, q}, Scopes: append([]authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, extra...)}))
 		bundle, err := grants.Connect(ctx, hex.EncodeToString(raw[:]), native, "/work", "main")
 		must(err)
 		return bundle
 	}
+	connect := func(extra ...authority.Scope) db.DeviceBundle { return connectWithMemory(false, extra...) }
 	a, b := connect(), connect()
 	// No testing.T calls in request: concurrent attempts report back to the test goroutine.
 	request := func(action, key string, in remote.Request) *httptest.ResponseRecorder {
@@ -128,7 +129,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 
 	if root := os.Getenv("WUMODE_RELOCATION_CLI"); root != "" {
 		t.Run("relocate CLI", func(t *testing.T) {
-			d := connect()
+			d := connectWithMemory(true, authority.VaultManage)
 			in := start(t, d, p)
 			testRelocationCLI(t, store, root, d, in)
 		})

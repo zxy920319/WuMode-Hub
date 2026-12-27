@@ -133,6 +133,13 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	api("manage", b.Hub[p1], remote.Request{Kind: "calendar", Project: p1, Native: native}, 403)
 	mem := map[string]uuid.UUID{"Device": b.Device, "Project": p1}
 	api("memory-check", b.Memory[p1], mem, 200)
+	api("vault-check", b.Vault, mem, 200)
+	api("vault-check", b.Memory[p1], mem, 403)
+	api("vault-check", b.Vault, map[string]uuid.UUID{"Device": b.Device, "Project": uuid.New()}, 403)
+	var seen bool
+	if err := h.store.Pool.QueryRow(ctx, "SELECT seen IS NOT NULL FROM vault_pairs WHERE workspace_id=$1 AND device=$2", w, b.Device).Scan(&seen); err != nil || seen {
+		t.Fatal("probe created presence", err)
+	}
 	api("memory-check", b.Memory[p2], mem, 403)
 	if linked, e := q.VaultConsent(ctx, w, b.Device, &p1); !linked || e != nil {
 		t.Fatal("vault binding", e)
@@ -223,6 +230,7 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 		status(p, token, native, 401)
 	}
 	api("memory-check", b.Memory[p1], mem, 403)
+	api("vault-check", b.Vault, mem, 403)
 	if _, e := q.VaultConsent(ctx, w, b.Device, &p1); e == nil {
 		t.Fatal("revoked vault")
 	}

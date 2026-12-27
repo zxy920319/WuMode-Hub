@@ -34,3 +34,11 @@ Client 的 `hub discovery on` 启用 status 时收取通知，`hub discovery off
 扫码前核对域名，打开后在新站点登录，核对工作区、指纹和项目再确认。也可在已核验的新站点导入本站的配置文件，跨站文件会被拒绝。确认会打开原项目看板。更新书签或从新站点重新安装 PWA。浏览器不会搬运旧站的登录状态，设备凭据与授权保持不变。无从核对身份时请停止并联系所有者。
 
 二维码与文件只包含新站点的链接和随机片段。链接五分钟内可确认一次，同一项目重新生成或进程重启后失效。所有者登录和 CSRF 校验仍是必要条件。链接只保存在签发进程内，多实例部署应让签发与确认请求落到同一进程。失效后回到新站点重新生成。
+
+## 同一设备的产品配置
+
+Client 先用已保存的实例公钥、TLS 和原项目授权核验目标。使用原项目和设备前缀运行 `hub products OLD NEW`，核对结果后追加 `--confirm`。逐项检查输出，部分失败可指定 `memory` 或 `vault` 再次确认。已迁移的 CLI 只接受已记录的来源地址。回切前停写并对账，再交换两个地址重新验证。
+
+Memory 使用自身的 memory-check。新增 POST /remote/v1/vault-check 接受 Device 和 Project，使用 Vault 自己的 Bearer 凭据、目标 Origin 和 WuMode-Version 头。只核对此工作区中的配对、设备和项目的实时 vault:manage 授权，成功返回 scope，未授权返回 403。该调用不更新在线时间，不读取或投递任务。缺少支持的客户端或服务保留原配置。
+
+Vault 配置属于设备，Memory 配置属于项目。Deck 可重新读取 projects --access-read-only 和 status。运行中的 Deck 未确认时保持 refresh_required。配置核验无法证明应用已安装、已刷新或已重启。
