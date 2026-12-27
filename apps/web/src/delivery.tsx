@@ -24,6 +24,7 @@ type Unit = {
   Evidence: string;
 };
 type Plan = {
+  Verified?: boolean;
   Git: string;
   Units: Record<string, Unit>;
   Reason: string;
@@ -372,7 +373,10 @@ export function DeliverySummary({
       ))}
       <details className="template-editor">
         <summary>{t("Project delivery templates","项目交付模板")}</summary>
-        <p>{t("Optional. Choose where future work goes. Saving does not release anything.","可选。为后续工单指定成果去向，保存不会触发发布。")}</p>
+        <p>{t("Just merging code or trying it locally? Skip this step. WuMode checks the project PR and can verify a linked public PR under the same GitHub owner on the same work branch, merged directly to main.",
+          "只合并代码或在本机试用，可以跳过。WuMode 会核对项目的 PR。同一 GitHub 账号或组织下，其他公开仓库同名工作分支直接合入 main 的 PR，也能随工单一起核对。")}</p>
+        <p>{t("Save a template for repeat installations, releases or other repositories. Saving never starts a release.",
+          "需要反复安装、发布或使用其他仓库时，再保存模板。保存不会启动发布。")}</p>
         <TemplateForm d={d} book={d.book}/>
       </details>
     </details>
@@ -422,7 +426,7 @@ function TemplateForm({d,book}:{d:Delivery;book:Ledger}) {
               Targets: {
                 [k]: {
                   Kind,
-                  Environment: f.get("env"),
+                  Environment: f.get("env") || "",
                   DeckRelease: f.has("automatic"),
                   ReleaseVersion: f.has("automatic") ? String(f.get("version")).trim() : "",
                   Repository: Number(f.get("repo")),
@@ -452,11 +456,13 @@ function TemplateForm({d,book}:{d:Delivery;book:Ledger}) {
               </option>
             ))}
           </select></label>
-          <label>{t("Environment","目标环境或位置")}<input required={!(kind==="none"||kind==="git")} defaultValue={target?.Environment||""} name="env" placeholder={t("Environment","目标环境或位置")} /></label>
+          {kind!=="none" && kind!=="git" && <label>{t("Environment","目标环境或位置")}<input required defaultValue={target?.Environment||""} name="env" placeholder={t("Environment","目标环境或位置")} /></label>}
+          {!manual && sequences[kind] && <>
           <label><input type="checkbox" checked={automatic} onChange={e=>auto(e.target.checked)} disabled={manual||!sequences[kind]} name="automatic" />{t("Request a release after a verified Deck PR merge","Deck 核验 PR 合并后申请发布")}</label>
           <label>{t("Optional version, defaults to the merge SHA","可选版本号，默认取合并提交 SHA")}<input disabled={!automatic} defaultValue={target?.ReleaseVersion||""} name="version" maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" placeholder="v1.2.3" /></label>
           <small>{t("One target per project. Requires a local opt-in and batch approval before wumode-release.yml runs. Use a service, package, desktop, install or site template. Save the same product unchecked to disable.",
             "每个项目可选一个服务、包、桌面、安装或站点目标。执行电脑需单独启用，每批授权后才运行 wumode-release.yml。取消勾选并保存同名交付物可停用。")}</small>
+          </>}
           <label><input type="checkbox" checked={manual} onChange={e=>{other(e.target.checked);auto(false)}}/>{t("Other repository (advanced)","其他仓库（高级）")}</label>
           <fieldset hidden={!manual} disabled={!manual}>
             <label>{t("GitHub ID","GitHub 数字 ID")}<input required min="1" defaultValue={target?.Repository||""} name="repo" type="number" placeholder={t("GitHub ID","GitHub 数字 ID")} /></label>
@@ -551,6 +557,9 @@ export function DeliveryDetail({
             <strong>
               {k} · {u.Version} · {u.Target.Environment} · {stage(u)}
             </strong>
+            {u.Target.PublicPR && <p>
+              {p.Verified ? t("Merge verified","已核对合并") : t("Awaiting merge verification","等候核对合并")} · {u.Target.PublicPR}
+            </p>}
             <p>
               {u.Exception === "defer" ? "先完成，稍后交付 · " : ""}
               {u.Reason} {u.Evidence}

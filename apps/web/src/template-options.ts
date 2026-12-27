@@ -1,4 +1,5 @@
 export type Target = {
+  PublicPR?:string;
   Kind:string; Environment:string; Steps?:string[] | null; DeckRelease?:boolean;
   ReleaseVersion?:string; Repository?:number; FullName?:string; Branch?:string;
 };
@@ -17,7 +18,7 @@ export function templateOptions(templates:Record<string,Target>|null, plans:Reco
   for (const plan of Object.values(plans||{})) {
     if (plan.Abandoned) continue;
     for(const [name,unit] of Object.entries(plan.Units||{})){
-      if (unit.Exception || unit.Stage!=="delivered" || !unit.Target || templates?.[name]) continue;
+      if (unit.Exception || unit.Stage!=="delivered" || !unit.Target || unit.Target.PublicPR || templates?.[name]) continue;
       const target = {...unit.Target,DeckRelease:false,ReleaseVersion:""};
       if (!options.some(o=>o.name===name && sameTarget(o.target,target))) options.push({name,target,saved:false});
     }

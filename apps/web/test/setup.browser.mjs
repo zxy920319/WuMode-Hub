@@ -63,8 +63,9 @@ export async function checkSetup(page,fixture,mobile){
   await button("继续设置").click();
   assert.equal(writes.length,0);
   await page.locator(".template-editor").waitFor({state:"attached"});
-  await button("配置交付去向（可跳过）").click();
+  await button("设置默认安装或发布位置（可跳过）").click();
   const editor=page.locator(".template-editor");
+  await editor.getByText(/只合并代码或在本机试用，可以跳过/).waitFor();
   const env=editor.locator('[name="env"]');
   assert.equal(await env.inputValue(),"lab");
   await env.fill("staging");
@@ -77,6 +78,9 @@ export async function checkSetup(page,fixture,mobile){
   await editor.getByRole("button",{name:"核对并重试"}).click();
   await editor.getByText(/已保存并回读.*staging/).waitFor();
   assert.equal(attempt,4);
+  await editor.locator('[name="kind"]').selectOption("git");
+  assert.equal(await env.isVisible(),false);
+  assert.equal(await editor.locator('[name="automatic"]').isVisible(),false);
   await next.getByLabel("工作目标").fill("核对 README 安装步骤");
   await button("记录目标").click();
   await button("核对并重试").click();

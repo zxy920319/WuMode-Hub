@@ -27,6 +27,18 @@ func (f mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	var body string
 	switch r.URL.Path {
+	case "/repos/team/tool", "/repos/team/tool/pulls/31", "/repos/team/tool/git/ref/heads/main":
+		if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+			return nil, io.ErrUnexpectedEOF
+		}
+		switch r.URL.Path {
+		case "/repos/team/tool":
+			body = `{"id":93,"full_name":"team/tool","default_branch":"main"}`
+		case "/repos/team/tool/pulls/31":
+			body = `{"number":31,"html_url":"https://github.com/team/tool/pull/31","state":"closed","merged":true,"merged_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","merge_commit_sha":"dddddddddddddddddddddddddddddddddddddddd","base":{"ref":"main","repo":{"id":93,"full_name":"team/tool"}},"head":{"ref":"feature/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repo":{"id":93}}}`
+		default:
+			body = `{"ref":"refs/heads/main","object":{"type":"commit","sha":"dddddddddddddddddddddddddddddddddddddddd"}}`
+		}
 	case "/repos/team/demo/pulls/7", "/repos/team/demo/pulls/8", "/repos/team/demo/pulls/9", "/repos/team/demo/pulls/10":
 		body = `{"number":7,"html_url":"https://github.com/team/demo/pull/7","state":"closed","merged":true,"merged_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","merge_commit_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","base":{"ref":"release","repo":{"id":42,"full_name":"team/demo"}},"head":{"ref":"feature/demo","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repo":{"id":42}}}`
 		if strings.HasSuffix(r.URL.Path, "/8") {
@@ -240,13 +252,29 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	second.PR = 8
 	req.Merges[0].Onward = nil
 	req.Merges = append(req.Merges, second)
+	status := send("manage", token, remote.Request{Kind: "delivery_status"}, 200)
+	if !bytes.Contains(status.Context, []byte("PublicPRHint")) {
+		t.Fatal("missing public PR guidance")
+	}
+	rev := status.Version
+	send("manage", token, remote.Request{Kind: "delivery", Version: rev, Key: uuid.New(), Task: json.RawMessage(`{"Action":"plan","Version":"one","Tickets":["` + id.String() + `"],"Targets":{"Cli":{"Kind":"git","FullName":"team/tool","Branch":"feature/demo","Repository":93}}}`)}, 422)
+	publicPlan := remote.Request{Kind: "delivery", Version: rev, Key: uuid.New(), Task: json.RawMessage(`{"Action":"plan","Version":"one","Tickets":["` + id.String() + `"],"Targets":{"Cli":{"Kind":"git","PublicPR":"https://github.com/team/tool/pull/31"}}}`)}
+	send("manage", token, publicPlan, 200)
+	send("complete", token, req, 422)
+	req.Key = uuid.New()
+	hops := []remote.Hop{{PR: 31, Head: strings.Repeat("a", 40), Result: strings.Repeat("b", 40), Target: "main"}}
+	req.Merges[1].Additional = map[string][]remote.Hop{"Cli": hops}
+	http.DefaultTransport = mergeFixture{}
+	send("complete", token, req, 422)
+	req.Key = uuid.New()
+	hops[0].Result = strings.Repeat("d", 40)
 	calls = 0
 	http.DefaultTransport = mergeFixture{before: func() { calls++ }}
 	if send("complete", token, req, 200).State != "done" {
 		t.Fatal("not done")
 	}
 	send("complete", token, req, 200)
-	if calls != 8 {
+	if calls != 11 {
 		t.Fatalf("expected PR, ref and ancestry checks once despite replay, got %d", calls)
 	}
 	checkTrace := func(ticket uuid.UUID, result string, group bool) {
@@ -268,6 +296,9 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		}
 	}
 	checkTrace(id, req.Merges[len(req.Merges)-1].Result, false)
+	if !bytes.Contains(send("evidence", token, remote.Request{Ticket: id}, 200).Evidence, []byte(`"Cli"`)) {
+		t.Fatal("missing extra PR receipt")
+	}
 	archived := send("manage", token, remote.Request{Kind: "task", Object: id, Key: uuid.New(), Version: req.Version + 1, Task: json.RawMessage(`{"Archived":true}`)}, 200)
 	send("manage", token, remote.Request{Kind: "task", Object: id, Key: uuid.New(), Version: archived.Version, Task: json.RawMessage(`{"Archived":false}`)}, 200)
 	proof := send("history", token, remote.Request{Object: id}, 200)
