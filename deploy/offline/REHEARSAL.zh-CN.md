@@ -15,6 +15,10 @@ python deploy/offline/smoke.py "<ARM64 ZIP>" <sha256> --simulate-arm64 > smoke-a
 
 同一条命令可重跑。脚本校验归档、解压、检查端口冲突并全新初始化。先确认服务只映射 127.0.0.1、数据库无网络，以实例公证书校验 readiness。临时浏览器仅为本实例公钥设置例外，不修改系统信任。从登录页新建首项目与任务，核对看板、日历和 API。执行 --down 再 --up，重开独立浏览器重新登录，核对项目和任务。没有绑定 AI 或 GitHub。
 
+## Windows 本机专项
+
+对支持 --check-local 的新版 ZIP，在上述命令后加 `--windows-local`。测试额外核对 Windows TCP 监听仅为 127.0.0.1、实例证书、匿名 Owner 与 Agent 被拒绝、数据库网络隔离。首轮结束改用 --uninstall-keep-data，重新 --offline 后比对实例记录与证书，再登录读取原项目和任务。报告中的 system_trust_observed 仅记录操作系统校验结果。此操作不更改证书信任，不签发设备凭据。测试结束后仍只清理本轮临时卷。
+
 ## 记录与排查
 
 JSON 中的时间是从开始到各步骤的累计秒数。记录镜像 ID、源码、迁移、浏览器、Docker 和工具版本、端口、模拟标志及未验证项。失败时记录失败阶段和类别，不输出口令、Cookie、页面内容、用户路径或原始 Docker 错误。archive 失败先核对来源与哈希。local_engine 核对上下文。offline 或 start 检查磁盘、资源与 Compose。tls 先检查时钟。browser、login、project、task 或 readback 核对安装包与脚本版本。若 cleanup 失败，或进程被强制终止，先在 Docker 中检查 wumode.install 标签与容器挂载，确认本次新建的对象后单独处理。不要按名称前缀批量清理。

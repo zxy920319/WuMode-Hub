@@ -13,6 +13,25 @@ import (
 	"time"
 )
 
+func TestLocalPublication(t *testing.T) {
+	for _, tc := range []struct {
+		raw string
+		ok  bool
+	}{
+		{`{"9443/tcp":[{"HostIp":"127.0.0.1","HostPort":"19443"}]}`, true},
+		{`{"9443/tcp":[{"HostIp":"0.0.0.0","HostPort":"19443"}]}`, false},
+		{`{"9443/tcp":[{"HostIp":"127.0.0.1","HostPort":"19443"},{"HostIp":"::","HostPort":"19443"}]}`, false},
+		{`{"9443/tcp":[{"HostIp":"127.0.0.1","HostPort":"19443"}],"80/tcp":[]}`, false},
+		{`{"9443/tcp":[{"HostIp":"127.0.0.1","HostPort":"9443"}]}`, false},
+		{`null`, false},
+	} {
+		var ports portBindings
+		if err := json.Unmarshal([]byte(tc.raw), &ports); err != nil || ports.loopbackOnly(19443) != tc.ok {
+			t.Fatal(tc.raw, err)
+		}
+	}
+}
+
 func TestKitIntegrity(t *testing.T) {
 	dir := t.TempDir()
 	k := kit{Schema: 1, Arch: "amd64", Revision: strings.Repeat("a", 40), Core: "sha256:" + strings.Repeat("1", 64), Postgres: "sha256:" + strings.Repeat("2", 64), Files: map[string]string{}}
