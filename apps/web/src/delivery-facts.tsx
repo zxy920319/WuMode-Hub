@@ -1,6 +1,6 @@
 import { getJSON, loadJSON } from "./get-json";
 import { HubIcon } from "./hub-icon";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { t } from "./pwa-language";
 
 type Fact = {
@@ -17,14 +17,25 @@ type Fact = {
   Reverts: string;
 };
 export type Revision = { ID: string; Actor: string; At: string; Fact: Fact };
-type Row = {
-  Data?: { Sections?: Record<string, string> };
-  Facts: Revision[];
+export type Source = {
   ID: string;
   URL: string;
-  SHA: string;
-  Number: number;
   Merged: string | null;
+};
+export type Change = Source & {
+  Facts: Revision[];
+  Repo: number;
+  Number: number;
+  Status: string;
+  SHA: string;
+  Data: {
+    Sections?: Record<string, string>;
+    Title: string;
+    Body: string;
+    Base: string;
+    Head: string;
+  };
+  Notes: { At: string; Actor: string; Body: string }[];
 };
 const labels: Record<string, string> = {
   link: t("Contribution", "票据贡献"),
@@ -36,15 +47,25 @@ const labels: Record<string, string> = {
   review: t("Review", "评审"),
   rollback: t("Rollback", "回滚"),
 };
-function latest(rows: Revision[], ticket: string, criterion: string) {
-  return [...rows]
-    .reverse()
-    .find(
-      (x) =>
-        ["link", "unlink"].includes(x.Fact.Kind) &&
-        x.Fact.Ticket === ticket &&
-        x.Fact.Criterion === criterion,
-    );
+function latestLinks(facts: Revision[], ticket: string) {
+  let latest: Map<string, Revision> | undefined;
+  for (const revision of facts) {
+    const f = revision.Fact;
+    if (f.Ticket === ticket && (f.Kind === "link" || f.Kind === "unlink"))
+      (latest ??= new Map()).set(f.Criterion, revision);
+  }
+  return latest;
+}
+function contributions(rows: Change[], ticket: string) {
+  const links = [];
+  for (const { Facts, URL, Number } of rows) {
+    const latest = latestLinks(Facts, ticket);
+    if (!latest) continue;
+    for (const r of Facts)
+      if (r.Fact.Kind === "link" && latest.get(r.Fact.Criterion) === r)
+        links.push({ ID: r.ID, Fact: r.Fact, URL, Number });
+  }
+  return links;
 }
 export function TicketContributions({
   project,
@@ -53,35 +74,22 @@ export function TicketContributions({
   project: string;
   ticket: string;
 }) {
-  const [rows, show] = useState<Row[]>([]);
-  const [failed, fail] = useState(false);
-  useEffect(() => {
-    return loadJSON<Row[]>("/app/board/workspace/changes/" + project, show, () => fail(true));
-  }, [project, ticket]);
-  if (failed)
+  const [links, show] = useState<ReturnType<typeof contributions> | null>([]);
+  useEffect(() => loadJSON<Change[]>("/app/board/workspace/changes/" + project,
+    rows => show(contributions(rows, ticket)), () => show(null)), [project, ticket]);
+  if (!links)
     return <p>{t("Contribution history unavailable", "贡献记录暂不可用")}</p>;
-  return (
-    <>
-      {rows.flatMap((row) =>
-        row.Facts.filter(
-          (r) =>
-            r.Fact.Ticket === ticket &&
-            r.Fact.Kind === "link" &&
-            r === latest(row.Facts, ticket, r.Fact.Criterion),
-        ).map(({ ID, Fact: f }) => (
-          <p key={ID}>
-            <a href={row.URL} target="_blank" rel="noreferrer">
-              PR #{row.Number}
-            </a>{" "}
-            · {f.Criterion} v{f.Version} · {f.Coverage} · {f.Summary}{" "}
-            <a href={f.Evidence} target="_blank" rel="noreferrer">
-              {t("Source", "来源")}
-            </a>
-          </p>
-        )),
-      )}
-    </>
-  );
+  return links.map(({ ID, Fact: f, URL, Number }) => (
+    <p key={ID}>
+      <a href={URL} target="_blank" rel="noreferrer">
+        PR #{Number}
+      </a>{" "}
+      · {f.Criterion} v{f.Version} · {f.Coverage} · {f.Summary}{" "}
+      <a href={f.Evidence} target="_blank" rel="noreferrer">
+        {t("Source", "来源")}
+      </a>
+    </p>
+  ));
 }
 
 export function DeliveryFacts({
@@ -92,8 +100,8 @@ export function DeliveryFacts({
   disabled,
   archived,
 }: {
-  row: Row;
-  rows: Row[];
+  row: Change;
+  rows: Source[];
   project: string;
   save: (a: string, b: string, n: string) => Promise<boolean | undefined>;
   disabled: boolean;
@@ -102,23 +110,17 @@ export function DeliveryFacts({
   const [kind, select] = useState("link");
   const [saving,setSaving]=useState(false);
   const [notice,report]=useState("");
-  const [tickets, list] = useState<
-    { ID: string; Title: string; Key: string }[]
-  >([]);
-  const [failed, fail] = useState(false);
+  const [options, list] = useState<{ ID: string; Title: string; Key: string }[] | null>([]);
+  const tickets = options ?? [];
+  const keys = useMemo(() => new Map(tickets.map(x => [x.ID, x.Key])), [tickets]);
   const [ticket, choose] = useState("");
   const [criterion, setAC] = useState("");
   const link = kind === "link" || kind === "unlink";
-  const prior=link && ticket ? latest(row.Facts,ticket,criterion.trim()) : undefined;
+  const latest = useMemo(() => ticket ? latestLinks(row.Facts, ticket) : undefined, [row.Facts, ticket]);
+  const prior = latest?.get(criterion.trim());
+  const work = tickets.length ? row.Data.Sections?.Work : undefined;
+  const mentioned = useMemo(() => new Set(work?.split(/[^A-Za-z0-9_-]+/)), [work]);
   const evidence = kind !== "rollback" && !link;
-  async function load() {
-    try {
-      list(await getJSON<typeof tickets>("/app/board/" + project));
-      fail(false);
-    } catch {
-      fail(true);
-    }
-  }
   return (
     <section>
       {row.Facts.map(({ Fact: f, ID, At, Actor }) => (
@@ -132,7 +134,7 @@ export function DeliveryFacts({
           </small>
           {f.Kind === "link" && (
             <p>
-              v{f.Version} · {tickets.find((x) => x.ID === f.Ticket)?.Key || f.Subject || f.Ticket}
+              v{f.Version} · {keys.get(f.Ticket) || f.Subject || f.Ticket}
             </p>
           )}
           {f.Kind === "rollback" && (
@@ -154,7 +156,8 @@ export function DeliveryFacts({
       {!archived && (
         <details
           onToggle={(e) => {
-            if (e.currentTarget.open && !tickets.length) void load();
+            if (e.currentTarget.open && !tickets.length)
+              getJSON<typeof tickets>("/app/board/" + project).then(list, () => list(null));
           }}
         >
           <summary>
@@ -171,7 +174,7 @@ export function DeliveryFacts({
               try {
                 if(await save("fact",row.ID,JSON.stringify({...fields,Kind:kind,Previous:prior?.ID}))){
                   form.reset();choose("");setAC("");select("link");
-                  report(t("Recorded","已记录")+" · "+labels[kind]+" "+(tickets.find(x=>x.ID===ticket)?.Key || "")+" "+criterion);
+                  report(t("Recorded","已记录")+" · "+labels[kind]+" "+(keys.get(ticket) || "")+" "+criterion);
                 }
               } finally {setSaving(false)}
             }}
@@ -190,7 +193,7 @@ export function DeliveryFacts({
             </label>
             {link && (
               <>
-                {failed && (
+                {!options && (
                   <span role="alert">
                     {t("Cannot read tickets", "票据读取失败")}
                   </span>
@@ -198,11 +201,7 @@ export function DeliveryFacts({
                 <label>
                   {t("Ticket", "票据")}
                   {tickets
-                    .filter((x) =>
-                      row.Data?.Sections?.Work?.split(
-                        /[^A-Za-z0-9_-]+/,
-                      ).includes(x.Key),
-                    )
+                    .filter((x) => mentioned.has(x.Key))
                     .map((x) => (
                       <button
                         type="button"
