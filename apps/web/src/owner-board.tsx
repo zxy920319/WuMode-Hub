@@ -148,6 +148,7 @@ export function OwnerBoard({
   });
   const savedView = useRef(window.history.state?.boardView);
   const handoff = useRef(crypto.randomUUID());
+  const fromCapture=useRef(window.history.state?.fromCapture);
   const hydrated = useRef("");
   const quick = draftKey(sessionID, project, "quick");
   const last = useRef(
@@ -646,6 +647,16 @@ export function OwnerBoard({
   }, [project, synced, loading, readError, draft, sessionID, focus]);
   useEffect(() => {
     if (!project || loading || readError || !synced || !location.hash.startsWith("#board")) return;
+    const handoff=fromCapture.current;
+    if(handoff && handoff.project===project && handoff.session===sessionID){
+      fromCapture.current=null;
+      const saved=readSession("witchup-draft::"+sessionID+":home",sessionID);
+      const next=blankCard(handoff.id,null,projects.find(p=>p.ID===project)?.DefaultType||"general");
+      if(saved?.project===project && !saved.pending) next.Title=saved.title;
+      window.history.replaceState({boardDetail:true,taskDepth:1,fromCapture:handoff},"",location.href);
+      newDraft(next);show(next,true);setEditing(true);
+      return;
+    }
     if (initial.current.has("ticket")) {
       const ref = initial.current.get("ticket")!;
       const target = byID.get(ref) ?? cards.find((c) => c.Key === ref.toUpperCase());
@@ -2674,6 +2685,10 @@ export function OwnerBoard({
                   draft ? detail.current?.close() : setEditing(false)
                 }
                 saved={(next, changedAgain) => {
+                  if(draft && window.history.state?.fromCapture?.id===draft.ID){
+                    try{sessionStorage.removeItem("witchup-draft::"+sessionID+":home")}catch{}
+                    window.history.replaceState({},"",boardRoute(project,{}));
+                  }
                   const update = changedAgain
                     ? t("Saved, then changed again. Showing the latest version.", "已保存，随后又有变更。当前显示最新版。")
                     : t("Changes saved","修改已保存");

@@ -16,6 +16,16 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.unroute(agenda);
   await click(button("重试"));
   await page.getByText("项目讨论").first().waitFor();
+  const picker=page.locator(".wh form select");
+  assert.equal(await picker.inputValue(),"");
+  await picker.selectOption(id);
+  await page.locator("#quick-task").fill("完整新建样例");
+  await click(button("完整新建任务"));
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll("dialog[open] input")).some(el=>el.value==="完整新建样例"));
+  await page.keyboard.press("Escape");
+  await page.waitForURL("**/#home");
+  assert.equal(await page.locator("#quick-task").inputValue(),"完整新建样例");
+  await page.locator("#quick-task").fill("");
   await page.goto("about:blank");
   for (const width of mobile?[390,320]:[1440,1060,768]) {
     await page.setViewportSize({width,height:840});

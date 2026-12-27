@@ -168,12 +168,15 @@ export function Home({
     return () => ctrl.abort();
   }, [offline, revision, today]);
   const available = projects.some((p) => p.ID === project);
-  // Commit the initial choice before the picker becomes interactive. A passive
-  // effect could overwrite a user selection made immediately after reload.
-  useLayoutEffect(() => {
-    if (!busy && !loading && !pending && !title && !available)
-      select(projects.find(p => p.ID === recent[0]?.project)?.ID || projects[0]?.ID || "");
-  }, [projects, available, busy, loading, pending, title]);
+  function fullTask(){
+    if(!available || busy || pending || offline)return;
+    persist(project,title,"");
+    if(title && readSession(storageKey,session)?.title!==title){
+      say(t("Draft storage unavailable. Copy the title first.","无法暂存，请先复制标题。"));return;
+    }
+    window.history.pushState({fromCapture:{project,session,id:crypto.randomUUID()}},"",link(project));
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  }
   async function save(checkOnly = false) {
     if (busy || offline || (!available && !checkOnly) || !title.trim()) return;
     lock(true);
@@ -325,7 +328,7 @@ export function Home({
           {modern?<><div className="next-heading">
             <h1>{t("Today","今天")}</h1>
             <a href={"#calendar?view=0&day="+today}><CalendarDays size={16}/>{new Date(today+"T12:00").toLocaleDateString(language(),{month:"long",day:"numeric",weekday:"short"})}</a>
-            <button type="button" className="next-capture" onClick={()=>document.getElementById("quick-task")?.focus()}><Plus size={17}/>{t("Quick task","快速记录")}</button>
+            <button type="button" className="next-capture" onClick={()=>document.getElementById("quick-task")?.focus()}><Plus size={17}/>{t("Quick task","快速记待办")}</button>
           </div>
           <div className="next-highlights">
             <a href="#ideas"><Lightbulb/><span><b>{t("Ideas","想法")}</b><small>{t("Capture or continue","记录灵感，继续思考")}</small></span><ArrowRight/></a>
@@ -381,6 +384,10 @@ export function Home({
               {pending ? t("Retry", "重试") : t("Add", "添加")}
             </button>
           </form>
+          <div className="capture-options">
+            <a href="#ideas">{t("Save an idea without a project","记想法，无需项目")}</a>
+            <button type="button" disabled={!available || busy || !!pending || offline} onClick={fullTask}>{t("Full task editor","完整新建任务")}</button>
+          </div>
           {!loading && !!title && !available && (
             <p>{pending
               ? t("The original project is unavailable. Check again or stop retrying before choosing another project.", "原项目不可用，请核对或放弃重试后再选择其他项目。")
