@@ -113,6 +113,8 @@ export function DeliveryFacts({
   archived: boolean;
 }) {
   const [kind, select] = useState("link");
+  const [saving,setSaving]=useState(false);
+  const [notice,report]=useState("");
   const [tickets, list] = useState<
     { ID: string; Title: string; Key: string }[]
   >([]);
@@ -120,6 +122,7 @@ export function DeliveryFacts({
   const [ticket, choose] = useState("");
   const [criterion, setAC] = useState("");
   const link = kind === "link" || kind === "unlink";
+  const prior=link && ticket ? latest(row.Facts,ticket,criterion.trim()) : undefined;
   const evidence = kind !== "rollback" && !link;
   async function load() {
     try {
@@ -178,24 +181,24 @@ export function DeliveryFacts({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              const form = e.currentTarget;
-              const fields = Object.fromEntries(new FormData(form));
-              const prev = link
-                ? latest(row.Facts, ticket, criterion)
-                : undefined;
-              if (
-                await save(
-                  "fact",
-                  row.ID,
-                  JSON.stringify({ ...fields, Kind: kind, Previous: prev?.ID }),
-                )
-              )
-                form.reset();
+              if(disabled || saving)return;
+              const form=e.currentTarget;
+              const fields=Object.fromEntries(new FormData(form));
+              if(link) fields.Criterion=criterion.trim();
+              setSaving(true);report("");
+              try {
+                if(await save("fact",row.ID,JSON.stringify({...fields,Kind:kind,Previous:prior?.ID}))){
+                  form.reset();choose("");setAC("");select("link");
+                  report(t("Recorded","已记录")+" · "+labels[kind]+" "+(tickets.find(x=>x.ID===ticket)?.Key || "")+" "+criterion);
+                }
+              } finally {setSaving(false)}
             }}
           >
+            <p role="status">{notice}</p>
+            <fieldset disabled={disabled || saving}>
             <label>
               {t("Type", "类型")}
-              <select value={kind} onChange={(e) => select(e.target.value)}>
+              <select value={kind} onChange={(e) => {select(e.target.value);choose("");setAC("");report("")}}>
                 {Object.entries(labels).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
@@ -222,7 +225,7 @@ export function DeliveryFacts({
                       <button
                         type="button"
                         key={x.ID}
-                        onClick={() => choose(x.ID)}
+                        onClick={() => {choose(x.ID);setAC("")}}
                       >
                         {t("Suggested from PR", "PR 中提到")} · {x.Key}
                       </button>
@@ -231,7 +234,7 @@ export function DeliveryFacts({
                     name="Ticket"
                     required
                     value={ticket}
-                    onChange={(e) => choose(e.target.value)}
+                    onChange={(e) => {choose(e.target.value);setAC("")}}
                   >
                     <option value="">—</option>
                     {tickets.map((x) => (
@@ -250,6 +253,7 @@ export function DeliveryFacts({
                     onChange={(e) => setAC(e.target.value)}
                   />
                 </label>
+                {ticket && <small>{t("Previous record","上一条记录")} · {prior ? labels[prior.Fact.Kind]+" · "+prior.ID : t("None","无")}</small>}
                 {kind === "link" && (
                   <label>
                     {t("Coverage", "覆盖")}
@@ -265,7 +269,8 @@ export function DeliveryFacts({
             {kind === "rollback" && (
               <label>
                 {t("Original PR", "原交付")}
-                <select name="Reverts" required>
+                <select name="Reverts" required defaultValue="">
+                  <option value="">{t("Select original PR","选择原交付")}</option>
                   {rows
                     .filter((x) => x.ID !== row.ID && x.Merged)
                     .map((x) => (
@@ -319,7 +324,8 @@ export function DeliveryFacts({
                 />
               </label>
             )}
-            <button disabled={disabled}>{t("Record", "记录")}</button>
+            <button disabled={disabled || saving}>{t("Record", "记录")}</button>
+            </fieldset>
           </form>
         </details>
       )}
