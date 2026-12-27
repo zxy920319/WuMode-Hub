@@ -68,6 +68,7 @@ type ownerServer struct {
 	keys             db.DeviceKeys
 	store            db.Owners
 	origin, host     string
+	moveNotice       *moveNotice
 	proxy            netip.Addr
 	loginMu          sync.Mutex
 	attempts         int
@@ -115,21 +116,29 @@ func bootstrapOwner(ctx context.Context) error {
 	return nil
 }
 
-func ownerHandler(store db.Owners, origin, proxy string) (*ownerServer, error) {
+func validHubOrigin(origin string) error {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host || strings.ContainsAny(u.Host, "%, \t") {
-		return nil, errors.New("explicit HTTPS owner origin required")
+		return errors.New("explicit HTTPS owner origin required")
 	}
 	if strings.HasSuffix(u.Host, ":") || strings.Contains(u.Host, "*") {
-		return nil, errors.New("invalid owner origin")
+		return errors.New("invalid owner origin")
 	}
 	if port := u.Port(); port != "" {
 		n, err := strconv.ParseUint(port, 10, 16)
 		if err != nil || n == 0 || n == 443 || port != strconv.Itoa(int(n)) {
-			return nil, errors.New("use a canonical HTTPS origin")
+			return errors.New("use a canonical HTTPS origin")
 		}
 	}
-	s := &ownerServer{store: store, origin: origin, host: u.Host}
+	return nil
+}
+
+func ownerHandler(store db.Owners, origin, proxy string) (*ownerServer, error) {
+	if err := validHubOrigin(origin); err != nil {
+		return nil, err
+	}
+	var err error
+	s := &ownerServer{store: store, origin: origin, host: strings.TrimPrefix(origin, "https://")}
 	s.homeHealth = db.NewHomeReader(compat.Getenv("WUMODE_HA_ORIGIN"), compat.Getenv("WUMODE_HA_TOKEN_FILE"))
 	if proxy != "" {
 		s.proxy, err = netip.ParseAddr(proxy)

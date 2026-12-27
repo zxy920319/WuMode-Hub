@@ -155,6 +155,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	for _, name := range strings.Fields("status overview history evidence context resume-check claim start report block resume ack handoff retarget complete") {
 		add("board."+name, name, "", name, name != "status" && name != "overview" && name != "history")
 	}
+	add("board.move_candidates", "status", "move_candidates", "status move_candidates", false)
 	add("board.publication", "context", "publication", "context publication", true)
 	add("board.close_parent", "complete", "close_parent", "complete close_parent", true)
 	for _, kind := range []string{"continue_active", "continue_blocked"} {

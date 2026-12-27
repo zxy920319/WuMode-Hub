@@ -121,6 +121,8 @@ func TestCapabilitiesCoverage(t *testing.T) {
 	}
 	scan("remote.go", `in.Kind\s*==\s*"([^"]+)"`, func(kind string) bool {
 		switch kind {
+		case "move_candidates":
+			return ops["board.move_candidates"].Entry == "status move_candidates"
 		case "continue_active", "continue_blocked", "publication", "close_parent":
 			return ops["board."+kind].Entry != ""
 		}

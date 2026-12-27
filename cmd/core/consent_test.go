@@ -106,6 +106,14 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	}
 	moved.keys = h.keys
 	probeHub(t, moved, anchor.Key)
+	h.moveNotice = &moveNotice{Origins: []string{moved.origin}, Until: time.Now().Add(time.Hour)}
+	request := remote.Request{Kind: "move_candidates", Key: uuid.New(), Project: p1, Native: native}
+	notice := api("status", b.Hub[p1], request, 200)
+	if !bytes.Contains(notice, []byte(moved.origin)) || !bytes.Contains(notice, []byte(request.Key.String())) || bytes.Contains(status(p1, b.Hub[p1], native, 200).Context, []byte(moved.origin)) {
+		t.Fatal("discovery isolation")
+	}
+	api("status", b.Hub[p2], request, 404)
+	h.moveNotice = nil
 	work := remote.Request{Kind: "memory_read", Project: p1, Native: native, Task: json.RawMessage(`{"Action":"capabilities"}`)}
 	api("manage", b.Hub[p1], work, 200)
 	work.Task = json.RawMessage(`{"Action":"settings","Mode":"auto"}`)

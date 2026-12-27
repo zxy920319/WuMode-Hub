@@ -531,6 +531,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				status["instance_key"] = public
 			}
 		}
+		if in.Kind == "move_candidates" && in.Key != uuid.Nil {
+			status["move_notice"] = s.candidates(in.Key)
+		}
 		out.Context, _ = json.Marshal(status)
 		_ = json.NewEncoder(w).Encode(out)
 		return
