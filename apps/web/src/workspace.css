@@ -980,3 +980,8 @@ html:not(.hub-next) .hub-rail {position:sticky;top:0;z-index:5;background:var(--
   html:not(.hub-next) :is(.mobile-hub,.hub-rail) {flex-wrap:wrap; height:auto;max-height:35dvh;overflow:auto}
   .hub-next .project-board .next-tabs {flex-wrap:wrap;overflow:visible}
 }
+
+.wh-pending { overflow-wrap:anywhere; flex-wrap:wrap }
+@media(prefers-reduced-motion:reduce) {
+  .wh *, .wh *::before, .wh *::after {animation:none!important; transition:none!important;scroll-behavior:auto}
+}

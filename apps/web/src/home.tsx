@@ -80,6 +80,8 @@ export function Home({
     [items, set] = useState<Item[]>([]),
     [events, agenda] = useState<EventRow[]>([]);
   const [loading, wait] = useState(true),
+    [agendaLoading, waitAgenda]=useState(true),
+    [agendaFailed, failAgenda]=useState(false),
     [failed, fail] = useState(false),
     [revision, reload] = useState(0);
   const storageKey = "witchup-draft::" + session + ":home";
@@ -119,8 +121,9 @@ export function Home({
     const error = () => {
       if (!signal.aborted) fail(true);
     };
-    if (!revision) wait(true);
-    fail(false);
+    if (!projects.length || failed) wait(true);
+    if (!events.length || agendaFailed) waitAgenda(true);
+    fail(false); failAgenda(false);
     async function boards() {
       const ids = recent.map(v => v.ticket).filter(id =>
         typeof id === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
@@ -156,7 +159,10 @@ export function Home({
             .sort((a, b) => a.Start.localeCompare(b.Start)),
         );
     }
-    Promise.all([boards().catch(error), calendar().catch(error)]).then(() => {
+    void calendar().catch(()=>{if(!signal.aborted)failAgenda(true)}).finally(()=>{
+      if(!signal.aborted) waitAgenda(false);
+    });
+    void boards().catch(error).finally(() => {
       if (!signal.aborted) wait(false);
     });
     return () => ctrl.abort();
@@ -298,6 +304,12 @@ export function Home({
   const totalQueue=queue.length+unresolved(presence,queue).length;
   const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
     links={[...projects.map(p=>({label:p.Name,href:overviewLink(p.ID)})),...items.map(({p,c})=>({label:[p.Name,c.Key,c.Title].join(" · "),href:link(p.ID,c.ID)}))]}/>;
+  function status(label:string,waiting:boolean,unavailable:boolean){
+    if(offline) return <small>{t("Offline · last results","离线 · 仅显示上次结果")}</small>;
+    if(waiting) return <small role="status">{label} · {t("Loading…","正在读取…")}</small>;
+    if(unavailable) return <div role="status">{label} · {t("Refresh failed","刷新失败")} <button onClick={()=>reload(v=>v+1)}>{t("Retry","重试")}</button></div>;
+    return null;
+  }
   if(pendingPage)return <div className="hub-shell">
     {navigation}
     {offline?<p role="status">{t("Offline. Reconnect to check requests.","已离线，联网后可核对请求。")}</p>:
@@ -375,7 +387,8 @@ export function Home({
               : t("Choose an available project to save this task.", "请选择可用项目后再保存，标题已保留。")}</p>
           )}
           {pending && <div className="wh-pending">
-            <small>{t("Request", "请求")} {pending}</small>
+            <strong role="status">{t("Save not confirmed. Check before retrying.","保存结果待核对，请先查询再重试。")}</strong>
+            <details><summary>{t("Original request","原请求")}</summary><small>{projects.find(p=>p.ID===project)?.Name || project} · {pending}</small></details>
             <button disabled={busy || offline} onClick={() => void save(true)}>{t("Check only", "仅核对")}</button>
             <button onClick={async () => {
               try { await navigator.clipboard.writeText(title); say(t("Title copied", "已复制标题")); }
@@ -390,26 +403,18 @@ export function Home({
             {notice}{" "}
             {offline ? (
               t("Offline · data may be stale", "离线 · 内容可能已过期")
-            ) : loading ? (
-              t("Loading…", "正在读取…")
-            ) : failed ? (
-              <>
-                {t("Partial data", "部分数据未能加载")}{" "}
-                <button onClick={() => reload((v) => v + 1)}>
-                  {t("Retry", "重试")}
-                </button>
-              </>
             ) : null}
           </div>
           <ControlCenter projects={projects} items={items} csrf={csrf} logout={logout}
             available={!offline && !loading && !failed} />
           <div className="wh-grid">
             <div>
-              {modern&&!offline&&!loading&&<section className="next-needs">
-                <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{totalQueue}</small><ArrowRight size={17}/></a></h2>
+              {modern&&<section className="next-needs">
+                <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{loading || failed || offline ? "—":totalQueue}</small><ArrowRight size={17}/></a></h2>
+                {status(t("Pending","待处理"),loading,failed)}
                 {!presence&&<small>{t("Assistant status unavailable","暂未取得助手状态")}</small>}
                 {queue.slice(0,3).map(item=><a key={item.key} className="wh-row" href={item.kind===0?pendingLink(item):link(item.p.ID,item.c.ID)}><Caption item={item}/><ArrowRight size={16}/></a>)}
-                {!totalQueue&&!failed&&presence&&<small>{t("No blocked or due tasks","暂无受阻或到期任务")}</small>}
+                {!totalQueue&&!offline&&!loading&&!failed&&presence&&<small>{t("No blocked or due tasks","暂无受阻或到期任务")}</small>}
                 {pendingNotices!==0&&<button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>{t("Actionable notices","待处理通知")} · {pendingNotices<0?t("Unknown","待核对"):pendingNotices}</button>}
               </section>}
               {!modern&&!!needs.length && (
@@ -431,12 +436,13 @@ export function Home({
               )}
               <section className="next-projects">
                 <h2>{t("Projects", "项目")}</h2>
+                {status(t("Projects","项目"),loading,failed)}
                 {projects.map((p) => modern?<div className="wh-row" key={p.ID}><a href={overviewLink(p.ID)}><b>{p.Name}</b></a><a href={link(p.ID)}>{t("Board","看板")} ↗</a></div>:(
                   <a className="wh-row" key={p.ID} href={link(p.ID)}>
                     <b>{p.Name}</b><HubIcon name="ArrowUpRight" />
                   </a>
                 ))}
-                {!projects.length && !loading && !failed && (
+                {!projects.length && !loading && !offline && !failed && (
                   <a href="#board">
                     {t("Open board to get started", "打开看板开始使用")} <HubIcon name="ArrowRight" />
                   </a>
@@ -464,6 +470,7 @@ export function Home({
                 <h2>
                   <a href="#calendar">{t("Today · personal and all projects", "今日 · 个人与全部项目")} <HubIcon name="ArrowUpRight" /></a>
                 </h2>
+                {status(t("Today","今日"),agendaLoading,agendaFailed)}
                 {events.map((e) => (
                   <a key={e.Occurrence || e.ID} href={"#calendar?" + new URLSearchParams({
                     day: today, entry: e.ID, ...(e.ProjectID ? {project:e.ProjectID} : {}),
@@ -475,7 +482,7 @@ export function Home({
                     <span><span>{e.Title}</span><small>{e.ProjectName || t("Personal", "个人")}</small></span>
                   </a>
                 ))}
-                {!events.length && !failed && !loading && !offline && (
+                {!events.length && !agendaFailed && !agendaLoading && !offline && (
                   <small>{t("No plans today", "今天暂无日程")}</small>
                 )}
               </section>

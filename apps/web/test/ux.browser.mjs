@@ -7,6 +7,16 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.route("**/app/board/properties",r=>r.fulfill({json:{Version:1,Data:{
     Labels:[], Fields:[{Name:"Size",Kind:"text"}],Values:{[task.ID]:{Size:"medium"}}
   }}}));
+  const agenda="**/app/data/agenda/*";
+  await page.route(agenda,r=>r.fulfill({status:503}));
+  await page.goto("https://fixture.invalid/app/#home");
+  await page.getByText("今日 · 刷新失败").waitFor();
+  await page.locator(".next-projects .wh-row").first().waitFor();
+  assert.equal(await page.getByText("今天暂无日程").count(),0);
+  await page.unroute(agenda);
+  await click(button("重试"));
+  await page.getByText("项目讨论").first().waitFor();
+  await page.goto("about:blank");
   for (const width of mobile?[390,320]:[1440,1060,768]) {
     await page.setViewportSize({width,height:840});
     for(const entry of ["/app/","/app/classic/"]){
