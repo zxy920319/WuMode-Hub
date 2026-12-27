@@ -112,6 +112,7 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	run := send("start", token, req, 200)
 	req.Execution = *run.Execution
 	req.Version = run.Version
+	previous := testFactsReports(t, send, token, req)
 	sid, _ := registerBoundSession(t, ctx, db.New(h.store.Pool), w, p, "native", "second")
 	grants := db.Grants{Owners: h.store, Keys: h.keys}
 	grant, other, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p, Scopes: []authority.Scope{authority.Read, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, Expires: time.Now().Add(time.Hour)})
@@ -135,6 +136,18 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	req.Execution = *run.Execution
 	req.Version = run.Version
 	req.Workspace = nil
+	// A07: the new assignment has no report. A late old report and its expansion
+	// must not become the new execution's current progress, even for the old reader.
+	exec("INSERT INTO remote_progress(workspace_id,project_id,execution_id,request_id,summary) VALUES ($1,$2,$3,$4,'late former report')", w, p, uuid.MustParse(previous.Execution), uuid.New())
+	for _, caller := range []string{token, planner} {
+		read := remote.Request{Ticket: id, Snapshot: req.Snapshot, Version: req.Version}
+		f := readFacts(t, read, send("context-facts", caller, read, 200))
+		if f.Execution != req.Execution.String() || f.Progress != nil || f.Revision == previous.Revision {
+			t.Fatal("A07: wrong assignment or stale progress after handoff")
+		}
+		read.Kind, read.Object = "report", uuid.MustParse(previous.Progress.ID)
+		send("context-facts", caller, read, 409)
+	}
 	req.Key = uuid.New()
 	req.Summary = "switch to feature target"
 	req.Target = "release"
@@ -167,6 +180,11 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		req.Key = uuid.New()
 		req.Version = send(action, token, req, 200).Version
 		if action == "block" {
+			read := remote.Request{Ticket: id, Snapshot: req.Snapshot, Version: req.Version}
+			blocked := readFacts(t, read, send("context-facts", token, read, 200))
+			if blocked.State != "blocked" || blocked.Block == nil || blocked.Block.Summary != req.Summary {
+				t.Fatal("current block reason was lost")
+			}
 			req.Key = uuid.New()
 			send("report", token, req, 409)
 		}
@@ -185,6 +203,11 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	plan(id)
 	req.Summary = "Production now required. Merge evidence retained. Agent to verify WebDAV return before release."
 	send("report", token, req, 200)
+	check := remote.Request{Ticket: id, Snapshot: req.Snapshot, Version: req.Version}
+	active := readFacts(t, check, send("context-facts", token, check, 200))
+	if active.Block != nil || active.Acceptance["AC-1"] != req.Key.String() || !hasFact(active, "criterion", "agent_report", "reported", false) || active.Availability["acceptance"] != "unknown" {
+		t.Fatal("resumed execution retained a block or misrepresented a partial check")
+	}
 	review := send("context", token, remote.Request{Ticket: id}, 200)
 	if review.LatestProgress != req.Summary || review.Snapshot == nil || *review.Snapshot != req.Snapshot {
 		t.Fatal("progress missing or changed requirements")
@@ -296,6 +319,17 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		}
 	}
 	checkTrace(id, req.Merges[len(req.Merges)-1].Result, false)
+	closed := send("context", token, remote.Request{Ticket: id}, 200)
+	read := remote.Request{Ticket: id, Snapshot: *closed.Snapshot, Version: closed.Version}
+	facts := readFacts(t, read, send("context-facts", token, read, 200))
+	if !hasFact(facts, "merge", "provider_verified", "merged", false) || !hasFact(facts, "completion", "receipt", "recorded", false) {
+		t.Fatal("verified merge and recorded completion must remain separate")
+	}
+	for _, row := range facts.Records {
+		if row.Kind == "deployment" && row.Outcome != "unknown" {
+			t.Fatal("merge implied deployment")
+		}
+	}
 	if !bytes.Contains(send("evidence", token, remote.Request{Ticket: id}, 200).Evidence, []byte(`"Cli"`)) {
 		t.Fatal("missing extra PR receipt")
 	}

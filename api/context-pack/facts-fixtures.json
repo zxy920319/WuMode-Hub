@@ -1,0 +1,87 @@
+{
+  "synthetic": true,
+  "scenarios": [
+    {
+      "id": "A05",
+      "ticket": "P-5",
+      "row": 9,
+      "snapshot": "s1",
+      "current": "run2",
+      "old_report": {
+        "execution": "run1",
+        "id": "r1"
+      },
+      "reports": [
+        {
+          "execution": "run2",
+          "id": "r2",
+          "text": "A failed because the cache was stale. B is half complete."
+        },
+        {
+          "execution": "run2",
+          "id": "r3",
+          "text": "B still needs verification."
+        }
+      ],
+      "expect": "two revisions, neither shows r1"
+    },
+    {
+      "id": "A06",
+      "ticket": "P-6",
+      "requirements": [
+        {
+          "id": "req-2",
+          "supersedes": "req-1",
+          "source": "effective_requirement"
+        }
+      ],
+      "records": [
+        {
+          "kind": "merge",
+          "id": "proof-1",
+          "pr": 9,
+          "source": "provider_verified",
+          "outcome": "merged"
+        },
+        {
+          "kind": "delivery",
+          "id": "release-1",
+          "source": "release_result",
+          "outcome": "passed"
+        },
+        {
+          "kind": "checks",
+          "id": "report",
+          "source": "agent_report",
+          "outcome": "pass"
+        },
+        {
+          "kind": "checks",
+          "id": "check-2",
+          "source": "provider_verified",
+          "outcome": "fail",
+          "supersedes": "check-1"
+        }
+      ],
+      "expect": {
+        "deployment": "unknown",
+        "acceptance": "unknown",
+        "checks": "fail",
+        "obsolete_requirement": "req-1",
+        "obsolete_result": "check-1"
+      }
+    },
+    {
+      "id": "A07",
+      "ticket": "Q-5",
+      "execution": "unknown",
+      "state": "done",
+      "records": [],
+      "expect": {
+        "merge": "unknown",
+        "delivery": "unknown",
+        "acceptance": "unknown"
+      }
+    }
+  ]
+}
