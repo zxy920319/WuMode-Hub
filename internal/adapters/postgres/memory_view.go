@@ -100,7 +100,24 @@ func (m MemoryIndex) View(ctx context.Context, who MemoryIdentity, shared bool) 
 		return false
 	}}
 	rows, err = m.Pool.Query(ctx, `SELECT document_id,kind,scope,coalesce(project_id::text,''),coalesce(space_id,''),coalesce(repository_id,''),coalesce(component_id,''),title,path
- FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$2 AND (project_id=$3 OR scope IN ('space','global'))`, w, s, who.Project)
+ FROM memory_documents doc WHERE workspace_id=$1 AND snapshot_id=$2 AND (project_id=$3 OR scope IN ('space','global'))
+ AND (NOT (doc.metadata ? 'review_id') OR EXISTS (
+ SELECT FROM (
+   SELECT DISTINCT ON (mw.lesson) mw.lesson,mw.path,mw.state,a.result
+   FROM memory_writes mw JOIN memory_actions a
+   ON (a.workspace_id,a.scope_id,a.request_id,a.actor)=(mw.workspace_id,mw.project_id,mw.request_id,mw.actor)
+   WHERE mw.workspace_id=$1 AND mw.project_id=$3 AND a.result ? 'ReviewID'
+   ORDER BY mw.lesson,mw.revision DESC
+ ) current_review
+ WHERE doc.document_id='knowledge:'||current_review.lesson::text
+ AND doc.project_id=$3 AND doc.path=current_review.path AND current_review.state='indexed'
+ AND current_review.result->>'Operation'='publish_review'
+ AND doc.metadata->>'review_id'=current_review.result->>'ReviewID'
+ AND doc.metadata->>'source_revision'=current_review.result->>'SourceRevision'
+ AND EXISTS (SELECT FROM retrospectives r WHERE r.workspace_id=$1 AND r.project_id=$3
+ AND r.id=(current_review.result->>'ReviewID')::uuid AND r.revision=(current_review.result->>'SourceRevision')::bigint
+ AND NOT EXISTS (SELECT FROM retrospectives newer WHERE newer.workspace_id=$1 AND newer.project_id=$3 AND newer.id=r.id AND newer.revision>r.revision))
+ ))`, w, s, who.Project)
 	if err != nil {
 		return nil, err
 	}

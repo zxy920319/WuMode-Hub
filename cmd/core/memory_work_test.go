@@ -330,6 +330,7 @@ func TestMemoryWork(t *testing.T) {
 		t.Fatalf("concurrent saves %v %v", x, y)
 	}
 	testMemoryHandoff(t, &s, p)
+	t.Run("review excerpts", func(t *testing.T) { testReviewExcerpts(t, &s, p, peer) })
 	if cli := os.Getenv("WUMODE_TEST_CLI_ROOT"); cli != "" {
 		t.Run("isolated CLI", func(t *testing.T) { testBusinessMemoryCLI(t, &s, p, peer, cli) })
 	}
