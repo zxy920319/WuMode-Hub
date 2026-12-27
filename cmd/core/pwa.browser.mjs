@@ -109,7 +109,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await pocket.close();
   await responsiveBoard(page, app);
   await checkDrawer(page);
-  await page.locator(".next-bottom a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
+  await page.locator(".next-bottom").getByRole("button",{name:"More"}).click();
+  await page.locator(".next-dialog[open]").getByRole("link",{name:"Projects",exact:true}).click();
   const catalog=page.locator(".library");
   const sourceCard=catalog.locator("article").filter({has:page.getByRole("link",{name:"Home",exact:true})});
   await checkDrawer(page);
