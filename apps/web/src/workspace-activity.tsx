@@ -57,3 +57,40 @@ export function AgentCheckouts({ project, rows }: { project: string; rows: Activ
     ))}</SessionObservations>
   </div>;
 }
+
+function toolName(value: unknown, index: number) {
+  if (typeof value === "string" && value.trim()) return value;
+  if (value && typeof value === "object") {
+    const item = value as Record<string, unknown>;
+    for (const key of ["name", "Name", "tool", "title", "id", "command"]) {
+      const field = item[key];
+      if (typeof field === "string" && field.trim()) return field;
+    }
+  }
+  return t("Tool ", "工具 ") + (index + 1);
+}
+
+export function RepositoryTools({repos, tools}: Pick<Activity, "repos" | "tools">) {
+  const entries = tools.flatMap(row => Array.isArray(row) ? row : [row])
+    .filter(row => row != null && row !== "");
+  return <div className="workspace-list">
+    <h3>{t("Repository bindings", "仓库绑定")} · {repos.length}</h3>
+    {!repos.length && <p>{t("No repository binding", "尚无仓库绑定")}</p>}
+    {repos.map(repo => <article key={repo.revision}>
+      <strong>{repo.name}</strong>
+      <dl>
+        <dt>{t("Version", "版本")}</dt><dd>v{repo.revision}</dd>
+        <dt>{t("Branch", "分支")}</dt><dd><code>{repo.branch}</code></dd>
+        <dt>{t("Merge method", "合并方式")}</dt><dd>{repo.method || "—"}</dd>
+        {repo.success && <><dt>{t("Last sync", "上次同步")}</dt><dd>{timestamp(repo.success)}</dd></>}
+      </dl>
+    </article>)}
+    <h3>{t("Tools", "工具")} · {entries.length}</h3>
+    {!entries.length && <p>{t("No tool requirements recorded.", "尚未记录工具要求。")}</p>}
+    {entries.map((tool, i) => <details key={i}>
+      <summary>{toolName(tool, i)}</summary>
+      <small>{t("Original details", "原始详情")}</small>
+      <pre>{JSON.stringify(tool, null, 2)}</pre>
+    </details>)}
+  </div>;
+}

@@ -1,4 +1,4 @@
-import { AgentCheckouts } from "./workspace-activity";
+import { AgentCheckouts, RepositoryTools } from "./workspace-activity";
 import {modern} from "./experience";
 import {Memory} from "./memory";
 import { Modal } from "./modal";
@@ -843,21 +843,7 @@ export function WorkspacePanel({
                         <summary>
                           {t("Repositories & tools", "仓库与工具")}
                         </summary>
-                        {activity.repos.map((r) => (
-                          <p key={r.revision}>
-                            v{r.revision} · {r.name} · {r.branch} · {r.method}
-                          </p>
-                        ))}
-                        {!activity.repos.length && (
-                          <p>{t("No repository binding", "尚无仓库绑定")}</p>
-                        )}
-                        <pre>
-                          {JSON.stringify(
-                            activity.tools.filter(Boolean),
-                            null,
-                            2,
-                          )}
-                        </pre>
+                        <RepositoryTools repos={activity.repos} tools={activity.tools} />
                       </details>
                       <details>
                         <summary>
