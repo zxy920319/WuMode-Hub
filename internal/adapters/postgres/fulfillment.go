@@ -36,6 +36,7 @@ func (q *Queries) templateRepository(ctx context.Context, w, p uuid.UUID) (*Temp
 }
 
 type DeliveryLedger struct {
+	Inventory    []ReleaseTarget
 	ProjectStage string
 	ReviewStage  bool
 	PublicPRHint string              `json:",omitempty"`
@@ -223,6 +224,9 @@ func (q *Queries) DeliveryView(ctx context.Context, w, p uuid.UUID) (DeliveryLed
 	for id, plan := range l.Plans {
 		_, plan.ReleaseStatus = plan.ReviewRelease(l.ProjectStage == InUse)
 		l.Plans[id] = plan
+	}
+	if err = q.inventory(ctx, w, p, &l); err != nil {
+		return l, err
 	}
 	if len(l.Plans) == 0 && len(l.Baseline) == 0 {
 		return l, nil

@@ -56,8 +56,9 @@ type Book struct {
 	Baseline  map[string]time.Time
 }
 type Change struct {
-	RequiredPRs                                                                                        []int64 `json:",omitempty"`
-	Successor                                                                                          string  `json:",omitempty"`
+	ValidUntil                                                                                         *time.Time `json:",omitempty"`
+	RequiredPRs                                                                                        []int64    `json:",omitempty"`
+	Successor                                                                                          string     `json:",omitempty"`
 	Environment                                                                                        string
 	Reverted, PreviousCommits                                                                          []string
 	Versions                                                                                           map[string]string
@@ -251,6 +252,13 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 		b.Releases = map[string]Release{}
 		b.Templates = map[string]Target{}
 		b.Baseline = map[string]time.Time{}
+	}
+	if c.Action == "main_commit" {
+		t := c.Targets[c.Product]
+		if !owner || len(c.Tickets) > 0 || len(c.Targets) != 1 || t.Repository <= 0 || strings.TrimSpace(t.Branch) == "" || strings.TrimSpace(c.Evidence) == "" || len(c.Version) != 40 || strings.Trim(c.Version, "0123456789abcdef") != "" {
+			return ErrInvalid
+		}
+		return nil
 	}
 	if c.Action == "restore" && owner {
 		return ErrInvalid

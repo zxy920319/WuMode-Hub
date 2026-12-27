@@ -1,0 +1,329 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"sort"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
+)
+
+// Main is the set of observed merges, not a claim that the provider HEAD is
+// still current. A local checkout or a plan cannot contribute to this set.
+type MainChange struct {
+	Repository, PR                      int64
+	Branch, SHA, Ticket, Status, Reason string
+	At                                  time.Time
+}
+type ReleaseTarget struct {
+	Product                                    string
+	Target                                     fulfillment.Target
+	Build, Running, Release, Evidence, Unknown string
+	Artifacts                                  []string
+	VerifiedAt                                 *time.Time
+	Main                                       []MainChange
+	Pending                                    int
+}
+type destination struct {
+	product, environment, branch string
+	repo                         int64
+}
+type observation struct {
+	ReleaseTarget
+	commits, tickets []string
+	changed          time.Time
+	until            *time.Time
+}
+
+func (q *Queries) inventory(ctx context.Context, w, p uuid.UUID, l *DeliveryLedger) error {
+	rows, err := q.db.Query(ctx, `SELECT d.github_id,d.pr,d.sha,d.data->>'Base',d.merged_at
+ FROM project_deliveries d JOIN repository_bindings b ON
+ (b.workspace_id,b.project_id,b.revision,b.github_id)=(d.workspace_id,d.project_id,d.binding_revision,d.github_id)
+ WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.status='merged' AND d.provider_updated IS NOT NULL
+ AND d.merged_at IS NOT NULL AND d.sha<>'' AND d.data->>'Base'=b.canonical_branch
+ AND (SELECT count(DISTINCT a.project_id)=1 AND bool_or(a.project_id=d.project_id)
+ FROM active_repository_bindings a WHERE a.workspace_id=d.workspace_id AND a.github_id=d.github_id)`, w, p)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var imports []MainChange
+	for rows.Next() {
+		var m MainChange
+		if err = rows.Scan(&m.Repository, &m.PR, &m.SHA, &m.Branch, &m.At); err != nil {
+			return err
+		}
+		imports = append(imports, m)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	facts, err := q.db.Query(ctx, `SELECT DISTINCT ON (d.github_id,h.body->'Fact'->>'Environment') d.github_id,h.recorded_at,h.body->'Fact'
+ FROM delivery_history h JOIN project_deliveries d USING(workspace_id,project_id,id)
+ WHERE h.workspace_id=$1 AND h.project_id=$2 AND h.source='fact' AND h.body->'Fact'->>'Kind'='runtime'
+ ORDER BY d.github_id,h.body->'Fact'->>'Environment',h.recorded_at DESC,h.request_id DESC`, w, p)
+	if err != nil {
+		return err
+	}
+	defer facts.Close()
+	var runtime []runtimeFact
+	for facts.Next() {
+		var f runtimeFact
+		if err = facts.Scan(&f.Repository, &f.At, &f.Value); err != nil {
+			return err
+		}
+		runtime = append(runtime, f)
+	}
+	if err = facts.Err(); err != nil {
+		return err
+	}
+	l.Inventory = l.projectInventory(imports, time.Now(), runtime...)
+	return nil
+}
+
+type runtimeFact struct {
+	Repository int64
+	At         time.Time
+	Value      struct{ Environment, Coverage, SHA, Evidence string }
+}
+
+func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, runtime ...runtimeFact) []ReleaseTarget {
+	targets := map[destination]*observation{}
+	get := func(product string, t fulfillment.Target) *observation {
+		if t.Repository == 0 && l.Repository != nil {
+			t.Repository = l.Repository.ID
+			t.FullName = l.Repository.FullName
+			if t.Branch == "" {
+				t.Branch = l.Repository.Target
+			}
+		}
+		k := destination{product, t.Environment, t.Branch, t.Repository}
+		if targets[k] == nil {
+			targets[k] = &observation{ReleaseTarget: ReleaseTarget{Product: product, Target: t, Unknown: "尚无运行验证"}}
+		}
+		return targets[k]
+	}
+	for name, t := range l.Templates {
+		if len(t.Sequence()) > 0 {
+			get(name, t)
+		}
+	}
+	for _, p := range l.Plans {
+		for name, u := range p.Units {
+			if len(u.Target.Sequence()) > 0 {
+				get(name, u.Target)
+			}
+		}
+	}
+	type key struct {
+		repo        int64
+		sha, ticket string
+	}
+	changes := map[key]MainChange{}
+	linked := map[key]bool{}
+	add := func(m MainChange) {
+		if m.SHA == "" {
+			return
+		}
+		k := key{m.Repository, m.SHA, m.Ticket}
+		if m.Ticket != "" {
+			linked[key{m.Repository, m.SHA, ""}] = true
+		}
+		if _, ok := changes[k]; !ok {
+			changes[k] = m
+		}
+	}
+	for _, m := range imports {
+		add(m)
+	}
+	var replay fulfillment.Book
+	for _, e := range l.History {
+		c := e.Change
+		// Membership must be evaluated against the plan as of the receipt.
+		if replay.Apply(c, e.Session == nil, e.At) != nil {
+			continue
+		}
+		switch c.Action {
+		case "main_commit":
+			t := c.Targets[c.Product]
+			add(MainChange{Repository: t.Repository, Branch: t.Branch, SHA: c.Version, At: e.At})
+		case "verified":
+			var v VerifiedDelivery
+			if json.Unmarshal([]byte(c.Evidence), &v) != nil {
+				continue
+			}
+			var merges []remote.Merge
+			if json.Unmarshal(v.Merges, &merges) != nil || len(merges) == 0 {
+				continue
+			}
+			id := c.Tickets[0]
+			last := merges[len(merges)-1]
+			m := MainChange{Repository: v.Repository, Branch: v.Target, SHA: v.Result, Ticket: id, PR: last.PR, At: e.At}
+			if len(last.Onward) > 0 {
+				h := last.Onward[len(last.Onward)-1]
+				m.PR, m.SHA, m.Branch = h.PR, h.Result, h.Target
+			}
+			add(m)
+			for name, hops := range last.Additional {
+				if len(hops) == 0 {
+					continue
+				}
+				h := hops[len(hops)-1]
+				t := replay.Plans[id].Units[name].Target
+				add(MainChange{Repository: t.Repository, Branch: h.Target, SHA: h.Result, Ticket: id, PR: h.PR, At: e.At})
+			}
+		case "result":
+			r := replay.Releases[c.Release]
+			o := get(r.Product, r.Target)
+			if c.Stage == "passed" && (c.Scope == "build" || len(c.Artifacts) > 0) {
+				o.Build = r.Version
+				o.Artifacts = slices.Clone(r.Artifacts)
+			}
+			if c.Stage == "passed" && c.Scope == "verify" {
+				o.changed = e.At
+				o.Running, o.Release, o.Evidence, o.Unknown = r.Version, c.Release, c.Evidence, ""
+				o.VerifiedAt, o.until = &e.At, c.ValidUntil
+				o.commits, o.tickets = slices.Clone(c.Commits), slices.Clone(r.Included)
+			} else if c.Scope != "build" {
+				o.changed = e.At
+				o.Unknown = "发布尚未重新验证 " + c.Stage
+				o.Evidence = c.Evidence
+			}
+		case "restore", "rollback", "reverted", "unknown":
+			for k, o := range targets {
+				if k.product != c.Product || c.Environment != "" && c.Environment != k.environment {
+					continue
+				}
+				o.changed = e.At
+				o.Unknown = c.Action + " · " + c.Reason
+				o.Evidence = c.Evidence
+			}
+		}
+	}
+	for _, f := range runtime {
+		if f.Value.Environment == "" || f.Value.Evidence == "" {
+			continue
+		}
+		var dest []*observation
+		for k, o := range targets {
+			if k.repo == f.Repository && k.environment == f.Value.Environment {
+				dest = append(dest, o)
+			}
+		}
+		if len(dest) > 1 {
+			continue
+		} // legacy evidence has no product key
+		if len(dest) == 0 {
+			dest = append(dest, get("历史环境", fulfillment.Target{Repository: f.Repository, Environment: f.Value.Environment}))
+		}
+		o := dest[0]
+		if !f.At.After(o.changed) {
+			continue
+		}
+		o.Evidence = f.Value.Evidence
+		o.Unknown = "运行核验 " + f.Value.Coverage
+		if f.Value.Coverage == "pass" && len(f.Value.SHA) == 40 {
+			o.Unknown = ""
+			o.Running = f.Value.SHA
+			o.VerifiedAt = &f.At
+			o.until = nil
+			o.Release = ""
+			o.commits = []string{f.Value.SHA}
+			o.tickets = nil
+		}
+	}
+	for k, m := range changes {
+		if linked[k] {
+			continue
+		}
+		matched := false
+		p := l.Plans[m.Ticket]
+		for d, o := range targets {
+			if d.product == "" || d.repo != 0 && m.Repository != d.repo {
+				continue
+			}
+			if u, ok := p.Units[d.product]; ok && len(u.Target.Sequence()) > 0 && u.Target.Environment != d.environment {
+				continue
+			}
+			o.Main = append(o.Main, m)
+			matched = true
+		}
+		if !matched {
+			o := get("", fulfillment.Target{Repository: m.Repository, Branch: m.Branch})
+			o.Main = append(o.Main, m)
+		}
+	}
+	out := []ReleaseTarget{}
+	for _, o := range targets {
+		if o.until != nil && !now.Before(*o.until) {
+			o.Unknown = "运行验证已过期"
+		}
+		if o.Unknown != "" {
+			o.Running = ""
+		}
+		for i, m := range o.Main {
+			p := l.Plans[m.Ticket]
+			u := p.Units[o.Product]
+			m.Status = "await_batch"
+			switch {
+			case o.Running != "" && (slices.Contains(o.commits, m.SHA) || m.Ticket != "" && slices.Contains(o.tickets, m.Ticket) && !m.At.After(*o.VerifiedAt) && u.Stage == "delivered" && u.Release == o.Release):
+				m.Status = "delivered"
+				m.Reason = o.Evidence
+			case p.Exclusion != "" && p.Exclusion == m.SHA:
+				m.Status = "exempt"
+				m.Reason = p.Reason
+			case o.Product == "":
+				m.Status = "confirm_target"
+				m.Reason = "需确认交付目标"
+			case u.Stage == "delivered":
+				m.Status = "unknown"
+				m.Reason = o.Unknown
+				if m.Reason == "" {
+					m.Reason = "当前版本缺少包含证据"
+				}
+			case u.Stage != "":
+				m.Status = u.Stage
+				m.Reason = u.Reason
+				if u.Exception != "" {
+					m.Status = u.Exception
+				}
+				if u.Deferred() && u.Pending() && u.Stage == "waiting" {
+					m.Status = "defer"
+				}
+				if m.Status == "waiting" && u.Next == "verify" {
+					m.Status = "verify"
+				}
+			}
+			if m.Status != "delivered" && m.Status != "exempt" && m.Status != "waive" {
+				o.Pending++
+			}
+			o.Main[i] = m
+		}
+		sort.Slice(o.Main, func(i, j int) bool {
+			a, b := o.Main[i], o.Main[j]
+			if a.At.Equal(b.At) {
+				return a.SHA+a.Ticket < b.SHA+b.Ticket
+			}
+			return a.At.After(b.At)
+		})
+		out = append(out, o.ReleaseTarget)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Product != b.Product {
+			return a.Product < b.Product
+		}
+		if a.Target.Repository != b.Target.Repository {
+			return a.Target.Repository < b.Target.Repository
+		}
+		if a.Target.Environment != b.Target.Environment {
+			return a.Target.Environment < b.Target.Environment
+		}
+		return a.Target.Branch < b.Target.Branch
+	})
+	return out
+}
