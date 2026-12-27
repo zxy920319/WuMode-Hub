@@ -1,3 +1,4 @@
+import {SessionObservations} from "./activity-panel";
 /// <reference types="vite/client" />
 import {blankCard} from "./task-from";
 import {classic,modern} from "./experience";
@@ -2944,9 +2945,9 @@ export function OwnerBoard({
             {record?.ID === current.ID && !!record.Sessions?.length && (
               <details className="detail-review session-list">
                 <summary>{t("Linked sessions", "关联会话")} · {record.Sessions.length}</summary>
-                {record.Sessions.map(session => (
-                  <TicketSession key={session.ID} session={session} card={record} project={project} csrf={csrf} />
-                ))}
+                <SessionObservations project={project}>{label=>record.Sessions!.map(session => (
+                  <TicketSession observation={label(session.ID,session.Ended)} key={session.ID} session={session} card={record} project={project} csrf={csrf} />
+                ))}</SessionObservations>
               </details>
             )}
             {record?.ID === current.ID && !!record.Activity?.length && (

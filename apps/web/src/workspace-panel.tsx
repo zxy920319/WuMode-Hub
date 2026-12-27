@@ -1,3 +1,4 @@
+import {SessionObservations} from "./activity-panel";
 import {modern} from "./experience";
 import {Memory} from "./memory";
 import { Modal } from "./modal";
@@ -836,7 +837,7 @@ export function WorkspacePanel({
                           {t("Agents & checkouts", "Agent 与工作区")} ·{" "}
                           {activity.sessions.length}
                         </summary>
-                        {activity.sessions.map((x) => (
+                        {!!activity.sessions.length && <SessionObservations project={p.id}>{label=>activity.sessions.map((x) => (
                           <article key={x.session}>
                             <strong>
                               {x.provider} · {x.profile}
@@ -844,7 +845,8 @@ export function WorkspacePanel({
                             <p>
                               {x.bound
                                 ? t("Bound", "已绑定")
-                                : t("Inactive", "已停用")}{" "}
+                                : t("Unbound", "未绑定")} · {label(x.session,!!x.ended)}<br/>
+                              {t("Started","开始")}
                               · {new Date(x.started).toLocaleString()}
                             </p>
                             <code>{x.session}</code>
@@ -867,7 +869,7 @@ export function WorkspacePanel({
                               </a>
                             ))}
                           </article>
-                        ))}
+                        ))}</SessionObservations>}
                       </details>
                       <details>
                         <summary>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, type ReactNode, useEffect, useRef, useState } from "react";
 import { states, summary, type ActivitySummary } from "./activity-feed";
 import { type Card, type Project, labels, readBoard } from "./board-client";
 import { boardRoute } from "./board-route";
@@ -139,7 +139,7 @@ function useActivity(filters: typeof empty, logout: Props["logout"]) {
         set({ filters, page: remaining > 0 ? { ...page, ...meta } : null });
         timer = window.setTimeout(
           () => {
-            if (page.valid_until && ttl <= 30000) set({ filters, page: null });
+            set({ filters, page: null });
             void read();
           },
           Math.max(250, remaining),
@@ -168,6 +168,34 @@ function useActivity(filters: typeof empty, logout: Props["logout"]) {
     page: result?.filters === filters ? result.page : undefined,
     refresh: () => request.current(),
   };
+}
+
+const unavailableSession=()=>{};
+export function SessionObservations({project,children}:{
+  project:string;
+  children:(label:(id:string,ended:boolean)=>string)=>ReactNode;
+}) {
+  const filters=useMemo(()=>({...empty,project_id:project,limit:50}),[project]);
+  const {page}=useActivity(filters,unavailableSession);
+  const [online,connect]=useState(navigator.onLine);
+  useEffect(()=>{
+    const update=()=>connect(navigator.onLine);
+    window.addEventListener("offline",update);
+    window.addEventListener("online",update);
+    return ()=>{window.removeEventListener("offline",update);window.removeEventListener("online",update)};
+  },[]);
+  const observations=new Map<string,Item>();
+  for(const item of page?.items || [])
+    for(const binding of item.bindings) if(!item.child_id) observations.set(binding.session_id,item);
+  return children((id,ended)=>{
+    if(ended) return names.ended;
+    const item=observations.get(id);
+    if(!online || !page || !item) return t("Activity unknown","活动状态未知");
+    const status=item.expired ? t("Expired","观测已过期") :
+      item.connection==="connected" ? names[item.activity] :
+      item.connection==="disconnected" ? t("Offline","已断开") : unknown;
+    return status+" · "+t("Observed ","观测于 ")+when(page.as_of);
+  });
 }
 
 // The display gets aggregate counts and public provider names only. Do not

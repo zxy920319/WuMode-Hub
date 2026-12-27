@@ -69,12 +69,14 @@ export function handoff(card: Card, session: Session, project: string) {
 }
 
 export function TicketSession({
+  observation,
   card,
   session: s,
   project,
   csrf,
 }: {
   card: Card;
+  observation?:string;
   session: Session;
   project: string;
   csrf: string;
@@ -87,7 +89,7 @@ export function TicketSession({
       : s.Provider !== "codex"
         ? t("Unsupported agent", "暂不支持此 Agent")
         : s.Busy
-          ? t("Active writer", "正在执行")
+          ? t("Writer assigned", "已有写入归属")
           : !s.Directory ||
               !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s.Native)
             ? t("Missing local binding", "缺少本机绑定")
@@ -147,6 +149,7 @@ export function TicketSession({
         {s.Provider || "Agent"} · {new Date(s.Last).toLocaleString()}
       </strong>
       <p>
+        {observation && <>{observation}<br/></>}
         Session · {s.ID}
         <br />
         {t("Device", "设备")} · {s.Device}
