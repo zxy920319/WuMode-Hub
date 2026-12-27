@@ -1591,3 +1591,7 @@
 }
 .board-page .card-actions .grip:hover { background:var(--line) }
 #move-help { display:block; margin-block:6px; color:var(--muted) }
+
+.board-filters {display:flex;flex-wrap:wrap;gap:6px;margin-block:8px}
+.board-filters button {max-width:100%; overflow-wrap:anywhere;white-space:normal}
+.board-filters svg {width:14px;height:14px;vertical-align:middle}

@@ -303,6 +303,7 @@ export function FieldFilter({ m }: { m: Model }) {
       )}
       {m.field && (
         <input
+          aria-label={t("Filter value", "筛选字段值")+" · "+m.field}
           placeholder={t("Filter value", "筛选字段值")}
           value={m.match}
           onChange={(e) => m.filter(e.target.value)}

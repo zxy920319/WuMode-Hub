@@ -952,7 +952,7 @@ export function OwnerBoard({
       parentId: scope || null,
       history,
       view:
-        outline || state || all || searched || owner || priority || tag || props.tags.length || props.field
+        outline || state || all || searched || owner || priority || tag || props.tags.length || props.match
           ? "aggregate"
           : "level",
     },
@@ -968,7 +968,7 @@ export function OwnerBoard({
   );
   if(props.field) visible.sort(props.compare);
   const filterCount = [
-    props.tags.length, props.field,
+    ...props.tags, props.match,
     query.trim(),
     owner,
     priority,
@@ -1939,22 +1939,24 @@ export function OwnerBoard({
                     {!modern && byID.get(scope)?.Title}
                   </button>
                 )}
-                {filterCount > 0 && (
-                  <button className="scope-up" onClick={clearFilters}>
-                    {t("Clear filters", "清除筛选")} ({filterCount}) ·{" "}
-                    {[
-                      labels[state],
-                      priorityLabel(priority),
-                      tag,
-                      owner,
-                      query,
-                      history ? t("History", "历史") : "",
-                      all ? t("Descendants", "含下级") : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" / ")}{" "}
-                    <HubIcon name="X" />
-                  </button>
+                {(filterCount > 0 || props.field) && (
+                  <div className="board-filters" role="group" aria-label={t("Active filters and order","当前筛选和排序")}>
+                    {([
+                      [labels[state],()=>setState("")],
+                      [priority && priorityLabel(priority),()=>setPriority("")],
+                      [tag && "#"+tag,()=>setTag("")],
+                      [owner,()=>setOwner("")],
+                      [query.trim(),()=>search("")],
+                      [history && t("History","历史"),()=>setHistory(false)],
+                      [all && t("Descendants","含下级"),()=>setAll(false)],
+                      [props.field && t("Order by ","排序 · ")+props.field,()=>{props.sort("");props.filter("")}],
+                      [props.match && props.field+" ∋ "+props.match,()=>props.filter("")],
+                      ...props.tags.map(x=>["#"+x,()=>props.filterTags(props.tags.filter(y=>y!==x))]),
+                    ] as [string | false,()=>void][]).map(([label,remove],i)=>label && (
+                      <button key={i} aria-label={t("Remove ","移除 ")+label} onClick={remove}>{label} <HubIcon name="X"/></button>
+                    ))}
+                    {filterCount>0 && <button onClick={clearFilters}>{t("Clear filters","清除筛选")} ({filterCount})</button>}
+                  </div>
                 )}
                 <div className="board-toolbar">
                   <div className="board-label">

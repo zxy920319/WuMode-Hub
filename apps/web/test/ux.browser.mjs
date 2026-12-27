@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+export async function checkUX(page,projects,rows,mobile) {
+  const task=rows[0][0], id=projects[0].ID;
+  const click=async target=>mobile?target.tap():target.click();
+  const button=name=>page.getByRole("button",{name,exact:true});
+  task.Tags=["Alpha"];
+  await page.route("**/app/board/properties",r=>r.fulfill({json:{Version:1,Data:{
+    Labels:[], Fields:[{Name:"Size",Kind:"text"}],Values:{[task.ID]:{Size:"medium"}}
+  }}}));
+  for (const width of mobile?[390,320]:[1440,1060,768]) {
+    await page.setViewportSize({width,height:840});
+    for(const entry of ["/app/","/app/classic/"]){
+      const base="https://fixture.invalid"+entry;
+      await page.goto(base+"#board?project="+id);
+      const menu=page.locator('.project-board button[aria-label="菜单"]');
+      await click(menu);
+      await page.getByLabel("按字段排序").selectOption("Size");
+      await page.getByLabel("所有标签").selectOption("Alpha");
+      await page.getByPlaceholder("筛选字段值").fill("XL");
+      await page.keyboard.press("Escape");
+      await button("移除 Size ∋ XL").waitFor();
+      await button("移除 #Alpha").waitFor();
+      assert.equal(await page.locator("[data-card]").count(),0);
+      await click(button("清除筛选 (2)"));
+      await page.locator("[data-card]").first().waitFor({state:"attached"});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await page.goto("about:blank");
+      console.log(width,entry,"field, tag and empty result passed");
+    }
+  }
+}
