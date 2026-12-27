@@ -24,6 +24,21 @@ export async function checkUX(page,projects,rows,mobile) {
       await click(button("清除筛选 (2)"));
       await page.locator("[data-card]").first().waitFor({state:"attached"});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      const card=page.locator("[data-card]").first();
+      await card.evaluate(c=>c.click());
+      const detail=page.locator("dialog.detail[open]");
+      await detail.waitFor();
+      await detail.getByText("移动或排序",{exact:true}).evaluate(e=>e.click());
+      const move=page.locator(".move-dialog[open]");
+      await move.waitFor();
+      const locked=()=>page.evaluate(()=>getComputedStyle(document.documentElement).overflowY==="hidden");
+      assert.ok(await locked());
+      await page.keyboard.press("Escape");
+      await move.waitFor({state:"hidden"});
+      assert.ok(await locked());
+      await page.keyboard.press("Escape");
+      await detail.waitFor({state:"hidden"});
+      assert.ok(!await locked());
       await page.goto("about:blank");
       console.log(width,entry,"field, tag and empty result passed");
     }

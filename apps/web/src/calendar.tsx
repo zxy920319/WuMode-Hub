@@ -158,12 +158,15 @@ function Editor({
         : "create";
   const inputType = r.AllDay ? "date" : "datetime-local";
   const fmt = (s: string) => (r.AllDay ? s.slice(0, 10) : s);
+  const dismiss = () => {
+    if (busy ? confirm(t("Save is pending. Close and check the result later?", "正在保存，关闭后需核对结果。仍要关闭？"))
+      : !modified.current || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"))) close();
+  };
   const canChange = !slot || entry.Status === "pending";
   return (
-    <dialog closedby={busy ? "closerequest" : "any"} ref={dialog} onCancel={(event) => {
+    <dialog aria-busy={busy} closedby={busy ? "closerequest" : "any"} ref={dialog} onCancel={(event) => {
       event.preventDefault();
-      // Escape may leave an in-flight save; editorRound isolates its response.
-      if (busy || !modified.current || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"))) close();
+      dismiss();
     }} aria-labelledby="editor-title">
       <form
         onSubmit={(e) => {
@@ -180,7 +183,7 @@ function Editor({
           <h2 id="editor-title">
             {r.Version ? t("Edit", "编辑") : t("New entry", "新建日程")}
           </h2>
-          <button type="button" onClick={close} aria-label={t("Close", "关闭")}>
+          <button type="button" onClick={dismiss} aria-label={t("Close", "关闭")}>
             <HubIcon name="X" />
           </button>
         </header>
@@ -408,6 +411,7 @@ function Editor({
               )}
             </button>
           )}
+        {busy && <p role="status">{t("Saving…","正在保存…")}</p>}
         {error && <p role="alert">{error}</p>}
         <footer>
           {!!r.Version && !ticket && (

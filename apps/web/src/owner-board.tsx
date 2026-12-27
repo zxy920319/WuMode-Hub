@@ -2452,6 +2452,7 @@ export function OwnerBoard({
       </dialog>
       <dialog closedby="any"
         ref={dialog}
+        aria-busy={busy}
         className="move-dialog"
         aria-labelledby="move-title"
         onCancel={(e) => {
@@ -2564,6 +2565,7 @@ export function OwnerBoard({
             </button>}
           </div>
         )}
+        busy={busy}
         onDismiss={dismissDetail}
         onClose={() => {
           if (window.history.state?.boardDetail) window.history.back();

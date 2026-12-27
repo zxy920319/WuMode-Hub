@@ -399,6 +399,7 @@ export function WorkspacePanel({
       className="detail workspace-panel"
       label={t("Projects & documents", "项目与文档")}
       heading={<strong data-area="overview">{t("Projects & documents", "项目与文档")}{modern && p?.row_version ? " · "+p.name : ""}</strong>}
+      busy={busy}
       onDismiss={exit}
     >
       {modern && !!p?.row_version && !d && <nav className="workspace-jumps" aria-label={t("Project navigation","项目导航")}>

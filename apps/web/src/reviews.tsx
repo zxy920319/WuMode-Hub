@@ -291,6 +291,7 @@ export function useReviews(
     modal: (
       <dialog
         ref={dialog}
+        closedby={busy?"closerequest":"any"} aria-busy={busy}
         className="review-dialog"
         onCancel={(e) => {
           if (!canLeave()) e.preventDefault();
