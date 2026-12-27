@@ -25,7 +25,9 @@ func Fail(code string) *Problem {
 		p.Action = "check_request"
 	case "unsupported_mode", "unsupported_version":
 		p.Action = "use_context"
-	case "required_unavailable", "source_conflict", "publication_invalid", "envelope_limit", "baseline_required":
+	case "baseline_required":
+		p.Action = "request_full"
+	case "required_unavailable", "source_conflict", "publication_invalid", "envelope_limit":
 	default:
 		p.Code = "required_unavailable"
 	}
