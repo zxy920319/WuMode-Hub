@@ -1741,8 +1741,10 @@ export function OwnerBoard({
                   value={language().startsWith("zh") ? "zh" : "en"}
                   disabled={!!title || busy}
                   onChange={(e) => {
-                    localStorage.setItem("witchup-language", e.target.value);
-                    location.reload();
+                    try{
+                      localStorage.setItem("witchup-language",e.target.value);
+                      location.reload();
+                    }catch{notify(t("Cannot save language. Your input is unchanged.","无法保存语言设置，输入已保留。"))}
                   }}
                 >
                   <option value="zh">简体中文</option>

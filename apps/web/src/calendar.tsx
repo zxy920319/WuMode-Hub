@@ -53,6 +53,7 @@ type Entry = {
 };
 import { zh, t } from "./pwa-language";
 document.documentElement.lang = zh ? "zh-CN" : "en";
+document.title=location.pathname.startsWith("/app/")?"WuMode Hub":t("Calendar","日历")+" · WuMode Hub";
 const kinds = {
   event: t("Event", "事件"),
   personal_task: t("Task", "任务"),
