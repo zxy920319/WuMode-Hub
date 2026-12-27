@@ -49,7 +49,8 @@ try {
   await b.keyboard.press('Escape');
   await a.goto(url+'#connect='+createHash('sha256').update(nonce).digest('hex'));
   await a.reload();
-  await a.getByPlaceholder('Device name',{exact:true}).fill('P13 test device');
+  const defaultName = await a.getByPlaceholder('Device name',{exact:true}).inputValue();
+  assert.match(defaultName, /^Codex [1-9]\d*$/);
   const consent = a.locator('[data-consent]');
   assert.equal(await consent.locator('input[type=checkbox],select').count(),0);
   assert.match(await consent.innerText(), /all current and future projects/);
@@ -112,9 +113,11 @@ try {
     await page.unroute('**/owner/evidence');
     await page.locator('[aria-controls="agents"]').click();
   }
-  const device = page => page.locator('#devices > .device').filter({hasText:'P13 test device'});
+  const device = page => page.locator('#devices > .device').filter({hasText:defaultName + ' ·'});
   const toggle = page => device(page).getByRole('switch');
   await toggle(a).waitFor();
+  assert.equal(await toggle(a).innerText(), 'Workspace access');
+  assert.equal(await device(a).locator('.device-more details').count(),0);
   // The disposable grants include multiple registrations with the same label.
   const repeated = a.locator('.device-name strong').filter({hasText:/^PC · default/});
   const identifiers = await repeated.evaluateAll(names=>names.map(name=>name.parentElement.nextElementSibling.textContent));
@@ -194,6 +197,10 @@ try {
     assert.equal(denied.status(),401);
     const legacy = page => page.locator('#devices > .device').filter({hasText:'Legacy test registration'});
     await a.reload();
+    const remove = legacy(a).getByRole('button',{name:'Revoke legacy access'});
+    await remove.click();
+    assert.match(await a.locator('#settings-modal').innerText(),/Legacy test registration.*Registration/);
+    await a.keyboard.press('Escape');
     await legacy(a).locator('.device-more > summary').click();
     await legacy(a).getByText('Previous permissions',{exact:true}).click();
     assert.match(await legacy(a).innerText(),/Read project/);

@@ -163,7 +163,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await copy.getByRole("button",{name:"Close",exact:true}).click();
   await catalog.getByRole("button",{name:"Show archived projects",pressed:false}).click();
   await templateCard.getByText("Manage / restore").click();
-  page.once("dialog",d=>d.accept());
+  await copy.getByText(/available to authorized agents/).waitFor();
   await copy.getByText("Restore project").click();
   await copy.getByText("Archive project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
@@ -339,7 +339,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   page.once("dialog", (d) => d.accept());
   await panel.getByText("Archive project").click();
   await panel.getByText("Restore project").waitFor();
-  page.once("dialog", (d) => d.accept());
+  await panel.getByText(/available to authorized agents/).waitFor();
   await panel.getByText("Restore project").click();
   await panel.getByText("Archive project").waitFor();
   await panel

@@ -140,7 +140,7 @@ export function WorkspacePanel({
   for (const history of histories.values()) history.sort((a,b) => b.revision - a.revision);
   async function feed(revoke?: string) {
     if (!p || busy || secret) return;
-    if(!revoke && !confirm(p.name+" · "+t("Issue an additional read-only password? Existing subscriptions remain active.","生成额外的只读密码？已有订阅继续有效。")))return;
+    if(!revoke && (activity?.feeds.length !== 0 || error) && !confirm(p.name+" · "+t("Issue an additional read-only password? Existing subscriptions remain active.","生成额外的只读密码？已有订阅继续有效。")))return;
     wait(true);
     hideFeed();
     feedOwner.current=p.id;
@@ -151,12 +151,12 @@ export function WorkspacePanel({
         const value=(await res.json()).token;
         if(feedOwner.current===p.id) expose(value);
       } else showFeedMessage(t("Subscription revoked","已撤销订阅"));
-      observe(await read<Activity>("/activity/" + p.id));
     } catch {
-      warn(
-        t("Reopen to check subscription status.", "请重新打开核对订阅状态。"),
-      );
+      warn(t("Check subscriptions before retrying.", "请先核对订阅，再决定是否重试。"));
     } finally {
+      // The write may have succeeded even if its response was lost.
+      try { observe(await read<Activity>("/activity/" + p.id)); }
+      catch { warn(t("Reopen to check subscription status.", "请重新打开核对订阅状态。")); }
       wait(false);
     }
   }
@@ -189,25 +189,31 @@ export function WorkspacePanel({
   // An unsaved document has no server copy to reconcile yet.
   const paused = !!(busy || dirty || recordEditing || note || revision || !p?.row_version || (d && !d.row_version));
   useLive("projects", () => background(v => v + 1), paused);
+  async function refresh(id: string, doc?: string, active = () => true) {
+    const rows = await read<Project[]>("");
+    const next = id ? rows.find(x => x.id === id) : seed ? undefined : rows[0];
+    if (id && !next) throw Error("Unavailable project");
+    const [documents, activity] = next ? await Promise.all([
+      read<Doc[]>("/" + next.id), read<Activity>("/activity/" + next.id),
+    ]) : [[], undefined];
+    const detail = doc && next && documents.some(x => x.id === doc)
+      ? (await read<Doc[]>("/" + next.id + "/" + doc))[0] : undefined;
+    if (!active()) return;
+    list(rows);
+    select(seed && !id ? {
+      id:crypto.randomUUID(),name:seed.name,project_key:seed.name?suggestProject(seed.name,rows.map(x=>x.project_key)).key:"",
+      description:seed.description,category:seed.category,background:seed.background,dimming:seed.dimming,
+      default_ticket_type:seed.default_ticket_type,archived:false,row_version:0,
+      repository:{URL:"",Branch:"main",Strategy:"merge",Version:0},
+    } : next);
+    show(documents);
+    observe(activity);
+    open(detail);
+  }
   useEffect(() => {
     if (!updates || paused || !p) return;
     let active = true;
-    async function reconcile(id: string, doc?: string) {
-      const rows = await read<Project[]>("");
-      const next = rows.find(x => x.id === id);
-      if (!next) throw Error();
-      const documents = await read<Doc[]>("/" + id);
-      const activity = await read<Activity>("/activity/" + id);
-      const detail = doc && documents.some(x => x.id === doc)
-        ? (await read<Doc[]>("/" + id + "/" + doc))[0] : undefined;
-      if (!active) return;
-      list(rows);
-      select(next);
-      show(documents);
-      observe(activity);
-      open(detail);
-    }
-    void reconcile(p.id, d?.id).catch(() => {
+    void refresh(p.id, d?.id, () => active).catch(() => {
       if (active) warn(t("Project refresh failed", "项目刷新失败"));
     });
     return () => { active = false; };
@@ -217,24 +223,7 @@ export function WorkspacePanel({
     warn("");
     try {
       hideFeed();
-      const rows = await read<Project[]>("");
-      const next = id ? rows.find((x) => x.id === id) : seed ? undefined : rows[0];
-      if(id&&!next)throw Error("Unavailable project");
-      const data = next ? await read<Doc[]>("/" + next.id) : [];
-      observe(next ? await read<Activity>("/activity/" + next.id) : undefined);
-      list(rows);
-      if(seed && !id){
-        select({id:crypto.randomUUID(),name:seed.name,project_key:seed.name?suggestProject(seed.name,rows.map(x=>x.project_key)).key:"",
-          description:seed.description,category:seed.category,background:seed.background,dimming:seed.dimming,
-          default_ticket_type:seed.default_ticket_type,archived:false,row_version:0,
-          repository:{URL:"",Branch:"main",Strategy:"merge",Version:0}});
-      }else select(next);
-      show(data);
-      open(
-        doc && next && data.some((x) => x.id === doc)
-          ? (await read<Doc[]>("/" + next.id + "/" + doc))[0]
-          : undefined,
-      );
+      await refresh(id, doc);
       mark(Boolean(seed?.name && !id));
       change("");
       compare(0);
@@ -795,28 +784,13 @@ export function WorkspacePanel({
                 {t("Save project", "保存项目")}
               </button>
               {!!p.row_version && (
-                <>
-                  <button
-                    disabled={dirty}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          p.name +
-                            " · " +
-                            (p.archived
-                              ? t("Restore?", "恢复？")
-                              : t("Archive?", "归档？")),
-                        )
-                      )
-                        void save(false, true);
-                    }}
-                  >
-                    {p.archived
-                      ? t("Restore project", "恢复项目")
-                      : t("Archive project", "归档项目")}
-                  </button>
-                </>
+                <button disabled={dirty} onClick={() => {
+                  if (p.archived || confirm(p.name + " · " + t("Archive?", "归档？"))) void save(false, true);
+                }}>
+                  {p.archived ? t("Restore project", "恢复项目") : t("Archive project", "归档项目")}
+                </button>
               )}
+              {p.archived && <small>{t("Restoring makes this project available to authorized agents and resumes valid calendar subscriptions.", "恢复后，已获授权的 Agent 可再次访问此项目，有效的日历订阅也会恢复同步。")}</small>}
               </div>
               {!!p.row_version && (
                 <>

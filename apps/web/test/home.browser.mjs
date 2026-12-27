@@ -247,7 +247,7 @@ try {
     const at="2026-03-29T04:00:00Z";
     const sessions=[false,true].map((ended,i)=>({session:"example-"+i,bound:!ended,ended:ended?at:null,provider:"test",profile:"local",started:at,tickets:[parent.ID],ticket_keys:{[parent.ID]:parent.Key},path:"/example/"+i,branch:"branch-"+i}));
     const feeds=[];
-    let writes=0, rejectFact=false;
+    let writes=0, rejectFact=false, loseFeedResponse=false;
     await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
       if(!text.endsWith("&change=pr-1")) throw Error();
       window.copied=text;
@@ -257,6 +257,7 @@ try {
       writes++;
       if(req.Revoke) feeds.splice(feeds.findIndex(f=>f.id===req.Revoke),1);
       else feeds.push({at,id:crypto.randomUUID()});
+      if (loseFeedResponse) { loseFeedResponse=false; return r.abort(); }
       return r.fulfill({json:{token:crypto.randomUUID()}});
     });
     const changes=[1,2].map(Number=>({ID:"pr-"+Number,Number,URL:"https://fixture.invalid/"+Number,Merged:at,Status:"merged",Data:{Title:"Merge "+Number},Notes:[],Facts:[]}));
@@ -364,20 +365,33 @@ try {
         const feed=await section("日历订阅");
         const issue=button(feed,"生成项目日历订阅密码");
         const before=writes;
-        page.once("dialog",d=>d.dismiss());
-        await issue.click();
-        assert.equal(writes,before);
-        page.once("dialog",d=>d.accept());
         await issue.click();
         await feed.locator('input[type=password]').waitFor();
         assert.ok(await issue.isDisabled());
         await button(feed,"复制并隐藏").click();
         await feed.locator('input[type=text]').waitFor();
         await button(feed,"完成并隐藏").click();
+        await button(feed,"撤销").waitFor();
+        page.once("dialog",d=>d.dismiss());
+        await issue.click();
+        assert.equal(writes,before+1);
         page.once("dialog",d=>d.accept());
         await button(feed,"撤销").click();
         await feed.getByText("已撤销订阅").waitFor();
         assert.equal(writes,before+2);
+        await button(feed,"撤销").waitFor({state:"detached"});
+        if (before===0) {
+          loseFeedResponse=true;
+          await issue.click();
+          await button(feed,"撤销").waitFor();
+          assert.equal(await feed.locator("input").count(),0);
+          page.once("dialog",d=>d.dismiss());
+          await issue.click();
+          assert.equal(writes,before+3);
+          page.once("dialog",d=>d.accept());
+          await button(feed,"撤销").click();
+          await button(feed,"撤销").waitFor({state:"detached"});
+        }
         if(!version){
           const change=await section("#1 · Merge 1");
           await change.getByText("补充证据或关联票据").click();
