@@ -2,6 +2,7 @@
 package fulfillment
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ type Target struct {
 	Steps             []string
 }
 type Unit struct {
+	Required                                                            bool   `json:",omitempty"`
 	AfterCompletion                                                     bool   `json:",omitempty"`
 	Successor                                                           string `json:",omitempty"`
 	Exceptions                                                          map[int]string
@@ -29,6 +31,8 @@ type Unit struct {
 	Since                                                               time.Time
 }
 type Plan struct {
+	MergeVersion, Exclusion            string  `json:",omitempty"`
+	ReleaseStatus                      string  `json:",omitempty"`
 	RequiredPRs                        []int64 `json:",omitempty"`
 	Commits, PRs                       []string
 	Verified                           bool
@@ -399,11 +403,30 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				p.Since = now
 				p.Units = map[string]Unit{}
 			}
+			var proof struct{ Result string }
+			if json.Unmarshal([]byte(c.Evidence), &proof) == nil {
+				if p.MergeVersion != proof.Result {
+					p.Exclusion = ""
+				}
+				p.MergeVersion = proof.Result
+			}
 			p.Verified = true
 			p.Git = "main"
 			p.Next = ""
 			p.Branch = "main"
+		} else if c.Action == "no_release" {
+			if !owner || !exists || !p.Verified || c.Version == "" || p.MergeVersion != c.Version || strings.TrimSpace(c.Reason) == "" || len(c.Tickets) != 1 {
+				return ErrInvalid
+			}
+			for _, u := range p.Units {
+				if len(u.Target.Sequence()) > 0 {
+					return ErrInvalid
+				}
+			}
+			p.Exclusion = c.Version
+			p.Reason = c.Reason
 		} else if c.Action == "plan" {
+			p.Exclusion = ""
 			if len(c.RequiredPRs) > 10 {
 				return ErrInvalid
 			}
@@ -461,7 +484,7 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				if k == "" || !t.valid() || version == "" {
 					return ErrInvalid
 				}
-				u := Unit{Target: t, Version: version, Stage: "waiting", Since: now, Handler: c.Handler}
+				u := Unit{Target: t, Version: version, Stage: "waiting", Since: now, Handler: c.Handler, Required: p.Units[k].Required}
 				if len(t.Sequence()) > 0 {
 					u.Next = t.Sequence()[0]
 				} else {
@@ -516,6 +539,7 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 					u.Successor, u.Stage, u.Release, u.Next, u.Evidence = c.Successor, "superseded", "", "", c.Evidence
 				} else {
 					u.AfterCompletion = c.Action == "after_completion"
+					u.Required = c.Action == "require_delivery"
 				}
 				u.Reason = c.Reason
 			case "waive", "defer":

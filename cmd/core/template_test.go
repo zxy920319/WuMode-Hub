@@ -60,6 +60,11 @@ func TestDeliveryTemplatePostgres(t *testing.T) {
 	if target := ledger.Plans[blocked.String()].Units["App"].Target; target.Repository != 82 || target.Environment != "lab" || target.Branch != "work" {
 		t.Fatal(target)
 	}
+	// An ordinary ticket may finish development before its owner's batch.
+	must(q.CheckDelivery(ctx, ws, p, blocked, true, false))
+	if q.CheckDelivery(ctx, ws, p, blocked, true, true) == nil {
+		t.Fatal("pending archive")
+	}
 	id := blocked.String()
 	must(change(2, `{"Action":"request","Release":"first","Scope":"one","Version":"v1","Product":"App","Tickets":["`+id+`"]}`))
 	must(change(3, `{"Action":"decision","Release":"first","Stage":"approved"}`))

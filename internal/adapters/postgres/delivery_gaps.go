@@ -68,7 +68,9 @@ func (q *Queries) DeliveryGaps(ctx context.Context, a RemoteContextParams, sid, 
 	}
 	id := a.ID.String()
 	plan, ok := ledger.Plans[id]
-	review := deliveryReview{Ticket: a.ID, State: row.State, Git: "not_required", Missing: []string{}, Plan: plan, Pending: plan.Pending(), Observed: map[int64]string{}, Next: "check current context and evidence"}
+	pending, reason := plan.ReviewRelease(ledger.ProjectStage == InUse && r.Ticket.Type == "code")
+	plan.ReleaseStatus = reason
+	review := deliveryReview{Ticket: a.ID, State: row.State, Git: "not_required", Missing: []string{}, Plan: plan, Pending: pending, Observed: map[int64]string{}, Next: "check current context and evidence"}
 	if in.Object != uuid.Nil && in.Execution != uuid.Nil && row.State == "done" {
 		prior, lookup := q.findCommand(ctx, findCommandParams{WorkspaceID: a.WorkspaceID, ProjectID: a.ProjectID, ActorID: actor, SessionID: pgtype.UUID{Bytes: sid, Valid: true}, Operation: "POST " + remote.Prefix + "complete", RequestKey: in.Object})
 		if lookup != nil && !errors.Is(lookup, pgx.ErrNoRows) {
@@ -112,7 +114,7 @@ func (q *Queries) DeliveryGaps(ctx context.Context, a RemoteContextParams, sid, 
 			}
 		}
 		if ok || r.Ticket.Type == "code" && ledger.ProjectStage != Developing {
-			if gap := plan.Missing(false); gap != "" {
+			if gap := plan.CompletionGap(); gap != "" {
 				review.Missing = append(review.Missing, gap)
 			}
 		}
@@ -191,6 +193,12 @@ func (q *Queries) DeliveryGaps(ctx context.Context, a RemoteContextParams, sid, 
 					review.Missing = append(review.Missing, fmt.Sprintf("missing_pr:%d", pr))
 				}
 			}
+		}
+	}
+	if pending && len(review.Missing) == 0 {
+		review.Next = "await batch release and verify the included version"
+		if reason == "confirm_target" {
+			review.Next = "owner: confirm affected environment or record a version-specific exclusion"
 		}
 	}
 	slices.Sort(review.Missing)
