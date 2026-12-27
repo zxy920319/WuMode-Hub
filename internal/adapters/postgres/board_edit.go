@@ -19,21 +19,33 @@ import (
 // BoardEdits returns explicit owner and authorized planning writes. Reading a context also creates
 // snapshots, so latest-by-time alone cannot authorize an edit. Receipts bind
 // the authenticated command to its immutable result in the same transaction.
-const editVersions = `SELECT DISTINCT ON (ticket_id) ticket_id,ticket FROM (SELECT s.ticket_id, s.canonical_json::json->'ticket' AS ticket
+const receiptJoins = `
  FROM command_receipts cr JOIN context_snapshots s
  ON s.workspace_id=cr.workspace_id AND s.project_id=cr.project_id AND s.id::text=cr.etag
  JOIN actors a ON a.workspace_id=cr.workspace_id AND a.id=cr.actor_id
  WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND `
 const authorizedEdit = `(
  ((a.role='owner' OR s.canonical_json::json->'edit_record'->>'automation_writer'=cr.actor_id::text) AND cr.session_id IS NULL AND cr.operation='POST /app/board/edit/'||s.ticket_id::text)
- OR (cr.session_id IS NOT NULL AND cr.operation='POST /remote/v1/manage/task/'||s.ticket_id::text))
+ OR (cr.session_id IS NOT NULL AND cr.operation='POST /remote/v1/manage/task/'||s.ticket_id::text))`
+const activeEdit = `EXISTS (SELECT FROM ticket_work active WHERE active.workspace_id=$1 AND active.project_id=$2 AND active.id=versions.ticket_id)`
+const editVersions = `SELECT DISTINCT ON (ticket_id) ticket_id,ticket FROM (SELECT s.ticket_id, s.canonical_json::json->'ticket' AS ticket` + receiptJoins
+const authorizedVersions = authorizedEdit + `
  UNION ALL SELECT ticket_id,ticket FROM ticket_transfers WHERE workspace_id=$1 AND destination=$2
  ) versions WHERE `
 const newestEdit = ` ORDER BY ticket_id,(ticket->>'task_version')::bigint DESC`
-const BoardEdits = editVersions + authorizedEdit + `EXISTS (SELECT FROM ticket_work active WHERE active.workspace_id=$1 AND active.project_id=$2 AND active.id=versions.ticket_id)` + newestEdit
+const BoardEdits = editVersions + authorizedVersions + activeEdit + newestEdit
+
+// For a full index sort snapshot IDs and versions, then fetch the winning
+// document by primary key. Transfers carry the ticket directly.
+const BoardIndexEdits = `SELECT latest.ticket_id,coalesce(latest.ticket,snap.canonical_json::json->'ticket') AS ticket
+ FROM (SELECT DISTINCT ON (ticket_id) ticket_id,sid,ticket FROM (
+ SELECT s.ticket_id,s.id AS sid,NULL::json AS ticket,(s.canonical_json::json#>>'{ticket,task_version}')::bigint AS version` + receiptJoins + authorizedEdit + `
+ UNION ALL SELECT ticket_id,NULL::uuid,ticket,(ticket->>'task_version')::bigint FROM ticket_transfers WHERE workspace_id=$1 AND destination=$2
+ ) versions WHERE ` + activeEdit + ` ORDER BY ticket_id,version DESC) latest
+ LEFT JOIN context_snapshots snap ON snap.id=latest.sid`
 
 // Home candidates are already restricted to active rows in this project.
-const HomeEdits = editVersions + `s.ticket_id IN (SELECT id FROM candidates) AND ` + authorizedEdit +
+const HomeEdits = editVersions + `s.ticket_id IN (SELECT id FROM candidates) AND ` + authorizedVersions +
 	`ticket_id IN (SELECT id FROM candidates)` + newestEdit
 
 // BoardLinks overlays explicit moves on the immutable import.
