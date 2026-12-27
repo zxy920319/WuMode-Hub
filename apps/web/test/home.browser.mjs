@@ -225,7 +225,21 @@ try {
       return r.fulfill({json:{token:crypto.randomUUID()}});
     });
     const changes=[1,2].map(Number=>({ID:"pr-"+Number,Number,URL:"https://fixture.invalid/"+Number,Merged:at,Status:"merged",Data:{Title:"Merge "+Number},Notes:[],Facts:[]}));
-    await page.route("**/app/board/workspace/changes/*",r=>r.fulfill({json:changes}));
+    let unavailable=true;
+    await page.route("**/app/board/workspace/changes/*",r=>{
+      const q=new URL(r.request().url()).searchParams;
+      switch(q.get("view")){
+        case "merges":
+          if(q.get("query")==="missing"||q.get("offset")==="20")return r.fulfill({json:{items:[]}});
+          return r.fulfill({json:{items:[{id:"pr-1",linked:["WU-01"],merge:{summary:"调整照明",merged_at:at,sha:"a".repeat(40),pr:1,url:changes[0].URL,target:"main"}}],next_offset:20}});
+        case "requirements":
+          return r.fulfill({json:{History:[{Original:"a",Successor:"b",At:at,Reason:"减少误报",Relation:"replace"}],Tickets:{a:{Key:"WU-01",Title:"原照明"},b:{Key:"WU-02",Title:"新照明"}},Effective:["b"],Review:[]}});
+        case "evidence":
+          if(unavailable){unavailable=false;return r.fulfill({status:503})}
+          return r.fulfill({json:{records:[{At:at,Revision:8,Product:"Lamp",Action:"rollback",Evidence:"回退凭据"}]}});
+        default:return r.fulfill({json:changes});
+      }
+    });
     await page.route("**/app/board/workspace",r=>{
       if(r.request().method()==="POST"){
         const body=r.request().postDataJSON();
@@ -280,6 +294,18 @@ try {
           await name.waitFor();
           await button(nav,"交付记录").click();
           await panel.locator(".project-changes").waitFor();
+          const log=panel.locator(".change-timeline");
+          await log.getByText("部署情况未知").waitFor();
+          await log.getByText(/需求沿革/).click();
+          await log.getByText(/减少误报/).waitFor();
+          await button(log,"下一页").click();
+          await log.getByText("没有匹配的记录").waitFor();
+          await button(log,"上一页").click();
+          await button(log,"交付与回滚证据").click();
+          if(await button(log,"重试").isVisible()||width===320||width===768)await button(log,"重试").click();
+          await log.getByText("回退凭据").waitFor();
+          assert.ok(await fits());
+          await button(panel,"管理来源与导入 PR").click();
           assert.ok(!await name.isVisible());
           await button(nav,"全部").click();
           await name.waitFor();
