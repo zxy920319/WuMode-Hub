@@ -41,6 +41,7 @@ func TestHomeBoardPostgres(t *testing.T) {
 		Cards []struct {
 			ID                uuid.UUID
 			State, Title, Due string
+			Approval          bool
 		}
 	}
 	var projects []summary
@@ -55,6 +56,22 @@ func TestHomeBoardPostgres(t *testing.T) {
 	}
 	must(json.Unmarshal(read("/home/2026-01-02/"+done.String()), &projects))
 	if len(projects[0].Cards) != 3 {
+		t.Fatal(projects)
+	}
+	// A pending release can require action even after the underlying ticket closed.
+	event := func(revision int, action string) {
+		_, err := pool.Exec(ctx, `INSERT INTO fulfillment_events(workspace_id,project_id,revision,actor_id,recorded_at,change)
+ VALUES($1,$2,$3,$4,now(),jsonb_build_object('Action',$5::text,'Release','batch','Tickets',jsonb_build_array($6::uuid)))`, ws, p, revision, owner, action, done)
+		must(err)
+	}
+	event(1, "request")
+	must(json.Unmarshal(read(path), &projects))
+	if len(projects[0].Cards) != 2 || !(projects[0].Cards[0].Approval || projects[0].Cards[1].Approval) {
+		t.Fatal(projects)
+	}
+	event(2, "decision")
+	must(json.Unmarshal(read(path), &projects))
+	if len(projects[0].Cards) != 1 || projects[0].Cards[0].Approval {
 		t.Fatal(projects)
 	}
 	_, err = pool.Exec(ctx, "UPDATE projects SET archived=true WHERE workspace_id=$1 AND id=$2", ws, p)

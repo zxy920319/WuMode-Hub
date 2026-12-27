@@ -5,7 +5,7 @@ import {
   Inbox,
   TriangleAlert,
   CalendarClock,
-  MessageCircleQuestion,
+  MessageCircleQuestion, Clock3, ShieldCheck, RefreshCw,
 } from "lucide-react";
 import { AssistantReview } from "./assistant-review";
 import { boardRoute } from "./board-route";
@@ -13,16 +13,15 @@ import type { Project } from "./board-client";
 import type { Row } from "./assistant-presence";
 import { t } from "./pwa-language";
 
-type Summary = {
-  p: Project;
-  c: { ID: string; Key: string; Title: string; State: string; Due?: string };
-};
+import { collect, needsAction } from "./pending-action";
+export { collect } from "./pending-action";
 const kinds = [
   t("Assistant", "AI 请求"),
   t("Blocked", "受阻"),
   t("Due", "到期"),
+  t("Release approval","发布审批"), t("Waiting for dependencies","等待依赖"), t("Automatic recovery","自动恢复"),
 ];
-const icons = [MessageCircleQuestion, TriangleAlert, CalendarClock];
+const icons = [MessageCircleQuestion, TriangleAlert, CalendarClock, ShieldCheck, Clock3, RefreshCw];
 export function unresolved(presence:Row[]|null, items:{key:string}[]){
   const seen=new Set(items.map(item=>item.key));
   return (presence||[]).flatMap(r=>(r.needs||[]).flatMap(key=>{
@@ -31,33 +30,6 @@ export function unresolved(presence:Row[]|null, items:{key:string}[]){
     seen.add(id);
     return [{r,key}];
   }));
-}
-export function collect(
-  items: Summary[],
-  presence: Row[] | null,
-  today: string,
-) {
-  const keys = new Set(
-    presence?.flatMap(
-      (row) => row.needs?.map((key) => row.project + "/" + key) ?? [],
-    ),
-  );
-  return items
-    .flatMap(({ p, c }) => {
-      if (["cancelled", "done"].includes(c.State)) return [];
-      const key = p.ID + "/" + c.Key;
-      const kind = keys.has(key)
-        ? 0
-        : c.State === "blocked"
-          ? 1
-          : c.Due && c.Due <= today
-            ? 2
-            : -1;
-      return kind < 0 ? [] : [{ key, p, c, kind }];
-    })
-    .sort(
-      (a, b) => a.kind - b.kind || (a.c.Due || "").localeCompare(b.c.Due || ""),
-    );
 }
 type Item = ReturnType<typeof collect>[number];
 export const pendingLink = (item: Item) =>
@@ -72,6 +44,9 @@ export function Caption({ item }: { item: Item }) {
         <small>
           {item.p.Name} · {item.c.Key} · {kinds[item.kind]}{" "}
           {item.kind === 2 && item.c.Due}
+          {item.kind === 1 && (item.c.Reason || t("Needs verification","待核实"))}
+          {item.kind === 4 && item.c.WaitingFor?.join(", ")}
+          {item.kind === 3 && t("Waiting for you","等你决定")}
         </small>
       </span>
     </>
@@ -187,8 +162,8 @@ export function Pending({
       </div>
       <div className="next-context">
         <span>
-          {t("AI requests, blockers and due tasks", "AI 请求、受阻与到期任务")}{" "}
-          · {filtered.length+missing.length}
+          {t("Needs my attention", "需要我处理")} · {filtered.filter(needsAction).length+missing.length}
+          {" / "}{t("All matching","符合筛选")} · {filtered.length+missing.length}
         </span>
         <button
           onClick={() => window.dispatchEvent(new Event("witchup-pending"))}
@@ -260,7 +235,15 @@ export function Pending({
             <h2 tabIndex={-1} ref={title}>
               {current.c.Title}
             </h2>
-            {current.kind === 0 ? (
+            {current.kind === 3 && <p>{t("Waiting for your decision. Open Delivery on the task to review the release scope.","等你决定是否发布。打开完整任务的「交付」核对范围并处理。")}</p>}
+            {current.kind === 4 && <p>{t("Waiting for","等待")} {current.c.WaitingFor?.join(", ")} · {t("Check the linked tasks for progress.","可在完整任务中查看依赖进度。")}</p>}
+            {current.kind === 5 && <p>{t("Waiting for the assistant to resume from its checkpoint. No reply needed.","等待助手从检查点自动接续，暂时无需回复。")}</p>}
+            {current.kind === 1 && <p>{current.c.Reason || t("Reason not confirmed.","受阻原因待核实。")}{" "}
+              {current.c.WaitingFor?.length ? t("Dependencies","依赖")+" · "+current.c.WaitingFor.join(", ")+" · " : ""}
+              {current.offline ? t("Assigned device offline.","执行设备离线。") : t("Check who is needed in the full task.","等待对象待核实，请查看完整任务。")}
+            </p>}
+            {(current.kind === 1 || current.kind === 5) && <a href={boardRoute(current.p.ID,{devices:true})} target="_blank" rel="noopener">{t("Check assistant devices","核对助手设备状态")}</a>}
+            {current.question ? (
               <AssistantReview
                 key={current.key}
                 project={current.p.ID}
@@ -268,16 +251,7 @@ export function Pending({
                 csrf={csrf}
                 queueDrafts={drafts}
               />
-            ) : (
-              <p>
-                {current.kind === 1
-                  ? t(
-                      "Open the task to inspect the blocker and supporting evidence.",
-                      "请打开完整任务核对阻塞原因与依据。",
-                    )
-                  : t("Due ", "截止日期 ") + current.c.Due}
-              </p>
-            )}
+            ) : current.kind === 2 ? <p>{t("Due ", "截止日期 ") + current.c.Due}</p> : null}
             {next && next.key !== current.key && (
               <button className="queue-next" onClick={() => choose(next)}>
                 {t("Next", "下一条")}
