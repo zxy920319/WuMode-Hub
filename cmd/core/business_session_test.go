@@ -203,8 +203,8 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		return out
 	}
-	run(chat, true, "", "config", origin, original.String(), cert)
-	run(chat, true, token, "login")
+	run(chat, true, "", "--project", original.String(), "config", origin, original.String(), cert)
+	run(chat, true, token, "--project", original.String(), "login")
 	run(chat, true, "", "skill", "list")
 	run(chat, true, "", "skill", "sync", "wumode")
 	guide, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "wumode", "SKILL.md"))

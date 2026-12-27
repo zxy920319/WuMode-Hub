@@ -236,13 +236,26 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 	case "workspace.timeline":
 		return scan(projectTimeline, ws, p)
 	case "workspace.pull_links":
-		return pullLinks(ctx,tx,ws,p)
+		return pullLinks(ctx, tx, ws, p)
 	case "workspace.changes":
 		return s.changes(ctx, p, 0)
 	case "workspace.records":
 		return scan(db.BoardView+recordList, ws, p)
 	case "workspace.archives":
 		return scan(archiveSQL, ws, p)
+	case "workspace.retro_get":
+		var v struct {
+			ID, TicketID uuid.UUID
+			Revision     int64
+		}
+		if !strictBusiness(t.Input, &v) || (v.ID == uuid.Nil) == (v.TicketID == uuid.Nil) || v.Revision < 0 {
+			return nil, db.ErrInvalidCommand
+		}
+		result, err := scan(retroDetail, ws, p, uuid.NullUUID{UUID: v.ID, Valid: v.ID != uuid.Nil}, uuid.NullUUID{UUID: v.TicketID, Valid: v.TicketID != uuid.Nil}, v.Revision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, businessHTTPError(404)
+		}
+		return result, err
 	case "workspace.retro_list":
 		return scan(`SELECT coalesce(json_agg(r ORDER BY recorded_at DESC),'[]') FROM (SELECT id,revision,report,recorded_at FROM retrospectives WHERE workspace_id=$1 AND project_id=$2)r`, ws, p)
 	case "workspace.project_get":
