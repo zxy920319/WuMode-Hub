@@ -36,7 +36,7 @@ func (l DeliveryLedger) checkPreview(c f.Change) error {
 			if c.Action == "decision" && !slices.Contains(commits, m.SHA) {
 				continue
 			}
-			if c.Action == "decision" && m.Status == "pending" && m.beforeReview != "" {
+			if c.Action == "decision" && (m.Status == "pending" || m.Status == "approved" || m.Status == "running") && m.beforeReview != "" {
 				// The pending presentation must not change the pinned review.
 				m.Status = m.beforeReview
 				for _, original := range p.Changes {

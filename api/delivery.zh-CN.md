@@ -107,3 +107,9 @@ result 可选传 ValidUntil（RFC3339），过期或恢复后待重新核对。�
 本人从项目交付栏或工作区进入「准备部署」，首次可直接填写产品和环境。服务目标绑定当前项目仓库。按当前运行 SHA 到目标 SHA 提供 git rev-list --first-parent 的完整输出，首次列出全部主线。界面展示清单中无票提交。已同步的未发布项不可删除，暂缓和例外须说明本批带入理由，否则取消并隔离变更。未知基线需先核验。请勿在说明中写入凭据。
 
 草稿限当前浏览器会话。提交 request 只创建待决定的 Release，附 Preview.Changes、CI、Migration、Downtime、Backup、Rollback、Carry 和不可变的目标、版本、制品、提交顺序。decision 由本人指定同一批次、产品、环境、版本和范围，选择 approved、paused 或 cancelled。批准前重读范围和台账，版本冲突后需重新核对。取消后重新发起，新提交另批处理。普通指令及旧式 agent_approve 无法授权这种批次。审批与执行分开，实际执行还需核验 Git 范围和运行环境。
+
+### 已批准批次的一次性执行
+
+Core 的 release-once 由受控执行机显式调用，不是后台任务。只接受已批准的 Preview。专用数据库连接 WUMODE_RELEASE_DATABASE 不传入驱动。标准输入指定 Workspace、Project、Worker UUID 及 Release、Product、Environment、Version、RepositoryID、Repository、Branch、Checkout 和 Driver，路径为执行机受保护的绝对路径。驱动在检出目录之外，必须独立校验环境及实际运行版本。
+
+按项目串行，目标不一致、Git 不是完整干净的 origin 主线、制品或基线不符时不激活。内部 runner 回执禁止从 Web 或 Agent 伪造。已记录意图的中断执行只查探针，不重做部署。需核对的 unknown 继续以同一批次查询，failed 或 rollback 查明原因再重新授权。仅完整的 SHA、摘要、健康、资源、持久配置核验可建立运行基线。不会代关票。

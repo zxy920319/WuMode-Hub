@@ -50,7 +50,7 @@ type Ledger = {
   Releases: Record<
     string,
     {
-      Preview?:Pinned;
+      Preview?:Pinned;Phase?:string;Receipt?:string;Recovery?:string;Digest?:string;
       Artifacts?:string[];Commits?:string[];Previous?:string;
       Product: string;
       Version: string;
@@ -374,6 +374,7 @@ export function DeliverySummary({
         <section key={id}>
           <strong>{batch.Product} · {batch.Version} · {batch.Target.Environment}</strong>
           <p>{batch.Scope} · {labels[batch.Decision] || batch.Decision || t("Awaiting decision","等待决定")}</p>
+          {batch.Phase&&<p>{({build:"构建中",test:"测试中",backup:"检查备份",transfer:"传输中",activate:"激活中",verify:"待验证",unknown:"结果未知",delivered:"已交付",failed:"交付失败",rollback:"已回滚"} as Record<string,string>)[batch.Phase]||batch.Phase} · {batch.Digest} · {batch.Receipt} {batch.Recovery}</p>}
           {batch.Preview&&<BatchReview preview={batch.Preview} previous={batch.Previous||""} commits={batch.Commits||[]} artifact={batch.Artifacts?.[0]||""}
             disabled={d.busy} decide={d.book?.ProjectStage!=="archived"&&batch.Decision==="pending"?Stage=>void d.save({Action:"decision",Release:id,Version:batch.Version,Product:batch.Product,Environment:batch.Target.Environment,Scope:batch.Scope,Stage},cards):undefined} />}
           {(batch.Tickets||[]).map(ticket=>{

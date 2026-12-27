@@ -36,6 +36,12 @@ func main() {
 	}
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
+		case "release-once":
+			if releaseOnce(ctx) != nil {
+				slog.Error("release not verified; reconcile the approved batch")
+				os.Exit(1)
+			}
+			return
 		case "reconcile-parent-acceptances":
 			if err := reconcileParents(ctx); err != nil {
 				slog.Error("parent acceptance reconciliation rejected")
