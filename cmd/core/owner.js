@@ -322,13 +322,15 @@ document.querySelector('#add-agent').onclick = () =>
   accessPanel(
     t('Add Codex', '添加 Codex'),
     t(
-      'On the target computer, run this command in the project directory. Follow the link from Client and compare the fingerprint with the terminal before authorizing. Cancel if they differ.',
-      '在目标电脑的项目目录运行以下命令。从 Client 打开确认链接，核对终端与 Hub 的指纹。指纹不一致时请取消。',
+      'In Deck, choose Connect Hub and paste this Hub address. Your browser will open automatically. Compare the fingerprints before approving.',
+      '在目标电脑的 Deck 中选择「连接 Hub」，粘贴下方地址。浏览器会自动打开授权页，请核对两边的指纹。',
     ),
     t('Close', '关闭'),
     '',
     (parent) => {
-      parent.append(element('code', 'wumode connect ' + location.origin + ' main'));
+      const advanced = element('details');
+      advanced.append(element('summary', t('Use the command line', '使用命令行')), element('code', 'wumode connect ' + location.origin));
+      parent.append(element('code', location.origin), advanced);
       return () => dismiss();
     },
   );
@@ -427,7 +429,7 @@ const businessScope = t(
   'This agent can create projects, work in all current and future projects that are active, and read and change shared resources including Waza, Combos, Memory and Vault. Access continues across chats until revoked. Disconnected products stay disconnected. Owner decisions and local permissions still apply.',
   '允许该 Agent 创建项目、处理现有和未来的活跃项目，读写共享资源（招式、组合技、Memory 和 Vault）。授权跨对话有效，直到你撤销。已断开的产品保持断开。本人确认和本机许可仍然有效。',
 );
-const pairAgain = t('To reconnect, select Add device, start a new connection from Client and verify a new fingerprint.', '重新连接时，请选择「添加设备」，从 Client 发起连接并核对新指纹。');
+const pairAgain = t('Choose Connect Hub in Deck and verify the new fingerprint.', '重新连接时，请在 Deck 中选择「连接 Hub」并核对新指纹。');
 function workspaceLabel(data) {
   return t('Workspace ', '工作区 ') + (data.workspace_id?.slice(0,8) || location.host);
 }
@@ -701,7 +703,7 @@ function showConsent(challenge,csrf,data){
   const fingerprint = element('p',t('Hub fingerprint','Hub 指纹'),'fingerprint');
   fingerprint.append(element('strong',challenge.slice(0,12)));
   panel.append(heading,element('p',workspaceLabel(data) + ' · ' + location.host),fingerprint,
-    element('p',t('Continue only if you started this connection and the fingerprint matches your terminal. Otherwise, cancel.', '请确认连接由你在本机发起，且指纹与终端一致。指纹不一致时请取消。')));
+    element('p',t('Continue only if you started this connection and the fingerprint matches Deck or your terminal. Otherwise, cancel.', '请确认连接由你在本机发起，且指纹与 Deck 或终端一致。指纹不一致时请取消。')));
   const field = element('label',t('Device name','设备名称'));
   const label = element('input');
   label.placeholder = field.textContent;
@@ -723,7 +725,7 @@ function showConsent(challenge,csrf,data){
   };
   const approve = accessButton(t('Fingerprints match, authorize','一致，添加并授权'),() => run(async () => {
     if (location.hash !== '#connect=' + challenge) {
-      feedback.textContent = t('Connection changed. Cancel and open the current link from Client.', '连接已变化，请取消并从 Client 打开当前链接。');
+      feedback.textContent = t('Connection changed. Cancel and start again from Deck or the CLI.', '连接已变化，请取消并从 Deck 或命令行重新发起。');
       approve.hidden = true;
       return;
     }
