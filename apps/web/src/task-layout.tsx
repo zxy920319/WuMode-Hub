@@ -1,3 +1,4 @@
+import { OutcomeSummary } from "./outcome-history";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, CircleDot, Clock3, Database, Ellipsis, History, LayoutList, ListChecks, Package, TriangleAlert } from "lucide-react";
 import { type Card, labels } from "./board-client";
@@ -156,6 +157,9 @@ function Reader(p: Props) {
                   <ArrowRight size={16} aria-hidden/>
                 </button>
               )}
+            {!p.offline && !p.failed && record?.ID === card.ID && record.Version === card.Version &&
+              (!!record.Outcomes?.length || record.Scope?.closed || (card.State==="done" && !!record.Criteria?.length)) &&
+              <OutcomeSummary card={record} open={()=>jump("checks")} />}
             {p.childrenLink}
             {p.goal}
             {card.Description && (card.Goal ? <details className="reader-source">

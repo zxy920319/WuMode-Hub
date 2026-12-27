@@ -63,6 +63,7 @@ export type Card = {
     ID: string;
     At: string;
     Summary: string;
+    CurrentCriteria?: { id: string; text: string; check?: {version: string; environment: string; method: string} }[];
     Evidence?: Record<string, string> | null;
     Merges?: { pr: number; result: string; contribution?: string }[] | null;
   }[];
