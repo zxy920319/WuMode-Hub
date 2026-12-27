@@ -20,6 +20,8 @@ type MainChange struct {
 	At                                  time.Time
 }
 type ReleaseTarget struct {
+	Incident                                   bool     `json:",omitempty"`
+	Attention                                  []string `json:",omitempty"`
 	Product                                    string
 	Target                                     fulfillment.Target
 	Build, Running, Release, Evidence, Unknown string
@@ -185,11 +187,13 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 			}
 			if c.Stage == "passed" && c.Scope == "verify" {
 				o.changed = e.At
+				o.Incident = false
 				o.Running, o.Release, o.Evidence, o.Unknown = r.Version, c.Release, c.Evidence, ""
 				o.VerifiedAt, o.until = &e.At, c.ValidUntil
 				o.commits, o.tickets = slices.Clone(c.Commits), slices.Clone(r.Included)
 			} else if c.Scope != "build" {
 				o.changed = e.At
+				o.Incident = c.Stage == "failed" || c.Stage == "unknown"
 				o.Unknown = "发布尚未重新验证 " + c.Stage
 				o.Evidence = c.Evidence
 			}
@@ -199,6 +203,7 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 					continue
 				}
 				o.changed = e.At
+				o.Incident = true
 				o.Unknown = c.Action + " · " + c.Reason
 				o.Evidence = c.Evidence
 			}
@@ -225,8 +230,10 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 			continue
 		}
 		o.Evidence = f.Value.Evidence
+		o.Incident = true
 		o.Unknown = "运行核验 " + f.Value.Coverage
 		if f.Value.Coverage == "pass" && len(f.Value.SHA) == 40 {
+			o.Incident = false
 			o.Unknown = ""
 			o.Running = f.Value.SHA
 			o.VerifiedAt = &f.At
@@ -260,6 +267,7 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 	out := []ReleaseTarget{}
 	for _, o := range targets {
 		if o.until != nil && !now.Before(*o.until) {
+			o.Incident = true
 			o.Unknown = "运行验证已过期"
 		}
 		if o.Unknown != "" {
@@ -285,6 +293,8 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 				if m.Reason == "" {
 					m.Reason = "当前版本缺少包含证据"
 				}
+			case !u.Since.IsZero() && m.At.After(u.Since) && (u.Stage == "paused" || u.Deferred() || u.Exception != ""):
+				m.Status = "await_batch"
 			case u.Stage != "":
 				m.Status = u.Stage
 				m.Reason = u.Reason
@@ -310,6 +320,7 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 			}
 			return a.At.After(b.At)
 		})
+		o.Attention = releaseAttention(l.ProjectStage, o.ReleaseTarget)
 		out = append(out, o.ReleaseTarget)
 	}
 	sort.Slice(out, func(i, j int) bool {
