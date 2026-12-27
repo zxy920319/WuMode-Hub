@@ -41,3 +41,9 @@
 ## 授权范围内自行批准
 
 在原设备与项目下执行 witchup approve-delivery。标准输入为 request_id、row_version 和 task。task 逐项复制 delivery_status 批次的 Release（键）、Product、Version、Scope、Tickets（原顺序）、Target 中的 Environment，另填 Evidence 记录授权依据。CLI 生成独立的 agent_approve 事件，保留真实会话及审计。必须同时具备 project:manage、execution:report、execution:complete，且全部票在该会话执行中。只允许 pending，拒绝暂停、重复、版本冲突及批次不匹配。成功后回读 approved 再报告实际结果。设备授权、豁免和延期规则保持不变。
+
+## 可选的项目交付模板
+
+项目概览的「配置交付去向」和待交付面板打开同一个编辑器。无仓库可跳过。可从现有模板或历史已交付目标选择，历史建议不开启自动发布。使用当前项目仓库时不填其他仓库字段。其他仓库需要一起提供 Repository、FullName 和 Branch。
+
+网页 GET /app/board/{project}/delivery 与无界面 manage delivery_status 共用 Repository（ID、FullName、Target、Revision）及 Templates。无有效绑定时省略 Repository。本人经原有 POST /app/board/delivery 保存 template 时，Change 可传 BindingRevision（无绑定为 0）防止绑定变化。冲突后保留输入并核对最新绑定和台账，送达未知时先回读，复用原 Request。保存后按交付物名称逐字段比对，后续 plan 中对应 Targets 值传空对象复用模板。合并、部署和运行验证分别核对。Agent 不获得本人写入权。
