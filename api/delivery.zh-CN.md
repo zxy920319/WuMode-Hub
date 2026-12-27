@@ -41,7 +41,7 @@
 }
 ```
 
-- plan 由在执行的归属会话提交。无执行的分组票可以声明自身目标。Targets 是完整清单，空对象加 Reason 表示无需额外交付。产品值使用空对象沿用项目模板，或指定单票目标。Versions 按产品覆盖 Version。记录本票 Commits 和 PRs，删除目标须说明理由。变更产品、版本、环境、阶段或提交后核对旧证据是否仍匹配。
+- plan 由在执行的归属会话提交。无执行的分组票可以声明自身目标。Targets 是完整清单，空对象加 Reason 只说明影响待核对，不能自行免部署。产品值使用空对象沿用项目模板，或指定单票目标。Versions 按产品覆盖 Version。记录本票 Commits 和 PRs，删除目标须说明理由。变更产品、版本、环境、阶段或提交后核对旧证据是否仍匹配。
 - 模板支持 none、git、service、desktop、install、package、site、custom。desktop 为本地构建并验证 EXE，正式发布用 custom 的 Steps 数组依次指定 build、verify、publish 和指定位置。install 验证目标环境实际调用，不持续跟踪设备。每个涉及的仓库都要列出。下文的单票公开 PR 可直接核验，其他跨仓交付由用户在模板配置 Repository 数字 ID、FullName 和 Branch。
 - progress 记录 Stage（developing、pr、merge、parent、main、blocked、unknown）、Branch、Reason、Next、Handler。子票合入父分支且测试通过，记录 parent 及证据，父分支即可继续集成。完成前先核对实际进入 main 的合并链。
 - request 为一个 Product 建立一个不可复用的 Release 标识，提交 Version、Previous、Tickets、Scope 和可用的 Commits、PreviousCommits、PRs、Artifacts。各票须匹配同一目标版本和环境。展示改动范围、实际版本、目标、涉及票和误带风险。用户在详情一次授权或暂缓，已有匹配授权继续使用同一 Release。没有批准不得执行发布。扩围另行申请。
@@ -91,3 +91,9 @@ T10 样例见 cmd/core/code_gate_test.go。主仓 plan 的 RequiredPRs 可明确
 无表结构变化。先升级 Hub，再启用 Client 显式 ticket-hook。回退 Client 可继续用原流程。使用新增台账动作后旧版服务无法重放，回退服务时保留新事件读取逻辑或前向修复，不能删除交付历史。查询原完成回执时，把原始 complete 的 request_id 改名为 object_id，保留相同执行、版本、材料和会话，传 kind=delivery_gaps。只在已完成且原请求内容与本会话回执吻合时返回 matching_completion_receipt=true。查询不会重提写入。
 
 自动化验证使用 TestOwnerSessions、TestNineTicketsIndependentDelivery、TestOwnerSuperseded。临时库配合 WUMODE_TEST_BUSINESS_EXE、WUMODE_TEST_BUSINESS_PARITY=1 和 WUMODE_TEST_TICKET_HOOK=1 运行 TestBusinessSessionCLI，可验证真实 CLI 进程与临时 Hub。GitHub 多 PR、九票发布及回滚使用测试数据。无外部模型、无实际发布。
+
+### 项目版本差异
+
+DeliveryView 的 Inventory 按产品、环境、仓库、分支返回 Main 中有证据的合并及 Pending，另列 Build、Artifacts、上次验证时间 VerifiedAt、Running、Evidence 和 Unknown。Main 只覆盖已同步的受信合并与本人记录，不承诺是实时远端 HEAD。仓库不可读时不能将空清单当作已同步。本机 HEAD、计划、CI 和构建都不能证明运行。未配置目标仍列出合并。无 PR 的主线提交可由本人通过 main_commit 记录，传 Product、Targets[Product] 中的 Repository 和 Branch、Version 完整 SHA 及 Evidence。
+
+result 可选传 ValidUntil（RFC3339），过期或恢复后待重新核对。没有期限时展示最近一次有效核验及时间。只在同一目标核对明确包含的票或提交，换版本不沿用旧清单。旧 runtime 记录只在仓库和环境唯一对应时采用，仅证明所列 SHA。项目权限沿用交付台账，归档只读。无数据或未知不表示零差异。
