@@ -31,7 +31,7 @@ func (c developmentCheckpoint) valid(in assistantInput) bool {
 // answering on the source immediately invalidates the pending transfer.
 func (s *ownerServer) transferDevelopment(w http.ResponseWriter, r *http.Request, tx pgx.Tx, in assistantInput, owner uuid.UUID, finish func(any)) {
 	ctx, ws, p, t := r.Context(), s.store.Workspace, in.ProjectID, in.TicketID
-	if !in.ConfirmDevelopment || in.RequestID == uuid.Nil || in.Sequence < 1 || in.Execution == uuid.Nil || in.Dispatch == uuid.Nil || len(in.Reply) > 2048 {
+	if in.PermitProjectMerge || !in.ConfirmDevelopment || in.RequestID == uuid.Nil || in.Sequence < 1 || in.Execution == uuid.Nil || in.Dispatch == uuid.Nil || len(in.Reply) > 2048 {
 		w.WriteHeader(400)
 		return
 	}

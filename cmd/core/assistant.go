@@ -32,6 +32,7 @@ type assistantInput struct {
 	Control                                             string               `json:",omitempty"`
 	Result                                              *developmentResult   `json:",omitempty"`
 	Delivery                                            bool                 `json:",omitempty"`
+	PermitProjectMerge                                  bool                 `json:"permitProjectMerge,omitempty"`
 	Computer, Reply                                     string               `json:",omitempty"`
 	Question                                            *developmentQuestion `json:",omitempty"`
 	Dispatch, Execution, CodexThread                    uuid.UUID            `json:",omitzero"`

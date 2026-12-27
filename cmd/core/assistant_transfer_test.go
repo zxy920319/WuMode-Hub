@@ -45,11 +45,17 @@ func exerciseDevelopmentTransfer(t *testing.T, pool *pgxpool.Pool, ws, p, srcSes
 	ticket, snap, old, dispatch := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	head := strings.Repeat("a", 40)
 	must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: ws, ProjectID: p, ID: ticket}))
-	data := fmt.Sprintf(`{"ready":true,"leaf":true,"ticket":{"type":"general","id":"%s","definition":{"acceptance":[{"id":"AC-1","text":"check transfer","required":true}]}}}`, ticket)
+	data := fmt.Sprintf(`{"ready":true,"leaf":true,"ticket":{"type":"code","id":"%s","definition":{"acceptance":[{"id":"AC-1","text":"check transfer","required":true}]}}}`, ticket)
 	must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: ws, ProjectID: p, TicketID: ticket, ID: snap, CanonicalJson: data, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(data))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
-	*input = assistantInput{ProjectID: p, DeviceID: src.DeviceID, RequestID: dispatch, Agent: "dsh", TicketID: ticket, SnapshotID: snap, TicketVersion: 1, LeaseID: src.LeaseID, InstanceID: src.InstanceID, Generation: src.Generation, ConfirmDevelopment: true}
+	input.Delivery = true
+	input.RequestID = uuid.New()
+	call("renew", 200)
+	*input = assistantInput{ProjectID: p, DeviceID: src.DeviceID, RequestID: dispatch, Agent: "dsh", TicketID: ticket, SnapshotID: snap, TicketVersion: 1, LeaseID: src.LeaseID, InstanceID: src.InstanceID, Generation: src.Generation, ConfirmDevelopment: true, Delivery: true, PermitProjectMerge: true}
 	call("owner:develop", 200)
-	call("reserve", 200)
+	if !strings.Contains(call("reserve", 200), `"permitProjectMerge":true`) {
+		t.Fatal("missing source merge permission")
+	}
+	input.PermitProjectMerge = false
 	_, err := q.ClaimTicket(ctx, db.ClaimTicketParams{WorkspaceID: ws, ProjectID: p, TicketID: ticket, ExpectedVersion: 1, SessionID: srcSession})
 	must(err)
 	_, err = q.StartExecution(ctx, db.StartExecutionParams{WorkspaceID: ws, ProjectID: p, TicketID: ticket, ExecutionID: old, SnapshotID: snap, SessionID: srcSession, ExpectedVersion: 2, WorkspaceReport: []byte(fmt.Sprintf(`{"branch":"codex/transfer","base_commit":"%s","dispatch":"%s"}`, head, dispatch))})
@@ -69,7 +75,7 @@ func exerciseDevelopmentTransfer(t *testing.T, pool *pgxpool.Pool, ws, p, srcSes
 	*secret = nextSecret
 	*input = assistantInput{ProjectID: p, DeviceID: dest, RequestID: uuid.New(), Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(nextSecret)))}
 	call("owner:pair", 200)
-	*input = assistantInput{ProjectID: p, DeviceID: dest, RequestID: uuid.New(), InstanceID: uuid.New(), Provider: "local", Version: 2, TransferClient: device, Development: true, DevelopmentAgents: []string{"dsh"}}
+	*input = assistantInput{ProjectID: p, DeviceID: dest, RequestID: uuid.New(), InstanceID: uuid.New(), Provider: "local", Version: 2, TransferClient: device, Development: true, DevelopmentAgents: []string{"dsh"}, Delivery: true}
 	var lease struct {
 		LeaseID    uuid.UUID
 		Generation int64
@@ -77,7 +83,7 @@ func exerciseDevelopmentTransfer(t *testing.T, pool *pgxpool.Pool, ws, p, srcSes
 	must(json.Unmarshal([]byte(call("register", 200)), &lease))
 	input.LeaseID, input.Generation = lease.LeaseID, lease.Generation
 	recipient := *input
-	move := assistantInput{ProjectID: p, DeviceID: dest, LeaseID: lease.LeaseID, TicketID: ticket, TicketVersion: 3, Dispatch: dispatch, Execution: old, SnapshotID: snap, Sequence: 1, Agent: "dsh", RequestID: uuid.New(), ConfirmDevelopment: true, Reply: "continue tests"}
+	move := assistantInput{ProjectID: p, DeviceID: dest, LeaseID: lease.LeaseID, TicketID: ticket, TicketVersion: 3, Dispatch: dispatch, Execution: old, SnapshotID: snap, Sequence: 1, Agent: "dsh", RequestID: uuid.New(), ConfirmDevelopment: true, Reply: "continue tests", Delivery: true}
 	*input = move
 	call("owner:transferDevelopment", 409) // still running
 	*input, *secret = source, srcSecret
@@ -88,6 +94,9 @@ func exerciseDevelopmentTransfer(t *testing.T, pool *pgxpool.Pool, ws, p, srcSes
 	*input = move
 	call("owner:transferDevelopment", 409) // stale sequence
 	input.Sequence = 2
+	input.PermitProjectMerge = true
+	call("owner:transferDevelopment", 400)
+	input.PermitProjectMerge = false
 	call("owner:transferDevelopment", 200)
 	call("owner:transferDevelopment", 409) // retry must not duplicate
 	*input, *secret = recipient, nextSecret
@@ -103,15 +112,17 @@ func exerciseDevelopmentTransfer(t *testing.T, pool *pgxpool.Pool, ws, p, srcSes
 	call("owner:transferDevelopment", 200)
 	*input = recipient
 	var offer struct {
-		Request  uuid.UUID
-		Transfer struct {
+		PermitProjectMerge bool
+		Delivery           bool
+		Request            uuid.UUID
+		Transfer           struct {
 			Key        uuid.UUID
 			Base, Note string
 			Local      int
 		}
 	}
 	must(json.Unmarshal([]byte(call("reserve", 200)), &offer))
-	if offer.Request != move.RequestID || offer.Transfer.Key == uuid.Nil || offer.Transfer.Base != head || offer.Transfer.Local != 2 || offer.Transfer.Note != "continue tests" {
+	if offer.PermitProjectMerge || !offer.Delivery || offer.Request != move.RequestID || offer.Transfer.Key == uuid.Nil || offer.Transfer.Base != head || offer.Transfer.Local != 2 || offer.Transfer.Note != "continue tests" {
 		t.Fatal("wrong transfer offer")
 	}
 	if !strings.Contains(call("reserve", 200), "idle") {
@@ -146,6 +157,9 @@ func exerciseDevelopmentTransfer(t *testing.T, pool *pgxpool.Pool, ws, p, srcSes
 		t.Fatal("accepted wrong session or key")
 	}
 	must(accept(session, request))
+	if strings.Contains(call("owner:history", 200), "permitProjectMerge") {
+		t.Fatal("merge permission transferred to the destination")
+	}
 	if accept(session, request) == nil {
 		t.Fatal("late transfer accepted twice")
 	}
