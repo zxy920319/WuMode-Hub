@@ -1808,8 +1808,8 @@ export function OwnerBoard({
             <a href="#home"><HubIcon name="House" />{t("Home", "首页")}</a>
             <a href="#projects"><HubIcon name="Layers" />{t("Projects","项目")}</a>
             <p>{t("Project", "项目")}</p>
-            <a href={"#ideas?project="+project}><HubIcon name="Lightbulb"/>Ideas</a>
-            {reviewLink}<a href="#waza"><HubIcon name="AlignLeft"/>Waza</a>
+            <a href={"#ideas?project="+project}><HubIcon name="Lightbulb"/>{t("Ideas","想法")}</a>
+            {reviewLink}<a href="#waza"><HubIcon name="AlignLeft"/>{t("Waza","招式")}</a>
             <a
               className="selected"
               aria-current={reviews.global?undefined:"page"}
@@ -1850,8 +1850,8 @@ export function OwnerBoard({
       <section>
         {!modern&&<nav className="mobile-hub">
           <a href="#projects">{t("Projects","项目")}</a>
-          <a href={"#ideas?project="+project}>Ideas</a>
-          {reviewLink}<a href="#waza">Waza</a>
+          <a href={"#ideas?project="+project}>{t("Ideas","想法")}</a>
+          {reviewLink}<a href="#waza">{t("Waza","招式")}</a>
           <a href="#home">{t("Home", "首页")}</a>
           <a
             href="#board"

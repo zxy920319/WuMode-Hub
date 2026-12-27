@@ -192,7 +192,7 @@ export function Ideas({
       <main className="pocket">
         <header>
           <Lightbulb aria-hidden size={29} />
-          <h1>{modern?t("Ideas","想法"):"Ideas"}</h1>
+          <h1>{t("Ideas","想法")}</h1>
           {project && <a href={"#board?project=" + project}>{name(project)}</a>}
         </header>
         <form
@@ -231,6 +231,7 @@ export function Ideas({
                 e.currentTarget.form?.requestSubmit();
             }}
           />
+          <small>{t("Ctrl or ⌘ + Enter to save. Leave the project unchecked to keep an independent idea.","Ctrl 或 ⌘ + Enter 保存。不勾选项目可记录独立想法。")}</small>
           <footer>
             {project && (
               <label>

@@ -293,7 +293,7 @@ export function IdeaDetail({
       <header>
         <button disabled={busy} onClick={exit}>{t("Close", "关闭")}</button>
         <button onClick={() => share(true)}>{t("Copy", "复制")}</button>
-        <button onClick={() => share(false)}>↓ Markdown</button>
+        <button onClick={() => share(false)}>{t("Download Markdown","下载 Markdown")}</button>
       </header>
       <div role="status">{message}</div>
       {retry && (
@@ -666,8 +666,8 @@ export function IdeaDetail({
                     "ticket",
                     "conversation",
                     "source",
-                  ].map((x) => (
-                    <option key={x}>{x}</option>
+                  ].map((x,i) => (
+                    <option key={x} value={x}>{t(["Related idea","Derived idea","Part of","Project","Outcome","Spec","Task","Conversation","Source"][i],["相关想法","衍生想法","组成部分","项目","成果","规格","任务","会话","来源"][i])} · {x}</option>
                   ))}
                 </select>
                 {["ticket","spec","related","derived","part"].includes(relation) && <>

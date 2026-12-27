@@ -146,7 +146,7 @@ export function ProjectChanges({
     <section className="project-changes" data-area="changes" aria-busy={busy}>
       <header>
         <strong>
-          {t("Change log", "交付记录")} · {merged.length}
+          {t("Change log", "交付记录")} · {merged.length} {t("merged PRs","个已合并 PR")}
         </strong>
         <a href={url + "/CHANGELOG.md"} download="CHANGELOG.md">
           {t("Export Markdown", "导出 Markdown")}
