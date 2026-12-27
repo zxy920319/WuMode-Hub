@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+export async function checkUX(page,projects,rows,mobile) {
+  const task=rows[0][0], id=projects[0].ID;
+  const click=async target=>mobile?target.tap():target.click();
+  const button=name=>page.getByRole("button",{name,exact:true});
+  task.Tags=["Alpha"];
+  await page.route("**/app/board/properties",r=>r.fulfill({json:{Version:1,Data:{
+    Labels:[], Fields:[{Name:"Size",Kind:"text"}],Values:{[task.ID]:{Size:"medium"}}
+  }}}));
+  const agenda="**/app/data/agenda/*";
+  await page.route(agenda,r=>r.fulfill({status:503}));
+  await page.goto("https://fixture.invalid/app/#home");
+  await page.getByText("今日 · 刷新失败").waitFor();
+  await page.locator(".next-projects .wh-row").first().waitFor();
+  assert.equal(await page.getByText("今天暂无日程").count(),0);
+  await page.unroute(agenda);
+  await click(button("重试"));
+  await page.getByText("项目讨论").first().waitFor();
+  await click(button("搜索或跳转"));
+  await page.locator("dialog[open] input[type=search]").fill(projects[0].Name);
+  await page.locator("dialog[open]").getByText(projects[0].Name+" · 概况",{exact:true}).waitFor();
+  assert.equal(await page.locator("dialog[open]").getByText(projects[0].Name+" · 看板",{exact:true}).getAttribute("href"),"#board?project="+id);
+  await click(page.locator("dialog[open]").getByRole("button",{name:"关闭",exact:true}));
+  const picker=page.locator(".wh form select");
+  assert.equal(await picker.inputValue(),"");
+  await picker.selectOption(id);
+  await page.locator("#quick-task").fill("完整新建样例");
+  await click(button("完整新建任务"));
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll("dialog[open] input")).some(el=>el.value==="完整新建样例"));
+  await page.keyboard.press("Escape");
+  await page.waitForURL("**/#home");
+  assert.equal(await page.locator("#quick-task").inputValue(),"完整新建样例");
+  await page.locator("#quick-task").fill("");
+  await page.goto("about:blank");
+  const b={...task,ID:crypto.randomUUID(),Key:"WU-80",Title:"第二个任务"};
+  const c={...task,ID:crypto.randomUUID(),Key:"WU-81",Title:"第三个任务"};
+  b.Dependencies=[c.ID];task.Dependencies=[b.ID];
+  rows[0].push(b,c);
+  for(const other of [b,c])await page.route("**/app/board/"+id+"/"+other.ID,r=>r.fulfill({json:[other]}));
+  for (const width of mobile?[390,320]:[1440,1060,768]) {
+    await page.setViewportSize({width,height:840});
+    for(const entry of ["/app/","/app/classic/"]){
+      const base="https://fixture.invalid"+entry;
+      await page.goto(base+"#board?project="+id);
+      const menu=page.locator('.project-board button[aria-label="菜单"]');
+      if(mobile){
+        for(const target of await page.locator(".next-bar button:visible,.notice-bell:visible,.next-bottom a:visible").all()){
+          const box=await target.boundingBox();
+          if(box) assert.ok(box.width>=43.9 && box.height>=43.9,JSON.stringify([await target.getAttribute("class"),box]));
+        }
+      }
+      await click(menu);
+      await page.getByLabel("按字段排序").selectOption("Size");
+      await page.getByLabel("所有标签").selectOption("Alpha");
+      await page.getByPlaceholder("筛选字段值").fill("XL");
+      await page.keyboard.press("Escape");
+      await button("移除 Size ∋ XL").waitFor();
+      await button("移除 #Alpha").waitFor();
+      assert.equal(await page.locator("[data-card]").count(),0);
+      await click(button("清除筛选 (2)"));
+      await page.locator("[data-card]").first().waitFor({state:"attached"});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      const card=page.locator("[data-card]").first();
+      await card.evaluate(c=>c.click());
+      const detail=page.locator("dialog.detail[open]");
+      await detail.waitFor();
+      const heading=detail.locator("#board-detail-title");
+      for(const row of [b,c]){
+        await detail.getByText(new RegExp("依赖.*"+row.Key)).first().evaluate(e=>e.click());
+        await heading.getByText(row.Title,{exact:true}).or(heading.filter({hasText:row.Title})).first().waitFor();
+      }
+      await page.goBack();
+      await heading.filter({hasText:b.Title}).waitFor();
+      await page.goBack();
+      await heading.filter({hasText:task.Title}).waitFor();
+      await detail.getByText("移动或排序",{exact:true}).evaluate(e=>e.click());
+      const move=page.locator(".move-dialog[open]");
+      await move.waitFor();
+      const locked=()=>page.evaluate(()=>getComputedStyle(document.documentElement).overflowY==="hidden");
+      assert.ok(await locked());
+      await page.keyboard.press("Escape");
+      await move.waitFor({state:"hidden"});
+      assert.ok(await locked());
+      await page.keyboard.press("Escape");
+      await detail.waitFor({state:"hidden"});
+      assert.ok(!await locked());
+      await page.goto(base+"#home");
+      const reviews=page.locator('a[href="#board?reviews=1"]:visible').first();
+      await click(reviews);
+      await page.locator("dialog.review-dialog[open]").waitFor();
+      await page.keyboard.press("Escape");
+      await page.waitForURL("**/#home").catch(async e=>{
+        console.log(page.url(),await page.evaluate(()=>[history.state?.reviewReturn,document.querySelector("dialog[open]")?.className]));
+        throw e;
+      });
+      await page.goto("about:blank");
+      console.log(width,entry,"field, tag and empty result passed");
+    }
+  }
+}

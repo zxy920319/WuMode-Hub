@@ -158,7 +158,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
       <main className={modern ? "pocket waza-library" : "pocket"}>
         <header>
           {!modern && <AlignLeft aria-hidden size={29} />}
-          <h1>{modern?t("Waza","招式"):"Waza"}</h1>
+          <h1>{t("Waza","招式")}</h1>
         </header>
         <nav>
           {[false, true].map((value) => (
@@ -181,6 +181,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
             </button>
           ))}
         </nav>
+        <small>{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","将常用提示词存为招式，例如“整理会议决定”。")}</small>
         {offline ? (
           <p role="status">
             {t("Reconnect to access prompts.", "恢复连接后可管理提示词。")}
@@ -322,8 +323,8 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                     {query || offset
                       ? t("No results", "没有匹配的提示词")
                       : combo
-                        ? t("No combos yet", "还没有组合技")
-                        : t("No prompts yet", "还没有提示词")}
+                        ? t("Create a prompt, then add a combo.","先保存一条招式，再新增组合技。")
+                        : t("Choose New prompt to start.","选择“新增提示词”开始记录。")}
                   </p>
                 )}
                 <div className={modern && items?.length ? "waza-browser" : undefined}

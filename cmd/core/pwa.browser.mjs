@@ -102,14 +102,15 @@ export async function testApp(browser, origin, password,access,ticket) {
     await detail.getByText("Compare",{exact:true}).last().click();
     await detail.locator("pre").first().waitFor();
     const download=pocket.waitForEvent("download");
-    await detail.getByText("↓ Markdown").click();
+    await detail.getByRole("button",{name:"Download Markdown",exact:true}).click();
     assert.match((await download).suggestedFilename(),/v2\.md$/);
     await pocket.keyboard.press("Escape");
   }
   await pocket.close();
   await responsiveBoard(page, app);
   await checkDrawer(page);
-  await page.locator(".next-bottom a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
+  await page.locator(".next-bottom").getByRole("button",{name:"More"}).click();
+  await page.locator(".next-dialog[open]").getByRole("link",{name:"Projects",exact:true}).click();
   const catalog=page.locator(".library");
   const sourceCard=catalog.locator("article").filter({has:page.getByRole("link",{name:"Home",exact:true})});
   await checkDrawer(page);
@@ -160,13 +161,13 @@ export async function testApp(browser, origin, password,access,ticket) {
   await copy.getByText("Archive project").click();
   await copy.getByText("Restore project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
-  await catalog.getByRole("button",{name:/^Archived ·/}).click();
+  await catalog.getByRole("button",{name:"Show archived projects",pressed:false}).click();
   await templateCard.getByText("Manage / restore").click();
   page.once("dialog",d=>d.accept());
   await copy.getByText("Restore project").click();
   await copy.getByText("Archive project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
-  await catalog.getByRole("button",{name:"Active projects"}).click();
+  await catalog.getByRole("button",{name:"Show archived projects",pressed:true}).click();
   await templateCard.locator(".catalog-actions summary").click();
   await templateCard.getByText("Edit / archive").waitFor();
   await templateCard.locator(".catalog-actions summary").press("Escape");
@@ -682,7 +683,7 @@ export async function testApp(browser, origin, password,access,ticket) {
       throw error;
     }
   }
-  const lane = moved.locator("..");
+  const lane = page.locator(".column .cards").filter({hasText: "Nested capture"});
   const titles = () => lane.locator(".card-title").allTextContents();
   const initial = await titles();
   const at = initial.indexOf("Nested capture");
@@ -1123,7 +1124,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.setViewportSize({width:390,height:844});
   const touch = await page.context().newCDPSession(page);
   await shipment.scrollIntoViewIfNeeded();
-  const grip = await shipment.locator(".grip").boundingBox();
+  const grip = await page.getByRole("button",{name:"Move "+shipmentKey,exact:true}).boundingBox();
   const tab = await page.locator(".stages button").nth(1).boundingBox();
   const sendTouch=(type,box)=>touch.send("Input.dispatchTouchEvent",{type,touchPoints:box?[{x:box.x+box.width/2,y:box.y+box.height/2}]:[]});
   await sendTouch("touchStart",grip);
@@ -1244,11 +1245,13 @@ export async function testApp(browser, origin, password,access,ticket) {
   await button("Review draft").waitFor({state:"detached"});
   await page.reload();
   await page.getByText("Walking", { exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", {name:"Edit",exact:true}).click();
   await page.getByLabel("Title").fill("Draft title");
   await page.context().setOffline(true);
   await page.getByText(/Offline ·/).waitFor();
   await button("Save").click();
   await page.getByText(/Unsynced draft/).waitFor();
+  assert.ok(!new URLSearchParams(new URL(page.url()).hash.split("?")[1]).has("entry"));
   await page.reload();
   await page.getByText(/Offline. Reconnect/).waitFor();
   await page.context().setOffline(false);
@@ -1269,6 +1272,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await other.getByText("Walking", { exact: true }).waitFor();
   await checkDrawer(other);
   await other.getByText("Walking", { exact: true }).click();
+  await other.getByRole("dialog").getByRole("button", {name:"Edit",exact:true}).click();
   await other.getByLabel("Title").fill("Changed");
   await other.getByRole("button", { name: "Save", exact: true }).click();
   await other.getByText("Changed", { exact: true }).waitFor();

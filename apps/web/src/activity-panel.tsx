@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, type ReactNode, useEffect, useRef, useState } from "react";
 import { states, summary, type ActivitySummary } from "./activity-feed";
 import { type Card, type Project, labels, readBoard } from "./board-client";
 import { boardRoute } from "./board-route";
@@ -139,7 +139,7 @@ function useActivity(filters: typeof empty, logout: Props["logout"]) {
         set({ filters, page: remaining > 0 ? { ...page, ...meta } : null });
         timer = window.setTimeout(
           () => {
-            if (page.valid_until && ttl <= 30000) set({ filters, page: null });
+            set({ filters, page: null });
             void read();
           },
           Math.max(250, remaining),
@@ -170,6 +170,34 @@ function useActivity(filters: typeof empty, logout: Props["logout"]) {
   };
 }
 
+const unavailableSession=()=>{};
+export function SessionObservations({project,children}:{
+  project:string;
+  children:(label:(id:string,ended:boolean)=>string)=>ReactNode;
+}) {
+  const filters=useMemo(()=>({...empty,project_id:project,limit:50}),[project]);
+  const {page}=useActivity(filters,unavailableSession);
+  const [online,connect]=useState(navigator.onLine);
+  useEffect(()=>{
+    const update=()=>connect(navigator.onLine);
+    window.addEventListener("offline",update);
+    window.addEventListener("online",update);
+    return ()=>{window.removeEventListener("offline",update);window.removeEventListener("online",update)};
+  },[]);
+  const observations=new Map<string,Item>();
+  for(const item of page?.items || [])
+    for(const binding of item.bindings) if(!item.child_id) observations.set(binding.session_id,item);
+  return children((id,ended)=>{
+    if(ended) return names.ended;
+    const item=observations.get(id);
+    if(!online || !page || !item) return t("Activity unknown","活动状态未知");
+    const status=item.expired ? t("Expired","观测已过期") :
+      item.connection==="connected" ? names[item.activity] :
+      item.connection==="disconnected" ? t("Offline","已断开") : unknown;
+    return status+" · "+t("Observed ","观测于 ")+when(page.as_of);
+  });
+}
+
 // The display gets aggregate counts and public provider names only. Do not
 // forward device labels, bindings, reports or IDs to the simulated screen.
 export function useBadgeActivity(logout: Props["logout"]) {
@@ -187,7 +215,11 @@ export function useBadgeActivity(logout: Props["logout"]) {
 }
 
 export function ActivityPanel(props: Props) {
-  const [filters, select] = useState(empty);
+  const [filters, select] = useState<typeof empty>(history.state?.activityFilters || empty);
+  const [expanded,expand]=useState<string[]>(history.state?.activityOpen || []);
+  useEffect(()=>{
+    if(!location.hash || location.hash==="#home")history.replaceState({...history.state,activityFilters:filters,activityOpen:expanded},"",location.href);
+  },[filters,expanded]);
   const { page, refresh } = useActivity(filters, props.logout);
   const change = (patch: Partial<typeof empty>) =>
     select((f) => ({ ...f, offset: 0, ...patch }));
@@ -332,7 +364,10 @@ export function ActivityPanel(props: Props) {
               )
               .filter(Boolean);
             return (
-              <details key={key} className="cc-stream">
+              <details key={key} className="cc-stream" open={expanded.includes(key)} onToggle={e=>{
+                const open=e.currentTarget.open;
+                expand(old=>old.includes(key)===open?old:open?[...old,key]:old.filter(k=>k!==key));
+              }}>
                 <summary>
                   <span data-state={i.activity}>{state}</span>
                   <span className="cc-caption">

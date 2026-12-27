@@ -1582,3 +1582,16 @@
 .run-details textarea {width:100%;box-sizing:border-box;font:inherit;min-height:5em}
 .run-details button,.run-details summary {min-height:36px}
 .run-details .assistant-bar:empty,.run-details:empty {display:none}
+
+.board-page .card-actions { position:relative; min-width:0 }
+.board-page .work .card-actions > .card { width:100%; padding-inline-end:48px }
+.board-page .card-actions .grip {
+  position:absolute; inset:2px 2px auto auto; width:44px; height:44px;
+  padding:0; border:0; background:transparent; display:grid; place-items:center;
+}
+.board-page .card-actions .grip:hover { background:var(--line) }
+#move-help { display:block; margin-block:6px; color:var(--muted) }
+
+.board-filters {display:flex;flex-wrap:wrap;gap:6px;margin-block:8px}
+.board-filters button {max-width:100%; overflow-wrap:anywhere;white-space:normal}
+.board-filters svg {width:14px;height:14px;vertical-align:middle}

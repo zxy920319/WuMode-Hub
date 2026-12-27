@@ -1,3 +1,4 @@
+import {SessionObservations} from "./activity-panel";
 import {modern} from "./experience";
 import {Memory} from "./memory";
 import { Modal } from "./modal";
@@ -110,6 +111,27 @@ export function WorkspacePanel({
     [d, open] = useState<Doc>();
   const [activity, observe] = useState<Activity>(),
     [secret, expose] = useState("");
+  const [feedMessage,showFeedMessage]=useState("");
+  const [manual,reveal]=useState(false);
+  const feedOwner=useRef("");
+  const password=useRef<HTMLInputElement>(null);
+  function hideFeed(){
+    expose(""); reveal(false); showFeedMessage("");
+    feedOwner.current="";
+  }
+  async function copyFeed(){
+    if(!secret || !p || p.id!==feedOwner.current) return;
+    try {
+      await navigator.clipboard.writeText(secret);
+      if(feedOwner.current!==p.id) return;
+      hideFeed(); showFeedMessage(t("Copied and hidden","已复制并隐藏"));
+    } catch {
+      if(feedOwner.current!==p.id) return;
+      reveal(true);
+      showFeedMessage(t("Clipboard unavailable. Copy the selected password, then hide it.","无法访问剪贴板，请手动复制选中的密码后隐藏。"));
+      requestAnimationFrame(()=>password.current?.select());
+    }
+  }
   const histories = new Map<string, Report[]>();
   for (const report of activity?.reports || []) {
     if (!histories.has(report.id)) histories.set(report.id, []);
@@ -117,9 +139,11 @@ export function WorkspacePanel({
   }
   for (const history of histories.values()) history.sort((a,b) => b.revision - a.revision);
   async function feed(revoke?: string) {
-    if (!p || busy) return;
+    if (!p || busy || secret) return;
+    if(!revoke && !confirm(p.name+" · "+t("Issue an additional read-only password? Existing subscriptions remain active.","生成额外的只读密码？已有订阅继续有效。")))return;
     wait(true);
-    expose("");
+    hideFeed();
+    feedOwner.current=p.id;
     try {
       const res = await fetch("/owner/feeds", {
         method: "POST",
@@ -129,7 +153,10 @@ export function WorkspacePanel({
         body: JSON.stringify(revoke ? { Revoke: revoke } : { Project: p.id }),
       });
       if (!res.ok) throw Error();
-      if (!revoke) expose((await res.json()).token);
+      if (!revoke) {
+        const value=(await res.json()).token;
+        if(feedOwner.current===p.id) expose(value);
+      } else showFeedMessage(t("Subscription revoked","已撤销订阅"));
       observe(await read<Activity>("/activity/" + p.id));
     } catch {
       warn(
@@ -195,7 +222,7 @@ export function WorkspacePanel({
     wait(true);
     warn("");
     try {
-      expose("");
+      hideFeed();
       const rows = await read<Project[]>("");
       const next = id ? rows.find((x) => x.id === id) : seed ? undefined : rows[0];
       if(id&&!next)throw Error("Unavailable project");
@@ -258,9 +285,10 @@ export function WorkspacePanel({
     if (p?.row_version && !d && (modern || section)) jumpTo(modern ? area : section!);
   }, [area, p?.id, d?.id, section]);
   useEffect(() => {
+    const origin=location.href, entry=window.history.state;
     const back = () => {
       if (ref.current?.open && !exit())
-        window.history.pushState({ workspacePanel: true }, "", location.href);
+        window.history.pushState(entry, "", origin);
     };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
@@ -398,6 +426,7 @@ export function WorkspacePanel({
       className="detail workspace-panel"
       label={t("Projects & documents", "项目与文档")}
       heading={<strong data-area="overview">{t("Projects & documents", "项目与文档")}{modern && p?.row_version ? " · "+p.name : ""}</strong>}
+      busy={busy}
       onDismiss={exit}
     >
       {modern && !!p?.row_version && !d && <nav className="workspace-jumps" aria-label={t("Project navigation","项目导航")}>
@@ -520,7 +549,7 @@ export function WorkspacePanel({
                   onSpec={(title, url, id) => {
                     change("");
                     compare(0);
-                    expose("");
+                    hideFeed();
                     warn("");
                     edit({
                       id: crypto.randomUUID(),
@@ -808,7 +837,7 @@ export function WorkspacePanel({
                           {t("Agents & checkouts", "Agent 与工作区")} ·{" "}
                           {activity.sessions.length}
                         </summary>
-                        {activity.sessions.map((x) => (
+                        {!!activity.sessions.length && <SessionObservations project={p.id}>{label=>activity.sessions.map((x) => (
                           <article key={x.session}>
                             <strong>
                               {x.provider} · {x.profile}
@@ -816,7 +845,8 @@ export function WorkspacePanel({
                             <p>
                               {x.bound
                                 ? t("Bound", "已绑定")
-                                : t("Inactive", "已停用")}{" "}
+                                : t("Unbound", "未绑定")} · {label(x.session,!!x.ended)}<br/>
+                              {t("Started","开始")}
                               · {new Date(x.started).toLocaleString()}
                             </p>
                             <code>{x.session}</code>
@@ -839,7 +869,7 @@ export function WorkspacePanel({
                               </a>
                             ))}
                           </article>
-                        ))}
+                        ))}</SessionObservations>}
                       </details>
                       <details>
                         <summary>
@@ -884,11 +914,12 @@ export function WorkspacePanel({
                           {activity.feeds.length}
                         </summary>
                         <p>
+                          <strong>{p.name}</strong> · {t("Read-only project calendar. Use Basic authentication in your calendar client. No automatic expiry. New passwords do not revoke old ones. Revoke each separately to stop future reads. Never put passwords in links.","仅可读取本项目日历。请在日历客户端使用 Basic 认证。无自动到期时间，新增密码不替换旧密码，逐个撤销可停止后续读取。请勿把密码放进链接。")}<br/>
                           {location.origin}/feeds/calendar.ics ·{" "}
                           {t("Basic username", "Basic 用户名")} wumode
                         </p>
                         <button
-                          disabled={p.archived || dirty}
+                          disabled={p.archived || dirty || !!secret}
                           onClick={() => feed()}
                         >
                           {t(
@@ -896,39 +927,33 @@ export function WorkspacePanel({
                             "生成项目日历订阅密码",
                           )}
                         </button>
-                        {secret && (
+                        {feedMessage && <p role="status">{feedMessage}</p>}
+                        {secret && feedOwner.current===p.id && (
                           <label>
                             {t(
                               "Copy now. Only shown once.",
                               "仅显示一次，请立即复制。",
                             )}
                             <input
-                              type="password"
+                              type={manual?"text":"password"} ref={password} autoComplete="off"
                               readOnly
                               value={secret}
                               onFocus={(e) => e.target.select()}
                             />
-                            <button
-                              onClick={() =>
-                                navigator.clipboard.writeText(secret).then(
-                                  () => expose(""),
-                                  () => warn(t("Copy manually", "请手动复制")),
-                                )
-                              }
-                            >
-                              {t("Copy and hide", "复制并隐藏")}
-                            </button>
+                            <button type="button" onClick={copyFeed}>{t("Copy and hide","复制并隐藏")}</button>
+                            <button type="button" onClick={()=>{reveal(!manual);password.current?.select()}}>{manual?t("Mask","遮盖"):t("Show for manual copy","显示以手动复制")}</button>
+                            <button type="button" onClick={hideFeed}>{t("Done and hide","完成并隐藏")}</button>
                           </label>
                         )}
                         {activity.feeds.map((x) => (
                           <p key={x.id}>
                             {new Date(x.at).toLocaleString()} ·{" "}
                             {x.id.slice(0, 8)}{" "}
-                            <button
+                            <button disabled={!!secret}
                               onClick={() => {
                                 if (
                                   confirm(
-                                    t("Revoke subscription?", "撤销订阅？"),
+                                    p.name+" · "+x.id.slice(0,8)+" · "+t("Revoke and stop future sync?", "撤销此订阅并停止后续同步？"),
                                   )
                                 )
                                   void feed(x.id);

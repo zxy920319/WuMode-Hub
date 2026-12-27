@@ -1,9 +1,8 @@
 export function language() {
-  try {
-    return localStorage.getItem("witchup-language") || navigator.language;
-  } catch {
-    return navigator.language;
-  }
+  let preferred="";
+  try { preferred=localStorage.getItem("witchup-language") || "" } catch {}
+  const locale=/^(zh|en)(-|$)/i.test(preferred)?preferred:navigator.language;
+  return /^zh(-|$)/i.test(locale) ? "zh-CN" : "en-GB";
 }
 export const zh = language().startsWith("zh");
-export const t = (en: string, cn: string) => (zh ? cn : en);
+export const t = (en: string, cn: string) => (zh ? cn || en : en || cn);

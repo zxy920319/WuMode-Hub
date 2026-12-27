@@ -416,3 +416,20 @@
 .calendar-page .period button {
   min-width: 44px;
 }
+
+.calendar-page .month [data-entries] em {
+  align-self:center; font-weight:700; font-variant-numeric:tabular-nums;
+  background:var(--accent); color:white; padding:2px 6px; border-radius:1em;
+}
+.calendar-page dialog.calendar-editor {
+  max-height:calc(min(96dvh,var(--editor-height,100dvh)) - 8px);
+  overflow:auto; scroll-padding-block:12px; overscroll-behavior:contain;
+}
+.calendar-editor form > footer {flex-wrap:wrap; gap:10px; padding-block:8px max(8px,env(safe-area-inset-bottom))}
+.calendar-editor footer .danger {margin-inline-end:auto; text-decoration:underline}
+.calendar-editor [aria-invalid=true] {outline:2px solid var(--danger,#a42235)}
+@media(max-height:520px),(max-width:420px) {
+  .calendar-page dialog.calendar-editor {padding:12px}
+  .calendar-editor form > footer {position:static}
+  .calendar-editor form :is(input,textarea,select) {max-width:100%; min-width:0}
+}

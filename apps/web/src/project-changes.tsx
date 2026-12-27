@@ -1,6 +1,7 @@
 import { HubIcon } from "./hub-icon";
 import { useEffect, useState, useRef } from "react";
-import { t } from "./pwa-language";
+import { mergeDate } from "./merge-date";
+import { zh, t } from "./pwa-language";
 import "./project-changes.css";
 
 import { DeliveryFacts, type Revision } from "./delivery-facts";
@@ -121,12 +122,31 @@ export function ProjectChanges({
   const selected = new URLSearchParams(location.hash.split("?")[1]).get(
     "change",
   );
+  const matches=items
+        .filter((x) =>
+          [
+            x.URL,
+            "#" + x.Number,
+            x.Merged,
+            mergeDate(x.Merged,zh),
+            x.Data.Title,
+            x.Data.Body,
+            x.SHA,
+            ...x.Notes.map((n) => n.Body),
+            ...x.Facts.map((r) =>
+              [r.Fact.Subject, r.Fact.Summary, r.Fact.Criterion].join(" "),
+            ),
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+        );
   const merged = items.filter((x) => x.Status === "merged");
   return (
     <section className="project-changes" data-area="changes" aria-busy={busy}>
       <header>
         <strong>
-          {t("Change log", "交付记录")} · {merged.length}
+          {t("Change log", "交付记录")} · {merged.length} {t("merged PRs","个已合并 PR")}
         </strong>
         <a href={url + "/CHANGELOG.md"} download="CHANGELOG.md">
           {t("Export Markdown", "导出 Markdown")}
@@ -202,32 +222,16 @@ export function ProjectChanges({
           />
         </label>
       )}
-      {items
-        .filter((x) =>
-          [
-            x.URL,
-            "#" + x.Number,
-            x.Merged,
-            x.Data.Title,
-            x.Data.Body,
-            x.SHA,
-            ...x.Notes.map((n) => n.Body),
-            ...x.Facts.map((r) =>
-              [r.Fact.Subject, r.Fact.Summary, r.Fact.Criterion].join(" "),
-            ),
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
-        )
-        .map((x) => (
+      {!!items.length && query.trim() && <>
+        {!matches.length && <p role="status">{t("No matching changes","没有匹配的交付记录")}</p>}
+        <button type="button" onClick={()=>search("")}>{t("Clear search","清除搜索")}</button>
+      </>}
+      {matches.map((x) => (
           <details open={selected === x.ID} key={x.ID} id={"change-" + x.ID}>
             <summary>
               #{x.Number} · {x.Data.Title || x.URL} ·{" "}
               {x.Merged
-                ? new Date(x.Merged).toLocaleDateString("en-GB", {
-                    timeZone: "Europe/London",
-                  })
+                ? mergeDate(x.Merged,zh)
                 : x.Status === "pending"
                   ? t("Pending verification", "待核对")
                   : x.Status === "closed"

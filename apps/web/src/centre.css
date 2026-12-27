@@ -157,6 +157,7 @@ dialog.notice-drawer {
   }
   .board-page .actions .notice-bell {
     padding: 3px;
-    min-width: 26px;
+    min-width: 44px;
+    min-height: 44px;
   }
 }

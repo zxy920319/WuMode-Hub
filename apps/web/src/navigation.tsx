@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Columns3,
@@ -146,7 +146,15 @@ export function Navigation({
   );
   const results = [
     ...destinations.map(([, label, , href]) => ({ label, href })),
-    ...links,
+    ...links.flatMap(link=>{
+      if(!link.href.startsWith("#board?"))return [link];
+      const fields=new URLSearchParams(link.href.split("?")[1]);
+      if(!fields.has("overview") || !fields.has("project"))return [link];
+      return [
+        {...link,label:link.label+t(" · Overview"," · 概况")},
+        {label:link.label+t(" · Board"," · 看板"),href:"#board?"+new URLSearchParams({project:fields.get("project")!})},
+      ];
+    }),
   ].filter((x) => x.label.toLowerCase().includes(query.toLowerCase().trim()));
   const dismiss = (
     <button type="button" aria-label={t("Close", "关闭")} onClick={close}>
@@ -158,7 +166,7 @@ export function Navigation({
       <nav
         id={rail ? "board-sidebar" : undefined}
         aria-label="WuMode Hub"
-        className={"hub-rail next-rail" + (page === "board" ? " rail" : "")}
+        className={"hub-rail next-rail" + (rail ? " rail" : "")}
       >
         <strong className="hub-brand">
           <img src={logo} alt="" />
@@ -172,7 +180,7 @@ export function Navigation({
         </div>
       </nav>
       <div className="next-bar">
-        {page === "board" ? (
+        {rail ? (
           <nav className="board-location" aria-label={t("Breadcrumb", "面包屑")}>
             {rail && <button className="sidebar-switch" onClick={rail.toggle}
               aria-label={rail.expanded ? t("Collapse sidebar","收起侧栏") : t("Expand sidebar","展开侧栏")}
@@ -207,8 +215,8 @@ export function Navigation({
       <nav className="next-bottom" aria-label={t("Main navigation", "主导航")}>
         {list[0]}
         {list[1]}
-        {page === "board" ? cloneElement(list[2], {"aria-current": "page"}) : list[2]}
-        {list[4]}
+        {page === "board" ? list[8] : list[2]}
+        {page === "calendar" ? list[7] : list[4]}
         <button type="button" onClick={() => more.current?.showModal()}>
           <Ellipsis size={20} />
           {t("More", "更多")}
@@ -219,6 +227,8 @@ export function Navigation({
           <strong>{t("More", "更多")}</strong>
           {dismiss}
         </div>
+        {page==="board" && list[2]}
+        {page==="calendar" && list[4]}
         {list.slice(6)}
         {account}
         <Compare hash={hash} />
@@ -244,10 +254,13 @@ export function Navigation({
                 : t("Search pages", "搜索页面")
             }
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing)
+              if (e.key === "Enter" && results.length && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229)
                 finder.current?.querySelector("a")?.click();
             }}
           />
+          <small role="status">{t("Pages and loaded items only","仅搜索页面和已加载的内容")} · {Math.min(results.length,40)} / {results.length}
+            {results.length>40 && t(" · Type more to narrow results"," · 请补充关键词缩小范围")}
+          </small>
           {results.slice(0, 40).map(({ label, href }) => (
             <a
               href={href}
@@ -267,7 +280,8 @@ export function Navigation({
               {label}
             </a>
           ))}
-          {!results.length && <p>{t("No matches", "没有匹配项")}</p>}
+          {!results.length && <p>{t("No matches here","当前范围无匹配项")}</p>}
+          {(!results.length || results.length>40) && <a href="#projects" onClick={close}>{t("Search project directory","到项目目录查找")}</a>}
         </dialog>
       )}
     </>

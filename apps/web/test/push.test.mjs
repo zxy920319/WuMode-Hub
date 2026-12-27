@@ -14,8 +14,14 @@ test("push with no Hub window displays count only and click opens the inbox",asy
  listeners.push({data:{json:()=>({count:2,title:"private text"})},waitUntil});
  await finished;
  assert.equal(popup.name,"WuMode Hub");
- assert.equal(popup.tag,"witchup-inbox");
+ assert.equal(popup.tag,undefined);
  assert.equal(popup.body,"有 2 条新通知");
+ listeners.message({data:{kind:"language",language:"en"},waitUntil});
+ await finished;
+ listeners.push({data:{json:()=>({count:3,body:"sensitive"})},waitUntil});
+ await finished;
+ assert.equal(popup.body,"3 new notifications");
+ assert.equal(popup.tag,undefined);
  listeners.notificationclick({notification:{close(){}},waitUntil});
  await finished;assert.equal(opened,"/app/#notifications");
 });

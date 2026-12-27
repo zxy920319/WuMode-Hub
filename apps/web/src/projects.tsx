@@ -153,13 +153,19 @@ export function Projects({
   csrf: string;
   offline: boolean;
 }) {
+  const remembered=window.history.state?.catalog;
+  const prior=remembered?.session===session ? remembered : undefined;
+  const [expired,expire]=useState(false);
   const [rows, load] = useState<Item[]>(),
     [error, warn] = useState(false),
     [version, reload] = useState(0);
   const [pref, update] = useState(() => prefs(session)),
-    [query, search] = useState(""),
-    [category, filter] = useState(""),
-    [archive, showArchive] = useState(false);
+    [query, search] = useState<string>(prior?.query || ""),
+    [category, filter] = useState<string>(prior?.category || ""),
+    [archive, showArchive] = useState<boolean>(prior?.archive || false);
+  useEffect(()=>{
+    if(location.hash==="#projects") window.history.replaceState({...window.history.state,catalog:{session,query,category,archive}},"",location.href);
+  },[session,query,category,archive]);
   const [panel, show] = useState<{
       id: string;
       source?: Item;
@@ -172,9 +178,9 @@ export function Projects({
     if (offline) load(undefined);
     warn(false);
     if (!offline)
-      readBoard("/workspace/catalog", ctrl.signal, () => location.reload())
+      readBoard("/workspace/catalog", ctrl.signal, () => {if(!ctrl.signal.aborted){expire(true);load(undefined)}})
         .then((data) => {
-          if (!ctrl.signal.aborted) load(data);
+          if (!ctrl.signal.aborted) {expire(false);load(data)}
         })
         .catch(() => {
           if (!ctrl.signal.aborted) warn(true);
@@ -198,7 +204,8 @@ export function Projects({
   const all = offline ? [] : rows || [],
     active = all.filter((p) => !p.archived),
     history = recent(session);
-  const order = [...new Set([...pref.order, ...all.map((p) => p.id)])];
+  const known=new Set(all.map(p=>p.id));
+  const order = [...new Set([...pref.order.filter(id=>known.has(id)), ...known])];
   const visible = all
     .filter(
       (p) =>
@@ -272,6 +279,11 @@ export function Projects({
         </header>
         {offline ? (
           t("Reconnect to see projects", "联网后查看项目")
+        ) : expired ? (
+          <p role="alert">{t("Session expired. Sign in, then retry.","登录已失效，请重新登录后重试。")}
+            <a href="/owner/" target="_blank" rel="noopener">{t("Sign in","登录")}</a>
+            <button onClick={()=>reload(v=>v+1)}>{t("Retry","重试")}</button>
+          </p>
         ) : error ? (
           <button onClick={() => reload((v) => v + 1)}>
             {t("Could not read or save. Reload", "读取或保存失败，重新加载")}
@@ -321,11 +333,10 @@ export function Projects({
                 {pref.list ? t("Cards", "卡片") : t("List", "列表")}
               </button>
               <button
-                aria-pressed={archive}
+                aria-label={t("Show archived projects","显示已归档项目")} aria-pressed={archive}
                 onClick={() => {
                   showArchive(!archive);
-                  search("");
-                  filter("");
+
                 }}
               >
                 {modern && <Archive aria-hidden size={16}/>}
@@ -336,6 +347,9 @@ export function Projects({
                     (all.length - active.length)}
               </button>
             </div>
+            <small>{archive?t("Archived projects","已归档项目"):t("Active projects","活跃项目")} · {visible.length}
+              {pref.sort==="custom" && (category || query.trim()) && t(" · Moves swap matching projects only. Hidden positions stay fixed."," · 仅交换匹配的项目，隐藏项目位置不变。")}
+            </small>
             {!archive && (
               <>
                 {strip(
