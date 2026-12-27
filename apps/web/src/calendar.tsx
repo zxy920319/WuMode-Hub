@@ -145,6 +145,16 @@ function Editor({
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+  useEffect(()=>{
+    const viewport=window.visualViewport;
+    const resize=()=>dialog.current?.style.setProperty("--editor-height",(viewport?.height || innerHeight)+"px");
+    resize();
+    viewport?.addEventListener("resize",resize);
+    return ()=>viewport?.removeEventListener("resize",resize);
+  },[]);
+  useEffect(()=>{
+    if(error)dialog.current?.querySelector<HTMLElement>('[role="alert"]')?.scrollIntoView({block:"nearest"});
+  },[error]);
   const [future, setFuture] = useState(false);
   const ticket = r.Kind === "ticket",
     slot = !!r.Occurrence;
@@ -166,7 +176,7 @@ function Editor({
   };
   const canChange = !slot || entry.Status === "pending";
   return (
-    <dialog aria-busy={busy} closedby={busy ? "closerequest" : "any"} ref={dialog} onCancel={(event) => {
+    <dialog className="calendar-editor" aria-busy={busy} closedby={busy ? "closerequest" : "any"} ref={dialog} onCancel={(event) => {
       event.preventDefault();
       dismiss();
     }} aria-labelledby="editor-title">
@@ -416,6 +426,7 @@ function Editor({
         {busy && <p role="status">{t("Saving…","正在保存…")}</p>}
         {error && <p role="alert">{error}</p>}
         <footer>
+          <button type="button" disabled={busy} onClick={dismiss}>{t("Cancel","取消")}</button>
           {!!r.Version && !ticket && (
             <button
               type="button"
@@ -1161,6 +1172,8 @@ function Calendar() {
                     (d === today ? "today " : "") +
                     (d.slice(0, 7) !== day.slice(0, 7) ? "outside" : "")
                   }
+                  data-entries={byDay[i].length || undefined}
+                  title={byDay[i].map(r=>(r.AllDay?t("All day","全天"):r.Start.slice(11,16))+" "+r.Title).join("\n")}
                   aria-label={d + " · " + byDay[i].length + (byDay[i].length?t(" entries"," 条日程"):t(" entries · open to add"," 条日程 · 打开后新建"))}
                   onClick={() => {
                     visit(d,0);
@@ -1170,7 +1183,7 @@ function Calendar() {
                   <b>{Number(d.slice(8))}</b>
                   {byDay[i].slice(0, 2).map((r) => (
                     <span className={r.Kind} key={keyOf(r)}>
-                      {r.Title}
+                      {!r.AllDay && r.Start.slice(11,16)+" "}{r.Title}
                     </span>
                   ))}
                   {byDay[i].length > 0 && <em>{byDay[i].length}</em>}

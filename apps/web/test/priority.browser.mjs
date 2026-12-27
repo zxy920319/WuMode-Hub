@@ -123,12 +123,14 @@ export async function checkPriority(page, projects, rows, mobile){
     fail=false;
     await click(button("重试"));
     await page.getByText("暂无日程",{exact:true}).waitFor();
+    if(mobile) await page.setViewportSize({width:320,height:410});
     await click(button("新建日程"));
     const editor=page.locator("dialog[open]").last();
     await editor.getByText(/日历范围.*WuMode Hub/).waitFor();
     await editor.getByLabel("标题",{exact:true}).fill("保留会议");
     await editor.locator('input[type="datetime-local"]').last().fill("2020-01-02T03:04");
     await editor.getByText("结束时间必须晚于开始时间").waitFor();
+    await editor.getByRole("button",{name:"取消"}).scrollIntoViewIfNeeded();
     await editor.getByLabel("类型").selectOption("recurring_task");
     await editor.getByLabel("重复频率").selectOption("FREQ=WEEKLY");
     assert.equal(await editor.getByLabel("重复规则").inputValue(),"FREQ=WEEKLY");
