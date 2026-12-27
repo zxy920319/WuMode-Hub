@@ -8,7 +8,7 @@ try {
   const page = await browser.newPage({
     locale: "zh-CN",
     timezoneId: "Asia/Shanghai",
-    hasTouch: (process.env.WUMODE_UX_TEST || process.env.WUMODE_SETUP_TEST || process.env.WUMODE_ACCESS_TEST || process.env.WUMODE_COLLECTION_TEST || process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
+    hasTouch: (process.env.WUMODE_PANEL_TEST || process.env.WUMODE_UX_TEST || process.env.WUMODE_SETUP_TEST || process.env.WUMODE_ACCESS_TEST || process.env.WUMODE_COLLECTION_TEST || process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
     serviceWorkers: "block",
   });
   page.setDefaultTimeout(4000);
@@ -148,6 +148,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_PANEL_TEST) {
+    const {checkPanel} = await import("./workspace-panel.browser.mjs");
+    await checkPanel(page, projects, rows, process.env.WUMODE_PANEL_TEST === "mobile");
+    assert.deepEqual(errors, []);
+    await browser.close();
+    process.exit(0);
+  }
   if(process.env.WUMODE_UX_TEST) {
     const {checkUX}=await import("./ux.browser.mjs");
     await checkUX(page,projects,rows,process.env.WUMODE_UX_TEST==="mobile");
@@ -199,7 +206,7 @@ try {
     });
     rows[0].push(create("cancelled"), create("done"), create("todo",parent.ID),create("cancelled",parent.ID));
     const at="2026-03-29T04:00:00Z";
-    const sessions=[false,true].map((ended,i)=>({session:"example-"+i,bound:!ended,ended,provider:"test",profile:"local",started:at,tickets:[parent.ID],ticket_keys:{[parent.ID]:parent.Key},path:"/example/"+i,branch:"branch-"+i}));
+    const sessions=[false,true].map((ended,i)=>({session:"example-"+i,bound:!ended,ended:ended?at:null,provider:"test",profile:"local",started:at,tickets:[parent.ID],ticket_keys:{[parent.ID]:parent.Key},path:"/example/"+i,branch:"branch-"+i}));
     const feeds=[];
     let writes=0, rejectFact=false;
     await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async()=>{throw Error()}}}));
