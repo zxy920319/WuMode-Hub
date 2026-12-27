@@ -1972,7 +1972,13 @@ export function OwnerBoard({
           {project && (
             <>
               {!modern && projectUpdates}
-              <section className="work" id="work" hidden={overview||reviewPanel}>
+              <section className="work" id="work" hidden={overview||reviewPanel}
+                data-dragging={dragActive || undefined}
+                onDragLeave={e => {
+                  if (!modern || !dragging.current) return;
+                  const lane = (e.target as Element).closest("[data-lane]");
+                  if (lane && !(e.relatedTarget instanceof Node && lane.contains(e.relatedTarget))) setDrop("");
+                }}>
                 {scope && <nav className="project-path" aria-label={t("Project path","项目路径")}>
                   {!modern && <><span>{t("Personal workspace","个人工作区")}</span> / <a href="#projects">{t("Projects","项目")}</a> / </>}
                   <button aria-current={!scope?"page":undefined} onClick={()=>setScope("")}>{projects.find(p=>p.ID===project)?.Name}</button>
@@ -2352,6 +2358,9 @@ export function OwnerBoard({
                               )}
                               {c.Cover && <FileCover csrf={csrf} project={project} cover={c.Cover} />}
                               <strong className="card-title">{c.Title}</strong>
+                              {modern && c.State === "blocked" && c.Reason?.trim() && (
+                                <span className="card-reason">{c.Reason}</span>
+                              )}
                               {!!c.FileCount && <small>{t("Attachments","附件")} · {c.FileCount}</small>}
                               {meta(c)}
                             </button>
@@ -2416,6 +2425,7 @@ export function OwnerBoard({
                               </button>
                             </div>
                             {kids.length>0 && <button className="open-children" disabled={busy || !!title}
+                              data-drop-after={drop === "after:" + c.ID || undefined}
                               title={breakdown} aria-label={[t("View subtasks","查看子任务"), c.Key, breakdown].join(" · ")} onClick={()=>openSubboard(c)}>
                               {t("Sub-board", "子看板")} {completed}/{kids.length}
                               <HubIcon name="ChevronRight"/>

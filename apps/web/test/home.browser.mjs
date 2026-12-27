@@ -362,11 +362,15 @@ try {
     }
     if(process.env.WUMODE_PROJECT_TEST==="desktop") {
       const tasks = Array.from({length:9},(_,i)=>({...create("todo"),Title:"任务 "+i,Key:"WI-"+i}));
-      rows[0] = tasks;
+      const blocked = {...create("blocked"),Key:"WI-10",Reason:"设备未连接"};
+      rows[0] = [...tasks,blocked];
       await page.goto("about:blank");
       await page.setViewportSize({width:1280,height:900});
       await page.goto(base+"#board?project="+id);
-      const source = page.locator(".card").last();
+      const blockedCard = page.locator('[data-card="'+blocked.ID+'"]');
+      assert.equal(await blockedCard.locator(".card-reason").innerText(),blocked.Reason);
+      const todo = page.locator('.column[data-lane="0"] .card');
+      const source = todo.last();
       await source.focus();
       const writes=[];
       await page.route("**/app/board/edit",route=>{
@@ -374,6 +378,29 @@ try {
         return route.fulfill({status:204});
       });
       const target = page.locator(".column").nth(2);
+      const neighbor = todo.nth(-2);
+      await page.emulateMedia({reducedMotion:"reduce"});
+      await source.hover();
+      const surface = () => source.evaluate(el => {
+        const style = getComputedStyle(el);
+        return {color:style.backgroundColor, height:el.offsetHeight, duration:style.transitionDuration};
+      });
+      const hover = await surface();
+      await page.mouse.down();
+      const pressed = await surface();
+      assert.notEqual(pressed.color,hover.color);
+      assert.equal(pressed.height,hover.height);
+      assert.equal(pressed.duration,"0s");
+      const box = await neighbor.boundingBox();
+      await page.mouse.move(box.x+20,box.y+12,{steps:10});
+      await page.mouse.move(box.x+22,box.y+12);
+      await page.locator('[data-drop="before"]').waitFor();
+      await page.mouse.move(10,10,{steps:8});
+      await page.locator("[data-drop],[data-end]").first().waitFor({state:"detached"});
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      assert.deepEqual(writes,[]);
+      await page.emulateMedia({reducedMotion:"no-preference"});
       await Promise.all([page.waitForResponse("**/app/board/edit"),source.dragTo(target,{targetPosition:{x:12,y:12}})]);
       assert.deepEqual(writes,[tasks.at(-1).ID]);
       console.log("Long column drag submitted the pressed task");
