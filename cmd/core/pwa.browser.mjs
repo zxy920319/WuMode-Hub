@@ -522,6 +522,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.locator("#tab-overview").click();
   await page.getByText("Add subtask").click();
   const prepare = page.getByLabel(/Prepare task for agents/);
+  assert.equal(await prepare.isVisible(), false);
+  await page.locator(".task-plan > summary").click();
   assert.equal((await prepare.boundingBox()).width, 18);
   assert.equal((await prepare.boundingBox()).height, 18);
   await page.getByLabel("Task title").fill("Nested capture");
@@ -711,6 +713,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     .getByRole("combobox", { name: "Priority", exact: true })
     .selectOption("P1");
   await page.getByLabel(/Tags \(one/).fill("UI\nAccess");
+  await page.locator(".task-plan > summary").click();
   await page.getByLabel("Scope",{exact:true}).fill("Board scope");
   await page.getByLabel("Resource scopes",{exact:true}).fill("apps/web");
   const saveEdit = page.getByRole("button", { name: "Save changes" });

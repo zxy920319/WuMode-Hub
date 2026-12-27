@@ -1962,7 +1962,7 @@ export function OwnerBoard({
           </nav>}
           {reviewPanel&&ready&&<section className="next-reviews"><button className="review-all" onClick={()=>reviews.browse(project)}>{t("Search project reviews","搜索项目复盘")}</button>{reviews.column}</section>}
           {modern&&overview&&!reviewPanel&&ready&&<ProjectOverview key={project} project={project} cards={cards}
-            csrf={csrf} recorded={recorded} code={projects.find(p=>p.ID===project)?.DefaultType==="code"}
+            csrf={csrf} recorded={recorded} description={projects.find(p=>p.ID===project)?.Description} code={projects.find(p=>p.ID===project)?.DefaultType==="code"}
             capture={scope ? <button onClick={()=>create(null)}>{t("Record a goal","记录目标")}</button> :
               <form className="goal-entry" onSubmit={e=>{e.preventDefault();void save()}}>
                 <input aria-label={t("Work goal","工作目标")} maxLength={200} value={title} readOnly={busy||retry}

@@ -81,6 +81,7 @@ export async function checkSetup(page,fixture,mobile){
   await editor.locator('[name="kind"]').selectOption("git");
   assert.equal(await env.isVisible(),false);
   assert.equal(await editor.locator('[name="automatic"]').isVisible(),false);
+  assert.equal(await next.getByLabel("工作方式").count(),0);
   await next.getByLabel("工作目标").fill("核对 README 安装步骤");
   await button("记录目标").click();
   await button("核对并重试").click();

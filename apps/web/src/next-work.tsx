@@ -56,7 +56,7 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
   const current=available.find(c=>c.ID===selected);
   function remember(id:string){try{localStorage.setItem(key,id)}catch{/* The board remains authoritative. */}}
   function pick(id:string){select(id);remember(id);expandCopy(false);tell("");display(undefined)}
-  useEffect(()=>{if(recorded && cards.some(c=>c.ID===recorded)){fold(false);pick(recorded);choose("record")}},[recorded]);
+  useEffect(()=>{if(recorded){fold(false);pick(recorded);choose("record")}},[recorded]);
   useEffect(()=>{
     const controller=new AbortController();
     if(!collapsed) inspectProject(project,csrf,"project-summary",{},controller.signal)
@@ -84,11 +84,11 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
     </header>
     {!collapsed&&<>
       <div className="work-choice">
-        <select aria-label={t("How to work","工作方式")} value={method} onChange={e=>{choose(e.target.value);tell("")}}>
+        {card && <select aria-label={t("How to work","工作方式")} value={method} onChange={e=>{choose(e.target.value);tell("")}}>
           <option value="record">{t("Keep a record in Hub","先在 Hub 记录")}</option>
           <option value="manual">{t("Open AI myself","我自己打开 AI")}</option>
           <option value="dispatch">{t("Dispatch from WuMode","从 WuMode 派发")}</option>
-        </select>
+        </select>}
         {!!available.length&&<select aria-label={t("Existing task","复用已有任务")} value={current?.ID||""} onChange={e=>pick(e.target.value)}>
           <option value="">{t("New goal or select a task","新目标或选择已有任务")}</option>
           {available.map(c=><option value={c.ID} key={c.ID}>{c.Key} · {c.Title}</option>)}
@@ -114,7 +114,7 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
         editor.scrollIntoView({block:"start"});
       }}>{t("Set defaults for installation or release (optional)","设置默认安装或发布位置（可跳过）")} <ArrowRight size={16}/></button>
       {!card && message && <p role="status">{message}</p>}
-      <ProjectHealth project={project} csrf={csrf} inspect={inspectProject} dispatch={method==="dispatch"} />
+      <ProjectHealth project={project} csrf={csrf} inspect={inspectProject} dispatch={!!card && method==="dispatch"} />
       {(code||summary?.repository)&& (summary?<Presets summary={summary} save={async ticket=>{
         const s=await inspectProject(project,csrf,"savePolicy",{requestId:crypto.randomUUID(),policy:{revision:summary.policy?.revision||0,ticket,delivery:ticket==="optional"?"inherit":"pull_request"}});
         if(s.project_id!==project||s.policy?.ticket!==ticket)throw Error();

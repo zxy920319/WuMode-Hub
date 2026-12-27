@@ -1,6 +1,7 @@
 import { t } from "./pwa-language";
 export const url = "/app/board";
 export type Project = {
+  Description?: string;
   Category?: string;
   Background?: string;
   Dimming?: number;

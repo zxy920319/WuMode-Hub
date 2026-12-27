@@ -25,7 +25,7 @@ type boardProject struct {
 	Dimming              int
 	DefaultType          string
 	ID                   uuid.UUID
-	Name                 string
+	Name, Description    string
 }
 
 // Display-only. A progress report must never change the requirements snapshot.
@@ -316,25 +316,16 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		return
 	}
 	if (r.URL.Path == boardPath+"/delivery-summary" || r.URL.Path == boardPath+"/release-summary") && r.Method == "GET" {
-		rows, e := pool.Query(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND NOT archived", workspace)
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		ids, e := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		release := r.URL.Path == boardPath+"/release-summary"
+		books, e := db.New(pool).DeliverySummaries(ctx, workspace, release)
 		if e != nil {
 			w.WriteHeader(503)
 			return
 		}
 		summary := map[uuid.UUID][]db.ReleaseTarget{}
 		result := map[uuid.UUID][]string{}
-		for _, id := range ids {
-			l, e := db.New(pool).DeliveryView(ctx, workspace, id)
-			if e != nil {
-				w.WriteHeader(503)
-				return
-			}
-			if r.URL.Path == boardPath+"/release-summary" {
+		for id, l := range books {
+			if release {
 				if l.ProjectStage != db.Archived && len(l.Inventory) > 0 {
 					for j := range l.Inventory {
 						row := &l.Inventory[j]
@@ -355,7 +346,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 				}
 			}
 		}
-		if r.URL.Path == boardPath+"/release-summary" {
+		if release {
 			_ = json.NewEncoder(w).Encode(summary)
 			return
 		}
@@ -367,7 +358,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		if !found {
 			return
 		}
-		rows, err := pool.Query(ctx, `SELECT category,background,dimming,default_ticket_type,id,name FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id=$2 DESC,name,id`, workspace, defaultID)
+		rows, err := pool.Query(ctx, `SELECT category,background,dimming,default_ticket_type,id,name,description FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id=$2 DESC,name,id`, workspace, defaultID)
 		if err != nil {
 			w.WriteHeader(503)
 			return

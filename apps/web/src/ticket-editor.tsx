@@ -4,6 +4,8 @@ import { useImperativeHandle, type Ref, useMemo, useEffect, useRef, useState } f
 import { t } from "./pwa-language";
 import { draftKey, readSession } from "./board-drafts";
 import { confirmReopen, type Card, url, labels } from "./board-client";
+const lines = (text: string) => text.split("\n").map(v => v.trim()).filter(Boolean);
+
 export function EditTicket({
   ref,
   labelNames = [],
@@ -172,29 +174,24 @@ export function EditTicket({
       return false;
     }
   }
-  const otherChanges = Boolean(
-      kind !== (card.Type || "general") ||
-      branch !== (card.WorkBranch || "") ||
-      target !== (card.TargetBranch || "") ||
+  const planEdited = kind !== (card.Type || "general") ||
+      branch !== (card.WorkBranch || "") || target !== (card.TargetBranch || "") ||
+      criteria !== (card.Criteria || []).join("\n") || JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
+      resources !== (card.Resources || "") || tools !== (card.Tools || "") ||
+      prepared !== !!card.Prepared || refs.join() !== (card.Specs || []).join() ||
+      deps.join() !== (card.Dependencies || []).join();
+  const contentChanged = planEdited ||
       title !== card.Title ||
       goal !== (card.Goal ?? "") ||
       description !== card.Description ||
       priority !== card.Priority ||
       tags !== (card.Tags || []).join("\n") ||
-      pending ||
       source !== (card.GoalSource ?? "") ||
-      parent !== (card.Parent || "") ||
       state !== card.State ||
       due !== card.Due ||
-      rank !== card.Rank ||
-      criteria !== (card.Criteria || []).join("\n") ||
-      JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
-      resources !== (card.Resources || "") ||
-      tools !== (card.Tools || "") ||
-      prepared !== !!card.Prepared ||
-      refs.join() !== (card.Specs || []).join() ||
-      deps.join() !== (card.Dependencies || []).join()
-  );
+      rank !== card.Rank;
+  const otherChanges = contentChanged || pending || parent !== (card.Parent || "");
+  const tagValues = lines(tags);
   const parents=cards.filter(c=>c.ID!==card.ID && !Object.hasOwn(descendants,c.ID) &&
     !c.Archived && (["todo","backlog","in_progress","done"].includes(c.State) || c.ID===card.Parent));
   const states=creating ? ["todo","backlog"] : card.Restorable ? ["cancelled","todo"]
@@ -262,12 +259,6 @@ export function EditTicket({
   }, [dirty,pending,busy]);
   async function submit() {
     if (busy || issue) return;
-    const planChanged = creating || kind !== (card.Type || "general") ||
-      branch !== (card.WorkBranch || "") || target !== (card.TargetBranch || "") ||
-      criteria !== (card.Criteria || []).join("\n") || JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
-      resources !== (card.Resources || "") || tools !== (card.Tools || "") ||
-      prepared !== !!card.Prepared || refs.join() !== (card.Specs || []).join() ||
-      deps.join() !== (card.Dependencies || []).join();
     const archiveOnly = closed && archived !== card.Archived;
     if (!pending && archiveOnly && otherChanges) {
       notify(t("Save other changes separately from archiving.", "请将归档操作与其他修改分开保存。"));
@@ -278,10 +269,7 @@ export function EditTicket({
       return;
     }
     const moving = !creating && parent !== (card.Parent || "");
-    const moveOnly = moving && source === (card.GoalSource ?? "") && !planChanged && title === card.Title &&
-      goal === (card.Goal ?? "") && description === card.Description && priority === card.Priority &&
-      tags === (card.Tags || []).join("\n") && due === card.Due && state === card.State &&
-      rank === card.Rank && archived === card.Archived;
+    const moveOnly = moving && !contentChanged && archived === card.Archived;
     if (!pending && moving && !moveOnly && (!structural || Object.keys(descendants).length)) {
       notify(t("Save other edits separately from the move.", "请将父任务调整与其他修改分开保存。"));
       return;
@@ -301,26 +289,14 @@ export function EditTicket({
       } : {
         ID: card.ID,
 
-        Plan: !planChanged ? undefined : {
+        Plan: !creating && !planEdited ? undefined : {
           Type: kind,
           WorkBranch: kind === "code" ? branch.trim() : "",
           TargetBranch: kind === "code" ? target.trim() : "",
-          Criteria: criteria
-            .split("\n")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          Scope: limits[0]
-            .split("\n")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          OutOfScope: limits[1]
-            .split("\n")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          ResourceScopes: limits[2]
-            .split("\n")
-            .map((v) => v.trim())
-            .filter(Boolean),
+          Criteria: lines(criteria),
+          Scope: lines(limits[0]),
+          OutOfScope: lines(limits[1]),
+          ResourceScopes: lines(limits[2]),
           Resources: resources,
           Tools: tools,
           Prepared: prepared,
@@ -344,10 +320,7 @@ export function EditTicket({
         ...(source !== (card.GoalSource ?? "") ? {GoalSource: source} : {}),
         Goal: goal.trim(),
         Priority: priority,
-        Tags: tags
-          .split("\n")
-          .map((v) => v.trim())
-          .filter(Boolean),
+        Tags: tagValues,
       });
     stash(body);
     keep(body);
@@ -491,9 +464,8 @@ export function EditTicket({
       </label>
       <div className="property-list">
         {[...new Set([labelQuery.trim(),...labelNames,...cards.flatMap(c=>c.Tags||[])])].filter(x=>x&&x.toLowerCase().includes(labelQuery.trim().toLowerCase())).map(x=>{
-          const values=tags.split("\n").map(v=>v.trim()).filter(Boolean);
-          return <button type="button" disabled={locked} key={x} aria-pressed={values.includes(x)}
-            onClick={()=>setTags((values.includes(x)?values.filter(y=>y!==x):[...values,x]).join("\n"))}>{values.includes(x)?"✓ ":""}{x}</button>
+          return <button type="button" disabled={locked} key={x} aria-pressed={tagValues.includes(x)}
+            onClick={()=>setTags((tagValues.includes(x)?tagValues.filter(y=>y!==x):[...tagValues,x]).join("\n"))}>{tagValues.includes(x)?"✓ ":""}{x}</button>
         })}
       </div>
       <label>
@@ -505,8 +477,12 @@ export function EditTicket({
           onChange={(e) => setTags(e.target.value)}
         />
       </label>
-      {
-        <>
+      <details className="task-plan">
+          <summary>{t("Requirements and AI handoff", "验收条件与 AI 交接")}
+            {prepared && t(" · Prepared", " · 已准备")}
+            {kind === "code" && t(" · Code", " · 代码")}
+            {planEdited && t(" · Edited", " · 有修改")}
+          </summary>
           <label>
             {t("Task type", "任务类型")}
             <select
@@ -640,8 +616,7 @@ export function EditTicket({
               "准备任务供 Agent 认领。需发布项目要求、填写描述与验收条件。代码任务还需绑定 GitHub 并填写工作分支。依赖完成后才能认领。",
             )}
           </label>
-        </>
-      }
+      </details>
       <label>
         {t("Parent", "父任务")}
         <select

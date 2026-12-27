@@ -5,6 +5,7 @@ import (
 	"github.com/google/uuid"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
+	"reflect"
 	"testing"
 )
 
@@ -79,11 +80,37 @@ func TestDeliveryTemplatePostgres(t *testing.T) {
 			t.Fatal(step, l.ProjectStage)
 		}
 	}
+	_, err = pool.Exec(ctx, `INSERT INTO projects(workspace_id,id,project_key,name,default_ticket_type)
+ SELECT $1,gen_random_uuid(),'PR'||n,'Empty '||n,'general' FROM generate_series(1,19) n`, ws)
+	must(err)
 	for _, archived := range []bool{true, false} {
 		_, err = pool.Exec(ctx, "UPDATE projects SET archived=$3 WHERE workspace_id=$1 AND id=$2", ws, p, archived)
 		must(err)
 		l, err := q.DeliveryView(ctx, ws, p)
 		must(err)
+		want := 20
+		if archived {
+			want--
+		}
+		for _, inventory := range []bool{true, false} {
+			before := pool.Stat().AcquireCount()
+			books, e := q.DeliverySummaries(ctx, ws, inventory)
+			must(e)
+			n := pool.Stat().AcquireCount() - before
+			t.Logf("projects=20 archived=%t inventory=%t acquisitions=%d", archived, inventory, n)
+			if n > 5 || len(books) != want || (books[p] == nil) != archived {
+				t.Fatal("scope or query count", len(books), n)
+			}
+			for project, book := range books {
+				if project != p && (len(book.Inventory) > 0 || len(book.Plans) > 0 || book.Repository != nil) {
+					t.Fatal("cross-project delivery")
+				}
+			}
+			if !archived && (books[p].ProjectStage != l.ProjectStage || inventory && !reflect.DeepEqual(books[p].Inventory, l.Inventory) || !inventory && !reflect.DeepEqual(books[p].Plans, l.Plans)) {
+				t.Fatal("batch and individual view differ")
+			}
+		}
+
 		if archived && (l.ProjectStage != db.Archived || change(6, template) == nil) || !archived && l.ProjectStage != db.InUse || len(l.History) != 6 {
 			t.Fatal("archive/restore", l.ProjectStage)
 		}

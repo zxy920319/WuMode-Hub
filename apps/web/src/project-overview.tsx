@@ -1,12 +1,11 @@
-import { useEffect, useState } from "react";
-import { readBoard, type Card } from "./board-client";
+import type { Card } from "./board-client";
 import { t } from "./pwa-language";
 import { ArrowRight, Columns3 } from "lucide-react";
 import { NextWork } from "./next-work";
 
 export function ProjectOverview({
   csrf, code, recorded, capture,
-  project,
+  project, description,
   cards,
   show,
   board,
@@ -16,6 +15,7 @@ export function ProjectOverview({
 }: {
   csrf: string; code:boolean; recorded:string; capture:React.ReactNode;
   project: string;
+  description?: string;
   cards: Card[];
   show: (c: Card) => void;
   board: () => void;
@@ -23,20 +23,6 @@ export function ProjectOverview({
   activity: () => void;
   logout: () => void;
 }) {
-  const [goal, setGoal] = useState<{project: string; text: string}>();
-  const description = goal?.project === project ? goal.text : undefined;
-  useEffect(() => {
-    const controller = new AbortController();
-    readBoard("/workspace/catalog", controller.signal, logout)
-      .then((rows) => {
-        if (!controller.signal.aborted)
-          setGoal({project, text: rows.find((r: { id: string }) => r.id === project)?.description || ""});
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setGoal(undefined);
-      });
-    return () => controller.abort();
-  }, [project]);
   const active = cards.filter((c) => !c.Archived && c.State === "in_progress");
   return (
     <section className="next-overview">
