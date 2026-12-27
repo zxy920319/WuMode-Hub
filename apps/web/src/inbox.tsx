@@ -1,6 +1,6 @@
 import {useConnection} from "./live";
 import { FileLibrary } from "./file-library";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bell, X, Settings } from "lucide-react";
 import { language, t } from "./pwa-language";
@@ -78,6 +78,14 @@ export function Inbox({
     [busy, wait] = useState(false),
     [names, projects] = useState<Record<string, string>>({});
   const [initial, preferences] = useState<Pref>();
+  const returnScroll = useRef<number | null>(null);
+  // The dialog opens before its async rows exist. Restore once the drawer
+  // has rendered the refreshed list, history and project names.
+  useLayoutEffect(() => {
+    if (returnScroll.current === null || !dialog.current?.open) return;
+    dialog.current.scrollTop = returnScroll.current;
+    returnScroll.current = null;
+  }, [names]);
   const generation = useRef(0),
     popups = useRef(new Map<string, { rev: number; popup: Notification }>());
   const request: RequestJSON = async (name, body) => {
@@ -213,12 +221,15 @@ export function Inbox({
     window.addEventListener("witchup-pending", show);
     window.addEventListener("online", resync);
     navigator.serviceWorker?.addEventListener?.("message", push);
-    const restore=()=>{
-      const saved=window.history.state?.noticePosition;
-      if(saved && !dialog.current?.open){
-        window.history.replaceState({...window.history.state,noticePosition:undefined},"");
-        open(saved.tab);
-        requestAnimationFrame(()=>{if(dialog.current)dialog.current.scrollTop=saved.y});
+    const sourcePage = location.hash.split("?")[0];
+    const restore = () => {
+      // popstate precedes the router's hashchange. Leave a different page's
+      // return position for its own Inbox to consume when it mounts.
+      if (location.hash.split("?")[0] !== sourcePage) return;
+      const saved = window.history.state?.noticePosition;
+      if (saved && !dialog.current?.open && open(saved.tab)) {
+        returnScroll.current = saved.y;
+        window.history.replaceState({...window.history.state, noticePosition: undefined}, "");
       }
     };
     window.addEventListener("popstate",restore);
@@ -324,6 +335,7 @@ export function Inbox({
           onCancel={(event) => { if (!canDismiss()) event.preventDefault(); }}
           ref={dialog}
           onClose={() => {
+            returnScroll.current = null;
             configure(false);
             bell.current?.focus();
           }}

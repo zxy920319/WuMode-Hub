@@ -873,8 +873,21 @@ if (process.env.WUMODE_DRAFT_TEST) {
   await page.reload();
   await picker.selectOption(projects[1].ID);
   await page.getByRole("textbox", { name: "新待办" }).fill("整理资料");
-  await page.getByRole("button", {name:"添加", exact:true}).click();
+  const beforeSave = await add.boundingBox();
+  let release;
+  const slow = new Promise(resolve => { release = resolve; });
+  await page.route("**/app/board", async route => {
+    await slow;
+    return route.fallback();
+  }, {times:1});
+  await add.click();
+  const saving = page.locator('.wh form button[aria-busy="true"]');
+  assert.equal(await saving.innerText(), "保存中…");
+  assert.equal((await saving.boundingBox()).width, beforeSave.width);
+  assert.ok(await saving.isDisabled());
+  release();
   await page.getByText(/保存结果未知/).waitFor();
+  assert.equal((await page.locator(".wh form button").boundingBox()).width, beforeSave.width);
   assert.equal(rows[1][1]?.Project, projects[1].ID);
   const pendingID = rows[1][1].ID;
   assert.ok(pendingID);
