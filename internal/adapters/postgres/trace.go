@@ -149,6 +149,7 @@ func (trace *Trace) classify(p uuid.UUID) {
 
 // RecordedOutcome is a historical receipt, never inferred from the board lane.
 type RecordedOutcome struct {
+	Snapshot        string `json:"-"`
 	ID              string
 	At              time.Time
 	Summary         string
@@ -166,15 +167,15 @@ func (q *Queries) RecordedOutcomes(ctx context.Context, w, p, t uuid.UUID) ([]Re
  ORDER BY created_at DESC,id DESC LIMIT 1
  ) c ON true WHERE tw.workspace_id=$1 AND tw.project_id=$2 AND tw.id=$3
  )
- SELECT r.id::text, r.recorded_at, coalesce(r.payload->>'summary',''), r.payload->'evidence', r.payload#>'{git,Merges}',
+ SELECT coalesce(r.payload->>'snapshot_id',''), r.id::text, r.recorded_at, coalesce(r.payload->>'summary',''), r.payload->'evidence', r.payload#>'{git,Merges}',
  CASE WHEN l.state='done' AND e.assignment_epoch=l.assignment_epoch AND e.state='completed'
  AND r.payload->>'snapshot_id'=l.snap THEN l.criteria END
  FROM executions e JOIN execution_results r USING(workspace_id,project_id) CROSS JOIN latest l
  WHERE (e.workspace_id,e.project_id,e.ticket_id)=($1,$2,$3) AND r.execution_id=e.id
- UNION ALL SELECT g.id::text,g.recorded_at,g.summary,g.evidence::json,(g.git->'Merges')::json,
+ UNION ALL SELECT coalesce(g.git->>'Snapshot',''),g.id::text,g.recorded_at,g.summary,g.evidence::json,(g.git->'Merges')::json,
  CASE WHEN l.state='done' AND g.version=l.row_version AND g.git->>'Snapshot'=l.snap THEN l.criteria END
  FROM group_decisions g CROSS JOIN latest l WHERE (g.workspace_id,g.project_id,g.ticket_id)=($1,$2,$3)
- ORDER BY 2 DESC,1`, w, p, t)
+ ORDER BY 3 DESC,2`, w, p, t)
 	if err != nil {
 		return nil, err
 	}

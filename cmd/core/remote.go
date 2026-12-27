@@ -21,7 +21,8 @@ const resolveTicketSQL = `SELECT t.id FROM ticket_numbers n JOIN ticket_work t
  WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.ticket_key=$3`
 
 var remoteScopes = map[string]authority.Scope{
-	"files": authority.PlanWrite, "manage": authority.PlanWrite,
+	"context-facts": authority.Read,
+	"files":         authority.PlanWrite, "manage": authority.PlanWrite,
 	"history": authority.Read, "resume-check": authority.Read, "overview": authority.Read,
 	"status": authority.Read, "evidence": authority.Read, "context": authority.Read,
 	"claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport,
@@ -558,6 +559,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		status := map[string]any{"capabilities_version": capabilitiesVersion, "workspace_id": workspace, "project_id": in.Project, "managed_by": manager, "business_access": business, "access_receipt_version": 1, "access_pending": pending || more, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}}
+		status["context_facts_v1"] = scopes[authority.Read]
 		if signer, ok := s.keys.(originSigner); ok {
 			if public, err := signer.InstancePublic(workspace); err == nil {
 				status["instance_key"] = public
@@ -579,6 +581,16 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	target := db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}
+	if action == "context-facts" {
+		s.remoteFacts(ctx, w, in, out, target, func() bool {
+			// Recheck the original grant and session, without resolving another
+			// thread or issuing a second authorization audit.
+			return pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
+				return g.RecheckRemoteWrite(ctx, db.New(tx), strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
+			}) == nil
+		})
+		return
+	}
 	if action == "evidence" {
 		trace, err := q.Trace(ctx, workspace, in.Project, in.Ticket)
 		if errors.Is(err, pgx.ErrNoRows) {
