@@ -1,0 +1,22 @@
+# 从交付 ZIP 复跑本机安装
+
+供 #480、#206 共用。每次创建新的临时目录、随机 Owner、独立浏览器和独立 Docker 卷。无业务种子，不使用现有 Hub、已配对的 CLI、真实模型或账号。退出时关闭测试栈，核对本轮实例标识、卷标签和占用后仅移除本轮卷。保留导入的无标签镜像，不执行全局清理。本工具用于一次性演练，不能用来启动需要保留工作的环境。
+
+## 运行条件
+
+- 先核对交付版本、来源及可信渠道提供的 SHA-256。不要从未核实的归档内取得期望摘要。选用包含 00103 和首次使用向导的包。安装机只需要发行说明的条件。复验机另需 Python 3.11+、Node、项目锁定的 playwright-core 及 Windows Edge 或 Linux Chrome。
+- 在测试检出中运行 `npm ci`，本机 Docker 上下文使用本地管道或套接字。不要配置远程 DOCKER_HOST。正常测试选与 Docker Engine 一致的架构。AMD64 Windows 测 ARM64 需 Docker Desktop 支持模拟，单独记录。
+- 在仓库根执行下方命令。将 ZIP 路径和 64 位十六进制摘要替换为**同一份交付物**的信息。每轮保存不同的输出文件。退出码为 0、result 为 passed、stage 为 complete 且 cleanup 为 ok 才表示本机流程跑通。
+
+```powershell
+python deploy/offline/smoke.py "<AMD64 ZIP>" <sha256> > smoke-amd64.json
+python deploy/offline/smoke.py "<ARM64 ZIP>" <sha256> --simulate-arm64 > smoke-arm64.json
+```
+
+同一条命令可重跑。脚本校验归档、解压、检查端口冲突并全新初始化。先确认服务只映射 127.0.0.1、数据库无网络，以实例公证书校验 readiness。临时浏览器仅为本实例公钥设置例外，不修改系统信任。从登录页新建首项目与任务，核对看板、日历和 API。执行 --down 再 --up，重开独立浏览器重新登录，核对项目和任务。没有绑定 AI 或 GitHub。
+
+## 记录与排查
+
+JSON 中的时间是从开始到各步骤的累计秒数。记录镜像 ID、源码、迁移、浏览器、Docker 和工具版本、端口、模拟标志及未验证项。失败时记录失败阶段和类别，不输出口令、Cookie、页面内容、用户路径或原始 Docker 错误。archive 失败先核对来源与哈希。local_engine 核对上下文。offline 或 start 检查磁盘、资源与 Compose。tls 先检查时钟。browser、login、project、task 或 readback 核对安装包与脚本版本。若 cleanup 失败，或进程被强制终止，先在 Docker 中检查 wumode.install 标签与容器挂载，确认本次新建的对象后单独处理。不要按名称前缀批量清理。
+
+真实 AI 演练需要保留环境时，用相同摘要的 ZIP 按 [安装说明](README.md) 在另一个新目录执行 --offline 和 --up。由本人核对证书和设备指纹，单独授权。不要复用回归脚本中的临时口令、会话或卷。后续只在 #206 记录真实模型任务、成果与接续。在同一交付版本上引用本次安装证据，并记录额外的人工操作。系统证书信任、WuMode Agent CLI 配对、真实 AI、局域网、Tailscale、断电重启和陌生用户验收均需单独验证。
