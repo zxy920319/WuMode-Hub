@@ -82,7 +82,15 @@ func testRelocationCLI(t *testing.T, store db.Owners, root string, b db.DeviceBu
 	old.Close()
 	run(nil, "verified_preview", "hub", "relocate", old.URL, next.URL)
 	run(nil, old.URL, "hub", "location")
-	run(nil, "applied", "hub", "relocate", old.URL, next.URL, "--confirm")
+	run(nil, "verified_preview", "hub", "products", old.URL, next.URL)
+	moved := run(nil, "applied", "hub", "products", old.URL, next.URL, "--confirm")
+	for _, name := range []string{"cli", "vault", "memory"} {
+		if !bytes.Contains(moved, []byte(`"`+name+`":"applied"`)) {
+			t.Fatalf("missing product: %s", name)
+		}
+	}
+	run(nil, "memory:read", "memory", "status")
+	run(nil, `"vault":"unchanged"`, "hub", "products", old.URL, next.URL, "--confirm")
 	run(nil, "unchanged", "hub", "relocate", old.URL, next.URL, "--confirm")
 	run(nil, next.URL, "projects", "--access-read-only")
 	run(nil, b.Device.String(), "status")
