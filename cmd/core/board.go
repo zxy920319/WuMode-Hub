@@ -516,12 +516,30 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
 var homeBoardSQL = `SELECT coalesce(json_agg(json_build_object('ID',p.id,'Name',p.name,'Cards',coalesce(summary.cards,'[]'::json))
  ORDER BY p.id=$4 DESC,p.name,p.id),'[]'::json)
  FROM projects p CROSS JOIN LATERAL (
- WITH candidates AS MATERIALIZED (
+ WITH approvals AS MATERIALIZED (
+ SELECT DISTINCT jsonb_array_elements_text(f.change->'Tickets') ticket
+ FROM fulfillment_events f WHERE f.workspace_id=$1 AND f.project_id=p.id AND f.change->>'Action'='request'
+ AND NOT EXISTS (SELECT FROM fulfillment_events d WHERE d.workspace_id=$1 AND d.project_id=p.id
+ AND d.revision>f.revision AND d.change->>'Release'=f.change->>'Release'
+ AND d.change->>'Action' IN ('decision','agent_approve'))
+ ), candidates AS MATERIALIZED (
  SELECT w.* FROM ticket_work w WHERE w.workspace_id=$1 AND w.project_id=p.id
- AND (w.id=ANY($3::uuid[]) OR w.state IN ('blocked','in_progress') OR (w.state NOT IN ('done','cancelled') AND w.due_date<=$2::date))
+ AND (w.id=ANY($3::uuid[]) OR w.id::text IN (SELECT ticket FROM approvals) OR w.state IN ('blocked','in_progress') OR (w.state NOT IN ('done','cancelled') AND w.due_date<=$2::date))
  ), edits AS MATERIALIZED (` + strings.ReplaceAll(db.BoardEdits, "$2", "p.id") + `)
  SELECT json_agg(json_build_object('ID',w.id,'Key',num.ticket_key,'Title',coalesce(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),
- 'State',w.state,'Due',coalesce(to_char(w.due_date,'YYYY-MM-DD'),'')) ORDER BY ` + db.PositionOrder + `) cards
+ 'State',w.state,'Due',coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),
+ 'Approval',w.id::text IN (SELECT ticket FROM approvals),
+ 'Reason',CASE WHEN w.state='blocked' THEN left(` + boardReasonSQL + `,400) END,
+ 'RecoveryDevice',(SELECT a.device_id FROM assistant_dispatches a JOIN executions e
+ ON (e.workspace_id,e.project_id,e.ticket_id,e.id,e.snapshot_id)=(a.workspace_id,a.project_id,a.ticket_id,a.execution,a.snapshot_id)
+ WHERE (a.workspace_id,a.project_id,a.ticket_id)=($1,p.id,w.id) AND a.state='claimed'
+ AND a.phase='waiting' AND a.control='' AND a.transfer IS NULL AND e.state='active' AND e.assignment_epoch=w.assignment_epoch
+ ORDER BY a.updated_at DESC LIMIT 1),
+ 'WaitingFor',CASE WHEN w.state IN ('todo','blocked') THEN ARRAY(
+ SELECT n.ticket_key FROM json_array_elements_text(nullif((coalesce(ed.ticket,r.record)#>'{definition,depends_on_ids}')::text,'null')::json) dep(id)
+ JOIN ticket_work tw ON tw.workspace_id=$1 AND tw.project_id=p.id AND tw.id::text=dep.id
+ JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(tw.workspace_id,tw.project_id,tw.id)
+ WHERE tw.state IN ('todo','in_progress','blocked','backlog') ORDER BY n.ticket_key) END) ORDER BY ` + db.PositionOrder + `) cards
  FROM candidates w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN edits ed ON ed.ticket_id=w.id ` + db.PositionJoin + `
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text

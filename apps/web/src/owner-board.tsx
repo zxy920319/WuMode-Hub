@@ -1060,9 +1060,11 @@ export function OwnerBoard({
   const [pairing,setPairing]=useState("");
   useEffect(()=>{
     const request=initial.current.get("assistant");
-    if(!request || !projectName || project!==initial.current.get("project") || !csrf || offline)return;
+    const devices=initial.current.get("devices")==="1";
+    if((!request && !devices) || !projectName || project!==initial.current.get("project") || !csrf || offline)return;
     initial.current.delete("assistant");
-    setPairing(request);
+    initial.current.delete("devices");
+    setPairing(request || "");
     setAssistantOpen(true);
     assistantPanel.current?.showModal();
   },[project,projectName,csrf,offline]);
