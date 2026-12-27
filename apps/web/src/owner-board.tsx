@@ -31,6 +31,7 @@ import { Devices } from "./vault";
 import { VaultHistory } from "./vault-history";
 import {AssistantStatus} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
+import { WorkEstimate } from "./work-estimate";
 import mark from "./assets/wumode.svg?raw";
 import { childIndex, groupSnapshot, stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
@@ -2891,6 +2892,9 @@ export function OwnerBoard({
             {record?.ID === current.ID && !!record.Activity?.length && (
               <ActivityLog lines={record.Activity} />
             )}
+            {!offline && !failed && !current.Archived && current.State === "todo" &&
+              record?.ID === current.ID && record.Version === current.Version &&
+              <WorkEstimate key={current.ID} card={record} />}
             {!current.Archived && (
               <AssistantReview key={"assistant-"+project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
             )}
