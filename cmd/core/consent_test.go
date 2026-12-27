@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -20,7 +21,9 @@ import (
 
 func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string, call func(string, *http.Cookie, string, string, string, int) *httptest.ResponseRecorder) {
 	ctx := t.Context()
-	h.keys = testKeys{}
+	_, private, _ := ed25519.GenerateKey(rand.Reader)
+	h.keys = relocationFixture{key: private}
+	defer func() { h.keys = testKeys{} }()
 	w := h.store.Workspace
 	q := db.New(h.store.Pool)
 	p1, p2 := uuid.New(), uuid.New()
@@ -91,6 +94,18 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	}
 	api("manage", restricted.Hub[p1], remote.Request{Kind: "create_project", Title: "Denied", Source: "DENIED", Project: p1, Native: native, Key: uuid.New(), Object: uuid.New()}, 403)
 	a := status(p1, b.Hub[p1], native, 200)
+	var anchor struct {
+		Key []byte `json:"instance_key"`
+	}
+	if json.Unmarshal(a.Context, &anchor) != nil || len(anchor.Key) != ed25519.PublicKeySize {
+		t.Fatal("missing instance key")
+	}
+	moved, moveErr := ownerHandler(h.store, "https://replacement.test:9443", "")
+	if moveErr != nil {
+		t.Fatal(moveErr)
+	}
+	moved.keys = h.keys
+	probeHub(t, moved, anchor.Key)
 	work := remote.Request{Kind: "memory_read", Project: p1, Native: native, Task: json.RawMessage(`{"Action":"capabilities"}`)}
 	api("manage", b.Hub[p1], work, 200)
 	work.Task = json.RawMessage(`{"Action":"settings","Mode":"auto"}`)
