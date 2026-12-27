@@ -70,7 +70,7 @@ func (q *Queries) Fulfillment(ctx context.Context, w, p uuid.UUID) (DeliveryLedg
 }
 func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data json.RawMessage) (Reply, []Message, error) {
 	var c fulfillment.Change
-	if json.Unmarshal(data, &c) != nil || c.Action == "verified" {
+	if json.Unmarshal(data, &c) != nil || c.Action == "verified" || c.Action == "runner" {
 		return Reply{}, nil, ErrInvalidCommand
 	}
 	w, p := cmd.WorkspaceID, cmd.ProjectID

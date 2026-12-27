@@ -29,7 +29,7 @@ func (b *Book) reviewBatch(c Change, owner bool) error {
 		}
 		if c.Stage == "approved" {
 			for _, other := range b.Releases {
-				if other.Decision == "approved" && other.Product == r.Product && other.Target.Environment == r.Target.Environment {
+				if other.Active() && other.Product == r.Product && other.Target.Environment == r.Target.Environment {
 					return ErrInvalid
 				}
 			}
@@ -71,7 +71,7 @@ func (b *Book) reviewBatch(c Change, owner bool) error {
 		return ErrInvalid
 	}
 	for _, other := range b.Releases {
-		if other.Product == c.Product && other.Target.Environment == t.Environment && (other.Decision == "approved" || other.Decision == "pending") {
+		if other.Product == c.Product && other.Target.Environment == t.Environment && (other.Active() || other.Decision == "pending") {
 			return ErrInvalid
 		}
 	}

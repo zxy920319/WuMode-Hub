@@ -36,8 +36,9 @@ type destination struct {
 	repo                         int64
 }
 type observation struct {
-	reviews map[string]string
-	pending map[string]bool
+	priorReview map[string]string
+	reviews     map[string]string
+	pending     map[string]bool
 	ReleaseTarget
 	commits, tickets []string
 	changed          time.Time
@@ -189,13 +190,67 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 			o := get(r.Product, r.Target)
 			if o.reviews == nil {
 				o.reviews = map[string]string{}
+				o.priorReview = map[string]string{}
 			}
 			for _, sha := range r.Commits {
 				if r.Decision == "pending" {
 					continue
 				}
 				if r.Decision != "cancelled" {
+					if r.Decision == "approved" {
+						o.priorReview[sha] = o.reviews[sha]
+					}
 					o.reviews[sha] = r.Decision
+				}
+			}
+		case "runner":
+			r := replay.Releases[c.Release]
+			o := get(r.Product, r.Target)
+			stage := "running"
+			if r.Digest != "" {
+				o.Build = r.Version
+				o.Artifacts = []string{r.Digest}
+			}
+			switch c.Stage {
+			case "delivered":
+				o.changed = e.At
+				o.Running = r.Version
+				o.Incident = false
+				o.Unknown = ""
+				o.Release = c.Release
+				o.Evidence = c.Evidence
+				o.VerifiedAt = &e.At
+				o.until = nil
+				if r.Previous == "" {
+					o.commits = nil
+				}
+				o.commits = append(o.commits, r.Commits...)
+				o.tickets = append(o.tickets, r.Included...)
+				stage = "delivered"
+			case "failed", "unknown", "rollback":
+				o.Incident = true
+				stage = c.Stage
+				o.Evidence = c.Evidence
+				if stage == "rollback" && r.Previous != "" {
+					o.Unknown = ""
+					o.Running = r.Previous
+					o.VerifiedAt = &e.At
+					o.changed = e.At
+				}
+				if stage == "unknown" {
+					o.Unknown = "执行结果未知，请核对运行版本"
+				}
+			case "activate", "verify":
+				o.Unknown = "发布中，等待运行验证"
+				if c.Stage == "verify" {
+					stage = "verify"
+				}
+			}
+			for _, sha := range r.Commits {
+				if stage == "delivered" {
+					delete(o.reviews, sha)
+				} else {
+					o.reviews[sha] = stage
 				}
 			}
 		case "result":
@@ -338,6 +393,10 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 				}
 			}
 			if state := o.reviews[m.SHA]; state != "" && m.Status != "delivered" {
+				m.beforeReview = m.Status
+				if previous := o.priorReview[m.SHA]; previous != "" && (state == "approved" || state == "running") {
+					m.beforeReview = previous
+				}
 				m.Status = state
 			}
 			if o.pending[m.SHA] && m.Status != "delivered" {

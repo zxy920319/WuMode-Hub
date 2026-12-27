@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/google/uuid"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	f "github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -57,6 +59,50 @@ func TestReleasePreviewPostgres(t *testing.T) {
 	v, err := q.DeliveryView(ctx, ws, p)
 	must(err)
 	if len(v.Inventory) != 1 || v.Inventory[0].Running != "" || v.Inventory[0].Main[0].Status != "await_batch" || v.Inventory[0].Main[1].Status != "approved" || v.ProjectStage != db.Developing {
+		t.Fatal(v.Inventory)
+	}
+	targetRun := db.RunTarget{Workspace: ws, Project: p, Worker: uuid.New(), Release: "r", Product: "Hub", Version: a, RepositoryID: 42, Repository: "team/demo", Branch: "main", Environment: "lab"}
+	bad := targetRun
+	bad.Environment = "production"
+	var calls []string
+	digest := "sha256:" + strings.Repeat("c", 64)
+	ready := false
+	var driver db.Driver
+	driver = func(ctx context.Context, phase string, r f.Release) (db.Probe, error) {
+		calls = append(calls, phase)
+		switch phase {
+		case "preflight":
+			return db.Probe{Empty: true}, nil
+		case "build":
+			if db.RunRelease(ctx, pool, targetRun, driver) == nil {
+				t.Fatal("parallel release")
+			}
+			return db.Probe{Digest: digest}, nil
+		case "probe":
+			return db.Probe{SHA: a, Digest: digest, Healthy: true, Resource: ready, Persisted: true}, nil
+		}
+		return db.Probe{}, nil
+	}
+	if db.RunRelease(ctx, pool, bad, driver) == nil || len(calls) != 0 || write(4, f.Change{Action: "runner", Stage: "build"}) == nil {
+		t.Fatal("trusted runner only")
+	}
+	if db.RunRelease(ctx, pool, targetRun, driver) == nil {
+		t.Fatal("unverified resource")
+	}
+	v, err = q.DeliveryView(ctx, ws, p)
+	must(err)
+	if v.Releases["r"].Phase != "unknown" || v.Inventory[0].Running != "" {
+		t.Fatal(v.Releases, calls)
+	}
+	ready = true
+	must(db.RunRelease(ctx, pool, targetRun, driver))
+	must(db.RunRelease(ctx, pool, targetRun, driver))
+	if !slices.Equal(calls, []string{"preflight", "build", "test", "backup", "transfer", "preflight", "activate", "probe", "probe"}) {
+		t.Fatal(calls)
+	}
+	v, err = q.DeliveryView(ctx, ws, p)
+	must(err)
+	if v.Inventory[0].Running != a || v.Inventory[0].Pending != 1 || v.Inventory[0].Main[1].Status != "delivered" || v.ProjectStage != db.InUse {
 		t.Fatal(v.Inventory)
 	}
 }

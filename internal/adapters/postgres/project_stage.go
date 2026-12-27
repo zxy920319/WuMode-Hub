@@ -40,6 +40,11 @@ func (l *DeliveryLedger) observeStage(c fulfillment.Change) {
 	if l.ProjectStage != Developing {
 		return
 	}
+	if c.Action == "runner" && c.Stage == "delivered" {
+		l.ProjectStage = InUse
+		l.ReviewStage = false
+		return
+	}
 	if c.Action == "history" {
 		l.ReviewStage = true
 	}
