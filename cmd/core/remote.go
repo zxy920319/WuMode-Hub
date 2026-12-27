@@ -40,7 +40,7 @@ func entryScope(action, kind string) authority.Scope {
 		switch kind {
 		case "activity_observe":
 			scope = authority.ExecutionReport
-		case "activity_snapshot", "memory_read", "capabilities":
+		case "requirement_view", "activity_snapshot", "memory_read", "capabilities":
 			scope = authority.Read
 		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
 			scope = authority.ProjectManage
@@ -418,6 +418,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
+	if action == "manage" && in.Kind == "requirement_view" {
+		out.Context, out.Version, err = q.RequirementView(ctx, workspace, in.Project, in.Object)
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if action == "manage" && in.Kind == "labels" {
 		out.Context, out.Version, err = q.LabelCatalog(ctx, workspace, in.Project)
 		if err != nil {
@@ -558,7 +571,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		status := map[string]any{"capabilities_version": capabilitiesVersion, "workspace_id": workspace, "project_id": in.Project, "managed_by": manager, "business_access": business, "access_receipt_version": 1, "access_pending": pending || more, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}}
+		status := map[string]any{"requirement_protocol": 1, "capabilities_version": capabilitiesVersion, "workspace_id": workspace, "project_id": in.Project, "managed_by": manager, "business_access": business, "access_receipt_version": 1, "access_pending": pending || more, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}}
 		status["context_facts_v1"] = scopes[authority.Read]
 		if signer, ok := s.keys.(originSigner); ok {
 			if public, err := signer.InstancePublic(workspace); err == nil {
@@ -707,7 +720,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmd := db.Command{WorkspaceID: workspace, ProjectID: in.Project, ActorID: session.ActorID, SessionID: &sid, Key: in.Key, Operation: "POST " + r.URL.Path, Payload: payload}
-	if action == "manage" && (in.Kind == "task" || in.Kind == "discussion_task") {
+	if action == "manage" && (in.Kind == "task" || in.Kind == "discussion_task" || in.Kind == "requirement_retire" || in.Kind == "requirement_restore") {
 		cmd.Operation += "/task/" + in.Object.String()
 	}
 	delegateWork := in.Kind == "continue_work_preview" || in.Kind == "continue_work"
