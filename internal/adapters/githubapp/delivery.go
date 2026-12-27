@@ -48,6 +48,8 @@ type pullRef struct {
 	Repo RepoInfo
 }
 type Pull struct {
+	ID                 int64
+	Draft              bool
 	Number             int64
 	URL                string `json:"html_url"`
 	State, Title, Body string
@@ -80,6 +82,9 @@ func public(ctx context.Context, path string, out any) error {
 		return e
 	}
 	defer res.Body.Close()
+	if res.StatusCode == 429 || res.StatusCode == 403 && (res.Header.Get("Retry-After") != "" || res.Header.Get("X-RateLimit-Remaining") == "0") {
+		return ErrLimited
+	}
 	if res.StatusCode != 200 {
 		return ErrDenied
 	}
