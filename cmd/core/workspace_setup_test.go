@@ -15,6 +15,19 @@ import (
 )
 
 func runWorkspaceSetupBrowser(t *testing.T) {
+	runEmptyWorkspace(t, "workspace_setup.browser.mjs")
+}
+
+func TestFirstGoalBrowser(t *testing.T) {
+	if os.Getenv("WUMODE_TEST_FIRST_GOAL") != "1" {
+		t.Skip("requires disposable PostgreSQL, built web and browser")
+	}
+	for _, mode := range []string{"desktop", "touch"} {
+		t.Run(mode, func(t *testing.T) { runEmptyWorkspace(t, "first_goal.browser.mjs", mode) })
+	}
+}
+
+func runEmptyWorkspace(t *testing.T, script string, args ...string) {
 	store := db.Owners{Pool: migratedTestPool(t), Workspace: uuid.New()}
 	password := uuid.NewString()
 	if err := store.Bootstrap(t.Context(), password); err != nil {
@@ -38,7 +51,7 @@ func runWorkspaceSetupBrowser(t *testing.T) {
 	server.StartTLS()
 	defer server.Close()
 	spki := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
-	cmd := exec.CommandContext(t.Context(), "node", "workspace_setup.browser.mjs")
+	cmd := exec.CommandContext(t.Context(), "node", append([]string{script}, args...)...)
 	cmd.Stdin = strings.NewReader(password)
 	cmd.Env = []string{"OWNER_TEST_ORIGIN=" + origin, "OWNER_TEST_SPKI=" + base64.StdEncoding.EncodeToString(spki[:])}
 	for _, name := range []string{"PATH", "SystemRoot", "HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "TEMP", "TMP", "COMSPEC", "APPDATA"} {
@@ -48,5 +61,7 @@ func runWorkspaceSetupBrowser(t *testing.T) {
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
+	} else if len(out) > 0 {
+		t.Log(string(out))
 	}
 }
