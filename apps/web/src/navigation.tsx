@@ -146,7 +146,15 @@ export function Navigation({
   );
   const results = [
     ...destinations.map(([, label, , href]) => ({ label, href })),
-    ...links,
+    ...links.flatMap(link=>{
+      if(!link.href.startsWith("#board?"))return [link];
+      const fields=new URLSearchParams(link.href.split("?")[1]);
+      if(!fields.has("overview") || !fields.has("project"))return [link];
+      return [
+        {...link,label:link.label+t(" · Overview"," · 概况")},
+        {label:link.label+t(" · Board"," · 看板"),href:"#board?"+new URLSearchParams({project:fields.get("project")!})},
+      ];
+    }),
   ].filter((x) => x.label.toLowerCase().includes(query.toLowerCase().trim()));
   const dismiss = (
     <button type="button" aria-label={t("Close", "关闭")} onClick={close}>
@@ -246,10 +254,13 @@ export function Navigation({
                 : t("Search pages", "搜索页面")
             }
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing)
+              if (e.key === "Enter" && results.length && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229)
                 finder.current?.querySelector("a")?.click();
             }}
           />
+          <small role="status">{t("Pages and loaded items only","仅搜索页面和已加载的内容")} · {Math.min(results.length,40)} / {results.length}
+            {results.length>40 && t(" · Type more to narrow results"," · 请补充关键词缩小范围")}
+          </small>
           {results.slice(0, 40).map(({ label, href }) => (
             <a
               href={href}
@@ -269,7 +280,8 @@ export function Navigation({
               {label}
             </a>
           ))}
-          {!results.length && <p>{t("No matches", "没有匹配项")}</p>}
+          {!results.length && <p>{t("No matches here","当前范围无匹配项")}</p>}
+          {(!results.length || results.length>40) && <a href="#projects" onClick={close}>{t("Search project directory","到项目目录查找")}</a>}
         </dialog>
       )}
     </>

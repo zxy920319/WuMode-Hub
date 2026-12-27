@@ -16,6 +16,11 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.unroute(agenda);
   await click(button("重试"));
   await page.getByText("项目讨论").first().waitFor();
+  await click(button("搜索或跳转"));
+  await page.locator("dialog[open] input[type=search]").fill(projects[0].Name);
+  await page.locator("dialog[open]").getByText(projects[0].Name+" · 概况",{exact:true}).waitFor();
+  assert.equal(await page.locator("dialog[open]").getByText(projects[0].Name+" · 看板",{exact:true}).getAttribute("href"),"#board?project="+id);
+  await page.keyboard.press("Escape");
   const picker=page.locator(".wh form select");
   assert.equal(await picker.inputValue(),"");
   await picker.selectOption(id);
