@@ -29,6 +29,9 @@ type Basis struct {
 	State               string           `json:"state,omitempty"`
 	PublicationVersions map[string]int64 `json:"publication_versions,omitempty"`
 	FactsRevision       string           `json:"facts_revision,omitempty"`
+	IdeaVersions        map[string]int64 `json:"idea_versions,omitempty"`
+	MemorySnapshot      string           `json:"memory_snapshot,omitempty"`
+	MemoryCommit        string           `json:"memory_commit,omitempty"`
 	CompilerVersion     string           `json:"compiler_version"`
 	PolicyVersion       string           `json:"policy_version"`
 }

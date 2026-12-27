@@ -17,6 +17,9 @@ func literal(s string) string {
 	}, s))
 }
 func renderLine(b Block) string {
+	if b.Kind == "handoff" {
+		return "• [" + literal(b.ID) + "] " + literal(b.Text)
+	}
 	label := map[string]string{"reported": "自报", "policy": "规则", "requirement": "要求", "verified": "已核验", "background": "仅作资料", "suggestion": "建议"}[b.Authority]
 	if b.State != "" {
 		label += " · " + literal(b.State)
