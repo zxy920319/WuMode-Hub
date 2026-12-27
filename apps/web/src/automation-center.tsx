@@ -77,7 +77,7 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
    const id=project||opts.projects[0]?.id;
    if(!id)return;
    select({id:crypto.randomUUID(),title:t("New automation","新建自动化"),version:0,revisions:[],active:null});
-   setRevision("");setSample("");setCreation(false);setDirty(true);setPreview(undefined);
+   setSaved("");setRevision("");setSample("");setCreation(false);setDirty(true);setPreview(undefined);
    setText(pretty({protocol_version:1,title:t("Add a label","追加标签"),trigger:"invoke",projects:{[id]:{label:""}},steps:[{id:"load",kind:"load"},{id:"mark",kind:"label",input:"load"}]}));
  }
  async function mutate(kind:string){
@@ -124,7 +124,8 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
         <span><b>{r.title}</b><small>{labels[r.status]||r.status} · {r.effects} {t("changes","项变更")}</small>
         <small>{r.wait_reason&&((labels[r.wait_reason]||r.wait_reason)+" · ")}{new Date(r.created_at).toLocaleString()}</small></span><ChevronRight/></button>):
         rows.map(r=><button data-definition={r.id} key={r.id} aria-pressed={r.id===selected?.id} onClick={()=>canLeave()&&act(()=>read(r))}>
-        <span><b>{r.title}</b><small>{r.active?t("Enabled","已启用"):t("Disabled","未启用")} · {r.revisions.length} {t("revisions","个修订")}</small></span><ChevronRight/></button>)}
+        <span><b>{r.title}</b><small>{r.active ? t("Enabled","已启用") : r.revisions.length ? t("Published · not enabled","已发布 · 未启用") : t("Draft only","仅草稿")}
+          {!!r.revisions.length && <> · {r.revisions.length} {t("revisions","个修订")}</>}</small></span><ChevronRight/></button>)}
       {!(history?runs:rows).length&&!busy&&<p>{history||page?t("No records on this page.","此页暂无记录。"):t("No definitions yet. Create a draft to start.","尚未配置自动化。请先创建草稿。")}</p>}
       <div className="auto-tools">
        {page>0&&<button onClick={()=>act(()=>list(history,page-len))}>{t("Previous","上一页")}</button>}
@@ -140,10 +141,17 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
        <label>{t("Version","版本")}<select value={revision} onChange={e=>{if(canLeave())void act(()=>read(selected,e.target.value))}}>
         <option value="">{t("Draft","草稿")}</option>{selected.revisions.map(id=><option key={id} value={id}>{id===selected.active?"✓ ":""}{id}</option>)}
        </select></label>
-       <label>{t("Definition JSON","定义 JSON")}<textarea spellCheck={false} rows={13} readOnly={!!revision} value={text} onChange={e=>{setText(e.target.value);setPreview(undefined);setDirty(true)}}/></label>
+       <div className="revision-state" role="status" aria-atomic="true">
+        <strong>{revision
+          ? revision === selected.active ? t("Enabled revision","已启用修订") : t("Published revision · not enabled","已发布修订 · 未启用")
+          : dirty ? t("Unsaved draft","未保存的草稿") : t("Saved draft","已保存的草稿")}</strong>
+        {selected.active && selected.active !== revision &&
+          <small>{t("Enabled revision","当前启用修订")} · {selected.active}</small>}
+       </div>
+       <label>{t("Definition JSON","定义 JSON")}<textarea spellCheck={false} rows={13} readOnly={!!revision} value={text} onChange={e=>{setText(e.target.value);setPreview(undefined);setDirty(true);setSaved("")}}/></label>
        <div className="auto-tools">
         {!revision&&<button onClick={()=>act(()=>mutate("draft"))}>{t("Validate & save","校验并保存")}</button>}
-        {revision&&<button onClick={()=>{const {sources,...recipe}=JSON.parse(text);setText(pretty(recipe));setDirty(true);setPreview(undefined);setRevision("")}}>{t("Copy to draft","复制到草稿")}</button>}
+        {revision&&<button onClick={()=>{const {sources,...recipe}=JSON.parse(text);setText(pretty(recipe));setDirty(true);setSaved("");setPreview(undefined);setRevision("")}}>{t("Copy to draft","复制到草稿")}</button>}
         <a href="#waza">{t("Open Waza","查看招式")}</a>
        </div>
        {!!selected.version&&<><h3>{t("Simulation","模拟")}</h3>
@@ -153,12 +161,15 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
         <button disabled={dirty} onClick={()=>act(async()=>setPreview(await api<Preview>({kind:"preview",id:selected.id,revision_id:revision||undefined,sample_label:sample,sample_create:creation})))}>{t("Simulate","模拟")}</button>
        </div>
        {preview&&<section className="auto-preview">
+        <strong>{t("Simulation results · no changes applied","模拟结果 · 未执行变更")}</strong>
         <dl>{[[t("Matched projects","命中项目"),preview.Hits],[t("Simulated entry points","模拟入口"),preview.Entries],[t("Live entry points","当前生效入口"),preview.ActiveEntries],[t("Possible changes","预计写入"),preview.Expected],[t("AI decisions pending","AI 未知分支"),preview.Unknown],[t("Missing mappings","缺失映射"),preview.Missing],[t("Changed fields","变更字段"),preview.Changes],[t("In flight","在途实例"),[String(preview.InFlight)]]].map(([title,values])=><div key={String(title)}><dt>{title}</dt><dd>{Array.isArray(values)&&values.length?values.join(" / "):"—"}</dd></div>)}</dl>
         <details><summary>{t("Parameters and active version","参数来源与当前启用版本")}</summary><pre>{pretty(preview.parameters)}{pretty(preview.current)}</pre></details>
         <div className="auto-tools">
          {preview.preview&&<button className="primary" disabled={!!revision&&revision===selected.active} onClick={()=>act(()=>mutate(revision?"select":"publish"))}>{revision?t("Enable revision","启用修订"):t("Publish","发布")}</button>}
          {selected.active&&<button onClick={()=>act(()=>mutate("disable"))}>{t("Disable new triggers","停止新触发")}</button>}
-        </div></section>}
+        </div>
+        {selected.active && <small>{t("Disabling new triggers affects the enabled revision. Existing runs continue.","停止新触发只影响当前启用的修订，已有运行会继续。")}</small>}
+       </section>}
        </>}
        {project&&!!selected.version&&<>
         <section className="auto-access">

@@ -83,6 +83,22 @@
 .hub-next .calendar-content .week > section {min-width:0}
 .hub-next .calendar-content .week h3 button {gap:4px;font-size:14px}
 .hub-next .calendar-content .month button {min-width:0}
+.hub-next .calendar-content :is(.month, .week, .agenda) button[data-selected] {
+  border-color:var(--accent);
+  box-shadow:inset 0 0 0 1px var(--accent);
+  color:var(--accent-dark);
+}
+.hub-next .calendar-content .month button[aria-current="date"] b {
+  text-decoration:underline;
+  text-underline-offset:3px;
+  text-decoration-thickness:2px;
+}
+.hub-next .calendar-content :is(.month, .week, .agenda) button:focus-visible {
+  outline:3px solid var(--ink);
+  outline-offset:1px;
+  position:relative;
+  z-index:1;
+}
 @media (max-width:1140px) {
   .hub-next .calendar-content .week {display:block}
   .hub-next .calendar-content .week > section {margin-bottom:14px}

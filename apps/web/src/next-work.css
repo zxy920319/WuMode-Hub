@@ -1,3 +1,24 @@
+.next-overview .goal-heading {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:4px 10px;
+  margin-bottom:8px;
+}
+.next-overview .goal-heading h2 {margin:0}
+.hub-next .next-overview .goal-heading button:not(dialog *) {
+  min-height:44px;
+  font-weight:600;
+  color:var(--accent-dark);
+  background:var(--accent-pale);
+}
+@media (hover:hover) {
+  .hub-next .next-overview .goal-heading button:hover:not(:disabled) {
+    background:var(--accent);
+    color:white;
+  }
+}
 .next-overview > .next-work {grid-column:1/-1;min-width:0}
 .next-work header,.next-work .work-choice,.next-work .goal-entry{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .next-work header{justify-content:space-between}
@@ -14,4 +35,10 @@
 .project-health .check-result{display:grid;grid-template-columns:minmax(8em,25%) 1fr;gap:4px 12px;border-top:1px solid var(--line,#ded9ed);padding:12px 0;font-size:14px}
 .project-health .check-result small{grid-column:1/-1;color:var(--muted);font-size:12px}
 @media(max-width:600px){.project-health .check-result{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){.next-work .goal-entry>* ,.next-work .work-choice select{width:100%}.next-overview>.next-work{padding:14px}}
+@media(max-width:600px) {
+  .next-work .goal-entry > *, .next-work .work-choice select {width:100%}
+  .hub-next .next-overview {gap:12px}
+  .hub-next .next-overview > div {padding:14px}
+  .hub-next .next-work :is(.work-choice,.goal-entry,details) {margin-top:8px;gap:8px}
+  .hub-next .next-work summary {line-height:1.5;min-height:44px}
+}

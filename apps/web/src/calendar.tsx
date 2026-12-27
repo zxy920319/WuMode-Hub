@@ -1208,6 +1208,9 @@ function Calendar() {
                     (d === today ? "today " : "") +
                     (d.slice(0, 7) !== day.slice(0, 7) ? "outside" : "")
                   }
+                  aria-current={d === today ? "date" : undefined}
+                  data-selected={modern && d === day || undefined}
+                  aria-description={modern && d === day ? t("Selected date", "所选日期") : undefined}
                   data-entries={byDay[i].length || undefined}
                   title={byDay[i].map(r=>(r.AllDay?t("All day","全天"):r.Start.slice(11,16))+" "+r.Title).join("\n")}
                   aria-label={d + " · " + byDay[i].length + (byDay[i].length?t(" entries"," 条日程"):t(" entries · open to add"," 条日程 · 打开后新建"))}
@@ -1233,7 +1236,11 @@ function Calendar() {
                 view === 1 && !byDay[i].length ? null : (
                   <section key={d}>
                     <h3 className={d === today ? "today" : ""}>
-                      <button aria-label={t("Add entry on ","新建日程 · ")+d} onClick={() => editor(newEntry(d))}>
+                      <button aria-label={t("Add entry on ","新建日程 · ")+d}
+                        aria-current={d === today ? "date" : undefined}
+                        data-selected={modern && d === day || undefined}
+                        aria-description={modern && d === day ? t("Selected date", "所选日期") : undefined}
+                        onClick={() => editor(newEntry(d))}>
                         {label(d, {
                           weekday: "short",
                           day: "numeric",
