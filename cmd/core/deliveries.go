@@ -219,25 +219,23 @@ func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, ow
 }
 
 func (s *ownerServer) changes(ctx context.Context, project uuid.UUID, limit int) ([]changeRow, error) {
-	return s.changeRows(ctx, project, limit, 0, false)
+	return s.changeBatch(ctx, project, limit, 0, false, uuid.Nil, 0)
 }
-func (s *ownerServer) changeRows(ctx context.Context, project uuid.UUID, limit, offset int, verified bool) ([]changeRow, error) {
-	return s.changeBatch(ctx, project, limit, offset, verified, uuid.Nil)
-}
-func (s *ownerServer) changeBatch(ctx context.Context, project uuid.UUID, limit, offset int, verified bool, id uuid.UUID) ([]changeRow, error) {
+func (s *ownerServer) changeBatch(ctx context.Context, project uuid.UUID, limit, offset int, verified bool, id uuid.UUID, pr int64) ([]changeRow, error) {
 	list, err := db.QueryRows(ctx, s.store.Pool, pgx.RowToStructByPos[changeRow], `SELECT d.id,d.github_id,d.pr,d.source_url,d.status,coalesce(d.sha,''),d.merged_at,d.data,
  coalesce((SELECT json_agg(json_build_object('Body',h.body->>'Note','Actor',h.actor,'At',h.recorded_at) ORDER BY h.recorded_at,h.request_id)
  FROM delivery_history h WHERE (h.workspace_id,h.project_id,h.id)=(d.workspace_id,d.project_id,d.id) AND source='owner'),'[]'),
  coalesce((SELECT json_agg(json_build_object('ID',h.request_id,'Actor',h.actor,'At',h.recorded_at,'Fact',body->'Fact') ORDER BY h.recorded_at,h.request_id)
  FROM delivery_history h WHERE (h.workspace_id,h.project_id,h.id)=(d.workspace_id,d.project_id,d.id) AND source='fact'),'[]')
  FROM project_deliveries d WHERE workspace_id=$1 AND project_id=$2
+ AND ($7::bigint=0 OR d.pr=$7)
  AND ($6::uuid='00000000-0000-0000-0000-000000000000' OR d.id=$6)
  AND (NOT $5::boolean OR (d.status='merged' AND d.provider_updated IS NOT NULL AND EXISTS(
  SELECT FROM repository_bindings b WHERE b.workspace_id=d.workspace_id AND b.project_id=d.project_id AND b.revision=d.binding_revision
  AND b.github_id=d.github_id AND b.canonical_branch=d.data->>'Base')
- AND (SELECT count(DISTINCT b.project_id) FROM active_repository_bindings b WHERE b.workspace_id=d.workspace_id AND b.github_id=d.github_id)=1
- AND EXISTS(SELECT FROM active_repository_bindings b WHERE b.workspace_id=d.workspace_id AND b.project_id=d.project_id AND b.github_id=d.github_id)))
- ORDER BY merged_at DESC NULLS LAST,d.id LIMIT NULLIF($3::int,0) OFFSET $4`, s.store.Workspace, project, limit, offset, verified, id)
+ AND d.github_id IN (SELECT b.github_id FROM active_repository_bindings b WHERE b.workspace_id=$1
+ GROUP BY b.github_id HAVING bool_and(b.project_id=$2))))
+ ORDER BY merged_at DESC NULLS LAST,d.id LIMIT NULLIF($3::int,0) OFFSET $4`, s.store.Workspace, project, limit, offset, verified, id, pr)
 	for i := range list {
 		list[i].Data.Sections = prSections(list[i].Data.Body)
 	}

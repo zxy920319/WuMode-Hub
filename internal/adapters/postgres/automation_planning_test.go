@@ -39,6 +39,7 @@ const planOutput = `{"items":[{"title":"Build reader","acceptance":["reads CSV"]
 
 func TestAutomationPlanning(t *testing.T) {
 	f := setupAutomation(t)
+	f.recipe.Exclusive = "breakdown"
 	f.planning(t)
 	_, err := f.q.CreateDocument(f.ctx, CreateDocumentParams{WorkspaceID: f.w, ProjectID: f.p, ID: f.p, Kind: "instruction", Body: "Use CSV"})
 	check(t, err)
@@ -83,6 +84,13 @@ func TestAutomationPlanning(t *testing.T) {
 	card.Version = 2
 	card.Description = "all rows in CSV"
 	f.writeTask(t, card)
+	// A retry cannot take the revised requirement from a newer run.
+	newer := call(a.Request{Action: "invoke", Definition: f.id, Ticket: card.ID})
+	_, err = RunAutomation(f.ctx, f.pool, access, uuid.New(), a.Request{Action: "retry", Run: v.ID, Cursor: v.Progress.Cursor, Reason: "updated"})
+	if !errors.Is(err, duplicateRequirement) {
+		t.Fatal(err)
+	}
+	call(a.Request{Action: "cancel", Run: newer.ID, Cursor: newer.Progress.Cursor, Reason: "continue original"})
 	v = retry()
 	if v.Description != card.Description {
 		t.Fatal(v.Description)

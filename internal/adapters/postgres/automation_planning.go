@@ -187,7 +187,6 @@ func (x *runner) lookup(step string) error {
 }
 
 func (x *runner) differences() (changes []string, current a.Progress, err error) {
-	old := x.run.Progress
 	fresh := *x
 	if _, err = fresh.input(true); err != nil {
 		return
@@ -196,18 +195,25 @@ func (x *runner) differences() (changes []string, current a.Progress, err error)
 		return
 	}
 	current = fresh.run.Progress
+	changes, err = fresh.changedFields(x.run.Progress)
+	return
+}
+
+func (x *runner) changedFields(old a.Progress) (changes []string, err error) {
 	before, err := x.source(old.Snapshot)
 	if err != nil {
 		return
 	}
-	after, err := x.source(current.Snapshot)
-	if err != nil {
-		return
-	}
-	fields := after.fields()
-	for k, v := range before.fields() {
-		if !reflect.DeepEqual(v, fields[k]) {
-			changes = append(changes, k)
+	after := before
+	if id := x.run.Progress.Snapshot; id != old.Snapshot {
+		if after, err = x.source(id); err != nil {
+			return
+		}
+		fields := after.fields()
+		for k, v := range before.fields() {
+			if !reflect.DeepEqual(v, fields[k]) {
+				changes = append(changes, k)
+			}
 		}
 	}
 	children, err := x.related(after.Ticket.Title, true)
@@ -236,10 +242,8 @@ func (x *runner) differences() (changes []string, current a.Progress, err error)
 		if err != nil {
 			return
 		}
-		if len(found) != 0 || len(old.Planning.Candidates) != 0 {
-			if !reflect.DeepEqual(found, old.Planning.Candidates) {
-				changes = append(changes, "candidates")
-			}
+		if !slices.Equal(found, old.Planning.Candidates) {
+			changes = append(changes, "candidates")
 		}
 	}
 	sort.Strings(changes)
@@ -356,9 +360,13 @@ func (x *runner) retryPlanning(reason string) error {
 	if err := x.parentAllowed(); err != nil {
 		return err
 	}
+	old := *p
+	if _, err := x.input(true); err != nil {
+		return err
+	}
 	position := 0
 	if p.Planning != nil && p.Position == 3 {
-		fields, _, err := x.differences()
+		fields, err := x.changedFields(old)
 		if err != nil {
 			return err
 		}
@@ -366,23 +374,17 @@ func (x *runner) retryPlanning(reason string) error {
 			position = 2
 		}
 	}
-	if _, err := x.input(true); err != nil {
-		return err
-	}
 	// Project lock serializes the move onto a corrected requirement with all
 	// other admissions. Do not steal a newer event's exclusive slot.
-	var conflict bool
-	err := x.q.db.QueryRow(x.ctx, BoardView+`, req AS (SELECT coalesce((SELECT (ticket->>'automation_requirement')::bigint FROM edits WHERE ticket_id=$3),1) v)
- SELECT EXISTS(SELECT FROM automation_runs r,req WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.ticket_id=$3 AND r.id<>$4 AND r.exclusive_group='breakdown' AND r.requirement=req.v AND r.progress->>'status' NOT IN ('cancelled','failed'))`, x.Workspace, x.Project, x.run.Ticket, x.run.ID).Scan(&conflict)
+	tag, err := x.q.db.Exec(x.ctx, runRequirement+`UPDATE automation_runs SET requirement=req.v FROM req
+ WHERE workspace_id=$1 AND project_id=$2 AND id=$4 AND NOT EXISTS(
+ SELECT FROM automation_runs r WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.ticket_id=$3 AND r.id<>$4
+ AND r.exclusive_group='breakdown' AND r.requirement=req.v AND r.progress->>'status' NOT IN ('cancelled','failed'))`, x.Workspace, x.Project, x.run.Ticket, x.run.ID)
 	if err != nil {
 		return err
 	}
-	if conflict {
+	if tag.RowsAffected() == 0 {
 		return duplicateRequirement
-	}
-	_, err = x.q.db.Exec(x.ctx, BoardView+`UPDATE automation_runs SET requirement=coalesce((SELECT (ticket->>'automation_requirement')::bigint FROM edits WHERE ticket_id=$3),1) WHERE workspace_id=$1 AND project_id=$2 AND id=$4`, x.Workspace, x.Project, x.run.Ticket, x.run.ID)
-	if err != nil {
-		return err
 	}
 	p.Position = position
 	p.Generation++

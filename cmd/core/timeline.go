@@ -5,14 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
 func timelineQuery(r *http.Request) bool {
@@ -61,15 +62,17 @@ func (s *ownerServer) readTimeline(w http.ResponseWriter, r *http.Request, p uui
 		return
 	}
 	ticket := strings.ToUpper(strings.TrimSpace(v.Get("ticket")))
-	f := changeFilter{Ticket: ticket, PR: pr, Query: strings.TrimSpace(v.Get("query")), Limit: 20}
-	raw, _ := json.Marshal(f)
 	encode := func(data any) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(data)
 	}
 	switch v.Get("view") {
 	case "merges", "requirements":
-		page, err := s.changeLog(ctx, remote.Request{Project: p, Task: raw, Offset: offset})
+		f := changeFilter{Ticket: ticket, PR: pr, Query: strings.TrimSpace(v.Get("query")), Limit: 20}
+		if !utf8.ValidString(f.Query) {
+			f.Query = string([]rune(f.Query)) // Match JSON's per-byte replacement before the length check.
+		}
+		page, err := s.filteredChanges(ctx, p, offset, f)
 		if errors.Is(err, db.ErrInvalidCommand) {
 			w.WriteHeader(400)
 			return
@@ -84,7 +87,7 @@ func (s *ownerServer) readTimeline(w http.ResponseWriter, r *http.Request, p uui
 		}
 		// Only an actual project link may expand a requirement. Mentions are not links.
 		for _, item := range page.Items {
-			if item.ID.String() != v.Get("id") || !containsTicket(item.Linked, ticket) {
+			if item.ID.String() != v.Get("id") || !slices.Contains(item.Linked, ticket) {
 				continue
 			}
 			var id uuid.UUID
@@ -163,7 +166,7 @@ func (s *ownerServer) readTimeline(w http.ResponseWriter, r *http.Request, p uui
 				return
 			}
 		}
-		list, err := s.changeBatch(ctx, p, 21, offset, false, id)
+		list, err := s.changeBatch(ctx, p, 21, offset, false, id, 0)
 		if err != nil {
 			w.WriteHeader(503)
 			return
