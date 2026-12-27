@@ -126,6 +126,21 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 	if c.Action == "decision" || c.Action == "result" {
 		c.Tickets = l.Releases[c.Release].Tickets
 	}
+	if cmd.SessionID != nil && c.Action == "plan" {
+		resolved := c
+		resolved.Targets = map[string]fulfillment.Target{}
+		for k, target := range c.Targets {
+			if target.Kind == "" {
+				target = l.Templates[k]
+			}
+			resolved.Targets[k] = target
+		}
+		for _, id := range c.Tickets {
+			if !l.Plans[id].ProtectTargets(resolved, l.ProjectStage == InUse) {
+				return Reply{}, nil, DeliveryGap("owner review required for delivery target changes")
+			}
+		}
+	}
 	seen := map[string]bool{}
 	for _, id := range c.Tickets {
 		t, err := uuid.Parse(id)
@@ -205,6 +220,10 @@ func (q *Queries) DeliveryView(ctx context.Context, w, p uuid.UUID) (DeliveryLed
 	if l.Repository != nil {
 		l.PublicPRHint = publicPRHint
 	}
+	for id, plan := range l.Plans {
+		_, plan.ReleaseStatus = plan.ReviewRelease(l.ProjectStage == InUse)
+		l.Plans[id] = plan
+	}
 	if len(l.Plans) == 0 && len(l.Baseline) == 0 {
 		return l, nil
 	}
@@ -241,6 +260,7 @@ func (q *Queries) DeliveryView(ctx context.Context, w, p uuid.UUID) (DeliveryLed
 				plan.Git = "main"
 			}
 		}
+		_, plan.ReleaseStatus = plan.ReviewRelease(l.ProjectStage == InUse)
 		l.Plans[id] = plan
 	}
 	return l, rows.Err()
@@ -266,11 +286,17 @@ func (q *Queries) CheckDelivery(ctx context.Context, w, p, t uuid.UUID, code, ar
 		return err
 	}
 	plan, ok := l.Plans[t.String()]
-	if !ok && (!code || l.ProjectStage == Developing && !archive) {
+	if !ok && !code {
 		return nil
 	}
-	if gap := plan.Missing(archive); gap != "" && !(l.ProjectStage == Developing && !plan.Abandoned && len(plan.Units) == 0) {
+	if gap := plan.CompletionGap(); gap != "" {
 		return DeliveryGap(gap)
+	}
+	if !archive {
+		return nil
+	}
+	if pending, status := plan.ReviewRelease(l.ProjectStage == InUse); pending {
+		return DeliveryGap(status)
 	}
 	if archive && code && !plan.Verified {
 		return DeliveryGap("verify PR chain to main")

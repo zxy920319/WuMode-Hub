@@ -24,6 +24,9 @@ type Unit = {
   Evidence: string;
 };
 type Plan = {
+  MergeVersion?:string;
+  Exclusion?:string;
+  ReleaseStatus?:string;
   Verified?: boolean;
   Git: string;
   Units: Record<string, Unit>;
@@ -81,7 +84,7 @@ const labels: Record<string, string> = {
   rollback: "已回滚",
   reverted: "已撤销",
   excluded: "未包含",
-  none: "无需部署",
+  none: "仅记录合并",
   approved: "已授权",
   delivered: "已交付",
   service: "服务",
@@ -129,6 +132,7 @@ function lines(p?: Plan) {
         .join(" · "),
       since: u.Since,
     }));
+  if(p.ReleaseStatus==="confirm_target") a.push({kind:"待确认目标",text:"请确认目标环境或说明此版本无需部署的原因",since:p.Since});
   if (p.Git && p.Git !== "main")
     a.unshift({
       kind: label(p.Git),
@@ -174,7 +178,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     const scope=ids.flatMap(id=>Object.entries(book.Plans?.[id]?.Units||{})
       .filter(([name])=>!Change.Product || name===Change.Product)
       .map(([name,u])=>[key(id),name,u.Target.Environment,u.Version].join(" · ")));
-    if(["abandon","defer","waive","decision"].includes(Change.Action)){
+    if(["abandon","defer","waive","decision","no_release"].includes(Change.Action)){
       if(Change.Action!=="decision" && !Change.Reason?.trim()){
         warn(t("A reason is required.","请填写具体原因。"));return;
       }
@@ -182,6 +186,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
       const risk=Object.entries(book.Plans||{}).filter(([id,p])=>p.Git==="main" && !ids.includes(id) &&
         (product?p.Units?.[product]:true) && p.Abandoned).map(([id])=>key(id));
       const impact:Record<string,string>={
+        no_release:t("No release for this version","仅此版本无需部署")+" · "+String(Change.Version),
         abandon:t("Permanently abandon delivery","永久放弃交付"),
         waive:t("Permanently waive delivery steps","永久豁免交付阶段"),
         defer:t("Allow completion before delivery","允许先完成，稍后交付"),
@@ -247,15 +252,17 @@ export function useDelivery(project: string, revision: number, csrf: string) {
           : "待判断交付"
         : "";
     if (p.Abandoned) return "已放弃";
+    if(p.ReleaseStatus==="owner_no_release")return "已合入 main · 本人确认无需部署";
+    if(p.ReleaseStatus==="confirm_target")return label(p.Git)+" · 待确认发布目标";
     if (p.Git === "main" && !Object.keys(p.Units || {}).length)
-      return "已合入 main · 无需部署";
+      return "已合入 main · 待核对交付范围";
     return (
       [
         label(p.Git),
         ...Object.entries(p.Units || {}).map(([k, u]) => k + " · " + stage(u)),
       ]
         .filter(Boolean)
-        .join(" / ") || "无需额外交付"
+        .join(" / ") || "待核对交付范围"
     );
   }
   async function archive(c: Card) {
@@ -533,6 +540,12 @@ export function DeliveryDetail({
     <section className="delivery-detail">
       <h3>交付 · {d.badge(c)}</h3>
       <p>{p.Reason}</p>
+      {p.ReleaseStatus==="await_batch"&&<p>开发与发布分开记录。等待集中发布时请核对下列目标环境与版本。</p>}
+      {p.ReleaseStatus==="confirm_target"&&<p>尚未确认运行目标。请在项目交付模板核对目标，或由本人明确记录此版本无需部署。</p>}
+      {p.ReleaseStatus==="confirm_target"&&p.Verified&&p.MergeVersion&&<button type="button" disabled={d.busy} onClick={()=>{
+        const Reason=prompt(t("Reason for this version only","仅此版本无需部署的原因"));
+        if(Reason?.trim())void d.save({Action:"no_release",Tickets:[c.ID],Version:p.MergeVersion,Reason},cards);
+      }}>{t("No release for this version","仅此版本无需部署")}</button>}
       {c.State === "done" && (
         <button
           type="button"
