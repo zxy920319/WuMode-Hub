@@ -766,6 +766,16 @@ reported condition and resuming in the same directory. See the
 [setup contract](../docs/offline-setup.zh-CN.md) for volume identity,
 permissions, image pinning and legacy configuration.
 
+### Docker loopback HTTPS
+
+The [local Compose profile](../deploy/local/README.md) sets
+`WUMODE_DOCKER_LOCAL=1` for direct TLS on a dedicated container bridge.
+Core requires one private IPv4 interface, the configured HTTPS origin at
+127.0.0.1 with an explicit port, a matching certificate, workspace and database.
+The host publication must bind only 127.0.0.1. The profile rejects a proxy,
+Tailscale identity and an explicit Core address. The default listener and
+the existing Tailscale profile retain their previous address restrictions.
+
 ### Optional document links and household reminders
 
 For an authorized `POST /app/board/memory` with Action `document`, the optional

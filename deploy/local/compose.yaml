@@ -1,0 +1,71 @@
+# Local Docker only. All data and credentials are pre-provisioned.
+name: wumode-${WUMODE_LOCAL_WORKSPACE:?use the instance record}
+services:
+  db:
+    image: "${WUMODE_LOCAL_POSTGRES:?use the pinned PostgreSQL image}"
+    pull_policy: never
+    network_mode: none
+    user: postgres
+    entrypoint: ["postgres"]
+    command: ["-D", "/var/lib/postgresql/data/cluster", "-c", "listen_addresses=", "-k", "/var/run/postgresql"]
+    volumes:
+      - db:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "wumode"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  core:
+    image: "${WUMODE_LOCAL_CORE:?use the pinned Core image}"
+    pull_policy: never
+    depends_on:
+      db:
+        condition: service_healthy
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [local]
+    ports:
+      - target: 9443
+        published: "${WUMODE_LOCAL_PORT:?use the installation port}"
+        host_ip: 127.0.0.1
+        protocol: tcp
+    environment:
+      WUMODE_DOCKER_LOCAL: "1"
+      WUMODE_OWNER_ORIGIN: "https://127.0.0.1:${WUMODE_LOCAL_PORT}"
+      WUMODE_OWNER_WORKSPACE: "${WUMODE_LOCAL_WORKSPACE}"
+      WUMODE_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=wumode sslmode=disable"
+      WUMODE_OWNER_CERT: /tls/cert.pem
+      WUMODE_OWNER_KEY: /tls/key.pem
+      WUMODE_DEVICE_KEYS: /keys/device
+    volumes:
+      - socket:/var/run/postgresql:ro
+      - tls:/tls:ro
+      - keys:/keys:ro
+    healthcheck:
+      test: ["CMD", "/core", "healthcheck"]
+      interval: 2s
+      timeout: 4s
+      retries: 10
+networks:
+  local:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
+      com.docker.network.bridge.enable_icc: "false"
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+volumes:
+  db:
+    external: true
+    name: wumode-${WUMODE_LOCAL_WORKSPACE}-db
+  keys:
+    external: true
+    name: wumode-${WUMODE_LOCAL_WORKSPACE}-keys
+  socket:
+    external: true
+    name: wumode-${WUMODE_LOCAL_WORKSPACE}-socket
+  tls:
+    external: true
+    name: wumode-${WUMODE_LOCAL_WORKSPACE}-tls
