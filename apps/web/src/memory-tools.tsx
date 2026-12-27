@@ -35,6 +35,12 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
   const [source, input] = useState<Input>({});
   const [entries, list] = useState<Row[]>([]);
   const [draft, edit] = useState<Row>();
+  const [concurrent, compare] = useState<Row>();
+  const [reason, explain] = useState("");
+  const [trace, audit] = useState<Event[]>([]);
+  function startEdit(row?:Row) {
+    compare(undefined); explain(""); edit(row);
+  }
   const [current, version] = useState<Row>();
   const [query, search] = useState("");
   const [offset, page] = useState(0);
@@ -61,7 +67,7 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
     catch(e) {
       const code=e instanceof Error?e.message:"";
       if(["401","403","index_lag","503"].includes(code) || !navigator.onLine) {
-        select(""); list([]); pending([]); log([]); revise({}); edit(undefined); preview(undefined);
+        select(""); list([]); pending([]); log([]); revise({}); startEdit(); audit([]); version(undefined); preview(undefined);
         if(["401","403","index_lag"].includes(code)) invalidate?.();
       }
       fail(!navigator.onLine ? t("Offline. Reconnect before retrying.","已离线，请恢复连接后重试。")
@@ -83,11 +89,25 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
       const data=await send<Proposal[]>(cmd);pending(data);hasMore=data.length===25;
     }
     if(action==="lessons"||action==="history"){
-      const data=await send<{Items:Row[];More:boolean}>({...cmd,Query:row?"":query,ID:row?.ID,Shared:true});
-      list(data.Items);hasMore=data.More;version(row);
+      const data=await send<{Items:Row[];More:boolean;Trace?:Event[]}>({...cmd,Query:row?"":query,ID:row?.ID,Shared:true});
+      audit(data.Trace || []);list(data.Items);hasMore=data.More;version(row);
     }
     if(action==="organize"){preview(await send<Preview>(cmd));input({});}
-    choose([]);select(action);edit(undefined);page(pos);next(hasMore);
+    choose([]);select(action);startEdit();page(pos);next(hasMore);
+  }
+  async function saveLesson(row:Row) {
+    if(row.Scope!=="project"&&!confirm(t("Share only generalized steps with no private context?","确认已去除项目私有信息并共享这些步骤？")))return;
+    try {
+      await send({...row,Action:"save",Category:"lesson",Shared:true,Confirm:true,Note:reason},true);
+    } catch (e) {
+      if (!(e instanceof Error) || e.message!=="409" || !row.Revision) throw e;
+      const {Items}=await send<{Items:Row[]}>({Action:"lessons",ID:row.ID,Shared:true});
+      const latest=Items.find(item=>item.ID===row.ID && item.Revision>row.Revision);
+      if(!latest) throw e;
+      compare(latest);
+      return;
+    }
+    await open("lessons");
   }
   async function read(file: File) {
     if(file.size>1048576) throw Error();
@@ -168,23 +188,31 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
         <div className="pm-row">{current?<button onClick={()=>void run(()=>open("lessons"))}>{t("Back to lessons","返回经验")}</button>:<>
           <input type="search" value={query} placeholder={t("Search lessons","搜索经验")} onChange={e=>search(e.target.value)}/>
           <button onClick={()=>void run(()=>open("lessons"))}>{t("Search","搜索")}</button>
-          <button onClick={()=>edit({ID:crypto.randomUUID(),Revision:0,Title:"",Body:"",Evidence:"",Scope:"project"})}>{t("New lesson","新增经验")}</button></>}</div>
+          <button onClick={()=>startEdit({ID:crypto.randomUUID(),Revision:0,Title:"",Body:"",Evidence:"",Scope:"project"})}>{t("New lesson","新增经验")}</button></>}</div>
         {draft&&<>
           {(["Title","Context","Body","Evidence"] as const).map((field,i)=><label key={field}>{[t("Title","标题"),t("Applies to","适用条件"),t("Steps and limits","步骤和限制"),t("Evidence","依据")][i]}
             <textarea rows={field==="Body"?6:1} value={draft[field]||""} onChange={e=>edit({...draft,[field]:e.target.value})}/></label>)}
           {!draft.Revision&&<label>{t("Audience","范围")}<select value={draft.Scope} onChange={e=>edit({...draft,Scope:e.target.value})}>
             <option value="project">{t("This project","本项目")}</option><option value="global">{t("Global","全局")}</option><option value="space">Space</option></select></label>}
           {draft.Scope==="space"&&<label>Space ID<input disabled={draft.Revision>0} value={draft.Space||""} onChange={e=>edit({...draft,Space:e.target.value})}/></label>}
-          <button disabled={!draft.Title||!draft.Body||!draft.Evidence} onClick={()=>void run(async()=>{
-            if(draft.Scope!=="project"&&!confirm(t("Share only generalized steps with no private context?","确认已去除项目私有信息并共享这些步骤？")))return;
-            await send({...draft,Action:"save",Category:"lesson",Shared:true,Confirm:true},true);
-            await open("lessons");
-          })}>{t("Save lesson","保存经验")}</button><button onClick={()=>edit(undefined)}>{t("Cancel","取消")}</button>
+          {draft.Scope==="project"&&<label>{t("Reason for change","修改理由")}
+            <input maxLength={1024} value={reason} onChange={e=>explain(e.target.value)}/></label>}
+          {concurrent&&<article role="alert">
+            <strong>{t("Another session saved a newer version. Your draft is above.","另一会话已保存新版。上方保留了你的草稿。")}</strong>
+            <p>{t("Latest saved version","当前已保存版本")}</p>{show(concurrent)}
+            <button onClick={()=>{edit({...draft,Revision:concurrent.Revision});compare(undefined);}}>
+              {t("I reviewed the changes. Keep editing my draft","已对照新版，继续编辑草稿")}</button>
+            <button onClick={()=>startEdit(concurrent)}>{t("Discard draft and edit latest","放弃草稿，编辑新版")}</button>
+          </article>}
+          <button disabled={!!concurrent||!draft.Title||!draft.Body||!draft.Evidence} onClick={()=>void run(()=>saveLesson(draft))}>{t("Save lesson","保存经验")}</button>
+          <button onClick={()=>startEdit()}>{t("Cancel","取消")}</button>
         </>}
         {!draft&&entries.map(row=><article key={row.ID+row.Revision}>{show(row)}
+          {current&&trace.filter(event=>event.Commit===row.Commit).map(event=>
+            <p key={event.RequestID}><small>{event.Note && event.Note+" · "}{t("Request","请求")} {event.RequestID}</small></p>)}
           <div className="pm-row">
             {!current&&<button onClick={()=>void run(()=>open("history",0,row))}>{t("History","历史")}</button>}
-            <button onClick={()=>edit({...row,Revision:current?.Revision||row.Revision})}>{current?t("Review restore","预览恢复"):t("Edit","编辑")}</button>
+            <button onClick={()=>startEdit({...row,Revision:current?.Revision||row.Revision})}>{current?t("Review restore","预览恢复"):t("Edit","编辑")}</button>
             <button onClick={()=>exportFile("lesson-"+row.ID+".json",{format:"wumode-lessons-v1",entries:[row]})}>{t("Export","导出")}</button>
           </div></article>)}
       </>}

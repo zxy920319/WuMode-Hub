@@ -129,10 +129,31 @@ func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID
 	lesson := fields{"Action": "save", "Decision": "explicit", "ID": uuid.New(), "RequestID": uuid.New(), "Category": "lesson", "Title": "Isolated", "Body": "retained project item", "Evidence": "fixture-463"}
 	run(peer, first, "work", lesson, "searchable", true)
 	lesson["Revision"] = 1
+	otherEdit := fields{}
+	for k, v := range lesson {
+		otherEdit[k] = v
+	}
+	otherEdit["Body"] = "first session draft"
+	otherEdit["RequestID"] = uuid.New()
+	lesson["Note"] = "clarify retry deadline"
 	lesson["Body"] = "retained project revision"
 	lesson["RequestID"] = uuid.New()
 	run(peer, second, "work", lesson, "searchable", true)
-	run(peer, first, "work", fields{"Action": "history", "ID": lesson["ID"]}, "retained project item", true)
+	run(peer, first, "work", otherEdit, "409", false)
+	versions := run(peer, first, "work", fields{"Action": "history", "ID": lesson["ID"]}, "retained project item", true)
+	for _, want := range []string{"retained project revision", "clarify retry deadline", lesson["RequestID"].(uuid.UUID).String()} {
+		if !bytes.Contains(versions, []byte(want)) {
+			t.Fatalf("missing revision evidence: %s", want)
+		}
+	}
+	if bytes.Contains(versions, []byte("first session draft")) {
+		t.Fatal("stale edit published")
+	}
+	otherEdit["Revision"] = 2
+	otherEdit["RequestID"] = uuid.New()
+	otherEdit["Body"] = "retained project revision + first session draft"
+	run(peer, first, "work", otherEdit, "searchable", true)
+	run(peer, second, "work", fields{"Action": "lessons", "ID": lesson["ID"]}, "first session draft", true)
 	run(project, first, "work", fields{"Action": "lessons", "ID": lesson["ID"]}, `"Items":[]`, true)
 	query := fields{"query": "retained"}
 	var search struct {

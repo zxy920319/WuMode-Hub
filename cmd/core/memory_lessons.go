@@ -119,7 +119,23 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 			}
 			return map[string]any{"format": "wumode-lessons-v1", "entries": items}, nil
 		}
-		return map[string]any{"Items": items, "More": len(refs) > 25}, nil
+		result := map[string]any{"Items": items, "More": len(refs) > 25}
+		// Project audit details stay out of shared projections and portable exports.
+		if history && len(items) > 0 && d.Path == "data/projects/"+v.Project.Slug+"/lessons/"+in.ID.String()+".md" {
+			commits := make([]string, 0, len(items))
+			for _, item := range items {
+				commits = append(commits, item.Commit)
+			}
+			trace, err := m.jsonRows(`SELECT w.revision AS "Revision",w.commit_sha AS "Commit",w.request_id AS "RequestID",e.note AS "Note",e.evidence AS "Evidence"
+            FROM memory_writes w JOIN memory_events e ON e.workspace_id=w.workspace_id AND e.project_id=w.project_id AND e.lesson=w.lesson AND e.commit_sha=w.commit_sha AND e.kind='source'
+            WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.lesson=$3 AND w.commit_sha=ANY($4) AND w.state='indexed'
+            ORDER BY w.revision DESC`, w, p, in.ID, commits)
+			if err != nil {
+				return nil, err
+			}
+			result["Trace"] = trace
+		}
+		return result, nil
 	case "feedback":
 		if !visible {
 			return nil, pgx.ErrNoRows
