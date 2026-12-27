@@ -25,9 +25,10 @@ type changeFilter struct {
 	Limit                   int
 }
 type changePage struct {
-	Project uuid.UUID    `json:"project_id"`
-	Items   []changeItem `json:"items"`
-	Next    *int         `json:"next_offset,omitempty"`
+	ticketID uuid.UUID    // Resolved within this project, never exposed in the change index.
+	Project  uuid.UUID    `json:"project_id"`
+	Items    []changeItem `json:"items"`
+	Next     *int         `json:"next_offset,omitempty"`
 }
 type changeItem struct {
 	ID             uuid.UUID             `json:"id"`
@@ -51,7 +52,7 @@ type changeEvidence struct {
 
 var workKey = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,15}-[0-9]+\b`)
 
-func indexChange(c changeRow, tickets map[string]string, recorded ...string) (changeItem, bool) {
+func indexChange(c changeRow, tickets map[string]uuid.UUID, recorded ...string) (changeItem, bool) {
 	var out changeItem
 	pr, err := githubapp.ParsePR(c.URL, c.Repo)
 	if err != nil || pr.Number != c.Number || c.Status != "merged" || c.Merged == nil || c.Merged.IsZero() || !shaPattern.MatchString(c.SHA) || c.Data.Base == "" {
@@ -68,12 +69,16 @@ func indexChange(c changeRow, tickets map[string]string, recorded ...string) (ch
 	out.AuthorSections = slices.Sorted(maps.Keys(c.Data.Sections))
 	mentions := map[string]bool{}
 	for _, key := range workKey.FindAllString(c.Data.Sections["Work"], -1) {
-		if tickets[key] != "" && !mentions[key] {
+		if _, known := tickets[key]; known && !mentions[key] {
 			mentions[key] = true
 			out.Mentioned = append(out.Mentioned, key)
 		}
 	}
-	links := map[string]string{}
+	type link struct {
+		ticket    uuid.UUID
+		criterion string
+	}
+	links := map[link]string{}
 	pure := false
 	for _, revision := range c.Facts {
 		f := revision.Fact
@@ -83,8 +88,8 @@ func indexChange(c changeRow, tickets map[string]string, recorded ...string) (ch
 		}
 		switch f.Kind {
 		case "link", "unlink":
-			label := f.Ticket.String() + "/" + f.Criterion
-			if f.Kind == "link" && tickets[f.Subject] == f.Ticket.String() {
+			label := link{f.Ticket, f.Criterion}
+			if id, known := tickets[f.Subject]; f.Kind == "link" && known && id == f.Ticket {
 				links[label] = f.Subject
 			} else {
 				delete(links, label)
@@ -146,8 +151,8 @@ func (s *ownerServer) filteredChanges(ctx context.Context, project uuid.UUID, of
 		target   string
 	}
 	recorded := map[source][]string{}
-	tickets := map[string]string{}
-	rows, err := s.store.Pool.Query(ctx, `SELECT n.ticket_key,n.ticket_id::text,coalesce(l.github_id,0),coalesce(l.pr,0),coalesce(l.target,'')
+	tickets := map[string]uuid.UUID{}
+	rows, err := s.store.Pool.Query(ctx, `SELECT n.ticket_key,n.ticket_id,coalesce(l.github_id,0),coalesce(l.pr,0),coalesce(l.target,'')
  FROM ticket_numbers n LEFT JOIN (
  SELECT DISTINCT ticket_id,github_id,pr,target FROM pull_ticket_links
  WHERE workspace_id=$1 AND project_id=$2 AND ($3::bigint=0 OR pr=$3)
@@ -155,7 +160,8 @@ func (s *ownerServer) filteredChanges(ctx context.Context, project uuid.UUID, of
 	if err != nil {
 		return page, err
 	}
-	var key, id string
+	var key string
+	var id uuid.UUID
 	var k source
 	_, err = pgx.ForEachRow(rows, []any{&key, &id, &k.repo, &k.pr, &k.target}, func() error {
 		tickets[key] = id
@@ -164,7 +170,9 @@ func (s *ownerServer) filteredChanges(ctx context.Context, project uuid.UUID, of
 		}
 		return nil
 	})
-	if err != nil || f.Ticket != "" && tickets[f.Ticket] == "" {
+	var found bool
+	page.ticketID, found = tickets[f.Ticket]
+	if err != nil || f.Ticket != "" && !found {
 		return page, err
 	}
 	// Page through the existing verified delivery snapshots in bounded batches.

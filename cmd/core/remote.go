@@ -395,7 +395,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "manage" && in.Kind == "requirement_view" {
-		out.Context, out.Version, err = q.RequirementView(ctx, workspace, in.Project, in.Object)
+		out.Context, out.Version, err = q.RequirementView(ctx, workspace, in.Project, in.Object, false)
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(404)
 			return

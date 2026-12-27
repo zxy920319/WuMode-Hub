@@ -90,36 +90,12 @@ func (s *ownerServer) readTimeline(w http.ResponseWriter, r *http.Request, p uui
 			if item.ID.String() != v.Get("id") || !slices.Contains(item.Linked, ticket) {
 				continue
 			}
-			var id uuid.UUID
-			if s.store.Pool.QueryRow(ctx, "SELECT ticket_id FROM ticket_numbers WHERE workspace_id=$1 AND project_id=$2 AND ticket_key=$3", s.store.Workspace, p, ticket).Scan(&id) != nil {
-				break
-			}
-			body, _, err := db.New(s.store.Pool).RequirementView(ctx, s.store.Workspace, p, id)
+			body, _, err := db.New(s.store.Pool).RequirementView(ctx, s.store.Workspace, p, page.ticketID, true)
 			if err != nil {
 				w.WriteHeader(503)
 				return
 			}
-			var view struct {
-				History           []struct{ Original, Successor, Reason, Relation, Action, Coverage, Scope, At string }
-				Tickets           map[string]struct{ Key, Title string }
-				Effective, Review []string
-			}
-			if json.Unmarshal(body, &view) != nil {
-				w.WriteHeader(503)
-				return
-			}
-			// Do not include inferred candidates or unrelated titles.
-			keep := map[string]bool{id.String(): true}
-			for _, h := range view.History {
-				keep[h.Original] = true
-				keep[h.Successor] = true
-			}
-			for k := range view.Tickets {
-				if !keep[k] {
-					delete(view.Tickets, k)
-				}
-			}
-			encode(view)
+			encode(body)
 			return
 		}
 		w.WriteHeader(404)

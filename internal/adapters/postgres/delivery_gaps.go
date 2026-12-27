@@ -144,24 +144,20 @@ func (q *Queries) DeliveryGaps(ctx context.Context, a RemoteContextParams, sid, 
 				target = r.Inherited
 			}
 			rows, err := q.db.Query(ctx, `SELECT DISTINCT d.pr,d.sha FROM project_deliveries d
- JOIN active_repository_bindings b ON b.workspace_id=d.workspace_id AND b.project_id=d.project_id AND b.github_id=d.github_id AND b.revision=d.binding_revision
+ JOIN (`+ExclusiveBindings+`) b ON (b.project_id,b.github_id,b.revision)=(d.project_id,d.github_id,d.binding_revision)
  WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.status='merged' AND d.provider_updated IS NOT NULL AND d.merged_at IS NOT NULL
  AND d.data->>'Base'=$4 AND d.sha ~ '^[0-9a-f]{40}$'
- AND (SELECT count(DISTINCT b2.project_id) FROM active_repository_bindings b2 WHERE b2.workspace_id=d.workspace_id AND b2.github_id=d.github_id)=1
  AND (d.pr=ANY($5::bigint[]) OR EXISTS(SELECT FROM pull_ticket_links l WHERE (l.workspace_id,l.project_id,l.github_id,l.pr,l.target,l.binding_revision)=(d.workspace_id,d.project_id,d.github_id,d.pr,$4,d.binding_revision) AND l.ticket_id=$3))`, a.WorkspaceID, a.ProjectID, a.ID, target, plan.RequiredPRs)
 			if err != nil {
 				return nil, 0, err
 			}
-			for rows.Next() {
-				var pr int64
-				var sha string
-				if err = rows.Scan(&pr, &sha); err != nil {
-					rows.Close()
-					return nil, 0, err
-				}
+			var pr int64
+			var sha string
+			_, err = pgx.ForEachRow(rows, []any{&pr, &sha}, func() error {
 				review.Observed[pr] = sha
-			}
-			if err = rows.Err(); err != nil {
+				return nil
+			})
+			if err != nil {
 				return nil, 0, err
 			}
 			if len(review.Observed) > 0 {

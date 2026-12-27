@@ -56,11 +56,13 @@ func (b *Book) reviewBatch(c Change, owner bool) error {
 		seen[sha] = true
 	}
 	var ids []string
+	tickets := map[string]bool{}
 	for _, m := range p.Changes {
 		if !seen[m.SHA] {
 			return ErrInvalid
 		}
-		if m.Ticket != "" && !slices.Contains(ids, m.Ticket) {
+		if m.Ticket != "" && !tickets[m.Ticket] {
+			tickets[m.Ticket] = true
 			ids = append(ids, m.Ticket)
 		}
 		if slices.Contains([]string{"defer", "paused", "exempt", "waive", "superseded"}, m.Status) && strings.TrimSpace(p.Carry) == "" {

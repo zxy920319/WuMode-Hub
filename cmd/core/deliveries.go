@@ -115,12 +115,8 @@ func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, ow
 		return db.ErrInvalidCommand
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		var active bool
-		if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
+		if err := db.New(tx).LockTicketProject(ctx, ws, c.Project, true); err != nil {
 			return err
-		}
-		if !active {
-			return pgx.ErrNoRows
 		}
 		var current int64
 		if err := tx.QueryRow(ctx, "SELECT coalesce(max(revision),0) FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2", ws, c.Project).Scan(&current); err != nil {
@@ -136,8 +132,8 @@ func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, ow
 			if current != 0 {
 				return pgx.ErrNoRows
 			}
-			var cfg repoSetting
-			if err := tx.QueryRow(ctx, `SELECT canonical_url,integration_branch,version,COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge') FROM effective_repositories e WHERE workspace_id=$1 AND project_id=$2`, ws, c.Project).Scan(&cfg.URL, &cfg.Branch, &cfg.Version, &cfg.Aliases, &cfg.Strategy); err != nil {
+			cfg, _, err := loadSetting(ctx, tx, ws, c.Project)
+			if err != nil {
 				return err
 			}
 			if cfg.URL == "" {
@@ -162,7 +158,7 @@ func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, ow
  SELECT $1,$2,$3,coalesce(max(revision),0)+1,$4,$5,$6,$7 FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 RETURNING revision`, ws, c.Project, c.ID, info.ID, info.FullName, cfg.Branch, cfg.Strategy).Scan(&next); err != nil {
 				return err
 			}
-			return appendSetting(ctx, tx, ws, c.Project, owner, cfg.Version, cfg.URL, cfg.Branch, &next, cfg)
+			return appendSetting(ctx, tx, ws, c.Project, owner, &next, cfg)
 		}
 		var prior string
 		err := tx.QueryRow(ctx, "SELECT body->>'Input' FROM delivery_history WHERE workspace_id=$1 AND project_id=$2 AND request_id=$3", ws, c.Project, c.ID).Scan(&prior)
@@ -230,8 +226,7 @@ func (s *ownerServer) changeBatch(ctx context.Context, project uuid.UUID, limit,
 		where = ` AND d.status='merged' AND d.provider_updated IS NOT NULL AND EXISTS(
  SELECT FROM repository_bindings b WHERE b.workspace_id=d.workspace_id AND b.project_id=d.project_id AND b.revision=d.binding_revision
  AND b.github_id=d.github_id AND b.canonical_branch=d.data->>'Base')
- AND d.github_id IN (SELECT b.github_id FROM active_repository_bindings b WHERE b.workspace_id=$1
- GROUP BY b.github_id HAVING bool_and(b.project_id=$2))`
+ AND d.github_id IN (SELECT github_id FROM (` + db.ExclusiveBindings + `) owned WHERE project_id=$2)`
 		if *verifiedPR != 0 {
 			where += " AND d.pr=$5"
 			args = append(args, *verifiedPR)

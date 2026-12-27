@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
@@ -45,6 +46,11 @@ type observation struct {
 	until            *time.Time
 }
 
+// Resolve each repository once across the whole workspace. Filtering by
+// project before checking for ambiguous ownership would expose shared merges.
+const ExclusiveBindings = `SELECT github_id, (array_agg(project_id))[1] AS project_id, max(revision) AS revision
+ FROM active_repository_bindings WHERE workspace_id=$1 GROUP BY github_id HAVING count(DISTINCT project_id)=1`
+
 func (q *Queries) inventory(ctx context.Context, w uuid.UUID, books ledgers) error {
 	ids := books.ids()
 	if err := q.loadRepositories(ctx, w, books, ids); err != nil {
@@ -56,21 +62,17 @@ func (q *Queries) inventory(ctx context.Context, w uuid.UUID, books ledgers) err
  (b.workspace_id,b.project_id,b.revision,b.github_id)=(d.workspace_id,d.project_id,d.binding_revision,d.github_id)
  WHERE d.workspace_id=$1 AND d.project_id=ANY($2) AND d.status='merged' AND d.provider_updated IS NOT NULL
  AND d.merged_at IS NOT NULL AND d.sha<>'' AND d.data->>'Base'=b.canonical_branch
- AND (SELECT count(DISTINCT a.project_id)=1 AND bool_or(a.project_id=d.project_id)
- FROM active_repository_bindings a WHERE a.workspace_id=d.workspace_id AND a.github_id=d.github_id)`, w, ids)
+ AND (d.github_id,d.project_id) IN (SELECT github_id,project_id FROM (`+ExclusiveBindings+`) owned)`, w, ids)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	imports := map[uuid.UUID][]MainChange{}
-	for rows.Next() {
-		var m MainChange
-		if err = rows.Scan(&p, &m.Repository, &m.PR, &m.SHA, &m.Branch, &m.At); err != nil {
-			return err
-		}
+	var m MainChange
+	_, err = pgx.ForEachRow(rows, []any{&p, &m.Repository, &m.PR, &m.SHA, &m.Branch, &m.At}, func() error {
 		imports[p] = append(imports[p], m)
-	}
-	if err = rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	facts, err := q.db.Query(ctx, `SELECT DISTINCT ON (d.project_id,d.github_id,h.body->'Fact'->>'Environment') d.project_id,d.github_id,h.recorded_at,h.body->'Fact'
@@ -80,16 +82,14 @@ func (q *Queries) inventory(ctx context.Context, w uuid.UUID, books ledgers) err
 	if err != nil {
 		return err
 	}
-	defer facts.Close()
 	runtime := map[uuid.UUID][]runtimeFact{}
-	for facts.Next() {
-		var f runtimeFact
-		if err = facts.Scan(&p, &f.Repository, &f.At, &f.Value); err != nil {
-			return err
-		}
+	var f runtimeFact
+	_, err = pgx.ForEachRow(facts, []any{&p, &f.Repository, &f.At, &f.Value}, func() error {
 		runtime[p] = append(runtime[p], f)
-	}
-	if err = facts.Err(); err != nil {
+		f = runtimeFact{}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	now := time.Now()

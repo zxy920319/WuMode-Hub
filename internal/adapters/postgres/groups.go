@@ -98,22 +98,18 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 		return err
 	}
 	children := map[string]string{}
-	for rows.Next() {
-		var id, result string
-		if err = rows.Scan(&id, &result); err != nil {
-			rows.Close()
-			return err
-		}
+	var id, result string
+	_, err = pgx.ForEachRow(rows, []any{&id, &result}, func() error {
 		if result == "" {
-			rows.Close()
 			if statusOnly {
 				return DeliveryGap("unresolved descendant: " + id)
 			}
 			return pgx.ErrNoRows
 		}
 		children[id] = result
-	}
-	if err = rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	if statusOnly {

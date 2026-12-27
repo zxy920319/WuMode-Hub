@@ -252,9 +252,8 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		var ticketKey string
 		accepted := false
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-			var enabled bool
-			err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR SHARE", workspace, req.Project).Scan(&enabled)
-			if err == pgx.ErrNoRows || err == nil && !enabled {
+			err := db.New(tx).LockTicketProject(ctx, workspace, req.Project, false)
+			if err == pgx.ErrNoRows {
 				return nil
 			}
 			if err != nil {
