@@ -7,6 +7,10 @@ export async function checkTaskReader(page, project, rows, mobile) {
   const dialog=page.locator("dialog.task-reader[open]");
   const tab=id=>dialog.locator("#tab-"+id);
   const press=locator=>mobile?locator.tap():locator.click();
+  await page.route("**/app/board/activity?*",r=>{
+   if(!new URL(r.request().url()).searchParams.has("ticket_id"))return r.fallback();
+   return r.fulfill({json:{executions:[{Execution:"fixture-run",Session:"fixture-session",State:"completed",Started:new Date().toISOString(),Review:{Calls:3,Failures:1,Retries:1,Incomplete:1,ActiveMS:8000,WaitMS:5000,ObservedMS:11000,OverlapMS:2000,Turns:1,Spans:[]}}]}})
+  });
   await page.route("**/app/board/context-preview",r=>{
     assert.deepEqual(r.request().postDataJSON(),{Project:project.ID,Ticket:task.ID,Purpose:"handoff"});
     return r.fulfill({status:404});
@@ -110,6 +114,12 @@ export async function checkTaskReader(page, project, rows, mobile) {
     await dialog.locator(".delivery-detail").waitFor();
     await dialog.getByText("附件",{exact:true}).first().waitFor();
     await press(tab("activity"));
+    const review=dialog.locator("summary").filter({hasText:"执行复盘"});
+    await press(review);
+    await press(dialog.locator("summary").filter({hasText:/completed · 1/}));
+    await dialog.getByText(/已观测墙钟时间 11 s/).waitFor();
+    await dialog.getByText(/有据重试 1/).waitFor();
+    await press(review);
     await press(dialog.getByRole("button",{name:"交接预览"}));
     await dialog.getByText(/此 Hub 暂无预览/).waitFor();
     assert.equal(await dialog.getByText("仅复制票号指引").count(),0);
