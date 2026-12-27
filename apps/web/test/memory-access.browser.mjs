@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 
 export async function checkMemoryAccess(page, project) {
   let state="browser_disabled",enabled=0;
+  const outbound = [];
+  await page.route(/^https?:\/\/(?!fixture\.invalid\/)/, route => {
+    outbound.push(route.request().resourceType());
+    return route.abort();
+  });
+  const sourceURL = "https://github.com/example-team/independent-library/blob/" + "a".repeat(40) + "/data/demo.md";
+  let local = false;
   await page.route("**/app/board/memory",route=>{
     const {Project,Action}=route.request().postDataJSON();
     assert.equal(Project,project.ID);
@@ -15,7 +22,7 @@ export async function checkMemoryAccess(page, project) {
       headers:state==="denied"||state==="down"?{}:{"WuMode-Memory-State":state}
     });
     const entry={ID:"one",Title:"Protected lesson",Kind:"knowledge",Origin:project.ID,Path:"data/demo.md",Updated:"2026-12-17",Revision:"1"};
-    return route.fulfill({json:{library:{Nodes:[entry],Edges:[]},snapshot:"active",commit:"a".repeat(40),markdown:"Private document",hits:["one"]}});
+    return route.fulfill({json:{library:{Nodes:[entry],Edges:[]},snapshot:"active",commit:"a".repeat(40),markdown:"Private document",hits:["one"],local,source_url:Action==="document"?sourceURL:undefined}});
   });
   await page.route("**/owner/personal-memory",route=>route.fulfill({json:{Settings:{Mode:"off",Preferences:false,Revision:0}}}));
   await page.goto("https://fixture.invalid/app/#board?project="+project.ID);
@@ -30,6 +37,8 @@ export async function checkMemoryAccess(page, project) {
   await visible(/偏好控制自动记录/);
   await panel.getByText("Protected lesson").first().click();
   await visible("Private document");
+  assert.equal(await panel.locator("aside a").getAttribute("href"),sourceURL);
+  local = true;
   // A sibling tab changes the browser privacy control. An old open document
   // must disappear without waiting for a poll or offering a device re-pair.
   const notify=()=>page.evaluate(id=>{
@@ -47,6 +56,9 @@ export async function checkMemoryAccess(page, project) {
   state="ready";
   await notify();
   await visible("Protected lesson");
+  await panel.getByText("Protected lesson").first().click();
+  await visible("Private document");
+  assert.equal(await panel.locator("aside a").count(),0);
   await page.context().setOffline(true);
   await page.getByText(/离线/).first().waitFor();
   assert.equal(await panel.getByText("Protected lesson").count(),0);
@@ -61,5 +73,6 @@ export async function checkMemoryAccess(page, project) {
   await panel.getByRole("button",{name:/关闭本次浏览器会话读取/}).click();
   await enable.waitFor();
   assert.equal(await panel.getByText("Protected lesson").count(),0);
+  assert.deepEqual(outbound, []);
   console.log("Memory browser privacy, offline clearing, index lag, denial and recovery passed");
 }

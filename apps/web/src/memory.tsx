@@ -20,6 +20,7 @@ export type Library = { Nodes: Item[]; Edges: Link[] };
 type Data = {
   library: Library;
   local?: boolean;
+  source_url?: string;
   commit: string;
   snapshot: string;
   markdown: string;
@@ -274,7 +275,7 @@ function Browser({
     [query, search] = useState(""),
     [kind, filter] = useState("");
   const [selected, select] = useState(""),
-    [body, read] = useState({ id: "", text: "" }),
+    [body, read] = useState({ id: "", text: "", url: "", snapshot: "" }),
     [hits, show] = useState<string[]>([]),
     [busy, wait] = useState(false);
   const nodes = new Map(
@@ -378,7 +379,7 @@ function Browser({
   }, [q, data.snapshot, extra?.snapshot,attempt]);
   useEffect(() => {
     mark(false);
-    read({ id: "", text: "" });
+    read({ id: "", text: "", url: "", snapshot: "" });
     if (!item?.Path || !source) return;
     const ctrl = new AbortController();
     request(
@@ -389,7 +390,11 @@ function Browser({
       ctrl.signal,
     )
       .then((result) => {
-        if (!ctrl.signal.aborted) read({ id: selected, text: result.markdown });
+        if (ctrl.signal.aborted) return;
+        const url = !source.local && !result.local && result.commit === source.commit &&
+          result.snapshot === source.snapshot && result.source_url?.startsWith("https://github.com/")
+          ? result.source_url : "";
+        read({ id: selected, text: result.markdown, url, snapshot: result.snapshot });
       })
       .catch((e) => {
         if (!ctrl.signal.aborted) {
@@ -453,15 +458,10 @@ function Browser({
       {unverified && (
         <p>{t("Cannot verify current charter", "无法核实当前宪章版本")}</p>
       )}
-      {item.Path && source && !unverified && body.id === selected && (
+      {item.Path && source && !unverified && body.id === selected && body.snapshot === source.snapshot && (
         <>
-          {source.local?<small>Git · {source.commit.slice(0,10)}</small>:<a
-            href={
-              "https://github.com/zxy920319/WuMode-Memory/blob/" +
-              source.commit +
-              "/" +
-              item.Path.split("/").map(encodeURIComponent).join("/")
-            }
+          {source.local || !body.url ? <small>Git · {source.commit.slice(0, 10)}</small> : <a
+            href={body.url}
             target="_blank"
             rel="noreferrer"
           >
