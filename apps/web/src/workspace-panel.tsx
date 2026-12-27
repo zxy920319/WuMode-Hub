@@ -1,4 +1,4 @@
-import {SessionObservations} from "./activity-panel";
+import { AgentCheckouts } from "./workspace-activity";
 import {modern} from "./experience";
 import {Memory} from "./memory";
 import { Modal } from "./modal";
@@ -66,12 +66,12 @@ type Report = {
   at: string;
   revision: number;
 };
-type Activity = {
+export type Activity = {
   sessions: {
     provider: string;
     profile: string;
     started: string;
-    ended: string;
+    ended: string | null;
     session: string;
     path: string;
     branch: string;
@@ -837,39 +837,7 @@ export function WorkspacePanel({
                           {t("Agents & checkouts", "Agent 与工作区")} ·{" "}
                           {activity.sessions.length}
                         </summary>
-                        {!!activity.sessions.length && <SessionObservations project={p.id}>{label=>activity.sessions.map((x) => (
-                          <article key={x.session}>
-                            <strong>
-                              {x.provider} · {x.profile}
-                            </strong>
-                            <p>
-                              {x.bound
-                                ? t("Bound", "已绑定")
-                                : t("Unbound", "未绑定")} · {label(x.session,!!x.ended)}<br/>
-                              {t("Started","开始")}
-                              · {new Date(x.started).toLocaleString()}
-                            </p>
-                            <code>{x.session}</code>
-                            <p>
-                              {x.path} · {x.branch}
-                            </p>
-                            {x.tickets.map((id) => (
-                              <a
-                                key={id}
-                                href={
-                                  "/app/#board?project=" +
-                                  p.id +
-                                  "&ticket=" +
-                                  id
-                                }
-                                target="_blank"
-                                rel="noopener"
-                              >
-                                {x.ticket_keys?.[id] || id}
-                              </a>
-                            ))}
-                          </article>
-                        ))}</SessionObservations>}
+                        <AgentCheckouts key={p.id} project={p.id} rows={activity.sessions} />
                       </details>
                       <details>
                         <summary>
