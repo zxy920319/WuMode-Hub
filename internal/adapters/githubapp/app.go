@@ -1,5 +1,5 @@
-// Package githubapp is Core's read-only GitHub boundary. The only POST is
-// the installation credential exchange. No caller receives a bearer token.
+// Package githubapp keeps App read-only. Ticket status publication requires
+// a distinct TicketWriter and never shares an installation credential.
 package githubapp
 
 import (
@@ -125,6 +125,14 @@ func (a *App) token(ctx context.Context, id int64) (credential, error) {
 		return credential{}, err
 	}
 	permissions := map[string]string{"metadata": "read", "contents": "read", "pull_requests": "read", "checks": "read", "statuses": "read"}
+	token, err := a.exchange(ctx, id, jwt, permissions)
+	if err == nil {
+		a.tokens[id] = token
+	}
+	return token, err
+}
+
+func (a *App) exchange(ctx context.Context, id int64, jwt string, permissions map[string]string) (credential, error) {
 	client, err := a.client(jwt)
 	if err != nil {
 		return credential{}, ErrInvalid
@@ -150,13 +158,11 @@ func (a *App) token(ctx context.Context, id int64) (credential, error) {
 		return credential{}, ErrDenied
 	}
 	for k := range permissions {
-		if data.Permissions[k] != "read" {
+		if data.Permissions[k] != permissions[k] {
 			return credential{}, ErrDenied
 		}
 	}
-	token := credential{data.Token, data.Expires}
-	a.tokens[id] = token
-	return token, nil
+	return credential{data.Token, data.Expires}, nil
 }
 
 // get is intentionally unexported. Public methods build all paths from typed

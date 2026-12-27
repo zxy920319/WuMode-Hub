@@ -756,6 +756,16 @@ Owner GET /app/board/workspace/catalog lists active and archived projects in the
 
 GET /app/board/workspace/{project} returns document metadata. Append /{document} for its body and history. GET /app/board/workspace/overview/{project} and POST /remote/v1/overview expose the project name, goal, explicitly adopted charter revisions, sync status and five recent sources. The remote action requires a bound native session and Read on the project. The Go CLI command is witchup overview. Adopting a revision shares that revision with project readers. Another project never inherits by name.
 
+### Offline initialization
+
+`wumode-setup <directory>` accepts a protected password on standard input.
+Exit zero means the offline instance passed storage, migration and single
+Owner checks and the setup database stopped. The JSON fields `ready` and
+`business` remain `not_checked`. A nonzero exit requires correcting the
+reported condition and resuming in the same directory. See the
+[setup contract](../docs/offline-setup.zh-CN.md) for volume identity,
+permissions, image pinning and legacy configuration.
+
 ### Optional document links and household reminders
 
 For an authorized `POST /app/board/memory` with Action `document`, the optional
