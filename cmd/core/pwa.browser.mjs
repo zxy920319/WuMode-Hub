@@ -1280,7 +1280,6 @@ export async function testApp(browser, origin, password,access,ticket) {
   await button("Review draft").click();
   await button("Save").click();
   await page.getByText(/Changed on another device/).waitFor();
-  page.once("dialog", d=>d.accept());
   await button("Close").click();
   await page.getByText(/Unsynced draft/).waitFor();
   await page.getByText("Changed", { exact: true }).waitFor();
