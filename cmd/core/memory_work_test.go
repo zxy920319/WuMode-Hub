@@ -120,8 +120,9 @@ func TestMemoryWork(t *testing.T) {
 	}
 	git("init", "-b", "main")
 	for key, data := range map[string]string{
-		"registry/projects.yaml":        "projects:\n- project_id: " + p.String() + "\n  slug: demo\n  repositories: []\n- project_id: " + peer.String() + "\n  slug: peer\n  repositories: []\n",
-		"registry/spaces.yaml":          "spaces: []\n",
+		"registry/projects.yaml":        "projects:\n- project_id: " + p.String() + "\n  slug: demo\n  spaces: [team]\n  repositories: []\n- project_id: " + peer.String() + "\n  slug: peer\n  repositories: []\n",
+		"registry/spaces.yaml":          "spaces: [{id: team, name: Team}]\n",
+		"data/spaces/team/handbook.md":  "---\nschema_version: '1.0'\nid: reference:playbook\ntype: reference\nspace_id: team\ntitle: TeamPlaybook\nscope: space\nrevision: 1\nupdated_at: '2026-01-02T00:00:00Z'\nsource: {system: git, ref: team}\n---\n# TeamPlaybook\n\nDEMO-278 stablecontext\n",
 		"data/projects/demo/project.md": "---\nschema_version: '1.0'\nid: project:" + p.String() + "\ntype: project\nproject_id: " + p.String() + "\ntitle: Demo\nscope: project\nrevision: 1\nupdated_at: '2026-01-02T00:00:00Z'\nsource: {system: git, ref: demo}\n---\n# Demo\n",
 	} {
 		if key == "data/projects/demo/project.md" {
@@ -146,6 +147,12 @@ func TestMemoryWork(t *testing.T) {
 	must(idx.Sync(ctx, 42, "main", s.localMemory.Head, s.localMemory.Tree, false))
 	must(s.localAdmin(ctx, "memory-local-enable"))
 	must(s.localAdmin(ctx, "memory-local-rollback"))
+	must(s.resumeLocalMemory(ctx))
+	unbound, err := s.localProgress(ctx)
+	must(err)
+	if unbound.Head != "" || unbound.Writable {
+		t.Fatal("startup rebound rolled-back source")
+	}
 	must(s.localAdmin(ctx, "memory-local-enable"))
 	lesson := cmd("save")
 	lesson.Project = p
@@ -180,6 +187,20 @@ func TestMemoryWork(t *testing.T) {
 	must(err)
 	s.memorySource, err = s.configureLibrary()
 	must(err)
+	lag, err := s.localProgress(ctx)
+	must(err)
+	if lag.GitHead != head || lag.Pending != head || lag.Head == head || lag.PendingSeconds < 0 {
+		t.Fatal("missing lag", lag)
+	}
+	// No client retry or notification. A second recovery sees the same commit.
+	must(s.resumeLocalMemory(ctx))
+	must(s.resumeLocalMemory(ctx))
+	caughtUp, err := s.localProgress(ctx)
+	must(err)
+	if caughtUp.GitHead != head || caughtUp.Head != head || caughtUp.Pending != "" {
+		t.Fatal("not reconciled", caughtUp)
+	}
+	must(s.memoryReadiness(ctx, idx))
 	var receipt struct{ Commit string }
 	must(json.Unmarshal(run(a, lesson, nil, "searchable"), &receipt))
 	if receipt.Commit != head {
@@ -305,7 +326,50 @@ func TestMemoryWork(t *testing.T) {
 	other.ID = uuid.New()
 	other.RequestID = uuid.New()
 	run(a, other, conflictMemory, "")
+	checkSearch := func() string {
+		t.Helper()
+		view, e := idx.View(ctx, db.MemoryIdentity{Project: p}, true)
+		must(e)
+		ids := []string{}
+		for key := range view.Documents {
+			ids = append(ids, key)
+		}
+		var result strings.Builder
+		for _, term := range []string{"TeamPlaybook", "stablecontext", "DEMO-278", "Demo"} {
+			hits, e := db.New(s.store.Pool).SearchMemory(ctx, w, view.Snapshot, ids, term, 10)
+			must(e)
+			if len(hits) == 0 {
+				t.Fatal("missing", term, ids, view.Snapshot)
+			}
+			for _, hit := range hits {
+				result.WriteString(hit.DocumentID + "\n")
+			}
+		}
+		restricted, e := idx.View(ctx, db.MemoryIdentity{Project: peer}, true)
+		must(e)
+		for _, doc := range restricted.Documents {
+			if doc.Path == "data/spaces/team/handbook.md" {
+				t.Fatal("unrelated project saw space")
+			}
+		}
+		return result.String()
+	}
+	originalHits := checkSearch()
+	_, err = s.store.Pool.Exec(ctx, "UPDATE memory_source_state SET active_snapshot=NULL WHERE workspace_id=$1", w)
+	must(err)
+	_, err = s.store.Pool.Exec(ctx, "DELETE FROM memory_snapshots WHERE workspace_id=$1", w)
+	must(err)
 	must(s.localAdmin(ctx, "memory-rebuild"))
+	if checkSearch() != originalHits {
+		t.Fatal("different hits after rebuild")
+	}
+	must(s.resumeLocalMemory(ctx))
+	frozen, err := s.localProgress(ctx)
+	must(err)
+	if frozen.Writable || frozen.GitHead != frozen.Head {
+		t.Fatal("unexpected state after rebuild", frozen)
+	}
+	must(s.memoryReadiness(ctx, idx))
 	read.Action = "history"
 	run(b, read, nil, lesson.Body)
 	testRestoreTables(t, s.store.Pool.Config().ConnConfig.RuntimeParams["search_path"], []string{"personal_memory_versions", "memory_erasure_roots", "memory_actions", "memory_settings", "memory_proposals", "memory_events", "memory_local_refs", "memory_writes"})

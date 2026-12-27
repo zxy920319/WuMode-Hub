@@ -79,6 +79,19 @@ func (s *ownerServer) memoryReadiness(ctx context.Context, index db.MemoryIndex)
 	}
 	return nil
 }
+
+// Only recover an existing binding. Startup never selects a new source or
+// unfreezes one. Re-read the managed ref under the same lock as normal writes.
+func (s *ownerServer) resumeLocalMemory(parent context.Context) error {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	var bound bool
+	if err := s.store.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM memory_local_refs WHERE workspace_id=$1)", s.store.Workspace).Scan(&bound); err != nil || !bound {
+		return err
+	}
+	return s.finishMemory(ctx)
+}
+
 func (s *ownerServer) finishMemory(ctx context.Context) error { return s.localAdmin(ctx, "reconcile") }
 func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 	repo, src := s.localMemory, s.memorySource
