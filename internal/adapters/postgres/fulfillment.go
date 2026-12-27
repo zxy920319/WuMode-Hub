@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
+	"strings"
 	"time"
 )
 
@@ -16,7 +17,26 @@ type DeliveryEvent struct {
 	At      time.Time
 	Change  fulfillment.Change
 }
+type TemplateRepository struct {
+	ID               int64
+	FullName, Target string
+	Revision         int64
+}
+
+func (q *Queries) templateRepository(ctx context.Context, w, p uuid.UUID) (*TemplateRepository, error) {
+	var repo TemplateRepository
+	err := q.db.QueryRow(ctx, `SELECT b.github_id,b.full_name,e.integration_branch,b.revision
+ FROM effective_repositories e JOIN repository_bindings b
+ ON (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)
+ WHERE e.workspace_id=$1 AND e.project_id=$2`, w, p).Scan(&repo.ID, &repo.FullName, &repo.Target, &repo.Revision)
+	if err == pgx.ErrNoRows {
+		return nil, nil
+	}
+	return &repo, err
+}
+
 type DeliveryLedger struct {
+	Repository *TemplateRepository `json:",omitempty"`
 	fulfillment.Book
 	History []DeliveryEvent
 }
@@ -55,6 +75,32 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 	}
 	if l.Revision != v {
 		return Reply{}, nil, pgx.ErrNoRows
+	}
+	if c.Action == "template" {
+		var guard struct{ BindingRevision *int64 }
+		if json.Unmarshal(data, &guard) != nil {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+		if guard.BindingRevision != nil {
+			repo, err := q.templateRepository(ctx, w, p)
+			if err != nil {
+				return Reply{}, nil, err
+			}
+			var revision int64
+			if repo != nil {
+				revision = repo.Revision
+			}
+			if revision != *guard.BindingRevision {
+				return Reply{}, nil, pgx.ErrNoRows
+			}
+		}
+		for _, target := range c.Targets {
+			if target.Repository != 0 || target.FullName != "" || target.Branch != "" {
+				if target.Repository <= 0 || strings.Count(target.FullName, "/") != 1 || strings.TrimSpace(target.Branch) == "" {
+					return Reply{}, nil, ErrInvalidCommand
+				}
+			}
+		}
 	}
 	if c.Action == "restore" {
 		c.Tickets = nil
@@ -116,6 +162,10 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 // the agent has never submitted a change. Do not materialize guessed history.
 func (q *Queries) DeliveryView(ctx context.Context, w, p uuid.UUID) (DeliveryLedger, error) {
 	l, err := q.Fulfillment(ctx, w, p)
+	if err != nil {
+		return l, err
+	}
+	l.Repository, err = q.templateRepository(ctx, w, p)
 	if err != nil {
 		return l, err
 	}

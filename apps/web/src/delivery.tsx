@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "./pwa-language";
 import { type Card, url } from "./board-client";
-type Target = { Kind: string; Environment: string; Steps?: string[]; DeckRelease?:boolean; ReleaseVersion?:string };
+import { sameTarget, templateOptions, type Binding, type Target } from "./template-options";
 const sequences: Record<string, string[]> = {
   service: ["deploy", "verify"],
   install: ["install", "verify"],
@@ -34,6 +34,7 @@ type Plan = {
   Abandoned: boolean;
 };
 type Ledger = {
+  Repository?: Binding;
   Revision: number;
   Plans: Record<string, Plan>;
   Templates: Record<string, Target>;
@@ -154,7 +155,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
         const book = await r.json();
         if (!abort.signal.aborted) {
           set({ project, book });
-          warn("");
+          if(!seq)warn("");
         }
       })
       .catch(() => {
@@ -203,6 +204,13 @@ export function useDelivery(project: string, revision: number, csrf: string) {
         set({project,book:latest});
         if(latest.Revision===JSON.parse(body).Revision) return false;
         pending.current.delete(project);
+        if (Change.Action==="template") {
+          const [name,target]=Object.entries(Change.Targets as Record<string,Target>)[0];
+          if (sameTarget(latest.Templates?.[name],target) && (latest.Repository?.Revision||0)===Change.BindingRevision) {
+            report(t("Saved and checked","已保存并回读")+" · "+[name,label(target.Kind),target.Environment,target.FullName||latest.Repository?.FullName].filter(Boolean).join(" · "));
+          } else warn(t("The saved values differ. Check the latest settings before saving again.","回读值与输入不一致，请核对最新配置后再保存。"));
+          return true;
+        }
         report(t("Ledger changed. Verify the decision in the history.","交付台账已更新，请核对历史与实际决定。"));
         return true;
       };
@@ -211,7 +219,10 @@ export function useDelivery(project: string, revision: number, csrf: string) {
         headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body}).catch(()=>null);
       if(response && response.status>=400 && response.status<500){
         pending.current.delete(project);
-        warn(t("Rejected or changed. Check permission and version.","已拒绝或版本冲突，请核对权限与版本。"));
+        warn(response.status===403 || response.status===401 ? t("Check owner access and sign in again.","请核对本人权限并重新登录。") :
+          t("Settings changed or invalid. Review the current values and retry.","版本冲突或配置无效，请核对最新配置后重试。"));
+        if(response.status===409)refresh(x=>x+1);
+        return;
       }
       if(!await read() && pending.current.has(project)) throw Error();
     } catch { warn(t("Unconfirmed. Retry checks the ledger first.","结果未知，重试将先查台账再沿用原请求。")); }
@@ -359,21 +370,55 @@ export function DeliverySummary({
           {rows.map((x) => x.text).join(" / ")}
         </button>
       ))}
-      <details>
-        <summary>项目交付模板</summary>
-        {Object.entries(d.book.Templates || {}).map(([k, t]) => (
+      <details className="template-editor">
+        <summary>{t("Project delivery templates","项目交付模板")}</summary>
+        <p>{t("Optional. Choose where future work goes. Saving does not release anything.","可选。为后续工单指定成果去向，保存不会触发发布。")}</p>
+        <TemplateForm d={d} book={d.book}/>
+      </details>
+    </details>
+  );
+}
+
+function TemplateForm({d,book}:{d:Delivery;book:Ledger}) {
+  const options=templateOptions(book.Templates,book.Plans);
+  const [picked,pick]=useState(()=>options.length===1 ? options[0] : undefined);
+  const [kind,chooseKind]=useState(picked?.target.Kind||"git");
+  const [binding,bind]=useState(book.Repository);
+  const stale=(binding?.Revision||0)!==(book.Repository?.Revision||0);
+  const target=picked?.target;
+  const [manual,other]=useState(!!target?.Repository);
+  const [automatic,auto]=useState(!!target?.DeckRelease);
+  const [key,reset]=useState(0);
+  return <>
+        {binding && <p>{t("Project repository","项目仓库")} · {binding.FullName} → {binding.Target}</p>}
+        {stale && <button type="button" onClick={()=>bind(book.Repository)}>
+          {t("Repository changed. Use current binding","仓库已变更，使用最新绑定")} · {book.Repository?.FullName||t("Unbound","未绑定")}
+        </button>}
+        {!!options.length && <label>{t("Start from","选择已有目标")}
+          <select value={options.findIndex(o=>o.name===picked?.name && sameTarget(picked?.target,o.target))} onChange={e=>{
+            const choice=options[Number(e.target.value)];
+            pick(choice); chooseKind(choice?.target.Kind||"git");other(!!choice?.target.Repository);
+            auto(!!choice?.target.DeckRelease);reset(x=>x+1);
+          }}>
+            <option value="-1">{t("New template","新建模板")}</option>
+            {options.map(({name,target,saved},i)=><option value={i} key={i}>
+              {[name,label(target.Kind),target.Environment,target.FullName||binding?.FullName,target.Branch,saved?t("Saved","已保存"):t("Previously delivered","曾交付")].filter(Boolean).join(" · ")}
+            </option>)}
+          </select>
+        </label>}
+        {Object.entries(book.Templates || {}).map(([k, t]) => (
           <p key={k}>
             {k} · {label(t.Kind)} · {t.Environment}{t.DeckRelease && " · Deck → wumode-release.yml · " + (t.ReleaseVersion || "Git SHA")}
           </p>
         ))}
-        <form
+        <form key={key}
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
             const k = String(f.get("product")).trim();
             const Kind = f.get("kind");
             void d.save({
-              Action: "template",
+              Action: "template", BindingRevision:binding?.Revision||0,
               Targets: {
                 [k]: {
                   Kind,
@@ -381,17 +426,17 @@ export function DeliverySummary({
                   DeckRelease: f.has("automatic"),
                   ReleaseVersion: f.has("automatic") ? String(f.get("version")).trim() : "",
                   Repository: Number(f.get("repo")),
-                  FullName: f.get("fullName"),
-                  Branch: f.get("branch"),
+                  FullName: String(f.get("fullName")||"").trim(),
+                  Branch: String(f.get("branch")||"").trim(),
                   Steps:
-                    Kind === "custom" ? String(f.get("steps")).split(",") : [],
+                    Kind === "custom" ? String(f.get("steps")).split(",").map(x=>x.trim()) : [],
                 },
               },
             });
           }}
         >
-          <label>{t("Product","交付物名称")}<input required name="product" placeholder={t("Product","交付物名称")} /></label>
-          <label>{t("Template","模板")}<select name="kind">
+          <label>{t("Product","交付物名称")}<input required pattern=".*\S.*" defaultValue={picked?.name||""} name="product" placeholder={t("Product","交付物名称")} /></label>
+          <label>{t("Template","模板")}<select name="kind" value={kind} onChange={e=>{chooseKind(e.target.value);auto(false)}}>
             {[
               "service",
               "install",
@@ -407,23 +452,22 @@ export function DeliverySummary({
               </option>
             ))}
           </select></label>
-          <label>{t("Environment","目标环境或位置")}<input name="env" placeholder={t("Environment","目标环境或位置")} /></label>
-          <label><input type="checkbox" name="automatic" />{t("Request a release after a verified Deck PR merge","Deck 核验 PR 合并后申请发布")}</label>
-          <label>{t("Optional version, defaults to the merge SHA","可选版本号，默认取合并提交 SHA")}<input name="version" maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" placeholder="v1.2.3" /></label>
+          <label>{t("Environment","目标环境或位置")}<input required={!(kind==="none"||kind==="git")} defaultValue={target?.Environment||""} name="env" placeholder={t("Environment","目标环境或位置")} /></label>
+          <label><input type="checkbox" checked={automatic} onChange={e=>auto(e.target.checked)} disabled={manual||!sequences[kind]} name="automatic" />{t("Request a release after a verified Deck PR merge","Deck 核验 PR 合并后申请发布")}</label>
+          <label>{t("Optional version, defaults to the merge SHA","可选版本号，默认取合并提交 SHA")}<input disabled={!automatic} defaultValue={target?.ReleaseVersion||""} name="version" maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" placeholder="v1.2.3" /></label>
           <small>{t("One target per project. Requires a local opt-in and batch approval before wumode-release.yml runs. Use a service, package, desktop, install or site template. Save the same product unchecked to disable.",
             "每个项目可选一个服务、包、桌面、安装或站点目标。执行电脑需单独启用，每批授权后才运行 wumode-release.yml。取消勾选并保存同名交付物可停用。")}</small>
-          <details>
-            <summary>其他仓库</summary>
-            <label>{t("GitHub ID","GitHub 数字 ID")}<input name="repo" type="number" placeholder={t("GitHub ID","GitHub 数字 ID")} /></label>
-            <label>{t("owner/repo","owner/repo")}<input name="fullName" placeholder={t("owner/repo","owner/repo")} /></label>
-            <label>{t("Delivery work branch","交付工作分支")}<input name="branch" placeholder={t("Delivery work branch","交付工作分支")} /></label>
-          </details>
-          <label>{t("Steps separated by commas","自定义阶段，英文逗号分隔")}<input name="steps" placeholder={t("Steps separated by commas","自定义阶段，英文逗号分隔")} /></label>
-          <button>保存模板</button>
+          <label><input type="checkbox" checked={manual} onChange={e=>{other(e.target.checked);auto(false)}}/>{t("Other repository (advanced)","其他仓库（高级）")}</label>
+          <fieldset hidden={!manual} disabled={!manual}>
+            <label>{t("GitHub ID","GitHub 数字 ID")}<input required min="1" defaultValue={target?.Repository||""} name="repo" type="number" placeholder={t("GitHub ID","GitHub 数字 ID")} /></label>
+            <label>{t("owner/repo","owner/repo")}<input required defaultValue={target?.FullName||""} name="fullName" placeholder={t("owner/repo","owner/repo")} /></label>
+            <label>{t("Delivery work branch","交付工作分支")}<input required defaultValue={target?.Branch||""} name="branch" placeholder={t("Delivery work branch","交付工作分支")} /></label>
+          </fieldset>
+          <label hidden={kind!=="custom"}>{t("Steps separated by commas","自定义阶段，英文逗号分隔")}<input required={kind==="custom"} defaultValue={target?.Steps?.join(",")||""} name="steps" placeholder={t("Steps separated by commas","自定义阶段，英文逗号分隔")} /></label>
+          <button disabled={stale||d.busy||d.pending}>{t("Save template","保存模板")}</button>
         </form>
-      </details>
-    </details>
-  );
+        <DeliveryFeedback d={d}/>
+  </>;
 }
 function DeliveryFeedback({d}:{d:Delivery}){
   return <>

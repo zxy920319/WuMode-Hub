@@ -105,6 +105,15 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
           <span role="status">{message}</span><details open={manualCopy} onToggle={e=>expandCopy(e.currentTarget.open)}><summary>{t("Read-only instructions","只读核对要求")}</summary><p>{requirements}</p></details></>}
           <button onClick={()=>pick("")}><Plus size={16}/>{t("Another goal","记录新目标")}</button>
         </section>}
+      <button type="button" onClick={()=>{
+        const editor=document.querySelector<HTMLDetailsElement>(".project-board .template-editor");
+        const panel=editor?.closest<HTMLDetailsElement>(".delivery-summary");
+        if (!panel || !editor) {tell(t("Delivery settings unavailable. Refresh to retry.","交付配置暂不可用，请刷新重试。"));return}
+        panel.open=true;editor.open=true;
+        editor.querySelector("summary")?.focus();
+        editor.scrollIntoView({block:"start"});
+      }}>{t("Set up delivery (optional)","配置交付去向（可跳过）")} <ArrowRight size={16}/></button>
+      {!card && message && <p role="status">{message}</p>}
       <ProjectHealth project={project} csrf={csrf} inspect={inspectProject} dispatch={method==="dispatch"} />
       {(code||summary?.repository)&& (summary?<Presets summary={summary} save={async ticket=>{
         const s=await inspectProject(project,csrf,"savePolicy",{requestId:crypto.randomUUID(),policy:{revision:summary.policy?.revision||0,ticket,delivery:ticket==="optional"?"inherit":"pull_request"}});

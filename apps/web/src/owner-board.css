@@ -276,6 +276,11 @@
   padding: 6px 10px;
   border-radius: 8px;
 }
+.board-page .template-editor { margin-block: 12px; scroll-margin-top: 70px; }
+.board-page .template-editor form { display:grid; gap:8px; max-width:42rem; }
+.board-page .template-editor label { display:block; font-size: 0.9rem; }
+.board-page .template-editor :is(input:not([type=checkbox]),select) { display:block; width:100%; box-sizing:border-box; }
+.board-page .template-editor button[type=submit], .board-page .template-editor form > button { justify-self:start; }
 .board-page .delivery-summary button[aria-pressed=true] {
   background: #513383;
   color: white;
