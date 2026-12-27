@@ -26,6 +26,7 @@
 
 | 操作 | 成功路径 | 拒绝路径 | 恢复与回读 | 输入与约束 |
 |---|---|---|---|---|
+| workspace.link_pull workspace.pull_links workspace.recheck_pulls | testBusinessProject | testBusinessProject | testBusinessProject | 关联时传 ID、TicketID 和 Body（同仓 PR 网址），补录必须有 Note。pull_links 读历史，recheck_pulls 复查开放 PR。写入需外层 request_id。详见 [验票](code-delivery.md#ticket-links)。 |
 | home.health pending.list board.stream board.properties workspace.project_get workspace.records workspace.timeline workspace.archives workspace.retro_list workspace.changes reviews.list reviews.get board.launch | testWorkspaceBusiness | testWorkspaceBusiness | testBusinessCLI | 只读。pending.list 可传 Today。reviews.get 传 Ticket，board.launch 传关联本设备的 Ticket 和 Session。board.stream 每次取项目完整快照，按 id 比较各卡 row_version。 |
 | board.save_properties workspace.retro workspace.record | testWorkspaceBusiness | testBusinessCLI | testWorkspaceBusiness | 属性使用 Version、Data。复盘与记录使用 ID、Version、Title、Body 和来源 Note。记录 Kind 为 approved、rejected 或 deferred 时需本人决定。 |
 | workspace.project workspace.archive_file workspace.fact workspace.annotate workspace.sync workspace.import workspace.bind | testBusinessProject | testBusinessProject | testBusinessProject | 项目以 project_get 为基线编辑，传完整项目字段和 Version。归档文件用 ID、TargetRef（当前版本）和 Archived。导入 PR 传 ID 与 Body，备注用 Note，事实传 ID、TargetRef 和 Body。绑定 Name 需本人决定。按 changes 或 archives 回读。 |

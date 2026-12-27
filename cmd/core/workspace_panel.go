@@ -39,6 +39,21 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		s.readChanges(w, r)
 		return
 	}
+	if r.Method == "GET" && strings.HasPrefix(r.URL.Path, boardPath+"/workspace/pull-links/") {
+		p, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, boardPath+"/workspace/pull-links/"))
+		if err != nil {
+			w.WriteHeader(400)
+			return
+		}
+		data, err := pullLinks(ctx, pool, ws, p)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		_ = json.NewEncoder(w).Encode(data)
+		return
+	}
 	if r.Method == "GET" {
 		path := strings.TrimPrefix(r.URL.Path, boardPath+"/workspace")
 		var result []byte
@@ -264,7 +279,11 @@ func (s *ownerServer) panelMutation(ctx context.Context, pool businessStore, own
 	ws := s.store.Workspace
 	var affected []string
 	var err error
-	if c.Action == "archive_file" {
+	if c.Action == "link_pull" {
+		err = s.linkPull(ctx, pool, owner, c)
+	} else if c.Action == "recheck_pulls" {
+		err = s.checkPulls(ctx, pool, c.Project, nil)
+	} else if c.Action == "archive_file" {
 		err = pool.QueryRow(ctx, `UPDATE project_files f SET archived_at=CASE WHEN $4 THEN now() END,archived_by=CASE WHEN $4 THEN $5::uuid END
  WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND deleted_at IS NULL AND (archived_at IS NULL)=$4 AND current_version::text=$6
  AND EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived) RETURNING id`, ws, c.Project, c.ID, c.Archived, owner, c.TargetRef).Scan(&c.ID)

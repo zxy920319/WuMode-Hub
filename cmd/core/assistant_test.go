@@ -228,6 +228,9 @@ func TestAssistant(t *testing.T) {
 		input.Agent = "codex"
 		input.TicketVersion = 1
 		input.ConfirmDevelopment = true
+		input.PermitProjectMerge = true
+		call("owner:develop", 400)
+		input.PermitProjectMerge = false
 		call("owner:develop", 409)
 		input.Development = true
 		input.RequestID = uuid.New()
@@ -332,7 +335,7 @@ func TestAssistant(t *testing.T) {
 		call("owner:develop", 409) // conflicting replay
 		input.TokenBudget = nil
 		input.Dispatch = input.RequestID
-		if got := call("reserve", 200); !strings.Contains(got, input.Dispatch.String()) || !strings.Contains(got, `"tokenBudget":9000`) {
+		if got := call("reserve", 200); !strings.Contains(got, input.Dispatch.String()) || !strings.Contains(got, `"tokenBudget":9000`) || !strings.Contains(got, `"permitProjectMerge":false`) {
 			t.Fatal("missing reservation")
 		}
 		if !strings.Contains(call("reserve", 200), "idle") {
@@ -460,6 +463,24 @@ func TestAssistant(t *testing.T) {
 		call("progress", 409)
 		if !strings.Contains(call("dispatchStatus", 200), "stopped") || !strings.Contains(call("owner:history", 200), "stopped") {
 			t.Fatal("missing progress")
+		}
+		exerciseDevelopmentTransfer(t, pool, ws, p, session, &input, &secret, call)
+		// Owner consent is scoped to the immutable request, not the device.
+		input.TicketID = uuid.New()
+		must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: ws, ProjectID: p, ID: input.TicketID}))
+		code := strings.Replace(strings.Replace(data, ticket.String(), input.TicketID.String(), 1), `"type":"general"`, `"type":"code"`, 1)
+		input.SnapshotID = uuid.New()
+		must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: ws, ProjectID: p, TicketID: input.TicketID, ID: input.SnapshotID, CanonicalJson: code, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(code))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
+		input.Delivery = true
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
+		input.PermitProjectMerge = true
+		call("owner:develop", 200)
+		input.PermitProjectMerge = false
+		call("owner:develop", 409)
+		if got := call("reserve", 200); !strings.Contains(got, `"permitProjectMerge":true`) || !strings.Contains(got, input.RequestID.String()) {
+			t.Fatal("dispatch did not carry owner consent", got)
 		}
 		input = original
 	}

@@ -26,11 +26,13 @@ import { TaskLayout, ActivityLog } from "./task-layout";
 import { Archive, Bot, BookOpen, CircleCheck, Download, Ellipsis, FileText, FolderCog, History, Info, ListTree, Settings2, Tags, TextCursorInput, Database } from "lucide-react";
 import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
+import { PullLinks } from "./pull-links";
 import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
 import { VaultHistory } from "./vault-history";
 import {AssistantStatus} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
+import { WorkEstimate } from "./work-estimate";
 import mark from "./assets/wumode.svg?raw";
 import { childIndex, groupSnapshot, stages, unfinishedParents } from "./board-model";
 import { boardScope } from "./board-scope.js";
@@ -2826,6 +2828,9 @@ export function OwnerBoard({
             ))}
             </>}
             contributions={<>
+            {!draft && current.Type === "code" && (
+              <PullLinks key={current.ID} ticket={current.ID} project={project} csrf={csrf} />
+            )}
             {!draft && (
               <TicketContributions
                 key={"contributions-" + current.ID}
@@ -2891,6 +2896,9 @@ export function OwnerBoard({
             {record?.ID === current.ID && !!record.Activity?.length && (
               <ActivityLog lines={record.Activity} />
             )}
+            {!offline && !failed && !current.Archived && current.State === "todo" &&
+              record?.ID === current.ID && record.Version === current.Version &&
+              <WorkEstimate key={current.ID} card={record} />}
             {!current.Archived && (
               <AssistantReview key={"assistant-"+project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
             )}
