@@ -540,7 +540,13 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
 var homeBoardSQL = `SELECT coalesce(json_agg(json_build_object('ID',p.id,'Name',p.name,'Cards',coalesce(summary.cards,'[]'::json))
  ORDER BY p.id=$4 DESC,p.name,p.id),'[]'::json)
  FROM projects p CROSS JOIN LATERAL (
- WITH approvals AS MATERIALIZED (
+ WITH questions AS MATERIALIZED (
+ SELECT DISTINCT a.ticket_id FROM assistant_dispatches a
+ JOIN executions e ON (e.workspace_id,e.project_id,e.ticket_id,e.id)=(a.workspace_id,a.project_id,a.ticket_id,a.execution)
+ JOIN assistant_devices d ON (d.workspace_id,d.project_id,d.device_id)=(a.workspace_id,a.project_id,a.device_id)
+ WHERE a.workspace_id=$1 AND a.project_id=p.id AND e.state='active' AND d.revoked_at IS NULL
+ AND a.state='claimed' AND a.phase IN ('needs_input','retryable','paused')
+ ), approvals AS MATERIALIZED (
  SELECT DISTINCT jsonb_array_elements_text(f.change->'Tickets') ticket
  FROM fulfillment_events f WHERE f.workspace_id=$1 AND f.project_id=p.id AND f.change->>'Action'='request'
  AND NOT EXISTS (SELECT FROM fulfillment_events d WHERE d.workspace_id=$1 AND d.project_id=p.id
@@ -548,10 +554,11 @@ var homeBoardSQL = `SELECT coalesce(json_agg(json_build_object('ID',p.id,'Name',
  AND d.change->>'Action' IN ('decision','agent_approve'))
  ), candidates AS MATERIALIZED (
  SELECT w.* FROM ticket_work w WHERE w.workspace_id=$1 AND w.project_id=p.id
- AND (w.id=ANY($3::uuid[]) OR w.id::text IN (SELECT ticket FROM approvals) OR w.state IN ('blocked','in_progress') OR (w.state NOT IN ('done','cancelled') AND w.due_date<=$2::date))
+ AND (w.id=ANY($3::uuid[]) OR w.id IN (SELECT ticket_id FROM questions) OR w.id::text IN (SELECT ticket FROM approvals) OR w.state IN ('blocked','in_progress') OR (w.state NOT IN ('done','cancelled') AND w.due_date<=$2::date))
  ), edits AS MATERIALIZED (` + strings.ReplaceAll(db.BoardEdits, "$2", "p.id") + `)
  SELECT json_agg(json_build_object('ID',w.id,'Key',num.ticket_key,'Title',coalesce(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),
  'State',w.state,'Due',coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),
+ 'Question',w.id IN (SELECT ticket_id FROM questions),
  'Approval',w.id::text IN (SELECT ticket FROM approvals),
  'Reason',CASE WHEN w.state='blocked' THEN left(` + boardReasonSQL + `,400) END,
  'RecoveryDevice',(SELECT a.device_id FROM assistant_dispatches a JOIN executions e
@@ -570,3 +577,20 @@ var homeBoardSQL = `SELECT coalesce(json_agg(json_build_object('ID',p.id,'Name',
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE NOT coalesce((r.record->>'archived')::boolean,false) AND NOT coalesce(ed.ticket->>'board_archive'='true',false)
  ) summary WHERE p.workspace_id=$1 AND NOT p.archived`
+
+// Keep the same visible cards, approvals, dependency facts and recovery device
+// as Home. Only actionable items belong in the headless pending list.
+var pendingSQL = `WITH cards AS (
+ SELECT (p->>'ID')::uuid project_id,c FROM json_array_elements((` + homeBoardSQL + `)) p
+ CROSS JOIN LATERAL json_array_elements(p->'Cards') c
+ WHERE c->>'State'<>'cancelled' AND (c->>'State'<>'done' OR (c->>'Approval')::boolean)
+), items AS (
+ SELECT project_id,c->>'Key' ticket_key,c->>'ID' id,c->>'State' state,nullif(c->>'Due','') due,
+ (c->>'Question')::boolean question,
+ CASE WHEN (c->>'Approval')::boolean THEN 3 WHEN (c->>'Question')::boolean THEN 0
+ WHEN c->>'RecoveryDevice' IS NOT NULL THEN CASE WHEN NOT EXISTS (
+   SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=cards.project_id
+   AND d.device_id::text=c->>'RecoveryDevice' AND d.revoked_at IS NULL AND d.expires_at>clock_timestamp()) THEN 1 END
+ WHEN json_array_length(nullif((c->'WaitingFor')::text,'null')::json)>0 AND coalesce(btrim(c->>'Reason'),'')='' THEN NULL
+ WHEN c->>'State'='blocked' THEN 1 WHEN nullif(c->>'Due','')::date<=$2::date THEN 2 END kind FROM cards)
+ SELECT coalesce(json_agg(i ORDER BY kind=3 DESC,kind,due,ticket_key),'[]') FROM items i WHERE kind IS NOT NULL`

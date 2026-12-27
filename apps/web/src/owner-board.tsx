@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { savedCapture } from "./capture";
 import {SessionObservations} from "./activity-panel";
 import {blankCard} from "./task-from";
 import {classic,modern} from "./experience";
@@ -399,21 +400,9 @@ export function OwnerBoard({
     lock(true);
     warn("");
     try {
-      async function reconcile() {
-        const response = await fetch(url + "/" + data.Project, {
-          cache: "no-store",
-          redirect: "error",
-        });
-        if (response.status === 401) {
-          logout();
-          throw Error("denied");
-        }
-        if (response.status === 403) throw Error("denied");
-        if (!response.ok) throw Error();
-        const rows: Card[] = await response.json();
-        const saved = rows.find((c) => c.ID === data.ID && c.Title === data.Title);
+      async function reconcile(response?: Response) {
+        const saved = await savedCapture(data, logout, response);
         if (!saved) return false;
-        display(rows);
         reload(v=>v+1);
         pending.current = null;
         uncertain(false);
@@ -453,9 +442,11 @@ export function OwnerBoard({
         );
         return;
       }
-      if (res.status !== 204 || !(await reconcile())) throw Error();
+      if (res.status !== 204 || !(await reconcile(res))) throw Error();
     } catch (e) {
       uncertain(true);
+      if (e instanceof Error && e.message === "changed")
+        return warn(t("Title changed. Check the original task.", "标题已变化，请核对原任务。"));
       if (e instanceof Error && e.message === "denied") {
         warn(
           t(

@@ -122,8 +122,10 @@ try {
     if (path.startsWith("/app/board/home/")) {
       return r.fulfill({json:visibleProjects.map(p=>({...p,Cards:rows[projects.indexOf(p)]}))});
     }
-    if (path === "/app/board/" + projects[0].ID + "/" + rows[0][0].ID)
-      return r.fulfill({ json: [rows[0][0]] });
+    for (const [i, p] of projects.entries()) {
+      const prefix = "/app/board/" + p.ID + "/";
+      if (path.startsWith(prefix)) return r.fulfill({ json: rows[i].filter(c=>c.ID===path.slice(prefix.length)) });
+    }
     if(path==="/app/board/memory")return r.fulfill({status:403})
     if (path === "/app/board") {
       if (req.method() === "POST") {
