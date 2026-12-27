@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type Card, type Project } from "./board-client";
 import { boardRoute } from "./board-route";
 import { HubIcon } from "./hub-icon";
@@ -22,11 +22,15 @@ export function ControlCenter({
   csrf,
   logout,
 }: Access & { items: Work[]; projects: Project[]; available: boolean }) {
-  const [view, show] = useState<"tickets" | "sessions" | "badge">("tickets");
-  const [open, toggle] = useState(false);
-  const [project, select] = useState("");
-  const [all, expand] = useState(false);
-  const [selected, inspect] = useState("");
+  const prior=history.state?.control;
+  const [view, show] = useState<"tickets" | "sessions" | "badge">(prior?.view || "tickets");
+  const [open, toggle] = useState(!!prior?.open);
+  const [project, select] = useState<string>(prior?.project || "");
+  const [all, expand] = useState(!!prior?.all);
+  const [selected, inspect] = useState<string>(prior?.selected || "");
+  useEffect(()=>{
+    if(!location.hash || location.hash==="#home")history.replaceState({...history.state,control:{open,view,all,project,selected}},"",location.href);
+  },[open,view,all,project,selected]);
   // Unmount both readers on loss of access. Keep only the selected preview,
   // never old counts, project labels or a ticket detail.
   if (!available)
@@ -174,13 +178,13 @@ export function ControlCenter({
                             <b>{c.Title}</b>
                           </span>
                           <span className="cc-expand">
-                            {t("Progress & sessions", "进度与会话")}
+                            {active?t("Collapse progress & sessions","收起进度与会话"):t("Expand progress & sessions","展开进度与会话")}
                             <HubIcon name={active ? "Minus" : "ChevronDown"} />
                           </span>
                         </button>
                         <a
                           href={boardRoute(p.ID, { ticket: c.ID })}
-                          aria-label={t("Open ticket ", "打开工单 ") + c.Key}
+                          title={t("Open task","进入任务")} aria-label={t("Open ticket ", "打开工单 ") + c.Key}
                         >
                           <HubIcon name="ArrowUpRight" />
                         </a>

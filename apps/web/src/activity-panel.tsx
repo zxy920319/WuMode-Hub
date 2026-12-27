@@ -215,7 +215,11 @@ export function useBadgeActivity(logout: Props["logout"]) {
 }
 
 export function ActivityPanel(props: Props) {
-  const [filters, select] = useState(empty);
+  const [filters, select] = useState<typeof empty>(history.state?.activityFilters || empty);
+  const [expanded,expand]=useState<string[]>(history.state?.activityOpen || []);
+  useEffect(()=>{
+    if(!location.hash || location.hash==="#home")history.replaceState({...history.state,activityFilters:filters,activityOpen:expanded},"",location.href);
+  },[filters,expanded]);
   const { page, refresh } = useActivity(filters, props.logout);
   const change = (patch: Partial<typeof empty>) =>
     select((f) => ({ ...f, offset: 0, ...patch }));
@@ -360,7 +364,10 @@ export function ActivityPanel(props: Props) {
               )
               .filter(Boolean);
             return (
-              <details key={key} className="cc-stream">
+              <details key={key} className="cc-stream" open={expanded.includes(key)} onToggle={e=>{
+                const open=e.currentTarget.open;
+                expand(old=>old.includes(key)===open?old:open?[...old,key]:old.filter(k=>k!==key));
+              }}>
                 <summary>
                   <span data-state={i.activity}>{state}</span>
                   <span className="cc-caption">
