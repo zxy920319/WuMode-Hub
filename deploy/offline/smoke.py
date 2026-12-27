@@ -94,6 +94,24 @@ def exercise(args, report):
         browser = Path(__file__).with_name("smoke.browser.mjs")
         cert = home / "local-cert.pem"
 
+        def verify_windows(phase):
+            stage("local_check_" + phase)
+            info = json.loads(run(exe, "--check-local", home))
+            require(info["origin"] == origin and info["revision"] == manifest["Revision"])
+            require(info["ready"] and info["docker_loopback_only"] and info["database_network"] == "none")
+            require(info["anonymous_owner_denied"] and info["anonymous_agent_denied"])
+            require(info["agent_pairing"] == "not_checked")
+            require(info["certificate_sha256"] == hashlib.sha256(
+                ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest())
+            report["system_trust_observed"] = info["system_trust"]
+            stage("windows_listener_" + phase)
+            listeners = run("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                            "[Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()"
+                            ".GetActiveTcpListeners() | Where-Object Port -eq " + str(port)
+                            + " | ForEach-Object { $_.Address.ToString() }")
+            require(set(listeners.splitlines()) == {"127.0.0.1"})
+            report["windows_listener"] = "127.0.0.1"
+
         def visit(phase):
             stage("start_" + phase)
             run(exe, "--up", home)
@@ -111,6 +129,8 @@ def exercise(args, report):
             client = build_opener(ProxyHandler({}), HTTPSHandler(context=context))
             with client.open(origin + "/api/v1/health/ready", timeout=10) as res:
                 require(res.status == 200 and res.url == origin + "/api/v1/health/ready")
+            if args.windows_local:
+                verify_windows(phase)
             stage("browser_" + phase)
             try:
                 result = run("node", browser, origin, cert, phase, data=password)
@@ -122,7 +142,11 @@ def exercise(args, report):
                 raise
             report["browser"] = json.loads(result)["browser"]
             stage("stop_" + phase)
-            run(exe, "--down", home)
+            if args.windows_local and phase == "fresh":
+                stage("uninstall_keep_data")
+                run(exe, "--uninstall-keep-data", home)
+            else:
+                run(exe, "--down", home)
             require(not docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + project))
 
         try:
@@ -132,7 +156,14 @@ def exercise(args, report):
             require(record["Port"] == port and record["Core"] == manifest["Core"] and
                     record["Postgres"] == manifest["Postgres"])
             project = "wumode-" + str(UUID(record["Workspace"])) + "-local"
+            original_cert = cert.read_bytes()
             visit("fresh")
+            if args.windows_local:
+                stage("reinstall")
+                run(exe, "--offline", home)
+                require(cert.read_bytes() == original_cert and
+                        json.loads((home / "instance.json").read_bytes()) == record)
+                report["reinstall_preserved_identity"] = True
             visit("restart")
         finally:
             failed_at = report["stage"]
@@ -160,10 +191,13 @@ def main():
     parser.add_argument("zip", type=Path)
     parser.add_argument("sha256", help="expected SHA-256 from the trusted distributor")
     parser.add_argument("--simulate-arm64", action="store_true")
+    parser.add_argument("--windows-local", action="store_true",
+                        help="also check host listeners and a keep-data uninstall with the Windows kit")
     args = parser.parse_args()
     report = {"result": "failed", "timeline_seconds": {}, "manual": ["trusted archive hash"],
               "unverified": ["system trust", "wumode agent CLI", "AI", "LAN", "Tailscale", "device reboot"]}
     try:
+        require(not args.windows_local or os.name == "nt")
         exercise(args, report)
         report["result"] = "passed"
     except Exception as error:

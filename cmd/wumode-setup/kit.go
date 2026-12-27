@@ -106,7 +106,7 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		return nil
 	}
 	if len(args) != 2 {
-		return errors.New("specify --offline, --up or --down and the instance directory")
+		return errors.New("specify --offline, --up, --check-local, --down or --uninstall-keep-data and the instance directory")
 	}
 	if target := os.Getenv("DOCKER_DEFAULT_PLATFORM"); target != "" && target != "linux/"+k.Arch {
 		return errors.New("DOCKER_DEFAULT_PLATFORM differs from kit architecture")
@@ -132,13 +132,21 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		}
 		fmt.Println("Offline setup complete. Inspect local-cert.pem before trusting it. HTTPS and business access have not been checked.")
 		return nil
-	case "--up", "--down":
+	case "--up", "--down", "--check-local", "--uninstall-keep-data":
 		i, fresh, e := load(dir)
 		if e != nil || fresh || i.Core != k.Core || i.Postgres != k.Postgres {
 			return errors.New("select the matching instance directory and original kit")
 		}
 		if _, e = os.Lstat(filepath.Join(dir, "instance.json")); e != nil {
 			return errors.New("finish offline setup before starting Compose")
+		}
+		if args[0] == "--check-local" {
+			return i.checkLocal(ctx, dir, k.Revision)
+		}
+		if args[0] == "--uninstall-keep-data" {
+			if err = i.retainedVolumes(ctx); err != nil {
+				return err
+			}
 		}
 		action := []string{"down"}
 		if args[0] == "--up" {
@@ -165,13 +173,22 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		if args[0] == "--up" {
 			host := "127.0.0.1:" + strconv.Itoa(i.Port)
 			actual, e := docker(ctx, nil, append(flags, "port", "core", "9443")...)
-			if e != nil || strings.TrimSpace(actual) != host {
+			if e != nil || strings.TrimSpace(actual) != host || i.publication(ctx) != nil {
 				stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
 				docker(stop, nil, append(flags, "down")...)
 				return errors.New("unexpected host publication: verify the stack is stopped")
 			}
 			fmt.Println("HTTPS ready at https://" + host + "/owner/ — verify client trust and sign in separately.")
+		} else if args[0] == "--uninstall-keep-data" {
+			remaining, e := docker(ctx, nil, "ps", "-aq", "--filter", "label=com.docker.compose.project="+i.name("local"))
+			if e != nil || remaining != "" {
+				return errors.New("check for remaining instance containers before reinstalling")
+			}
+			if err = i.retainedVolumes(ctx); err != nil {
+				return err
+			}
+			fmt.Println("Services removed. Data and keys retained. Keep this instance directory and the original kit. Device grants and system trust are unchanged.")
 		}
 		return nil
 	default:
