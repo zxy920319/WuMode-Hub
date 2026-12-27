@@ -1124,7 +1124,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.setViewportSize({width:390,height:844});
   const touch = await page.context().newCDPSession(page);
   await shipment.scrollIntoViewIfNeeded();
-  const grip = await shipment.locator(".grip").boundingBox();
+  const grip = await page.getByRole("button",{name:"Move "+shipmentKey,exact:true}).boundingBox();
   const tab = await page.locator(".stages button").nth(1).boundingBox();
   const sendTouch=(type,box)=>touch.send("Input.dispatchTouchEvent",{type,touchPoints:box?[{x:box.x+box.width/2,y:box.y+box.height/2}]:[]});
   await sendTouch("touchStart",grip);
