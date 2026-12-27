@@ -1,4 +1,4 @@
-import { AgentCheckouts, RepositoryTools } from "./workspace-activity";
+import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
 import {modern} from "./experience";
 import {Memory} from "./memory";
 import { Modal } from "./modal";
@@ -850,17 +850,7 @@ export function WorkspacePanel({
                           {t("Imported files", "历史附件")} ·{" "}
                           {activity.files.length}
                         </summary>
-                        {activity.files.map((file) => (
-                          <p key={file.id}>
-                            <a
-                              href={base + "/file/" + p.id + "/" + file.id}
-                              download
-                            >
-                              {file.type} · {file.size} B
-                            </a>
-                            <small>{file.sha}</small>
-                          </p>
-                        ))}
+                        <ImportedFiles key={p.id} files={activity.files} project={p.id} />
                       </details>
                       <details>
                         <summary>

@@ -94,3 +94,38 @@ export function RepositoryTools({repos, tools}: Pick<Activity, "repos" | "tools"
     </details>)}
   </div>;
 }
+
+function fileSize(bytes: number) {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let index = 0;
+  let amount = bytes;
+  while (amount >= 1024 && index < units.length - 1) {
+    amount /= 1024;
+    index++;
+  }
+  return amount.toLocaleString(language(), { maximumFractionDigits: 2 }) + " " + units[index];
+}
+
+export function ImportedFiles({files, project}: Pick<Activity, "files"> & {project: string}) {
+  const [query, search] = useState("");
+  if (!files.length) return <p>{t("No imported files in this project.", "此项目还没有历史附件。")}</p>;
+  const term = query.trim().toLowerCase();
+  const matches = files.filter(file => [file.type, file.sha].some(v => v.toLowerCase().includes(term)));
+  return <div className="workspace-list">
+    <label>{t("File type or checksum", "文件类型或校验值")}
+      <input type="search" value={query} onChange={event => search(event.target.value)}
+        placeholder="image/png · SHA-256" />
+    </label>
+    <p role="status">{matches.length ? matches.length + " / " + files.length :
+      t("No matching files.", "没有匹配的附件。")}</p>
+    {query && <button type="button" onClick={() => search("")}>{t("Clear search", "清除搜索")}</button>}
+    {matches.map(file => <article key={file.id}>
+      <strong>{file.type}</strong> · <span title={file.size + " B"}>{fileSize(file.size)}</span>
+      <p>SHA-256 <code>{file.sha}</code></p>
+      <a href={"/app/board/workspace/file/" + encodeURIComponent(project) + "/" + encodeURIComponent(file.id)}
+        download aria-label={t("Download", "下载") + " " + file.type + " · " + file.sha.slice(0, 12)}>
+        {t("Download", "下载")}
+      </a>
+    </article>)}
+  </div>;
+}
