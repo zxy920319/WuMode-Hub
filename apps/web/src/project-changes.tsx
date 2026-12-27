@@ -1,3 +1,4 @@
+import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { CopyButton } from "./copy-button";
 import { Timeline } from "./change-timeline";
@@ -7,25 +8,7 @@ import { mergeDate } from "./merge-date";
 import { zh, t } from "./pwa-language";
 import "./project-changes.css";
 
-import { DeliveryFacts, type Revision } from "./delivery-facts";
-type Change = {
-  Facts: Revision[];
-  ID: string;
-  Repo: number;
-  Number: number;
-  Status: string;
-  URL: string;
-  SHA: string;
-  Merged: string | null;
-  Data: {
-    Sections?: Record<string, string>;
-    Title: string;
-    Body: string;
-    Base: string;
-    Head: string;
-  };
-  Notes: { At: string; Actor: string; Body: string }[];
-};
+import { DeliveryFacts, type Change, type Source } from "./delivery-facts";
 const base = "/app/board/workspace";
 export function ProjectChanges({
   project,
@@ -47,7 +30,7 @@ export function ProjectChanges({
   disabled: boolean;
 }) {
   const url = base + "/changes/" + encodeURIComponent(project);
-  const [items, setItems] = useState<Change[]>([]);
+  const [items, setItems] = useState<(Change & { date: string })[]>([]);
   const [repo, setRepo] = useState(repository);
   const [value, setValue] = useState("");
   const [busy, wait] = useState(false);
@@ -57,31 +40,22 @@ export function ProjectChanges({
   const [admin, manage] = useState(!!detail);
   const [offset, go] = useState(0);
   const [more, setMore] = useState(false);
-  const [refs, reference] = useState<Change[]>([]);
+  const [refs, reference] = useState<Source[]>([]);
   const [updates, updated] = useState(0);
   const [error, warn] = useState("");
   const request = useRef({ key: "", id: "" });
   async function reload(signal?: AbortSignal) {
-    const response = await fetch(
-      url +
-        "?view=manage&offset=" +
-        offset +
-        (detail ? "&id=" + encodeURIComponent(detail) : ""),
-      { signal, redirect: "error", cache: "no-store" },
-    );
-    if (!response.ok) throw Error();
-    const rows: Change[] = (await response.json()) || [];
-    const sources = await fetch(url + "?view=sources", {
-      signal,
-      redirect: "error",
-      cache: "no-store",
-    });
-    if (!sources.ok) throw Error();
-    const links = await sources.json();
+    const path = url + "?view=manage&offset=" + offset +
+      (detail ? "&id=" + encodeURIComponent(detail) : "");
+    const [page, links] = await Promise.all([
+      getJSON<Change[] | null>(path, signal),
+      getJSON<Source[] | null>(url + "?view=sources", signal),
+    ]);
     if (!signal?.aborted) {
+      const rows = page || [];
       reference(links || []);
       setMore(rows.length > 20);
-      setItems(rows.slice(0, 20));
+      setItems(rows.slice(0, 20).map(row => ({ ...row, date: mergeDate(row.Merged, zh) })));
     }
   }
   useEffect(() => setRepo(repository), [repository]);
@@ -149,13 +123,13 @@ export function ProjectChanges({
     }
   }
   const [query, search] = useState("");
-  const selected = detail;
-  const matches = items.filter((x) =>
+  const needle = query.trim().toLowerCase();
+  const matches = !needle ? items : items.filter((x) =>
     [
       x.URL,
       "#" + x.Number,
       x.Merged,
-      mergeDate(x.Merged, zh),
+      x.date,
       x.Data.Title,
       x.Data.Body,
       x.SHA,
@@ -166,9 +140,8 @@ export function ProjectChanges({
     ]
       .join(" ")
       .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+      .includes(needle),
   );
-  const merged = items.filter((x) => x.Status === "merged");
   return (
     <section className="project-changes" data-area="changes" aria-busy={busy}>
       <header>
@@ -254,7 +227,7 @@ export function ProjectChanges({
             </form>
           )}
           {error && <p role="alert">{error}</p>}
-          {!busy && !error && !merged.length && (
+          {!busy && !error && !items.some(x => x.Status === "merged") && (
             <p>
               {t(
                 "Import a merged PR to save your first delivery. No ticket needed.",
@@ -276,7 +249,7 @@ export function ProjectChanges({
               />
             </label>
           )}
-          {!!items.length && query.trim() && (
+          {!!items.length && needle && (
             <>
               {!matches.length && (
                 <p role="status">
@@ -289,11 +262,11 @@ export function ProjectChanges({
             </>
           )}
           {matches.map((x) => (
-            <details open={selected === x.ID} key={x.ID} id={"change-" + x.ID}>
+            <details open={detail === x.ID} key={x.ID} id={"change-" + x.ID}>
               <summary>
                 #{x.Number} · {x.Data.Title || x.URL} ·{" "}
                 {x.Merged
-                  ? mergeDate(x.Merged, zh)
+                  ? x.date
                   : x.Status === "pending"
                     ? t("Pending verification", "待核对")
                     : x.Status === "closed"

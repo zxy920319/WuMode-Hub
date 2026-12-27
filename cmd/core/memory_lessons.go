@@ -114,16 +114,12 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 		if history && in.ID == uuid.Nil {
 			return nil, pgx.ErrNoRows
 		}
-		rows, e := tx.Query(ctx, `WITH versions AS (SELECT *,row_number() OVER(PARTITION BY lesson ORDER BY revision DESC) n FROM memory_writes WHERE workspace_id=$1 AND path=ANY($2) AND state='indexed')
+		refs, e := db.QueryRows(ctx, tx, pgx.RowToStructByPos[lessonRef], `WITH versions AS (SELECT *,row_number() OVER(PARTITION BY lesson ORDER BY revision DESC) n FROM memory_writes WHERE workspace_id=$1 AND path=ANY($2) AND state='indexed')
    SELECT lesson,revision,path,commit_sha,coalesce((SELECT a.result->>'Operation' FROM memory_actions a WHERE a.workspace_id=v.workspace_id AND a.scope_id=v.project_id AND a.actor=v.actor AND a.request_id=v.request_id),'') FROM versions v WHERE ($3 OR n=1) AND NOT EXISTS (
    SELECT FROM memory_actions retired WHERE retired.workspace_id=v.workspace_id AND retired.scope_id=v.project_id
    AND retired.result->>'Operation'='withdraw_review' AND retired.result->>'ID'=v.lesson::text
    AND (retired.result->>'Revision')::bigint>=v.revision
    ) AND ($4='' OR EXISTS(SELECT FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$5 AND path=v.path AND strpos(lower(markdown),lower($4))>0)) ORDER BY created_at DESC,lesson LIMIT 26 OFFSET $6`, w, paths, history, in.Query, v.Snapshot, in.Offset)
-		if e != nil {
-			return nil, e
-		}
-		refs, e := pgx.CollectRows(rows, pgx.RowToStructByPos[lessonRef])
 		if e != nil {
 			return nil, e
 		}

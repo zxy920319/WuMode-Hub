@@ -50,7 +50,7 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
   const [result,display]=useState<Card>();
   const [message,tell]=useState("");
   const [manualCopy,expandCopy]=useState(false);
-  const available=cards.filter(c=>!c.Archived && !c.Historical);
+  const available=collapsed ? [] : cards.filter(c=>!c.Archived && !c.Historical);
   const current=available.find(c=>c.ID===selected);
   function remember(id:string){try{localStorage.setItem(key,id)}catch{/* The board remains authoritative. */}}
   function pick(id:string){select(id);remember(id);expandCopy(false);tell("");display(undefined)}
@@ -62,9 +62,9 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
     return ()=>controller.abort();
   },[project,csrf,collapsed]);
   useEffect(()=>{
+    display(undefined);
     if(!current)return;
     const c=new AbortController();
-    display(undefined);
     readBoard("/"+project+"/"+current.ID,c.signal,logout).then(rows=>{
       if(!c.signal.aborted)display(rows.find((x:Card)=>x.ID===current.ID))
     }).catch(()=>{if(!c.signal.aborted)tell(t("The full task is unavailable. Open the task to retry.","无法读取完整要求，请打开原任务重试。"))});

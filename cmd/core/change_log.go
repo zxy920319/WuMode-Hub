@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
@@ -23,9 +25,10 @@ type changeFilter struct {
 	Limit                   int
 }
 type changePage struct {
-	Project uuid.UUID    `json:"project_id"`
-	Items   []changeItem `json:"items"`
-	Next    *int         `json:"next_offset,omitempty"`
+	ticketID uuid.UUID    // Resolved within this project, never exposed in the change index.
+	Project  uuid.UUID    `json:"project_id"`
+	Items    []changeItem `json:"items"`
+	Next     *int         `json:"next_offset,omitempty"`
 }
 type changeItem struct {
 	ID             uuid.UUID             `json:"id"`
@@ -49,7 +52,7 @@ type changeEvidence struct {
 
 var workKey = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,15}-[0-9]+\b`)
 
-func indexChange(c changeRow, tickets map[string]string) (changeItem, bool) {
+func indexChange(c changeRow, tickets map[string]uuid.UUID, recorded ...string) (changeItem, bool) {
 	var out changeItem
 	pr, err := githubapp.ParsePR(c.URL, c.Repo)
 	if err != nil || pr.Number != c.Number || c.Status != "merged" || c.Merged == nil || c.Merged.IsZero() || !shaPattern.MatchString(c.SHA) || c.Data.Base == "" {
@@ -63,18 +66,19 @@ func indexChange(c changeRow, tickets map[string]string) (changeItem, bool) {
 	}
 	out.Merge = knowledge.ChangeIndex{RepositoryID: c.Repo, Repository: pr.Remote.FullName, Number: c.Number, URL: pr.URL(), Target: c.Data.Base, Merged: c.Merged.UTC(), SHA: c.SHA, Summary: summary}
 	out.Key = out.Merge.Key()
-	for k := range c.Data.Sections {
-		out.AuthorSections = append(out.AuthorSections, k)
-	}
-	sort.Strings(out.AuthorSections)
+	out.AuthorSections = slices.Sorted(maps.Keys(c.Data.Sections))
 	mentions := map[string]bool{}
 	for _, key := range workKey.FindAllString(c.Data.Sections["Work"], -1) {
-		if tickets[key] != "" && !mentions[key] {
+		if _, known := tickets[key]; known && !mentions[key] {
 			mentions[key] = true
 			out.Mentioned = append(out.Mentioned, key)
 		}
 	}
-	links := map[string]string{}
+	type link struct {
+		ticket    uuid.UUID
+		criterion string
+	}
+	links := map[link]string{}
 	pure := false
 	for _, revision := range c.Facts {
 		f := revision.Fact
@@ -84,8 +88,8 @@ func indexChange(c changeRow, tickets map[string]string) (changeItem, bool) {
 		}
 		switch f.Kind {
 		case "link", "unlink":
-			label := f.Ticket.String() + "/" + f.Criterion
-			if f.Kind == "link" && tickets[f.Subject] == f.Ticket.String() {
+			label := link{f.Ticket, f.Criterion}
+			if id, known := tickets[f.Subject]; f.Kind == "link" && known && id == f.Ticket {
 				links[label] = f.Subject
 			} else {
 				delete(links, label)
@@ -103,12 +107,9 @@ func indexChange(c changeRow, tickets map[string]string) (changeItem, bool) {
 	if pure {
 		return changeItem{}, false
 	}
-	for _, v := range links {
-		if !containsTicket(out.Linked, v) {
-			out.Linked = append(out.Linked, v)
-		}
-	}
-	sort.Strings(out.Linked)
+	out.Linked = append(slices.Collect(maps.Values(links)), recorded...)
+	slices.Sort(out.Linked)
+	out.Linked = slices.Compact(out.Linked)
 	for _, note := range c.Notes {
 		out.Corrections = append(out.Corrections, note.At.UTC())
 	}
@@ -118,29 +119,25 @@ func indexChange(c changeRow, tickets map[string]string) (changeItem, bool) {
 	}
 	return out, true
 }
-func containsTicket(list []string, key string) bool {
-	for _, v := range list {
-		if key == v {
-			return true
-		}
-	}
-	return false
-}
 
 func (s *ownerServer) changeLog(ctx context.Context, in remote.Request) (changePage, error) {
-	page := changePage{Project: in.Project, Items: []changeItem{}}
 	var f changeFilter
 	if len(in.Task) > 0 {
 		dec := json.NewDecoder(bytes.NewReader(in.Task))
 		dec.DisallowUnknownFields()
 		if dec.Decode(&f) != nil || dec.Decode(new(any)) != io.EOF {
-			return page, db.ErrInvalidCommand
+			return changePage{Project: in.Project, Items: []changeItem{}}, db.ErrInvalidCommand
 		}
 	}
+	return s.filteredChanges(ctx, in.Project, in.Offset, f)
+}
+
+func (s *ownerServer) filteredChanges(ctx context.Context, project uuid.UUID, offset int, f changeFilter) (changePage, error) {
+	page := changePage{Project: project, Items: []changeItem{}}
 	if f.Limit == 0 {
 		f.Limit = 25
 	}
-	if f.Limit < 1 || f.Limit > 100 || in.Offset < 0 || in.Offset > 1000000 || f.PR < 0 || len(f.Query) > 256 || len(f.Ticket) > 48 || f.To != "" && f.From > f.To {
+	if f.Limit < 1 || f.Limit > 100 || offset < 0 || offset > 1000000 || f.PR < 0 || len(f.Query) > 256 || len(f.Ticket) > 48 || f.To != "" && f.From > f.To {
 		return page, db.ErrInvalidCommand
 	}
 	for _, date := range []string{f.From, f.To} {
@@ -148,81 +145,61 @@ func (s *ownerServer) changeLog(ctx context.Context, in remote.Request) (changeP
 			return page, db.ErrInvalidCommand
 		}
 	}
-	ws := s.store.Workspace
-	tickets := map[string]string{}
-	rows, err := s.store.Pool.Query(ctx, "SELECT ticket_key,ticket_id::text FROM ticket_numbers WHERE workspace_id=$1 AND project_id=$2", ws, in.Project)
-	if err != nil {
-		return page, err
-	}
-	for rows.Next() {
-		var key, id string
-		if err = rows.Scan(&key, &id); err != nil {
-			rows.Close()
-			return page, err
-		}
-		tickets[key] = id
-	}
-	if err = rows.Err(); err != nil {
-		return page, err
-	}
-	if f.Ticket != "" && tickets[f.Ticket] == "" {
-		return page, nil
-	}
 	// Preserve confirmed project-to-PR mappings independently of mentions in prose.
 	type source struct {
 		repo, pr int64
 		target   string
 	}
 	recorded := map[source][]string{}
-	mappings, err := s.store.Pool.Query(ctx, `SELECT DISTINCT l.github_id,l.pr,l.target,n.ticket_key
- FROM pull_ticket_links l JOIN ticket_numbers n USING(workspace_id,project_id,ticket_id)
- WHERE l.workspace_id=$1 AND l.project_id=$2`, ws, in.Project)
+	tickets := map[string]uuid.UUID{}
+	rows, err := s.store.Pool.Query(ctx, `SELECT n.ticket_key,n.ticket_id,coalesce(l.github_id,0),coalesce(l.pr,0),coalesce(l.target,'')
+ FROM ticket_numbers n LEFT JOIN (
+ SELECT DISTINCT ticket_id,github_id,pr,target FROM pull_ticket_links
+ WHERE workspace_id=$1 AND project_id=$2 AND ($3::bigint=0 OR pr=$3)
+ ) l USING(ticket_id) WHERE n.workspace_id=$1 AND n.project_id=$2`, s.store.Workspace, project, f.PR)
 	if err != nil {
 		return page, err
 	}
-	for mappings.Next() {
-		var k source
-		var key string
-		if err = mappings.Scan(&k.repo, &k.pr, &k.target, &key); err != nil {
-			mappings.Close()
-			return page, err
+	var key string
+	var id uuid.UUID
+	var k source
+	_, err = pgx.ForEachRow(rows, []any{&key, &id, &k.repo, &k.pr, &k.target}, func() error {
+		tickets[key] = id
+		if k.repo != 0 {
+			recorded[k] = append(recorded[k], key)
 		}
-		recorded[k] = append(recorded[k], key)
-	}
-	if err = mappings.Err(); err != nil {
+		return nil
+	})
+	var found bool
+	page.ticketID, found = tickets[f.Ticket]
+	if err != nil || f.Ticket != "" && !found {
 		return page, err
 	}
 	// Page through the existing verified delivery snapshots in bounded batches.
+	query := strings.ToLower(f.Query)
 	skipped := 0
-	for offset := 0; ; offset += 50 {
-		list, err := s.changeRows(ctx, in.Project, 50, offset, true)
+	for start := 0; ; start += 50 {
+		list, err := s.changeBatch(ctx, project, 50, start, uuid.Nil, &f.PR)
 		if err != nil {
 			return page, err
 		}
 		for _, c := range list {
-			if f.PR != 0 && f.PR != c.Number {
-				continue
-			}
-			item, ok := indexChange(c, tickets)
+			item, ok := indexChange(c, tickets, recorded[source{c.Repo, c.Number, c.Data.Base}]...)
 			if !ok {
 				continue
 			}
-			for _, key := range recorded[source{c.Repo, c.Number, c.Data.Base}] {
-				if !containsTicket(item.Linked, key) {
-					item.Linked = append(item.Linked, key)
-				}
-			}
-			sort.Strings(item.Linked)
 			date := item.Merge.Merged.Format(time.DateOnly)
-			if date < f.From || f.To != "" && date > f.To || f.Ticket != "" && !containsTicket(item.Mentioned, f.Ticket) && !containsTicket(item.Linked, f.Ticket) || !strings.Contains(strings.ToLower(item.Merge.Summary), strings.ToLower(f.Query)) {
+			if date < f.From || f.To != "" && date > f.To ||
+				f.Ticket != "" && !slices.Contains(item.Mentioned, f.Ticket) && !slices.Contains(item.Linked, f.Ticket) ||
+				query != "" && !strings.Contains(strings.ToLower(item.Merge.Summary), query) {
 				continue
 			}
-			if skipped < in.Offset {
+			if skipped < offset {
 				skipped++
 				continue
 			}
 			if len(page.Items) == f.Limit {
-				next := in.Offset + len(page.Items)
+				next := offset + len(page.Items)
 				page.Next = &next
 				return page, nil
 			}

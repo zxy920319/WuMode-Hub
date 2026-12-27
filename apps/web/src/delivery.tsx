@@ -1,3 +1,4 @@
+import { getJSON, loadJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import {BatchEditor,BatchReview,type Pinned} from "./release-preview";
@@ -157,24 +158,14 @@ export function useDelivery(project: string, revision: number, csrf: string) {
   useEffect(() => {
     if (!project) return;
     report('');
-    const abort = new AbortController();
-    fetch(url + "/" + project + "/delivery", {
-      cache: "no-store",
-      signal: abort.signal,
-      redirect: "error",
-    })
-      .then(async (r) => {
-        if (!r.ok) throw Error();
-        const book = await r.json();
-        if (!abort.signal.aborted) {
-          set({ project, book });
-          if(!seq)warn("");
-        }
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) warn(t("Could not read delivery records. Refresh to retry.","交付记录读取失败，请刷新"));
-      });
-    return () => abort.abort();
+    return loadJSON<Ledger>(
+      url + "/" + project + "/delivery",
+      book => {
+        set({ project, book });
+        if (!seq) warn("");
+      },
+      () => warn(t("Could not read delivery records. Refresh to retry.","交付记录读取失败，请刷新")),
+    );
   }, [project, revision, seq]);
   async function save(Change: {Action:string;Tickets?:string[];Reason?:string;Product?:string;Release?:string;Stage?:string;[key:string]:unknown}, cards:Card[] = []) {
     if (!book || busy) return;
@@ -212,9 +203,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     wait(true);warn("");report("");
     try {
       const read=async()=>{
-        const res=await fetch(url+"/"+project+"/delivery",{cache:"no-store",redirect:"error"});
-        if(!res.ok) throw Error();
-        const latest:Ledger=await res.json();
+        const latest = await getJSON<Ledger>(url + "/" + project + "/delivery");
         set({project,book:latest});
         if(latest.Revision===JSON.parse(body).Revision) return false;
         pending.current.delete(project);

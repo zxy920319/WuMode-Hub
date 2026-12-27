@@ -66,7 +66,8 @@ func TestDeliveryPostgres(t *testing.T) {
 	must(err)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: p, ProjectKey: "TEST", Name: "Hub", DefaultTicketType: "code"})
 	must(err)
-	_, err = pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,1478474222,'zxy920319/WuMode-Hub','main','merge')", ws, p, uuid.New())
+	const bind = "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,1478474222,'zxy920319/WuMode-Hub','main','merge')"
+	_, err = pool.Exec(ctx, bind, ws, p, uuid.New())
 	must(err)
 	server := ownerServer{store: db.Owners{Pool: pool, Workspace: ws}}
 	link := "https://github.com/zxy920319/WuMode-Hub/pull/72"
@@ -273,12 +274,21 @@ func TestDeliveryPostgres(t *testing.T) {
 	linkID := uuid.New()
 	must(record(linkID))
 	must(record(linkID))
+	chain := "?view=requirements&ticket=TEST-001&pr=72&id=" + rows[0].ID.String()
+	if got := get(chain); !strings.Contains(got, captureID.String()) || strings.Contains(got, "Another") || strings.Contains(got, "candidates") {
+		t.Fatal("requirement history did not isolate the linked ticket")
+	}
 	if record(uuid.New()) == nil {
 		t.Fatal("stale update")
 	}
 	fact.Kind = "unlink"
 	fact.Previous = linkID
 	must(record(uuid.New()))
+	unlinked := httptest.NewRecorder()
+	server.readChanges(unlinked, httptest.NewRequest("GET", boardPath+"/workspace/changes/"+p.String()+chain, nil))
+	if unlinked.Code != 404 || unlinked.Body.Len() != 0 {
+		t.Fatal("withdrawn link still exposes requirement history")
+	}
 	fact.Kind = "link"
 	fact.Previous = uuid.Nil
 	fact.Ticket = uuid.New()
@@ -455,6 +465,19 @@ func TestDeliveryPostgres(t *testing.T) {
 		}
 		if imported != 22 || finished != 21 || cursors != 1 || seen[2] != 1 || seen[21] != 1 {
 			t.Fatal("lost or duplicated results", imported, finished, cursors, seen)
+		}
+	}
+	// A second active binding must exclude imports even in a single-project query.
+	_, err = pool.Exec(ctx, bind, ws, other, uuid.New())
+	must(err)
+	if !strings.Contains(get("?view=merges&pr=72"), `"items":[]`) {
+		t.Fatal("shared repository exposed in project merges")
+	}
+	view, err := q.DeliveryView(ctx, ws, p)
+	must(err)
+	for _, target := range view.Inventory {
+		if len(target.Main) != 0 {
+			t.Fatal("shared repository included in release inventory")
 		}
 	}
 	saveRepo := func(address, branch string, v int64) error {

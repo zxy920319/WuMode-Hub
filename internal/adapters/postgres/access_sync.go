@@ -72,11 +72,7 @@ func (g Grants) syncAccess(ctx context.Context, token string, d, p, native, ack 
 				return err
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT selection,owner_session FROM agent_access_pending WHERE workspace_id=$1 AND device=$2 AND anchor=$3 AND expires>clock_timestamp() FOR UPDATE`, w, d, anchor)
-		if err != nil {
-			return err
-		}
-		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[pendingAccess])
+		items, err := QueryRows(ctx, tx, pgx.RowToStructByPos[pendingAccess], `SELECT selection,owner_session FROM agent_access_pending WHERE workspace_id=$1 AND device=$2 AND anchor=$3 AND expires>clock_timestamp() FOR UPDATE`, w, d, anchor)
 		if err != nil {
 			return err
 		}

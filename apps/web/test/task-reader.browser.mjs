@@ -29,7 +29,9 @@ export async function checkTaskReader(page, project, rows, mobile) {
     Goal:"在多台电脑使用同一份备份计划时，可以分辨各自的进度，找到需要重新同步的文件。",
   });
   const progress="已按设备分开显示备份记录。取消后保留上次成功的时间，并显示跳过的文件和原因。";
-  let release,gate,requests,ws,status,reads;
+  let release,gate,requests,ws,status,reads,contributionReads;
+  const contributions=r=>r.url().endsWith("/workspace/changes/"+project.ID);
+  page.on("request",r=>{if(contributions(r)) contributionReads++});
   const full={...task, Progress:progress, Description:"设置中可按已连接的设备查看执行情况。".repeat(36),
     Activity:[task.Key+" · 2026-12-26 00:43:18.446894+00 · "+progress,"核对设备清单"],
     Criteria:["不同设备独立显示。","区分未连接与未收到事件。","撤权后不再显示明细。"],
@@ -63,7 +65,7 @@ export async function checkTaskReader(page, project, rows, mobile) {
     await page.goto("about:blank");
     await page.setViewportSize({width,height:width===320?690:mobile?844:900});
     for (const card of [task,full]) Object.assign(card,{State:"in_progress",Reason:""});
-    requests=0;reads=0;status=503;
+    requests=0;reads=0;status=503;contributionReads=0;
     gate=new Promise(resolve=>{release=resolve});
     await page.goto(base+hash,{waitUntil:"domcontentloaded"});
     await memory.waitFor();
@@ -112,7 +114,11 @@ export async function checkTaskReader(page, project, rows, mobile) {
     await vault.getByText(/本机停止未确认/).waitFor();
     assert.equal(await vault.getByText(/已停止/).count(),0);
     await press(vault.locator("summary").first());
+    assert.equal(contributionReads,0);
+    const history=page.waitForResponse(contributions);
     await press(tab("delivery"));
+    await history;
+    assert.equal(contributionReads,1);
     await dialog.locator(".delivery-detail").waitFor();
     await dialog.getByText("附件",{exact:true}).first().waitFor();
     await press(tab("activity"));

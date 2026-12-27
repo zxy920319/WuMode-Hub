@@ -37,17 +37,15 @@ func (q *Queries) loadRepositories(ctx context.Context, w uuid.UUID, books ledge
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	var p uuid.UUID
-	for rows.Next() {
-		var repo TemplateRepository
-		if err = rows.Scan(&p, &repo.ID, &repo.FullName, &repo.Target, &repo.Revision); err != nil {
-			return err
-		}
-		books[p].Repository = &repo
+	var repo TemplateRepository
+	_, err = pgx.ForEachRow(rows, []any{&p, &repo.ID, &repo.FullName, &repo.Target, &repo.Revision}, func() error {
+		current := repo
+		books[p].Repository = &current
 		books[p].PublicPRHint = publicPRHint
-	}
-	return rows.Err()
+		return nil
+	})
+	return err
 }
 
 type DeliveryLedger struct {
@@ -90,11 +88,12 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 		if cmd.SessionID != nil {
 			return Reply{}, nil, ErrInvalidCommand
 		}
-		view, err := q.DeliveryView(ctx, w, p)
-		if err != nil {
+		// The project lock already protects this revision. A preview needs
+		// the observed inventory, not inferred plans for unrelated tickets.
+		if err = q.inventory(ctx, w, ledgers{p: &l}); err != nil {
 			return Reply{}, nil, err
 		}
-		if err = view.checkPreview(c); err != nil {
+		if err = l.checkPreview(c); err != nil {
 			return Reply{}, nil, err
 		}
 	}
@@ -275,31 +274,28 @@ func (q *Queries) deliveryViews(ctx context.Context, w uuid.UUID, project *uuid.
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var p uuid.UUID
-		var id, state, kind string
-		var at time.Time
-		if err = rows.Scan(&p, &id, &at, &state, &kind); err != nil {
-			return nil, err
-		}
+	var p uuid.UUID
+	var id, state, kind string
+	var at time.Time
+	_, err = pgx.ForEachRow(rows, []any{&p, &id, &at, &state, &kind}, func() error {
 		l := books[p]
 		plan, ok := l.Plans[id]
 		if !ok {
 			if kind != "code" || first[p].IsZero() || at.Before(first[p]) || state == "cancelled" {
-				continue
+				return nil
 			}
 			plan = fulfillment.Plan{Git: "unknown", Next: "补充交付影响判断", Since: at}
-		} else if state == "done" && plan.Git != "" && plan.Git != "main" {
+			_, plan.ReleaseStatus = plan.ReviewRelease(l.ProjectStage == InUse)
+		} else if state == "done" && plan.Git != "" && plan.Git != "main" && plan.Verified {
 			// Only a recorded system proof supersedes an agent's progress indication.
-			if plan.Verified {
-				plan.Git = "main"
-			}
+			plan.Git = "main"
+		} else {
+			return nil
 		}
-		_, plan.ReleaseStatus = plan.ReviewRelease(l.ProjectStage == InUse)
 		l.Plans[id] = plan
-	}
-	return books, rows.Err()
+		return nil
+	})
+	return books, err
 }
 
 func (q *Queries) RecordMain(ctx context.Context, cmd Command, id uuid.UUID, proof *VerifiedDelivery) error {

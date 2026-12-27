@@ -37,11 +37,8 @@ func (g Grants) ApproveDevice(ctx context.Context, owner uuid.UUID, c Consent) e
 		if len(c.Projects) != 0 || len(c.Scopes) != 0 || c.CreateProjects || c.MemoryRead || !c.Expires.IsZero() {
 			return ErrGrant
 		}
-		rows, err := g.Pool.Query(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id", g.Workspace)
-		if err != nil {
-			return err
-		}
-		c.Projects, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		var err error
+		c.Projects, err = QueryRows(ctx, g.Pool, pgx.RowTo[uuid.UUID], "SELECT id FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id", g.Workspace)
 		if err != nil {
 			return err
 		}

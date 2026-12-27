@@ -150,11 +150,7 @@ func (m MemoryIndex) Sync(ctx context.Context, repo int64, branch string, tip fu
 			return err
 		}
 	}
-	rows, err := conn.Query(ctx, "SELECT id::text FROM projects WHERE workspace_id=$1", w)
-	if err != nil {
-		return err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	ids, err := QueryRows(ctx, conn, pgx.RowTo[string], "SELECT id::text FROM projects WHERE workspace_id=$1", w)
 	if err != nil {
 		return err
 	}

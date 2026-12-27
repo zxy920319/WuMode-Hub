@@ -169,7 +169,8 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
       (SELECT max(recorded_at) FROM execution_results WHERE workspace_id=p.workspace_id AND project_id=p.id)) updated
   FROM projects p WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 		} else if path == "" {
-			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,category,background,dimming,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),'Strategy',COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge')) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,category,background,dimming,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',e.aliases,'Strategy',e.strategy) repository
+ FROM projects p JOIN (`+effectiveSettings+`) e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 			if err == nil {
 				result, err = addGuidance(result)
 			}
@@ -337,19 +338,12 @@ func (s *ownerServer) panelMutation(ctx context.Context, pool businessStore, own
 			if c.ID == uuid.Nil || c.Action != "document" || (c.Kind != "instruction" && c.Kind != "spec") || (c.Kind == "instruction" && c.Title != "") || (c.Kind == "spec" && strings.TrimSpace(c.Title) == "") {
 				return db.ErrInvalidCommand
 			}
-			var active bool
-			if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
+			if err := db.New(tx).LockTicketProject(ctx, ws, c.Project, true); err != nil {
 				return err
 			}
-			if !active {
-				return pgx.ErrNoRows
-			}
 			if c.Archived || c.Note != "" || c.Version > 0 {
-				rows, err := tx.Query(ctx, documentImpact, ws, c.Project, c.ID, c.Archived, c.Note != "", c.Body)
-				if err != nil {
-					return err
-				}
-				affected, err = pgx.CollectRows(rows, pgx.RowTo[string])
+				var err error
+				affected, err = db.QueryRows(ctx, tx, pgx.RowTo[string], documentImpact, ws, c.Project, c.ID, c.Archived, c.Note != "", c.Body)
 				if err != nil {
 					return err
 				}

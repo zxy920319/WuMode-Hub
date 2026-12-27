@@ -1,3 +1,4 @@
+import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { useState, useRef } from "react";
 import { t } from "./pwa-language";
@@ -46,9 +47,7 @@ export function PullLinks({project, ticket, csrf}: {
           return;
         }
       }
-      const result = await fetch(base + "/pull-links/" + project, {cache: "no-store", redirect: "error"});
-      if (!result.ok) throw Error();
-      const data: History = await result.json();
+      const data = await getJSON<History>(base + "/pull-links/" + project);
       setHistory(data);
       request.current.input = "";
       if (action) setMessage(action === "link_pull"

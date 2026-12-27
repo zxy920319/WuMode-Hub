@@ -58,7 +58,7 @@ type Section = typeof sections[number][0];
 function Reader(p: Props) {
   const {card, record} = p;
   const [active, select] = useState<Section>("overview");
-  const [memoryOpened, remember] = useState(false);
+  const [opened, remember] = useState<Section[]>([]);
   const tabs = useRef<HTMLDivElement>(null);
   const recent = record?.Activity?.[0];
   const [lastRead, markRead] = useState(recent);
@@ -67,7 +67,7 @@ function Reader(p: Props) {
   },[recent,active,lastRead]);
   const unread = Boolean(lastRead && recent && lastRead!==recent && active!=="activity");
   const jump = (id: Section) => {
-    if (id === "memory") remember(true);
+    if (!opened.includes(id)) remember([...opened, id]);
     select(id);
     tabs.current?.querySelector<HTMLButtonElement>("#tab-" + id)?.focus({preventScroll:true});
   };
@@ -130,7 +130,7 @@ function Reader(p: Props) {
           </button>
         ))}
       </div>
-      {/* Stable panels retain scroll offsets, input and permission listeners. Mount memory only on demand. */}
+      {/* Stable panels retain scroll offsets, input and permission listeners. Mount contributions and memory on demand. */}
       <div {...panel("overview")} className="reader-pane task-main">
         <div className="reader-overview">
           <div className="reader-content">
@@ -196,7 +196,7 @@ function Reader(p: Props) {
       </div>
       <div {...panel("delivery")} className="reader-pane">
         {p.deliveryError && <p role="alert">{p.deliveryError}</p>}
-        {p.delivery}{p.contributions}{p.files}
+        {p.delivery}{opened.includes("delivery") && p.contributions}{p.files}
         {p.offline && <p role="alert">{t("Reconnect to access files.","恢复连接后可查看成果和附件。")}</p>}
       </div>
       <div {...panel("activity")} className="reader-pane">
@@ -207,7 +207,7 @@ function Reader(p: Props) {
       </div>
       <div {...panel("memory")} className="reader-pane">
         {p.offline ? <p role="alert">{t("Reconnect to read memory.","恢复连接后可查看相关记忆。")}</p>
-          : memoryOpened && p.memory}
+          : opened.includes("memory") && p.memory}
       </div>
     </div>
   );

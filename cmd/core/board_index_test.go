@@ -167,6 +167,33 @@ SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*inte
 	if rec.Code != 400 {
 		t.Fatal("oversize page", rec.Code)
 	}
+	t.Run("only latest authorized snapshot supplies index fields", func(t *testing.T) {
+		_, err := pool.Exec(ctx, `INSERT INTO legacy_ticket_links
+ SELECT workspace_id,project_id,$3,id FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id<>$3 LIMIT 1`, ws, p, hidden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = pool.Exec(ctx, `WITH snap AS (
+ INSERT INTO context_snapshots(workspace_id,project_id,ticket_id,id,canonical_json,digest)
+ SELECT $1,$2,$3,gen_random_uuid(),doc,encode(sha256(convert_to(doc,'UTF8')),'hex')
+ FROM (SELECT json_build_object('ticket',json_build_object('id',$3::uuid,'task_version',v,
+ 'title','Version '||v,'board_parent',NULL,'definition',json_build_object('description',repeat('x',32768))))::text doc
+ FROM unnest(ARRAY[10,2,11]) v) src RETURNING id,ticket_id,canonical_json)
+ INSERT INTO command_receipts(id,workspace_id,project_id,actor_id,operation,request_key,request_hash,status_code,response,etag)
+ SELECT gen_random_uuid(),$1,$2,$4,'POST /app/board/edit/'||ticket_id,gen_random_uuid(),decode(repeat('00',32),'hex'),200,'{}',id::text
+ FROM snap WHERE canonical_json::json#>>'{ticket,task_version}' <> '11'`, ws, p, hidden, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entries []boardEntry
+		must(json.Unmarshal(read(path+"?index=1"), &entries))
+		for _, e := range entries {
+			if e.ID == hidden && e.Title == "Version 10" && e.Parent == nil {
+				return
+			}
+		}
+		t.Fatal("missing authorized version")
+	})
 }
 
 func TestBoardIndexOwnerRoute(t *testing.T) {

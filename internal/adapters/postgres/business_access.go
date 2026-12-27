@@ -92,12 +92,8 @@ func (g Grants) changeBusiness(ctx context.Context, tx pgx.Tx, owner uuid.UUID, 
  AND NOT EXISTS(SELECT FROM consent_projects c WHERE c.workspace_id=g.workspace_id AND c.grant_id=g.id AND c.device=$2 AND g.codex_device)`, w, d, actor); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT g.id`+consentJoins+` WHERE c.workspace_id=$1 AND c.device=$2 AND s.actor_id=$3
+	grants, err := QueryRows(ctx, tx, pgx.RowTo[uuid.UUID], `SELECT g.id`+consentJoins+` WHERE c.workspace_id=$1 AND c.device=$2 AND s.actor_id=$3
  AND g.codex_device AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp() FOR UPDATE OF g`, w, d, actor)
-	if err != nil {
-		return err
-	}
-	grants, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		return err
 	}
@@ -145,11 +141,7 @@ func businessDeltas(ctx context.Context, tx pgx.Tx, w, d, p, actor, anchor uuid.
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, missingBusinessProjects+" ORDER BY p.id", w, d)
-	if err != nil {
-		return nil, err
-	}
-	projects, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	projects, err := QueryRows(ctx, tx, pgx.RowTo[uuid.UUID], missingBusinessProjects+" ORDER BY p.id", w, d)
 	if err != nil {
 		return nil, err
 	}

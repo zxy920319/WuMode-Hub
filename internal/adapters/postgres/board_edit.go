@@ -42,6 +42,11 @@ const BoardLinks = `SELECT workspace_id,project_id,ticket_id,parent_ticket_id FR
  UNION ALL SELECT $1::uuid,$2::uuid,ticket_id,(ticket->>'board_parent')::uuid FROM edits WHERE ticket->>'board_parent' IS NOT NULL`
 const BoardView = `WITH edits AS (` + BoardEdits + `), board_links AS (` + BoardLinks + `) `
 
+// TicketView restricts edits to the active ticket $3. Use BoardView for
+// descendants, ancestor walks and reverse dependencies.
+const TicketView = `WITH candidates AS (SELECT id FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3), edits AS (` + HomeEdits + `) `
+const ticketParent = TicketView + `, board_links AS (` + BoardLinks + `) `
+
 // BoardEditable controls combined edits and transfers. Parent-only moves use a separate guard.
 // Content revisions do not move, assign, reopen or finish a ticket.
 // BoardStateVersion follows content-only revisions back to the manual event.
@@ -118,17 +123,19 @@ func (e BoardEdit) archiveOnly() bool {
 	return e.Archived != nil && !e.Create && !e.Move && e.Parent == nil && e.Placement == nil && e.Plan == nil && e.Rank == nil && e.Due == nil && len(e.Reopen) == 0 && e.State == "" && e.Title == "" && e.Goal == nil && e.GoalSource == nil && e.Description == "" && e.Priority == "" && e.Tags == nil
 }
 func (e BoardEdit) Valid() bool {
+	if e.ID == uuid.Nil || e.Project == uuid.Nil || e.Request == uuid.Nil || e.Version < 1 {
+		return false
+	}
 	if e.archiveOnly() {
-		return e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0
+		return true
 	}
 	if e.moveOnly() {
-		return e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 &&
-			((e.Parent == nil && len(e.Reopen) == 0) || (e.Parent != nil && *e.Parent != uuid.Nil && *e.Parent != e.ID))
+		return (e.Parent == nil && len(e.Reopen) == 0) || (e.Parent != nil && *e.Parent != uuid.Nil && *e.Parent != e.ID)
 	}
 	if p := e.Placement; p != nil && (p.Lane != "" || p.SourceLane != "") {
-		return validLane(p.Lane) && validLane(p.SourceLane) && e.ID != uuid.Nil && e.Project != uuid.Nil && e.Request != uuid.Nil && e.Version > 0 && !e.Create && !e.Move && e.Archived == nil && e.Plan == nil && e.Parent == nil && e.Rank == nil && e.State == "" && e.Due == nil && e.Title == "" && e.Goal == nil && e.GoalSource == nil && e.Description == "" && e.Priority == "" && len(e.Tags) == 0
+		return validLane(p.Lane) && validLane(p.SourceLane) && !e.Create && !e.Move && e.Archived == nil && e.Plan == nil && e.Parent == nil && e.Rank == nil && e.State == "" && e.Due == nil && e.Title == "" && e.Goal == nil && e.GoalSource == nil && e.Description == "" && e.Priority == "" && len(e.Tags) == 0
 	}
-	if e.ID == uuid.Nil || e.Project == uuid.Nil || e.Request == uuid.Nil || e.Version < 1 || strings.TrimSpace(e.Title) == "" || utf8.RuneCountInString(e.Title) > 200 || strings.ContainsAny(e.Title, "\x00\n\r") || (e.Goal != nil && strings.ContainsRune(*e.Goal, 0)) || strings.ContainsRune(e.Description, 0) || e.Tags == nil || len(e.Tags) > 20 {
+	if strings.TrimSpace(e.Title) == "" || utf8.RuneCountInString(e.Title) > 200 || strings.ContainsAny(e.Title, "\x00\n\r") || (e.Goal != nil && strings.ContainsRune(*e.Goal, 0)) || strings.ContainsRune(e.Description, 0) || e.Tags == nil || len(e.Tags) > 20 {
 		return false
 	}
 	if e.Rank != nil && (*e.Rank > 1000000 || *e.Rank < -1000000) {
@@ -180,7 +187,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		}
 		if e.moveOnly() {
 			// An unchanged parent must never trigger a reopen.
-			err := q.db.QueryRow(ctx, BoardView+`SELECT t.id,l.parent_ticket_id FROM ticket_work t
+			err := q.db.QueryRow(ctx, ticketParent+`SELECT t.id,l.parent_ticket_id FROM ticket_work t
  LEFT JOIN board_links l ON l.ticket_id=t.id
  WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.row_version=$4
  AND l.parent_ticket_id IS DISTINCT FROM $5::uuid
@@ -191,7 +198,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 			}
 		} else if e.Move && !e.Create {
 			var fixed bool
-			if err := q.db.QueryRow(ctx, BoardView+`SELECT EXISTS(SELECT FROM board_links l JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(l.workspace_id,l.project_id,l.parent_ticket_id) WHERE l.ticket_id=$3 AND (t.session_id IS NOT NULL OR t.state IN ('done','cancelled')))`, w, e.Project, e.ID).Scan(&fixed); err != nil {
+			if err := q.db.QueryRow(ctx, ticketParent+`SELECT EXISTS(SELECT FROM board_links l JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(l.workspace_id,l.project_id,l.parent_ticket_id) WHERE l.ticket_id=$3 AND (t.session_id IS NOT NULL OR t.state IN ('done','cancelled')))`, w, e.Project, e.ID).Scan(&fixed); err != nil {
 				return Reply{}, nil, err
 			}
 			if fixed {
@@ -383,32 +390,21 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 				definition[key], _ = json.Marshal(items)
 			}
 		}
-		if plan.Specs == nil {
-			plan.Specs = []uuid.UUID{}
-			if raw := definition["spec_ids"]; len(raw) > 0 && json.Unmarshal(raw, &plan.Specs) != nil {
+		// Omission preserves existing links. An explicit [] clears them.
+		for key, ids := range map[string]*[]uuid.UUID{"spec_ids": &plan.Specs, "depends_on_ids": &plan.Dependencies} {
+			if raw := definition[key]; *ids == nil && len(raw) > 0 && json.Unmarshal(raw, ids) != nil {
 				return Reply{}, nil, ErrInvalidCommand
 			}
-			if plan.Specs == nil {
-				plan.Specs = []uuid.UUID{}
+			if *ids == nil {
+				*ids = []uuid.UUID{}
 			}
-		}
-		if plan.Dependencies == nil {
-			// Omission preserves existing links. An explicit [] clears them.
-			plan.Dependencies = []uuid.UUID{}
-			if raw := definition["depends_on_ids"]; len(raw) > 0 && json.Unmarshal(raw, &plan.Dependencies) != nil {
-				return Reply{}, nil, ErrInvalidCommand
-			}
-			if plan.Dependencies == nil {
-				plan.Dependencies = []uuid.UUID{}
-			}
+			definition[key], _ = json.Marshal(*ids)
 		}
 		kind := plan.Type
 		if kind == "" {
 			kind = captureType
-			if raw := ticket["type"]; raw != nil {
-				if json.Unmarshal(raw, &kind) != nil {
-					return Reply{}, nil, ErrInvalidCommand
-				}
+			if raw := ticket["type"]; raw != nil && json.Unmarshal(raw, &kind) != nil {
+				return Reply{}, nil, ErrInvalidCommand
 			}
 		}
 		if kind != "general" && kind != "code" {
@@ -441,7 +437,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 			ticket["target_branch"], _ = json.Marshal(plan.TargetBranch)
 		}
 		var valid bool
-		err = q.db.QueryRow(ctx, BoardView+`
+		err = q.db.QueryRow(ctx, `
  SELECT (SELECT count(*) FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($3::uuid[]) AND kind='spec' AND published IS NOT NULL AND NOT archived)=cardinality($3)
  AND (SELECT count(*) FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($4::uuid[]) AND state<>'cancelled')=cardinality($4)
  AND NOT ($5=ANY($4::uuid[]))
@@ -455,8 +451,6 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		definition["board_references"], _ = json.Marshal(plan.Resources)
 		definition["board_tools"], _ = json.Marshal(plan.Tools)
 		definition["acceptance"], _ = json.Marshal(acceptance)
-		definition["spec_ids"], _ = json.Marshal(plan.Specs)
-		definition["depends_on_ids"], _ = json.Marshal(plan.Dependencies)
 		ticket["prepared"], _ = json.Marshal(plan.Prepared)
 		if (structural || e.Create) && (!imported || ticket["completion_gate"] == nil) {
 			ticket["completion_gate"] = json.RawMessage(`"work_completed"`)

@@ -1,3 +1,4 @@
+import { loadJSON } from "./get-json";
 import {useEffect, useRef, useState} from "react";
 import {useLive} from "./live";
 import {t} from "./pwa-language";
@@ -22,15 +23,11 @@ export function ProjectTimeline({project, close, locate, label}: {
   useLive("board projects", () => refresh(x => x + 1));
   useEffect(() => { ref.current?.showModal(); }, []);
   useEffect(() => {
-    const controller = new AbortController();
-    fetch("/app/board/workspace/timeline/" + project, {
-      signal: controller.signal, cache: "no-store", redirect: "error",
-    }).then(response => {
-      if (!response.ok) throw Error();
-      return response.json();
-    }).then(data => { if(!controller.signal.aborted){setRows(data); fail(false)} })
-      .catch(() => { if (!controller.signal.aborted) {fail(true);} });
-    return () => controller.abort();
+    return loadJSON<EventRow[]>(
+      "/app/board/workspace/timeline/" + project,
+      data => { setRows(data); fail(false); },
+      () => fail(true),
+    );
   }, [project, revision]);
   const author = (e: EventRow) => e.role + (e.actor ? " · " + e.actor : "");
   const filtered = rows?.filter(e =>

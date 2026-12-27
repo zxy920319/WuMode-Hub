@@ -262,20 +262,25 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	checkScopes := func(ctx context.Context, q *db.Queries, first authority.Scope, extra ...authority.Scope) error {
+		required := op
+		required.Scope = first
+		return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), required, id.Grant, in.Project, sid, extra...)
+	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
+	checkBusiness := func(ctx context.Context, q *db.Queries) (bool, error) {
+		if err := checkScopes(ctx, q, scope); err != nil {
+			return false, err
+		}
+		return q.HasBusinessAccess(ctx, workspace, out.Device, session.ActorID, id.Grant)
+	}
 	if action == "manage" && (in.Kind == "business" || in.Kind == "waza" || in.Kind == "combo") {
 		guard := func(ctx context.Context, q *db.Queries) error {
-			if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
-				return err
-			}
-			ok, err := q.HasBusinessAccess(ctx, workspace, out.Device, session.ActorID, id.Grant)
-			if err != nil {
-				return err
-			}
-			if !ok {
+			ok, err := checkBusiness(ctx, q)
+			if err == nil && !ok {
 				return pgx.ErrNoRows
 			}
-			return nil
+			return err
 		}
 		if in.Kind == "business" {
 			s.business(w, r, in, out, session.ActorID, guard)
@@ -296,7 +301,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			cmd.Project = in.Project
 		}
 		s.memoryWork(w, r, cmd, workCaller{grant: id.Grant, actor: session.ActorID, session: sid, device: session.DeviceID, project: in.Project, mayWrite: scopes[authority.PlanWrite], readOnly: in.Kind == "memory_read", recheck: func(q *db.Queries) error {
-			if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
+			if err := checkScopes(ctx, q, scope); err != nil {
 				return err
 			}
 			return q.CheckMemorySession(ctx, workspace, session.DeviceID, in.Project, id.Grant)
@@ -318,26 +323,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.callerAutomation(w, r, in, out, session.ActorID, id.Grant, func(ctx context.Context, q *db.Queries) error {
-			for _, scope := range []authority.Scope{authority.Read, authority.PlanWrite} {
-				required := op
-				required.Scope = scope
-				if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), required, id.Grant, in.Project, sid); err != nil {
-					return err
-				}
-			}
-			return nil
+			return checkScopes(ctx, q, authority.Read, authority.PlanWrite)
 		})
 		return
 	}
 	if action == "manage" && (in.Kind == "activity_observe" || in.Kind == "activity_snapshot") {
 		s.remoteActivity(w, r, in, out, id.Grant, func(q *db.Queries) error {
-			return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
+			return checkScopes(ctx, q, scope)
 		})
 		return
 	}
 	if action == "files" {
 		s.files(w, r, in, session.ActorID, out, func(ctx context.Context, q *db.Queries) error {
-			return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
+			return checkScopes(ctx, q, scope)
 		})
 		return
 	}
@@ -397,7 +395,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "manage" && in.Kind == "requirement_view" {
-		out.Context, out.Version, err = q.RequirementView(ctx, workspace, in.Project, in.Object)
+		out.Context, out.Version, err = q.RequirementView(ctx, workspace, in.Project, in.Object, false)
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(404)
 			return
@@ -463,10 +461,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		// revocation must not turn a business caller into a legacy caller.
 		err = pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
 			q := db.New(tx)
-			if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
-				return err
-			}
-			business, err := q.HasBusinessAccess(ctx, workspace, out.Device, session.ActorID, id.Grant)
+			business, err := checkBusiness(ctx, q)
 			if err != nil {
 				return err
 			}
@@ -581,7 +576,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			// Recheck the original grant and session, without resolving another
 			// thread or issuing a second authorization audit.
 			return pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
-				return g.RecheckRemoteWrite(ctx, db.New(tx), strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
+				return checkScopes(ctx, db.New(tx), scope)
 			}) == nil
 		})
 		return
@@ -715,16 +710,14 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		if action == "manage" {
 			if chatMove {
-				required := []authority.Scope{authority.ExecutionComplete}
+				var err error
 				if delegateWork {
-					required = []authority.Scope{authority.Claim, authority.ExecutionStart}
+					err = checkScopes(ctx, q, authority.Claim, authority.ExecutionStart)
+				} else {
+					err = checkScopes(ctx, q, authority.ExecutionComplete)
 				}
-				for _, scope := range required {
-					extra := op
-					extra.Scope = scope
-					if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), extra, id.Grant, in.Project, sid); err != nil {
-						return db.Reply{}, nil, err
-					}
+				if err != nil {
+					return db.Reply{}, nil, err
 				}
 				return q.ChatMove(ctx, cmd, in)
 			}
@@ -742,12 +735,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 					return db.Reply{}, nil, db.ErrInvalidCommand
 				}
 				if change.Action == "agent_approve" {
-					for _, extra := range []authority.Scope{authority.ProjectManage, authority.ExecutionComplete} {
-						checkOp := op
-						checkOp.Scope = extra
-						if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), checkOp, id.Grant, in.Project, sid); err != nil {
-							return db.Reply{}, nil, err
-						}
+					if err := checkScopes(ctx, q, authority.ProjectManage, authority.ExecutionComplete); err != nil {
+						return db.Reply{}, nil, err
 					}
 				}
 				return q.ChangeDelivery(ctx, cmd, in.Version, in.Task)
@@ -870,9 +859,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			run := uuid.New()
 			if continuing {
 				if _, transfer := report["transfer_from"]; transfer {
-					claim := op
-					claim.Scope = authority.Claim
-					if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), claim, id.Grant, in.Project, sid); err != nil {
+					if err := checkScopes(ctx, q, authority.Claim); err != nil {
 						return db.Reply{}, nil, err
 					}
 					err = q.AcceptDevelopmentTransfer(ctx, target, sid, run, in, requirements)
@@ -918,7 +905,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
+		return checkScopes(ctx, q, scope)
 	}
 	reply, _, err := db.ExecuteChecked(ctx, s.store.Pool, cmd, guard, apply)
 	if errors.Is(err, errVerifyDelivery) {

@@ -19,16 +19,6 @@ type Entry = {
 type Page = { Items: Entry[]; More: boolean };
 type Props = { csrf: string; close: () => void; logout: () => void };
 
-function download(entry: Entry) {
-  const file = new Blob([JSON.stringify({ format: "wumode-personal-v1", entries: [entry] }, null, 2)],
-    { type: "application/json" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(file);
-  link.download = "memory-" + entry.ID + "-v" + entry.Revision + ".json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-}
-
 export function PersonalMemory({ csrf, close, logout }: Props) {
   const label = t("My memories", "我的记忆");
   const types = {
@@ -73,7 +63,7 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
       } catch {
         if (!signal.aborted) warn(t("Could not load memories.", "读取失败，请重试。"));
       }
-    }, 150);
+    }, !historyID && query && !offset ? 150 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [csrf, query, disabled, historyID, offset, refresh, draft]);
 
@@ -201,7 +191,8 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
             <button onClick={() => { select(entry); history(entry.ID); move(0); }}>{t("History", "历史")}</button>
           </> : base && entry.Revision < base.Revision &&
             <button onClick={() => { edit({...entry, Revision: base.Revision}); }}>{t("Review restore", "预览恢复")}</button>}
-          <button onClick={() => download(entry)}>{t("Export JSON", "导出 JSON")}</button>
+          <button onClick={() => exportFile("memory-" + entry.ID + "-v" + entry.Revision + ".json",
+            {format:"wumode-personal-v1",entries:[entry]})}>{t("Export JSON", "导出 JSON")}</button>
         </div>
       </article>)}
       <div className="pm-row">

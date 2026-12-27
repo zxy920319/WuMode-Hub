@@ -1,3 +1,4 @@
+import { getResponse } from "./get-json";
 import { t } from "./pwa-language";
 export const url = "/app/board";
 export type Project = {
@@ -115,11 +116,7 @@ export async function readBoard(
   signal: AbortSignal,
   onUnauthorized: () => void,
 ) {
-  const res = await fetch(url + path, {
-    cache: "no-store",
-    redirect: "error",
-    signal,
-  });
+  const res = await getResponse(url + path, signal);
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw Error(String(res.status));
   return await res.json();

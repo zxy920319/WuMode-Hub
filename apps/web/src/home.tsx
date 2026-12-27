@@ -1,6 +1,5 @@
 import { postJSON } from "./post-json";
 import { savedCapture } from "./capture";
-import { useRef } from "react";
 import { ArrowRight, CalendarDays, Lightbulb, Plus, ScrollText, WandSparkles } from "lucide-react";
 import { modern, overviewLink } from "./experience";
 import { collect, unresolved, Pending, Caption, pendingLink } from "./pending";
@@ -9,7 +8,7 @@ import {useLive} from "./live";
 import { readSession } from "./board-drafts";
 
 import { HubIcon } from "./hub-icon";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Card, type Project, readBoard, url } from "./board-client";
 import { t, language } from "./pwa-language";
 import { HubRail } from "./hub-rail";
@@ -243,18 +242,16 @@ export function Home({
       setOperation(null);
     }
   }
-  const active = items.filter(
-    ({ c }) => !["done", "cancelled"].includes(c.State),
-  );
-  const needs = active
-    .filter(({ c }) => c.State === "blocked" || (c.Due && c.Due <= today))
+  const needs = modern || pendingPage ? [] : items
+    .filter(({ c }) => c.State === "blocked" ||
+      (c.Due && c.Due <= today && c.State !== "done" && c.State !== "cancelled"))
     .sort(
       (a, b) =>
         Number(b.c.State === "blocked") - Number(a.c.State === "blocked") ||
         (a.c.Due || "").localeCompare(b.c.Due || "") ||
         a.c.Title.localeCompare(b.c.Title),
     );
-  const running = active.filter(
+  const running = pendingPage ? [] : items.filter(
     (x) => x.c.State === "in_progress" && (!x.c.Due || x.c.Due > today),
   );
   const hour = new Date().getHours();
@@ -298,9 +295,19 @@ export function Home({
     }
     requestAnimationFrame(()=>window.scrollTo(0,scroll));
   },[loading]);
+  const queue=modern || pendingPage ? collect(items,presence,today) : [];
+  const releases=useReleases(projects,revision,!offline&&!failed,logout);
+  const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
+    links={[...projects.map(p=>({label:p.Name,href:overviewLink(p.ID)})),...items.map(({p,c})=>({label:[p.Name,c.Key,c.Title].join(" · "),href:link(p.ID,c.ID)}))]}/>;
+  if(pendingPage)return <div className="hub-shell">
+    {navigation}
+    {offline?<p role="status">{t("Offline. Reconnect to check requests.","已离线，联网后可核对请求。")}</p>:
+    <Pending releases={releases.needed} items={queue} presence={presence} projects={projects} csrf={csrf} failed={failed} loading={loading}
+      reload={()=>reload(v=>v+1)} notices={pendingNotices} drafts={drafts.current}/>}
+  </div>;
   const history = recent.flatMap((v) => {
     const p = projects.find((p) => p.ID === v.project);
-    const item = items.find((x) => x.p.ID === v.project && x.c.ID === v.ticket);
+    const item = v.ticket && items.find((x) => x.p.ID === v.project && x.c.ID === v.ticket);
     return p && (!v.ticket || item)
       ? [
           <a
@@ -317,24 +324,14 @@ export function Home({
         ]
       : [];
   });
-  const queue=collect(items,presence,today);
   const actionable=queue.filter(needsAction);
-  const releases=useReleases(projects,revision,!offline&&!failed,logout);
-  const totalQueue=releases.needed.length+actionable.length+unresolved(presence,queue).length;
-  const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
-    links={[...projects.map(p=>({label:p.Name,href:overviewLink(p.ID)})),...items.map(({p,c})=>({label:[p.Name,c.Key,c.Title].join(" · "),href:link(p.ID,c.ID)}))]}/>;
+  const totalQueue=modern ? releases.needed.length+actionable.length+unresolved(presence,queue).length : 0;
   function status(label:string,waiting:boolean,unavailable:boolean){
     if(offline) return <small>{t("Offline · last results","离线 · 仅显示上次结果")}</small>;
     if(waiting) return <small role="status">{label} · {t("Loading…","正在读取…")}</small>;
     if(unavailable) return <div role="status">{label} · {t("Refresh failed","刷新失败")} <button onClick={()=>reload(v=>v+1)}>{t("Retry","重试")}</button></div>;
     return null;
   }
-  if(pendingPage)return <div className="hub-shell">
-    {navigation}
-    {offline?<p role="status">{t("Offline. Reconnect to check requests.","已离线，联网后可核对请求。")}</p>:
-    <Pending releases={releases.needed} items={queue} presence={presence} projects={projects} csrf={csrf} failed={failed} loading={loading}
-      reload={()=>reload(v=>v+1)} notices={pendingNotices} drafts={drafts.current}/>}
-  </div>;
   return (
     <div className="hub-shell">
       {navigation}

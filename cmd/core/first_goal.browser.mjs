@@ -95,19 +95,58 @@ try {
   reopened.on("request", r => {
     if(r.method()==="GET" && r.url().includes("/app/board")) reads.push(r.url());
   });
-  const start = performance.now();
-  const status = await reopened.evaluate(async ({csrf, project, ID, Version}) => {
+  const project = projects[0].ID;
+  const setDue = ({ID,Version},Start) => reopened.evaluate(async ({csrf,project,ID,Version,Start}) => {
     const response = await fetch("/app/data", {
       method:"POST",
       headers:{"Content-Type":"application/json","X-CSRF-Token":csrf,"X-WuMode-Project":project},
-      body:JSON.stringify({Action:"due",Row:{ID,Version,Start:"2027-01-03"}}),
+      body:JSON.stringify({Action:"due",Row:{ID,Version,Start}}),
     });
     return response.status;
-  },{csrf,project:projects[0].ID,ID:card.ID,Version:card.Version});
-  assert.equal(status,204);
+  },{csrf,project,ID,Version,Start});
+  const start = performance.now();
+  assert.equal(await setDue(card,"2027-01-03"),204);
   await tile.getByText(/2027-01-03/).waitFor();
   console.log("calendar write to visible date",Math.round(performance.now()-start),"ms");
   assert.deepEqual(reads,[]);
+
+  // A burst may coalesce into a full read, but must never lose either change.
+  const second = await reopened.evaluate(async ({project,csrf}) => {
+    const ID = crypto.randomUUID();
+    const r = await fetch("/app/board",{
+      method:"POST", headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},
+      body:JSON.stringify({ID,Project:project,Title:"Second task"}),
+    });
+    if(r.status !== 204) throw Error("capture failed");
+    return ID;
+  },{project,csrf});
+  const other = reopened.locator('[data-card="'+second+'"]').first();
+  await other.waitFor();
+  const current = await reopened.evaluate(async project =>
+    (await fetch("/app/board/"+project+"?index=1")).json(), project);
+  assert.deepEqual(await Promise.all([
+    setDue(current.find(c=>c.ID===card.ID),"2027-01-04"),
+    setDue(current.find(c=>c.ID===second),"2027-01-05"),
+  ]),[204,204]);
+  await tile.getByText(/2027-01-04/).waitFor();
+  await other.getByText(/2027-01-05/).waitFor();
+  assert.match(await tile.innerText(),/2027-01-04/);
+
+  // The hidden board still receives the delta. Only expanding the goal needs its full text.
+  const detail = origin + "/app/board/" + project + "/" + card.ID;
+  const before = reopened.waitForResponse(detail);
+  await reopened.locator(".next-tabs").getByRole("button",{name:"Overview",exact:true}).click();
+  const [selected] = await (await before).json();
+  await recovered.getByRole("button",{name:"Later",exact:true}).click();
+  const detailReads = () => reads.filter(url => url === detail).length;
+  const count = detailReads();
+  assert.equal(await setDue(selected,"2027-01-06"),204);
+  await tile.getByText(/2027-01-06/).waitFor({state:"attached"});
+  assert.equal(detailReads(),count);
+  const after = reopened.waitForResponse(detail);
+  await recovered.getByRole("button",{name:"Continue",exact:true}).click();
+  assert.equal((await (await after).json())[0].Due,"2027-01-06");
+  assert.equal(detailReads(),count+1);
   assert.deepEqual(errors,[]);
 } catch (error) {
   // Browser transport exceptions can contain request headers.

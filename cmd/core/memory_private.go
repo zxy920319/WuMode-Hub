@@ -191,13 +191,9 @@ func (m *workSession) transfer(in memoryCommand) (any, error) {
 	if in.Action == "organize" || in.Action == "apply" {
 		// Report exact duplicates only. Let the owner disable selected copies,
 		// never infer that two conflicting preferences supersede each other.
-		rows, e := m.tx.Query(m.ctx, `WITH latest AS (SELECT DISTINCT ON(id) * FROM personal_memory_versions WHERE workspace_id=$1 ORDER BY id,revision DESC),
+		pairs, e := db.QueryRows(m.ctx, m.tx, pgx.RowToStructByPos[struct{ ID, Keeper uuid.UUID }], `WITH latest AS (SELECT DISTINCT ON(id) * FROM personal_memory_versions WHERE workspace_id=$1 ORDER BY id,revision DESC),
    ranked AS (SELECT id,revision,first_value(id) OVER(PARTITION BY category,lower(trim(title)),trim(body),context_hint ORDER BY saved_at,id) keeper FROM latest WHERE NOT disabled)
    SELECT id,keeper FROM ranked WHERE id<>keeper ORDER BY id LIMIT 100`, m.ws)
-		if e != nil {
-			return nil, e
-		}
-		pairs, e := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ ID, Keeper uuid.UUID }])
 		if e != nil {
 			return nil, e
 		}

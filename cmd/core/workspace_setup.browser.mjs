@@ -68,6 +68,8 @@ try {
   const phone = await browser.newPage({locale:"en-GB", viewport:{width:390,height:844}});
   phone.setDefaultTimeout(10000);
   phone.on("pageerror", e => errors.push(e.message));
+  let deviceReads = 0;
+  phone.on("request", r => { if (r.url() === origin + "/owner/devices") deviceReads++; });
   await phone.goto(link);
   await phone.getByText(/previous login stays/).waitFor();
   const missingCSRF = () => phone.evaluate(async () => (await fetch("/owner/mobile-recovery",{
@@ -81,10 +83,20 @@ try {
   assert.equal(await missingCSRF(),403);
   await dialog.getByText(/Instance fingerprint.*[a-f0-9]{64}/).waitFor();
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  assert.equal(deviceReads, 0);
+  await dialog.getByText("Cancel").click();
+  await phone.waitForURL(origin + "/owner/");
+  await phone.locator("#account").waitFor();
+  assert.equal(deviceReads, 1);
+  await phone.goto(link);
   await dialog.getByText("Confirm and open project").click();
+  assert.equal(deviceReads, 1);
   await phone.waitForURL(origin + "/app/#board?project=" + rows[0].ID);
   await phone.goto(link);
   await dialog.getByText(/Invalid, expired or used/).waitFor();
+  await phone.goto(origin + "/owner/");
+  await phone.locator("#account").waitFor();
+  assert.equal(await dialog.count(), 0);
   const importFile = url => panel.locator(".mobile-recovery input[type=file]").setInputFiles({
     name:"move.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(url)),
   });

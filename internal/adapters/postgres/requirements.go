@@ -94,26 +94,26 @@ func (q *Queries) requirementGraph(ctx context.Context, w, p uuid.UUID) (require
 	return g, nil
 }
 
-func (g requirementGraph) reaches(from, to uuid.UUID) bool {
-	seen := map[uuid.UUID]bool{}
+// Audit follows links in both directions. Cycle checks follow successors only.
+func (g requirementGraph) connected(from uuid.UUID, bothDirections bool) map[uuid.UUID]bool {
+	edges := make(map[uuid.UUID][]uuid.UUID, len(g.active))
+	for _, e := range g.active {
+		edges[e.Original] = append(edges[e.Original], e.Successor)
+		if bothDirections {
+			edges[e.Successor] = append(edges[e.Successor], e.Original)
+		}
+	}
+	seen := map[uuid.UUID]bool{from: true}
 	queue := []uuid.UUID{from}
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		if id == to {
-			return true
-		}
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		for _, link := range g.active {
-			if link.Original == id {
-				queue = append(queue, link.Successor)
+	for i := 0; i < len(queue); i++ {
+		for _, id := range edges[queue[i]] {
+			if !seen[id] {
+				seen[id] = true
+				queue = append(queue, id)
 			}
 		}
 	}
-	return false
+	return seen
 }
 
 func (g requirementGraph) blockers(t requirementTicket) []string {
@@ -168,7 +168,22 @@ func (g requirementGraph) current(e requirementDecision) bool {
 	return ok && found && valid(a, e.OriginalVersion) && valid(b, e.SuccessorVersion)
 }
 
-func (q *Queries) RequirementView(ctx context.Context, w, p, id uuid.UUID) (json.RawMessage, int64, error) {
+func (t requirementTicket) candidate(other requirementTicket) string {
+	if other.Parent == t.ID || t.Parent == other.ID || slices.Contains(other.Depends, t.ID) || slices.Contains(t.Depends, other.ID) {
+		return "stable_id"
+	}
+	for _, spec := range t.Specs {
+		if slices.Contains(other.Specs, spec) {
+			return "shared_spec"
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(other.Title), strings.TrimSpace(t.Title)) {
+		return "similar_title"
+	}
+	return ""
+}
+
+func (q *Queries) RequirementView(ctx context.Context, w, p, id uuid.UUID, timeline bool) (json.RawMessage, int64, error) {
 	g, err := q.requirementGraph(ctx, w, p)
 	if err != nil {
 		return nil, 0, err
@@ -177,80 +192,79 @@ func (q *Queries) RequirementView(ctx context.Context, w, p, id uuid.UUID) (json
 	if !ok {
 		return nil, 0, pgx.ErrNoRows
 	}
-	related := map[uuid.UUID]bool{id: true}
-	candidates := map[uuid.UUID]string{}
-	for _, other := range g.tickets {
-		if other.ID == id {
-			continue
-		}
-		if other.Parent == id || t.Parent == other.ID || slices.Contains(other.Depends, id) || slices.Contains(t.Depends, other.ID) {
-			candidates[other.ID] = "stable_id"
-			continue
-		}
-		for _, spec := range t.Specs {
-			if slices.Contains(other.Specs, spec) {
-				candidates[other.ID] = "shared_spec"
-				break
-			}
-		}
-		if candidates[other.ID] == "" && strings.EqualFold(strings.TrimSpace(other.Title), strings.TrimSpace(t.Title)) {
-			candidates[other.ID] = "similar_title"
-		}
-	}
-	// Keep both directions for audit, but follow only current, complete
-	// replacements forward when identifying the effective requirement.
-	for changed := true; changed; {
-		changed = false
-		for _, e := range g.active {
-			if related[e.Original] != related[e.Successor] {
-				related[e.Original] = true
-				related[e.Successor] = true
-				changed = true
-			}
-		}
-	}
+	related := g.connected(id, true)
 	events := []requirementDecision{}
 	review := []uuid.UUID{}
+	next := make(map[uuid.UUID]uuid.UUID)
 	for _, e := range g.events {
-		if related[e.Original] || related[e.Successor] {
-			events = append(events, e)
-			if _, ok := g.active[e.ID]; ok && (e.Coverage != "full" || !g.current(e)) {
+		if !related[e.Original] && !related[e.Successor] {
+			continue
+		}
+		events = append(events, e)
+		if _, ok := g.active[e.ID]; ok {
+			if e.Coverage == "full" && g.current(e) {
+				next[e.Original] = e.Successor
+			} else {
 				review = append(review, e.ID)
 			}
 		}
 	}
+	// There is at most one current full replacement per ticket. A cycle
+	// must not select an arbitrary winner, even on imported data.
 	effective := []uuid.UUID{}
-	for seen := map[uuid.UUID]bool{}; !seen[id]; {
-		seen[id] = true
-		next := uuid.Nil
-		for _, e := range g.active {
-			if e.Original == id && e.Coverage == "full" && g.current(e) {
-				next = e.Successor
-				break
-			}
-		}
-		if next == uuid.Nil {
-			if last, ok := g.tickets[id]; ok && !last.Archived && last.State != "cancelled" {
-				effective = append(effective, id)
+	seen := map[uuid.UUID]bool{}
+	for current := id; !seen[current]; current = next[current] {
+		seen[current] = true
+		if next[current] == uuid.Nil {
+			if last, ok := g.tickets[current]; ok && !last.Archived && last.State != "cancelled" {
+				effective = append(effective, current)
 			}
 			break
 		}
-		id = next
 	}
-	facts := map[uuid.UUID]any{}
-	for k, card := range g.tickets {
-		if related[k] {
-			delete(candidates, k)
-		}
-		if related[k] || candidates[k] != "" {
-			facts[k] = map[string]any{"key": card.Key, "title": card.Title, "state": card.State, "version": card.Version, "spec_ids": card.Specs}
-		}
-	}
-	blockers := g.blockers(t)
 	ledger, err := q.Fulfillment(ctx, w, p)
 	if err != nil {
 		return nil, 0, err
 	}
+	if timeline {
+		// Show only facts referenced by the history. Withdrawn links can
+		// reference tickets outside the active component.
+		type title struct{ Key, Title string }
+		type event struct {
+			Original, Successor                       uuid.UUID
+			Reason, Relation, Action, Coverage, Scope string
+			At                                        time.Time
+		}
+		history := make([]event, len(events))
+		titles := map[uuid.UUID]title{id: {t.Key, t.Title}}
+		for i, e := range events {
+			history[i] = event{e.Original, e.Successor, e.Reason, e.Relation, e.Action, e.Coverage, e.Scope, e.At}
+			for _, k := range []uuid.UUID{e.Original, e.Successor} {
+				if card, ok := g.tickets[k]; ok && (related[k] || t.candidate(card) != "") {
+					titles[k] = title{card.Key, card.Title}
+				}
+			}
+		}
+		raw, err := json.Marshal(struct {
+			History           []event
+			Tickets           map[uuid.UUID]title
+			Effective, Review []uuid.UUID
+		}{history, titles, effective, review})
+		return raw, t.Version, err
+	}
+	candidates := map[uuid.UUID]string{}
+	facts := map[uuid.UUID]any{}
+	for k, card := range g.tickets {
+		if !related[k] {
+			reason := t.candidate(card)
+			if reason == "" {
+				continue
+			}
+			candidates[k] = reason
+		}
+		facts[k] = map[string]any{"key": card.Key, "title": card.Title, "state": card.State, "version": card.Version, "spec_ids": card.Specs}
+	}
+	blockers := g.blockers(t)
 	if _, exists := ledger.Plans[t.ID.String()]; exists {
 		blockers = append(blockers, "delivery_plan")
 	}
@@ -284,7 +298,7 @@ func (q *Queries) changeRequirement(ctx context.Context, c Command, in remote.Re
 			return bad(ErrInvalidCommand)
 		}
 		target, found := g.tickets[a.Successor]
-		if !found || target.Version != a.SuccessorVersion || target.Archived || target.State == "cancelled" || original.Archived || original.State == "cancelled" || g.reaches(target.ID, original.ID) {
+		if !found || target.Version != a.SuccessorVersion || target.Archived || target.State == "cancelled" || original.Archived || original.State == "cancelled" || g.connected(target.ID, false)[original.ID] {
 			return bad(pgx.ErrNoRows)
 		}
 		for _, e := range g.active {

@@ -65,11 +65,18 @@ export async function testApp(browser, origin, password,access,ticket) {
   await memoryAction("Settings");
   await memories.getByText(/do not change device access/).waitFor();
   await memories.getByLabel("Automatic capture").selectOption("candidate");
+  const actions = [];
+  const track = req => {
+    if (req.url().endsWith("/owner/personal-memory")) actions.push(req.postDataJSON().Action);
+  };
+  pocket.on("request",track);
   await memoryAction("Save settings");
   await memories.getByRole("status").filter({hasText:"Saved"}).waitFor();
   const file={name:"sample.md",mimeType:"text/markdown",buffer:Buffer.from("Text only")};
   await memories.locator('input[type="file"]').setInputFiles(file);
   await memories.getByText("Text only").waitFor();
+  pocket.off("request",track);
+  assert.deepEqual(actions, ["settings","preview"]);
   await memoryAction("Cancel");
   assert.equal(await memories.getByText("Text only").count(),0);
   await memories.locator('input[type="file"]').setInputFiles(file);
@@ -163,7 +170,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await copy.getByRole("button",{name:"Close",exact:true}).click();
   await catalog.getByRole("button",{name:"Show archived projects",pressed:false}).click();
   await templateCard.getByText("Manage / restore").click();
-  page.once("dialog",d=>d.accept());
+  await copy.getByText(/available to authorized agents/).waitFor();
   await copy.getByText("Restore project").click();
   await copy.getByText("Archive project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
@@ -339,7 +346,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   page.once("dialog", (d) => d.accept());
   await panel.getByText("Archive project").click();
   await panel.getByText("Restore project").waitFor();
-  page.once("dialog", (d) => d.accept());
+  await panel.getByText(/available to authorized agents/).waitFor();
   await panel.getByText("Restore project").click();
   await panel.getByText("Archive project").waitFor();
   await panel
