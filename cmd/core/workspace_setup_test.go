@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http/httptest"
@@ -25,7 +26,11 @@ func runWorkspaceSetupBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler.keys = testKeys{}
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler.keys = relocationFixture{key: key}
 	if err := handler.installApp("../../apps/web/calendar-dist", ""); err != nil || handler.app == nil {
 		t.Fatal("build Web assets before testing", err)
 	}

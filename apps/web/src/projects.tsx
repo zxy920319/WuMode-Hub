@@ -294,7 +294,7 @@ export function Projects({
         ) : null}
         {rows && !offline && (
           <>
-            <WorkspaceSetup session={session} csrf={csrf} empty={!all.length} changed={() => reload(v => v + 1)} />
+            <WorkspaceSetup projects={all.filter(p=>!p.archived)} session={session} csrf={csrf} empty={!all.length} changed={() => reload(v => v + 1)} />
             <div className="project-tools catalog-filters">
               {modern && <Search aria-hidden size={17} />}
               <input

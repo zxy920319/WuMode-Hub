@@ -73,6 +73,7 @@ async function expired() {
   try { await caches.delete('witchup-shell-v1'); } catch {}
 }
 function signedOut() {
+  document.getElementById('move-review')?.remove();
   clearDecision();
   resetTrace();
   document.getElementById('workspace-status').textContent = '';
@@ -93,7 +94,9 @@ function signedOut() {
   account.classList.remove('hub-shell');
   if (login) login.hidden = false;
   if (password) password.value = '';
-  if (login) message.textContent = t('Sign in to check access.', '请重新登录后核对授权。');
+  if (login) message.textContent = (location.hash.startsWith('#move=') || location.hash==='#move-start') ?
+    t('Check the new address before signing in. Your previous login stays on the old site.','请先核对新地址，再重新登录。原站登录状态不会迁移。') :
+    t('Sign in to check access.', '请重新登录后核对授权。');
   if (!login) message.textContent = t('Session ended. Reload to reconnect through Tailscale.', '会话已结束，刷新即可通过 Tailscale 重新连接。');
 }
 
@@ -238,7 +241,54 @@ async function load() {
     links.append(current);
     account.prepend(links);
   }
+  if(location.hash==='#move-start')location.replace('/app/#projects');
+  if (location.hash.startsWith('#move=')) await showMobileMove(data.csrf);
   return currentAccess;
+}
+
+async function showMobileMove(csrf) {
+  document.getElementById('move-review')?.remove();
+  const hash=location.hash;
+  const code=hash.slice(6);
+  const panel=document.createElement('dialog');
+  panel.id='move-review';
+  const title=element('h2',t('Verify this Hub','核对新 Hub'));
+  const detail=element('p',t('Checking link…','正在检查链接…'));
+  const back=element('a',t('Create a new link','重新生成链接'));
+  back.href='/app/#projects';
+  const cancel=element('button',t('Cancel','取消'));
+  cancel.onclick=()=>panel.close();
+  panel.append(title,detail,back,cancel);
+  panel.addEventListener('close',()=>panel.remove(),{once:true});
+  document.body.append(panel);
+  panel.showModal();
+  const expired=()=>{detail.textContent=t('Invalid, expired or used link. Generate another on the new Hub.','链接无效、已过期或已使用。请在新 Hub 重新生成。')};
+  if(!/^[A-Za-z0-9_-]{43}$/.test(code))return expired();
+  const read=async Action=>{
+    const response=await request('mobile-recovery',{Action,Code:code},csrf);
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(data.origin!==location.origin || hash!==location.hash || !panel.open)throw Error();
+    return data;
+  };
+  try {
+    const target=await read('inspect');
+    detail.textContent=target.origin+' · '+target.name;
+    panel.append(element('p',t('Workspace','工作区')+' · '+target.workspace),
+      element('p',t('Instance fingerprint','实例指纹')+' · '+(target.fingerprint||t('Unavailable. Verify the site with the owner.','不可用，请与本人核对站点。'))),
+      element('p',t('Authorized devices','已授权设备')+' · '+(target.devices.join(', ')||t('None','无'))),
+      element('p',t('Check the address and workspace. Update your bookmark or reinstall the PWA from this site. Device access is unchanged.','核对地址和工作区。请更新书签，或从本站重新安装 PWA。不会更改设备授权。')));
+    const open=element('button',t('Confirm and open project','确认并打开项目'));
+    panel.append(open);
+    open.onclick=async()=>{
+      open.disabled=true;
+      try{
+        const result=await read('consume');
+        if(result.project!==target.project || result.workspace!==target.workspace)throw Error();
+        location.replace('/app/#board?project='+encodeURIComponent(result.project));
+      }catch{expired()}
+    };
+  }catch{expired()}
 }
 
 let busy = false;
@@ -927,6 +977,8 @@ function clearDecision() {
 }
 
 function onDecisionLink() {
+  document.getElementById('move-review')?.remove();
+  if(location.hash.startsWith('#move=')) {void load().catch(()=>signedOut());return}
   clearDecision();
   if (location.hash.startsWith('#decision=')) load().catch(() => {
     message.textContent = t('Unable to load request. Reload to retry.', '请求加载失败，请刷新重试。');
