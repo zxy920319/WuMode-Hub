@@ -30,7 +30,7 @@
 ```
 
 - plan 由在执行的归属会话提交。无执行的分组票可以声明自身目标。Targets 是完整清单，空对象加 Reason 表示无需额外交付。产品值使用空对象沿用项目模板，或指定单票目标。Versions 按产品覆盖 Version。记录本票 Commits 和 PRs，删除目标须说明理由。变更产品、版本、环境、阶段或提交后核对旧证据是否仍匹配。
-- 模板支持 none、git、service、desktop、install、package、site、custom。desktop 为本地构建并验证 EXE，正式发布用 custom 的 Steps 数组依次指定 build、verify、publish 和指定位置。install 验证目标环境实际调用，不持续跟踪设备。涉及其他仓库时先由用户在模板配置 Repository 数字 ID、FullName 和 Branch，每个涉及的仓库都要列出。
+- 模板支持 none、git、service、desktop、install、package、site、custom。desktop 为本地构建并验证 EXE，正式发布用 custom 的 Steps 数组依次指定 build、verify、publish 和指定位置。install 验证目标环境实际调用，不持续跟踪设备。每个涉及的仓库都要列出。下文的单票公开 PR 可直接核验，其他跨仓交付由用户在模板配置 Repository 数字 ID、FullName 和 Branch。
 - progress 记录 Stage（developing、pr、merge、parent、main、blocked、unknown）、Branch、Reason、Next、Handler。子票合入父分支且测试通过，记录 parent 及证据，父分支即可继续集成。完成前先核对实际进入 main 的合并链。
 - request 为一个 Product 建立一个不可复用的 Release 标识，提交 Version、Previous、Tickets、Scope 和可用的 Commits、PreviousCommits、PRs、Artifacts。各票须匹配同一目标版本和环境。展示改动范围、实际版本、目标、涉及票和误带风险。用户在详情一次授权或暂缓，已有匹配授权继续使用同一 Release。没有批准不得执行发布。扩围另行申请。
 - result 由获授权的会话接续，提供 Release、Stage、Evidence。通过某一步使用 passed 和 Scope 指明该步，如 deploy 后 verify。running、failed、unknown 需 Reason 与 Next。缺失或冲突上报 unknown。验证结果包括实际运行版本和探测结果，不能以 CI 代替。每次传入经核对的 Included 票 ID 列表，或完整 Commits 和 Reverted 清单。后者按各票声明的提交集合匹配，挑选、替代及部分发布用 Included 校正并留证据。不确定不计成功。失败可在原授权范围内重试。只有所有要求满足后另行 complete。
@@ -45,6 +45,22 @@
 ## 授权范围内自行批准
 
 在原设备与项目下执行 witchup approve-delivery。标准输入为 request_id、row_version 和 task。task 逐项复制 delivery_status 批次的 Release（键）、Product、Version、Scope、Tickets（原顺序）、Target 中的 Environment，另填 Evidence 记录授权依据。CLI 生成独立的 agent_approve 事件，保留真实会话及审计。必须同时具备 project:manage、execution:report、execution:complete，且全部票在该会话执行中。只允许 pending，拒绝暂停、重复、版本冲突及批次不匹配。成功后回读 approved 再报告实际结果。设备授权、豁免和延期规则保持不变。
+
+## 只核对一次公开 PR
+
+只合并代码或本机试用时，可跳过项目模板。主仓仍按项目绑定核验。先从 delivery_status 确认 PublicPRHint。其他仓库与主仓属于同一 GitHub 账号或组织、用本票同名工作分支直接合入 main 时，执行会话在单票 plan 的 Targets 中为每个额外仓库给出一个公开 PR。示例使用虚构的仓库和提交。
+
+```json
+{"Cli":{"Kind":"git","PublicPR":"https://github.com/team/tool/pull/31"}}
+```
+
+用 delivery_status 回读对应工单的 Units.Cli.Target.PublicPR。旧服务可能忽略新字段。链接未原样保存时停止提交，核对服务版本。完成时保留主仓合并记录，在最后一个 merge 的 additional 中按同名交付物补充证据。
+
+```json
+{"Cli":[{"PR":31,"Target":"main","Head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Result":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}
+```
+
+每票最多五个额外公开仓库，不重复，不覆盖同名模板。只接受 GitHub HTTPS PR 地址。服务在完成时匿名核对仓库身份、PR 编号、来源分支、提交、合并目标和 main 可达性。无法核实则保留未完成状态，恢复后重试。保存计划不会标记合并、改项目设置或触发部署。私有仓库、跨账号、不同工作分支、多级合并及实际安装发布继续使用原模板和对应证据。回退旧版前先核对未完成计划，保留公开 PR 证据，改用受支持的模板后再验收。
 
 ## 可选的项目交付模板
 

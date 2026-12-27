@@ -56,6 +56,12 @@ func (s *ownerServer) verifyDelivery(ctx context.Context, check *deliveryCheck, 
 		return err
 	}
 	for product, t := range check.extra {
+		if t.PublicPR != "" {
+			if err := verifyPublicPR(ctx, check.binding.Remote, check.branch, t.PublicPR, last.Additional[product]); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := s.verifyChain(ctx, repository.Remote{ID: t.Repository, FullName: t.FullName}, t.Branch, nil, last.Additional[product]); err != nil {
 			return err
 		}
@@ -70,6 +76,32 @@ func (s *ownerServer) verifyDelivery(ctx context.Context, check *deliveryCheck, 
 	}
 	check.verified = true
 	return ctx.Err()
+}
+
+// A public link is evidence for one ticket, never a repository binding.
+// Both reads use the anonymous path even if the app can access this repo.
+func verifyPublicPR(ctx context.Context, project repository.Remote, branch, link string, hops []remote.Hop) error {
+	name, number, ok := repository.ParsePullLink(link)
+	owner, _, _ := strings.Cut(project.FullName, "/")
+	other, _, _ := strings.Cut(name, "/")
+	if !ok || !strings.EqualFold(owner, other) || strings.EqualFold(name, project.FullName) ||
+		len(hops) != 1 || hops[0].PR != number || hops[0].Target != "main" {
+		return db.DeliveryGap("supply the linked public PR under the project owner, merged directly to main")
+	}
+	info, err := githubapp.LookupPublic(ctx, name)
+	if err != nil {
+		return err
+	}
+	if info.ID == project.ID {
+		return db.ErrInvalidCommand
+	}
+	src := githubapp.PRSource{Remote: repository.Remote{ID: info.ID, FullName: info.FullName}, Number: number}
+	var anonymous *githubapp.App
+	err = anonymous.VerifyMerged(ctx, src, branch, "main", hops[0].Head, hops[0].Result)
+	if errors.Is(err, githubapp.ErrInvalid) {
+		return db.DeliveryGap("verify public PR source branch, commits and reachability on main")
+	}
+	return err
 }
 
 // Each successive PR must actually contain the preceding merge results.
@@ -183,7 +215,7 @@ func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.
 	}
 	extra := map[string]fulfillment.Target{}
 	for k, u := range plan.Units {
-		if u.Target.Repository != 0 && u.Target.Repository != b.Remote.ID {
+		if u.Target.PublicPR != "" || u.Target.Repository != 0 && u.Target.Repository != b.Remote.ID {
 			extra[k] = u.Target
 		}
 	}

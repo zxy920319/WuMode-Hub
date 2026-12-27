@@ -48,6 +48,18 @@ func ValidFullName(fullName string) bool {
 	return slug.MatchString(fullName) && name != "." && name != ".."
 }
 
+var pullLink = regexp.MustCompile("^https://github[.]com/([^/]+/[^/]+)/pull/([1-9][0-9]*)/?$")
+
+// ParsePullLink returns a locator, never a trusted repository identity.
+func ParsePullLink(link string) (string, int64, bool) {
+	m := pullLink.FindStringSubmatch(link)
+	if m == nil || !ValidFullName(m[1]) {
+		return "", 0, false
+	}
+	n, err := strconv.ParseInt(m[2], 10, 64)
+	return m[1], n, err == nil
+}
+
 // CheckURL accepts only the observed GitHub HTTPS name. Never infer identity
 // from trailing path components, redirects or user-provided aliases.
 func (r Remote) CheckURL(raw string) error {
