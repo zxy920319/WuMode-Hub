@@ -35,7 +35,11 @@ func (s *ownerServer) workspaceSetup(w http.ResponseWriter, r *http.Request) {
 			auth = "tailnet"
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"preferences": p, "has_projects": hasProjects, "authentication": auth})
+		var origins []string
+		if n := s.moveNotice; n != nil && time.Now().Before(n.Until) {
+			origins = n.Origins
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"preferences": p, "has_projects": hasProjects, "authentication": auth, "move_candidates": origins})
 		return
 	}
 	if !readBody(w, r, &p) {

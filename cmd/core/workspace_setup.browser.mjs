@@ -14,7 +14,8 @@ try {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.goto(origin + "/owner/");
-  await page.getByLabel("Owner password").fill(readFileSync(0, "utf8"));
+  const password = readFileSync(0, "utf8");
+  await page.getByLabel("Owner password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByText("Open board", { exact: true }).click();
   const panel = page.locator(".workspace-setup");
@@ -48,6 +49,49 @@ try {
   await page.goto(origin + "/app/" + calendar);
   await page.getByRole("button", { name: "New entry", exact: true }).click();
   assert.equal(await page.locator("input[list=calendar-zones]").inputValue(), "Asia/Shanghai");
+  await page.goto(origin + "/app/#projects");
+  await panel.locator(".setup-bar button").waitFor();
+  if (await panel.locator(".setup-bar button").getAttribute("aria-expanded") !== "true")
+    await button("Workspace settings").click();
+  await panel.locator(".mobile-recovery summary").click();
+  const issue = async () => {
+    await button("Generate recovery QR").click();
+    await panel.locator(".mobile-recovery img").evaluate(img => img.decode());
+    const href = await panel.locator("a[download]").getAttribute("href");
+    const link = JSON.parse(decodeURIComponent(href.split(",")[1]));
+    assert.ok(link.startsWith(origin + "/owner/#move=") && /^[A-Za-z0-9_-]{43}$/.test(link.split("=")[1]));
+    assert.ok(!link.includes(password));
+    return link;
+  };
+  const link = await issue();
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const phone = await browser.newPage({locale:"en-GB", viewport:{width:390,height:844}});
+  phone.setDefaultTimeout(10000);
+  phone.on("pageerror", e => errors.push(e.message));
+  await phone.goto(link);
+  await phone.getByText(/previous login stays/).waitFor();
+  const missingCSRF = () => phone.evaluate(async () => (await fetch("/owner/mobile-recovery",{
+    method:"POST", headers:{"Content-Type":"application/json"}, body:"{}",
+  })).status);
+  assert.equal(await missingCSRF(),401);
+  await phone.getByLabel("Owner password").fill(password);
+  await phone.getByRole("button",{name:"Sign in"}).click();
+  const dialog = phone.locator("#move-review");
+  await dialog.getByText(/First project/).waitFor();
+  assert.equal(await missingCSRF(),403);
+  await dialog.getByText(/Instance fingerprint.*[a-f0-9]{64}/).waitFor();
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await dialog.getByText("Confirm and open project").click();
+  await phone.waitForURL(origin + "/app/#board?project=" + rows[0].ID);
+  await phone.goto(link);
+  await dialog.getByText(/Invalid, expired or used/).waitFor();
+  const importFile = url => panel.locator(".mobile-recovery input[type=file]").setInputFiles({
+    name:"move.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(url)),
+  });
+  await importFile(link.replace(origin, "https://other.invalid"));
+  await panel.getByText(/Invalid file or different site/).waitFor();
+  await importFile(await issue());
+  await page.locator("#move-review").getByText("Confirm and open project").waitFor();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
