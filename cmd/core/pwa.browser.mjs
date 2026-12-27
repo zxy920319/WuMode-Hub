@@ -102,7 +102,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     await detail.getByText("Compare",{exact:true}).last().click();
     await detail.locator("pre").first().waitFor();
     const download=pocket.waitForEvent("download");
-    await detail.getByText("↓ Markdown").click();
+    await detail.getByRole("button",{name:"Download Markdown",exact:true}).click();
     assert.match((await download).suggestedFilename(),/v2\.md$/);
     await pocket.keyboard.press("Escape");
   }
@@ -160,13 +160,13 @@ export async function testApp(browser, origin, password,access,ticket) {
   await copy.getByText("Archive project").click();
   await copy.getByText("Restore project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
-  await catalog.getByRole("button",{name:/^Archived ·/}).click();
+  await catalog.getByRole("button",{name:"Show archived projects",pressed:false}).click();
   await templateCard.getByText("Manage / restore").click();
   page.once("dialog",d=>d.accept());
   await copy.getByText("Restore project").click();
   await copy.getByText("Archive project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
-  await catalog.getByRole("button",{name:"Active projects"}).click();
+  await catalog.getByRole("button",{name:"Show archived projects",pressed:true}).click();
   await templateCard.locator(".catalog-actions summary").click();
   await templateCard.getByText("Edit / archive").waitFor();
   await templateCard.locator(".catalog-actions summary").press("Escape");
@@ -1244,6 +1244,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await button("Review draft").waitFor({state:"detached"});
   await page.reload();
   await page.getByText("Walking", { exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", {name:"Edit",exact:true}).click();
   await page.getByLabel("Title").fill("Draft title");
   await page.context().setOffline(true);
   await page.getByText(/Offline ·/).waitFor();
@@ -1269,6 +1270,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await other.getByText("Walking", { exact: true }).waitFor();
   await checkDrawer(other);
   await other.getByText("Walking", { exact: true }).click();
+  await other.getByRole("dialog").getByRole("button", {name:"Edit",exact:true}).click();
   await other.getByLabel("Title").fill("Changed");
   await other.getByRole("button", { name: "Save", exact: true }).click();
   await other.getByText("Changed", { exact: true }).waitFor();
@@ -1276,6 +1278,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await button("Review draft").click();
   await button("Save").click();
   await page.getByText(/Changed on another device/).waitFor();
+  page.once("dialog", d=>d.accept());
   await button("Close").click();
   await page.getByText(/Unsynced draft/).waitFor();
   await page.getByText("Changed", { exact: true }).waitFor();

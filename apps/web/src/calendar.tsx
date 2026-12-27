@@ -3,6 +3,7 @@ import {useLive} from "./live";
 import { HubIcon } from "./hub-icon";
 import "../../../cmd/core/session-drafts.js";
 import "../../../cmd/core/dialog-dismiss.js";
+import "./dialog-lock";
 declare global {
   interface Window {
     witchupDrafts: {
