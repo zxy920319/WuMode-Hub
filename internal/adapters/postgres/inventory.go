@@ -15,6 +15,7 @@ import (
 // Main is the set of observed merges, not a claim that the provider HEAD is
 // still current. A local checkout or a plan cannot contribute to this set.
 type MainChange struct {
+	beforeReview                        string
 	Repository, PR                      int64
 	Branch, SHA, Ticket, Status, Reason string
 	At                                  time.Time
@@ -35,6 +36,8 @@ type destination struct {
 	repo                         int64
 }
 type observation struct {
+	reviews map[string]string
+	pending map[string]bool
 	ReleaseTarget
 	commits, tickets []string
 	changed          time.Time
@@ -178,6 +181,23 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 				t := replay.Plans[id].Units[name].Target
 				add(MainChange{Repository: t.Repository, Branch: h.Target, SHA: h.Result, Ticket: id, PR: h.PR, At: e.At})
 			}
+		case "request", "decision":
+			r := replay.Releases[c.Release]
+			if r.Preview == nil {
+				continue
+			}
+			o := get(r.Product, r.Target)
+			if o.reviews == nil {
+				o.reviews = map[string]string{}
+			}
+			for _, sha := range r.Commits {
+				if r.Decision == "pending" {
+					continue
+				}
+				if r.Decision != "cancelled" {
+					o.reviews[sha] = r.Decision
+				}
+			}
 		case "result":
 			r := replay.Releases[c.Release]
 			o := get(r.Product, r.Target)
@@ -264,6 +284,15 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 			o.Main = append(o.Main, m)
 		}
 	}
+	for _, r := range replay.Releases {
+		if r.Preview != nil && r.Decision == "pending" {
+			o := get(r.Product, r.Target)
+			o.pending = map[string]bool{}
+			for _, sha := range r.Commits {
+				o.pending[sha] = true
+			}
+		}
+	}
 	out := []ReleaseTarget{}
 	for _, o := range targets {
 		if o.until != nil && !now.Before(*o.until) {
@@ -307,6 +336,13 @@ func (l DeliveryLedger) projectInventory(imports []MainChange, now time.Time, ru
 				if m.Status == "waiting" && u.Next == "verify" {
 					m.Status = "verify"
 				}
+			}
+			if state := o.reviews[m.SHA]; state != "" && m.Status != "delivered" {
+				m.Status = state
+			}
+			if o.pending[m.SHA] && m.Status != "delivered" {
+				m.beforeReview = m.Status
+				m.Status = "pending"
 			}
 			if m.Status != "delivered" && m.Status != "exempt" && m.Status != "waive" {
 				o.Pending++
