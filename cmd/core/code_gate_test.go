@@ -59,6 +59,9 @@ func (f mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, io.ErrUnexpectedEOF
 		}
 		pair := strings.Split(strings.TrimPrefix(r.URL.Path, "/repos/team/demo/compare/"), "...")
+		if r.URL.Query().Get("page") != "2" || r.URL.Query().Get("per_page") != "1" {
+			return nil, io.ErrUnexpectedEOF
+		}
 		status := "ahead"
 		if f.rejectChild && pair[0] == strings.Repeat("d", 40) {
 			status = "diverged"
@@ -281,7 +284,7 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	}
 	rev := status.Version
 	send("manage", token, remote.Request{Kind: "delivery", Version: rev, Key: uuid.New(), Task: json.RawMessage(`{"Action":"plan","Version":"one","Tickets":["` + id.String() + `"],"Targets":{"Cli":{"Kind":"git","FullName":"team/tool","Branch":"feature/demo","Repository":93}}}`)}, 422)
-	publicPlan := remote.Request{Kind: "delivery", Version: rev, Key: uuid.New(), Task: json.RawMessage(`{"Action":"plan","Version":"one","Tickets":["` + id.String() + `"],"Targets":{"Cli":{"Kind":"git","PublicPR":"https://github.com/team/tool/pull/31"}}}`)}
+	publicPlan := remote.Request{Kind: "delivery", Version: rev, Key: uuid.New(), Task: json.RawMessage(`{"Action":"plan","Version":"one","RequiredPRs":[7,8],"Tickets":["` + id.String() + `"],"Targets":{"Cli":{"Kind":"git","PublicPR":"https://github.com/team/tool/pull/31"}}}`)}
 	send("manage", token, publicPlan, 200)
 	send("complete", token, req, 422)
 	req.Key = uuid.New()
@@ -291,12 +294,26 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	send("complete", token, req, 422)
 	req.Key = uuid.New()
 	hops[0].Result = strings.Repeat("d", 40)
+	partial := req
+	partial.Key = uuid.New()
+	partial.Merges = []remote.Merge{req.Merges[1]}
+	partial.Merges[0].PR = 7
+	send("complete", token, partial, 422)
+	gaps := remote.Request{Kind: "delivery_gaps", Ticket: id, Merges: partial.Merges, Evidence: partial.Evidence}
+	before := send("manage", token, gaps, 200)
+	if !bytes.Contains(before.Context, []byte("missing_pr:8")) || bytes.Contains(before.Context, []byte("missing_pr:7")) || bytes.Contains(before.Context, []byte("verified_main")) {
+		t.Fatal("missing second PR not explained", string(before.Context))
+	}
 	calls = 0
 	http.DefaultTransport = mergeFixture{before: func() { calls++ }}
 	if send("complete", token, req, 200).State != "done" {
 		t.Fatal("not done")
 	}
 	send("complete", token, req, 200)
+	after := send("manage", token, gaps, 200)
+	if !bytes.Contains(after.Context, []byte("verified_main")) || bytes.Contains(after.Context, []byte("missing_pr:")) || !bytes.Contains(after.Context, []byte(strings.Repeat("b", 40))) {
+		t.Fatal("missing merge proof", string(after.Context))
+	}
 	if calls != 11 {
 		t.Fatalf("expected PR, ref and ancestry checks once despite replay, got %d", calls)
 	}

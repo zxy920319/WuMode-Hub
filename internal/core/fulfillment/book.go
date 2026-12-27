@@ -20,6 +20,8 @@ type Target struct {
 	Steps             []string
 }
 type Unit struct {
+	AfterCompletion                                                     bool   `json:",omitempty"`
+	Successor                                                           string `json:",omitempty"`
 	Exceptions                                                          map[int]string
 	Target                                                              Target
 	Version, Stage, Reason, Next, Handler, Exception, Release, Evidence string
@@ -27,6 +29,7 @@ type Unit struct {
 	Since                                                               time.Time
 }
 type Plan struct {
+	RequiredPRs                        []int64 `json:",omitempty"`
 	Commits, PRs                       []string
 	Verified                           bool
 	Units                              map[string]Unit
@@ -49,6 +52,8 @@ type Book struct {
 	Baseline  map[string]time.Time
 }
 type Change struct {
+	RequiredPRs                                                                                        []int64 `json:",omitempty"`
+	Successor                                                                                          string  `json:",omitempty"`
 	Environment                                                                                        string
 	Reverted, PreviousCommits                                                                          []string
 	Versions                                                                                           map[string]string
@@ -116,7 +121,7 @@ func (t Target) same(o Target) bool {
 	return t.DeckRelease == o.DeckRelease && t.ReleaseVersion == o.ReleaseVersion && t.Repository == o.Repository && t.FullName == o.FullName && t.Branch == o.Branch && t.Kind == o.Kind && t.Environment == o.Environment && slices.Equal(t.Steps, o.Steps)
 }
 func (u Unit) Pending() bool {
-	return u.Exception != "waive" && len(u.Target.Sequence()) > 0 && u.Stage != "delivered"
+	return u.Stage != "superseded" && u.Exception != "waive" && len(u.Target.Sequence()) > 0 && u.Stage != "delivered"
 }
 func (u Unit) Deferred() bool {
 	for i := u.Step; i < len(u.Target.Sequence()); i++ {
@@ -154,7 +159,7 @@ func (p Plan) Missing(archive bool) string {
 		return "record affected products or a no-release reason"
 	}
 	for k, u := range p.Units {
-		if u.Pending() && (archive || !u.Deferred()) {
+		if u.Pending() && (archive || !u.AfterCompletion && !u.Deferred()) {
 			return k + ": " + u.Stage + " " + u.Next
 		}
 	}
@@ -391,6 +396,22 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 			p.Next = ""
 			p.Branch = "main"
 		} else if c.Action == "plan" {
+			if len(c.RequiredPRs) > 10 {
+				return ErrInvalid
+			}
+			seen := map[int64]bool{}
+			for _, pr := range c.RequiredPRs {
+				if pr <= 0 || seen[pr] {
+					return ErrInvalid
+				}
+				seen[pr] = true
+			}
+			for _, pr := range p.RequiredPRs {
+				if !seen[pr] && (!owner || strings.TrimSpace(c.Reason) == "") {
+					return ErrInvalid
+				}
+			}
+			p.RequiredPRs = slices.Clone(c.RequiredPRs)
 			p.Verified = false
 			for name := range p.Units {
 				if _, kept := c.Targets[name]; !kept && strings.TrimSpace(c.Reason) == "" {
@@ -474,6 +495,21 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				return ErrInvalid
 			}
 			switch c.Action {
+			case "after_completion", "require_delivery", "supersede":
+				if !owner || !u.Pending() || c.Version != u.Version || c.Environment != u.Target.Environment || strings.TrimSpace(c.Reason) == "" {
+					return ErrInvalid
+				}
+				if c.Action == "supersede" {
+					next, exists := b.Plans[c.Successor]
+					successor, valid := next.Units[c.Product]
+					if len(c.Tickets) != 1 || id == c.Successor || !exists || next.Abandoned || !valid || successor.Stage == "superseded" || !successor.Target.same(u.Target) || successor.Version == u.Version || strings.TrimSpace(c.Evidence) == "" {
+						return ErrInvalid
+					}
+					u.Successor, u.Stage, u.Release, u.Next, u.Evidence = c.Successor, "superseded", "", "", c.Evidence
+				} else {
+					u.AfterCompletion = c.Action == "after_completion"
+				}
+				u.Reason = c.Reason
 			case "waive", "defer":
 				if !owner || strings.TrimSpace(c.Reason) == "" || !u.Pending() {
 					return ErrInvalid
@@ -520,6 +556,9 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				u.Stage = "pending"
 				u.Next = "authorize"
 			case "rollback", "reverted", "unknown":
+				if u.Stage == "superseded" {
+					return ErrInvalid
+				}
 				if c.Evidence == "" || c.Reason == "" || c.Next == "" || len(u.Target.Sequence()) == 0 {
 					return ErrInvalid
 				}

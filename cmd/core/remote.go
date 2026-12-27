@@ -46,7 +46,7 @@ func entryScope(action, kind string) authority.Scope {
 			scope = authority.ProjectManage
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "change_log", "labels", "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+		case "change_log", "labels", "delivery_status", "delivery_gaps", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
 		case "vault_status", "vault_history", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -451,6 +451,28 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Context, _ = json.Marshal(page)
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
+	if action == "manage" && in.Kind == "delivery_gaps" {
+		w.Header().Set("Cache-Control", "private, no-store")
+		if in.Ticket == uuid.Nil || in.Key != uuid.Nil || len(in.Task) != 0 {
+			w.WriteHeader(400)
+			return
+		}
+		e := pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			var err error
+			out.Context, out.Version, err = db.New(tx).DeliveryGaps(ctx, db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}, sid, session.ActorID, in)
+			return err
+		})
+		if errors.Is(e, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		if e != nil {
+			w.WriteHeader(503)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}

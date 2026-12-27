@@ -13,6 +13,7 @@ import (
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -212,6 +213,11 @@ func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.
 	plan, ok := ledger.Plans[t.ID.String()]
 	if !ok {
 		return nil, db.DeliveryGap("record affected products or a no-release reason")
+	}
+	for _, required := range plan.RequiredPRs {
+		if !seen[required] {
+			return nil, db.DeliveryGap("missing_pr:" + strconv.FormatInt(required, 10))
+		}
 	}
 	extra := map[string]fulfillment.Target{}
 	for k, u := range plan.Units {
