@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { applyDue } from "./board-delta";
 import { savedCapture } from "./capture";
 import {SessionObservations} from "./activity-panel";
 import {blankCard} from "./task-from";
@@ -205,6 +206,7 @@ export function OwnerBoard({
   const [readError, readWarn] = useState("");
   const [error, warn] = useState("");
   const [dragActive, drag] = useState(false);
+  const readingIndex = useRef(false);
   const [updates, background] = useState(0);
   const props = useProperties(project,offline?"":csrf,updates);
   const [revision, reload] = useState(0);
@@ -258,6 +260,7 @@ export function OwnerBoard({
     const controller = new AbortController();
     const read = (path: string) =>
       readBoard(path, controller.signal, logout);
+    readingIndex.current = true;
     const candidate = requested || project;
     const cacheKey = sessionID + "/" + candidate;
     const cached = cache.current.get(cacheKey);
@@ -351,7 +354,7 @@ export function OwnerBoard({
           );
       })
       .finally(() => {
-        if (!controller.signal.aborted) wait(false);
+        if (!controller.signal.aborted) { readingIndex.current = false; wait(false); }
       });
     return () => controller.abort();
   }, [requested, offline, revision, updates, csrf, sessionID]);
@@ -707,7 +710,13 @@ export function OwnerBoard({
     priority,
     tag,
   ]);
-  useLive("board projects", () => background(v => v + 1),
+  useLive("board projects", delta => {
+    const next = delta && !readingIndex.current && !readError && project
+      ? applyDue(cards, project, delta) : undefined;
+    if (!next) return background(v => v + 1);
+    cache.current.delete(sessionID + "/" + delta!.split(":")[1]);
+    if (next !== cards) display(next);
+  },
     !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline);
 
 

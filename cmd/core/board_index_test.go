@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"net/http/httptest"
 	"strings"
@@ -105,6 +107,48 @@ SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*inte
 	}
 	_, err = pool.Exec(ctx, `INSERT INTO legacy_imports VALUES($1,now(),repeat('0',64),'{}')`, ws)
 	must(err)
+	t.Run("calendar feed", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		conn, err := pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Release()
+		if _, err = conn.Exec(ctx, "LISTEN wumode_live; LISTEN witchup_live"); err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Exec(ctx, "UNLISTEN *")
+		var ticket uuid.UUID
+		if err = pool.QueryRow(ctx, "SELECT id FROM ticket_work WHERE project_id=$1 AND state='todo' LIMIT 1", p).Scan(&ticket); err != nil {
+			t.Fatal(err)
+		}
+		expect := func(channel, domain string) {
+			t.Helper()
+			n, err := conn.Conn().WaitForNotification(ctx)
+			if err != nil || n.Channel != channel || n.Payload != ws.String()+":"+domain {
+				t.Fatalf("%v %v want %s %s", n, err, channel, domain)
+			}
+		}
+		args := db.SetTicketDueParams{WorkspaceID: ws, ProjectID: p, ID: ticket, RowVersion: 1, DueDate: pgtype.Date{Time: time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC), Valid: true}}
+		if _, err = q.SetTicketDue(ctx, args); err != nil {
+			t.Fatal(err)
+		}
+		expect("wumode_live", "due:"+p.String()+":"+ticket.String()+":2:2026-12-30")
+		expect("witchup_live", "board")
+		args.RowVersion++
+		args.DueDate = pgtype.Date{}
+		if _, err = q.SetTicketDue(ctx, args); err != nil {
+			t.Fatal(err)
+		}
+		expect("wumode_live", "due:"+p.String()+":"+ticket.String()+":3:")
+		expect("witchup_live", "board")
+		if _, err = pool.Exec(ctx, "UPDATE ticket_work SET row_version=row_version+1,due_date=current_date WHERE project_id=$1 AND id=$2", p, ticket); err != nil {
+			t.Fatal(err)
+		}
+		expect("wumode_live", "board")
+		expect("witchup_live", "board")
+	})
 	var hidden uuid.UUID
 	must(pool.QueryRow(ctx, `SELECT ticket_id FROM owner_board_moves WHERE project_id=$1 ORDER BY at LIMIT 1`, p).Scan(&hidden))
 	_, err = pool.Exec(ctx, `INSERT INTO legacy_records SELECT $1,'tickets',0,$2::uuid::text,x,encode(sha256(convert_to(x::text,'UTF8')),'hex') FROM (SELECT json_build_object('project_id',$3::uuid,'definition',json_build_object('description','Needle 100%')) x) src`, ws, hidden, p)
