@@ -27,6 +27,7 @@ import "./project-surface.css";
 import { TaskLayout, ActivityLog } from "./task-layout";
 import { Archive, Bot, BookOpen, CircleCheck, Download, Ellipsis, FileText, FolderCog, History, Info, ListTree, Settings2, Tags, TextCursorInput, Database } from "lucide-react";
 import { ResultReviews } from "./result-reviews";
+import { ExecutionReview } from "./execution-review";
 import { TicketContributions } from "./delivery-facts";
 import { PullLinks } from "./pull-links";
 import { WorkspacePanel } from "./workspace-panel";
@@ -3009,6 +3010,7 @@ export function OwnerBoard({
             activity={<>
           {!editing && <aside id="task-activity" className="task-activity">
             <h2><HubIcon name="Activity" />{t("Activity & execution", "活动与执行")}</h2>
+            {!offline && !draft && !failed && <ExecutionReview key={"review-"+project+current.ID} project={project} ticket={current.ID} logout={logout}/>}
             {!offline && !draft && !failed && <AutomationRuns key={project+current.ID} csrf={csrf} project={project} ticket={current.ID}/>}
             {!offline && !failed && record?.ID === current.ID && !current.Progress && !record.Activity?.length && (
               <p className="activity-empty">{t("No activity yet", "暂无活动记录")}</p>
