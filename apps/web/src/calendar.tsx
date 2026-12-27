@@ -614,6 +614,8 @@ function Calendar() {
     if ("serviceWorker" in navigator)
       navigator.serviceWorker
         .register("/app/sw.js")
+        .then(()=>navigator.serviceWorker.ready)
+        .then(reg=>reg.active?.postMessage({kind:"language",language:zh?"zh":"en"}))
         .catch(() => warn(t("Offline mode unavailable", "离线模式不可用")));
     let retry: number | undefined;
     let attempts = 0;
