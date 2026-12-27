@@ -2,6 +2,13 @@
 
 From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=wumode:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. During upgrade, `witchup:` tags are still accepted. Record the commit and image ID. This default command only builds and smoke-tests. For authorized delivery include the transfer and verification command as described below. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, Hub PWA with board and calendar. The Owner login page links to the installable board at /app/#board and calendar at /app/#calendar. The legacy desktop app and preview credentials are excluded.
 
+The base image needs no household feed. Before upgrading a host that mounts
+`/run/messenger/collections.json`, set `WUMODE_COLLECTION_TIMEZONE` to the
+feed's IANA zone (for the original Irish installation, `Europe/Dublin`).
+Keep the same zone as existing entries. An absent or invalid zone pauses
+imports without changing scheduled entries or disabling other reminders.
+See the [distribution audit](../../docs/distribution-audit.zh-CN.md) before packaging.
+
 ## Local image lifecycle
 
 Use a local Docker context and Buildx. The dedicated wumode-hub-builds builder uses periodic BuildKit garbage collection with a 4 GB target. If only the legacy witchup-hub-builds builder exists, the build reuses it. Shared Docker caches stay untouched. Use a unique wumode: tag. Save the build command, Git revision, image ID, tag and run ID with the delivery record. Stream the image with docker save over the existing SSH transfer to avoid a second copy.

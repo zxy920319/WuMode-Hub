@@ -7,15 +7,31 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 )
+
+// A document path belongs to the indexed Memory repository, never the
+// project checkout. Do not turn a failed lookup into a guessed destination.
+func memoryBlobURL(remote repository.Remote, commit, file string) string {
+	if !remote.Valid() || !memoryCommit.MatchString(commit) || !fs.ValidPath(file) || file == "." || strings.Contains(file, "\\") {
+		return ""
+	}
+	u := url.URL{Scheme: "https", Host: "github.com", Path: "/" + remote.FullName + "/blob/" + commit + "/" + file}
+	return u.String()
+}
+
+var memoryCommit = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 type memoryNode struct{ ID, Title, Kind, Origin, Path, Updated, Revision string }
 type memoryEdge struct{ From, To, Kind, Evidence string }
@@ -301,6 +317,17 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		d, e := q.MemoryDocument(ctx, v, in.Document)
 		err = e
 		out["markdown"] = d.Markdown
+		if err == nil && s.localMemory == nil && s.github != nil {
+			// Only resolve an explicitly opened document, never a polling request.
+			lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
+			remote, lookupErr := s.github.Repository(lookup, s.memorySource.RepositoryID)
+			cancel()
+			if lookupErr == nil {
+				if link := memoryBlobURL(remote, v.Commit, d.Path); link != "" {
+					out["source_url"] = link
+				}
+			}
+		}
 	case "search":
 		if strings.TrimSpace(in.Query) == "" {
 			memoryError(w, 400)
