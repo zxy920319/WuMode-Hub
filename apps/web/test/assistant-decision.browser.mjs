@@ -29,7 +29,7 @@ try{
    const json={presence:[{project:"p",device:"computer",name:"Test",model:"Codex",online:true,needs:["WI-057"]}],list:[{deviceId:"computer",computer:"Office PC",development:true,available:true,model:"Codex"},{deviceId:"next",leaseId:"lease",computer:"Laptop",development:true,canTransfer:true,developmentAgents:["codex"],model:"Codex"}],history:{version:"v1",ticketVersion:5,reviews:[],dispatch}}[body.action];
    if(body.action==="transferDevelopment"){answers.push(body);dispatch.transferring=body.deviceId}
    if(body.action==="answerDevelopment"){answers.push(body);dispatch.state="answered"}
-   if(body.action==="controlDevelopment"){answers.push(body);dispatch.state=body.control==="pause"?"paused":"resuming"}
+   if(body.action==="controlDevelopment"){answers.push(body);if(body.control==="removeBudget")dispatch.tokenBudget=0;else dispatch.state=body.control==="pause"?"paused":"resuming"}
    return route.fulfill({json:json??{}});
  });
  await page.goto("http://localhost/fixture");
@@ -54,19 +54,34 @@ try{
  assert.doesNotMatch(await page.locator("main").textContent(),/unverified|测试未核实/);
  assert.deepEqual(answers.map(a=>[a.requestId,a.sequence,a.ticketId,a.reply]),[["dispatch",7,"t","保留，只隐藏入口"]]);
  dispatch.state="running";
+ dispatch.tokenBudget=5000;
  dispatch.events=[{action:"answer",text:"保留",at:new Date().toISOString()}];
  await page.reload();
  await page.getByText(/电脑已收到回答并继续/).waitFor();
  await page.getByText("本轮结束后暂停").click();
+ await page.getByText("继续时调整预算").click();
+ const cap=page.getByLabel("追加后的总上限");
+ await cap.fill("4999");
+ assert.equal(await page.getByRole("button",{name:"继续原任务"}).isDisabled(),true);
+ await cap.fill("7200");
  await page.getByRole("button",{name:"继续原任务"}).click();
  await page.getByText("等待电脑恢复原任务").waitFor();
  assert.deepEqual(answers.slice(1).map(a=>[a.requestId,a.sequence,a.control]),[["dispatch",7,"pause"],["dispatch",7,"resume"]]);
+ assert.equal(answers.at(-1).tokenBudget,7200);
  Object.assign(dispatch,{execution:"old",agent:"codex",state:"unknown",result:{checkpoint:{branch:"codex/test",head:"a".repeat(40),local:2}}});
  await page.reload();
  await page.getByText(/等待原电脑确认停止写入/).waitFor();
  assert.equal(await page.getByText("换一台电脑继续").count(),0);
  dispatch.state="paused";
  await page.reload();
+ const release=page.getByRole("button",{name:"解除派发上限，保持暂停"});
+ await release.waitFor();
+ assert.equal(await page.getByText("换一台电脑继续").count(),0);
+ page.once("dialog", d=>d.accept());
+ await release.click();
+ await page.getByText("换一台电脑继续").waitFor();
+ assert.equal(answers.at(-1).control,"removeBudget");
+ assert.equal(answers.at(-1).execution,"old");
  await page.getByText("换一台电脑继续").click();
  await page.getByText(/留在原电脑的未提交变更 · 2/).waitFor();
  await page.getByLabel("接手电脑").selectOption("next.lease");

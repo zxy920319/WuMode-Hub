@@ -35,7 +35,7 @@ func (q *Queries) AcceptDevelopmentTransfer(ctx context.Context, t RemoteContext
  JOIN collaboration_sessions dst ON (dst.workspace_id,dst.project_id,dst.id,dst.device_id)=(t.workspace_id,t.project_id,$4,d.transfer_client)
  WHERE (a.workspace_id,a.project_id,a.ticket_id,a.request_id,a.execution,a.snapshot_id)=($1,$2,$3,$5,$6,$7)
  AND t.state='in_progress' AND t.row_version=$8 AND t.session_id<>dst.id AND e.state='active' AND e.snapshot_id=$7
- AND a.state='claimed' AND a.phase IN ('paused','retryable','needs_input') AND a.control='' AND a.device_id<>d.device_id
+ AND a.state='claimed' AND a.token_budget=0 AND a.phase IN ('paused','retryable','needs_input') AND a.control='' AND a.device_id<>d.device_id
  AND a.transfer->>'version'=$8::bigint::text AND a.transfer->>'key'=$9::uuid::text AND a.transfer->>'id'=$10::uuid::text
  AND a.transfer->>'client'=dst.device_id::text AND a.transfer->>'lease'=d.lease_id::text
  AND e.workspace_report->>'base_commit'=$11 AND a.result->'checkpoint'->>'head'=$11
