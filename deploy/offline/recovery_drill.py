@@ -216,7 +216,7 @@ def drill(args, report):
             dest = allocate("return", x64)
             stage("restore_amd")
             call(x64, "--restore", dest, back, data=key)
-            require(len({identity(h) for _, h in instances}) == 3)
+            require(len({identity(h) for h in (original, target, dest)}) == 3)
             visit("amd", x64, dest, False)
             visit("rollback", source, original, True)
         finally:
