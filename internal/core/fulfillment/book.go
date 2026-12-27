@@ -390,7 +390,15 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				return ErrInvalid
 			}
 			p = Plan{Reason: c.Evidence, Git: c.Stage, Branch: c.Branch, Next: c.Next, Handler: c.Handler, Since: now}
-		} else if c.Action == "verified" && exists {
+		} else if c.Action == "verified" {
+			// Internal merge proof is independent of configuring a release.
+			if !exists {
+				if strings.TrimSpace(c.Evidence) == "" {
+					return ErrInvalid
+				}
+				p.Since = now
+				p.Units = map[string]Unit{}
+			}
 			p.Verified = true
 			p.Git = "main"
 			p.Next = ""

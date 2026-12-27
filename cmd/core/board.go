@@ -333,6 +333,9 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 				w.WriteHeader(503)
 				return
 			}
+			if l.ProjectStage != db.InUse {
+				continue
+			}
 			for ticket, plan := range l.Plans {
 				if plan.Pending() {
 					result[id] = append(result[id], ticket)

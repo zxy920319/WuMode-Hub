@@ -111,7 +111,7 @@ func (q *Queries) DeliveryGaps(ctx context.Context, a RemoteContextParams, sid, 
 				}
 			}
 		}
-		if ok || r.Ticket.Type == "code" {
+		if ok || r.Ticket.Type == "code" && ledger.ProjectStage != Developing {
 			if gap := plan.Missing(false); gap != "" {
 				review.Missing = append(review.Missing, gap)
 			}

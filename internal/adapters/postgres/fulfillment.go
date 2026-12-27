@@ -36,6 +36,8 @@ func (q *Queries) templateRepository(ctx context.Context, w, p uuid.UUID) (*Temp
 }
 
 type DeliveryLedger struct {
+	ProjectStage string
+	ReviewStage  bool
 	PublicPRHint string              `json:",omitempty"`
 	Repository   *TemplateRepository `json:",omitempty"`
 	fulfillment.Book
@@ -44,6 +46,9 @@ type DeliveryLedger struct {
 
 func (q *Queries) Fulfillment(ctx context.Context, w, p uuid.UUID) (DeliveryLedger, error) {
 	var l DeliveryLedger
+	if err := q.initialStage(ctx, w, p, &l); err != nil {
+		return l, err
+	}
 	rows, err := q.db.Query(ctx, `SELECT revision,actor_id,session_id,recorded_at,change FROM fulfillment_events WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision`, w, p)
 	if err != nil {
 		return l, err
@@ -57,6 +62,7 @@ func (q *Queries) Fulfillment(ctx context.Context, w, p uuid.UUID) (DeliveryLedg
 		if err = l.Apply(e.Change, e.Session == nil, e.At); err != nil {
 			return l, err
 		}
+		l.observeStage(e.Change)
 		l.History = append(l.History, e)
 	}
 	return l, rows.Err()
@@ -73,6 +79,9 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 	l, err := q.Fulfillment(ctx, w, p)
 	if err != nil {
 		return Reply{}, nil, err
+	}
+	if l.ProjectStage == Archived {
+		return Reply{}, nil, ErrInvalidCommand
 	}
 	if l.Revision != v {
 		return Reply{}, nil, pgx.ErrNoRows
@@ -257,10 +266,10 @@ func (q *Queries) CheckDelivery(ctx context.Context, w, p, t uuid.UUID, code, ar
 		return err
 	}
 	plan, ok := l.Plans[t.String()]
-	if !ok && !code {
+	if !ok && (!code || l.ProjectStage == Developing && !archive) {
 		return nil
 	}
-	if gap := plan.Missing(archive); gap != "" {
+	if gap := plan.Missing(archive); gap != "" && !(l.ProjectStage == Developing && !plan.Abandoned && len(plan.Units) == 0) {
 		return DeliveryGap(gap)
 	}
 	if archive && code && !plan.Verified {

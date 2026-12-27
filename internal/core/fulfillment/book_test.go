@@ -12,6 +12,14 @@ func apply(t *testing.T, b *Book, c Change, owner bool) {
 	}
 }
 
+func TestMainBeforeFirstRelease(t *testing.T) {
+	b := new(Book)
+	apply(t, b, Change{Action: "verified", Tickets: []string{"a"}, Evidence: "merge proof"}, false)
+	p := b.Plans["a"]
+	if !p.Verified || p.Git != "main" || p.Pending() || p.Reason != "" || len(p.Units) != 0 {
+		t.Fatal(p)
+	}
+}
 func TestPublicPRIsTicketOnly(t *testing.T) {
 	const url = "https://github.com/team/tool/pull/31"
 	target := Target{Kind: "git", PublicPR: url}
