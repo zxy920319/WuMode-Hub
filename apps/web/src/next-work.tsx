@@ -112,7 +112,7 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
         panel.open=true;editor.open=true;
         editor.querySelector("summary")?.focus();
         editor.scrollIntoView({block:"start"});
-      }}>{t("Set up delivery (optional)","配置交付去向（可跳过）")} <ArrowRight size={16}/></button>
+      }}>{t("Set defaults for installation or release (optional)","设置默认安装或发布位置（可跳过）")} <ArrowRight size={16}/></button>
       {!card && message && <p role="status">{message}</p>}
       <ProjectHealth project={project} csrf={csrf} inspect={inspectProject} dispatch={method==="dispatch"} />
       {(code||summary?.repository)&& (summary?<Presets summary={summary} save={async ticket=>{

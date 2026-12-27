@@ -6,9 +6,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 )
 
 type Target struct {
+	PublicPR          string `json:",omitempty"`
 	DeckRelease       bool   `json:",omitempty"`
 	ReleaseVersion    string `json:",omitempty"`
 	Repository        int64
@@ -81,6 +84,11 @@ func releaseLabel(value string) bool {
 	return true
 }
 func (t Target) valid() bool {
+	if t.PublicPR != "" {
+		_, _, ok := repository.ParsePullLink(t.PublicPR)
+		return ok && t.Kind == "git" && t.Repository == 0 && t.FullName == "" && t.Branch == "" &&
+			!t.DeckRelease && t.ReleaseVersion == "" && t.Environment == "" && len(t.Steps) == 0
+	}
 	if t.ReleaseVersion != "" && (!t.DeckRelease || !releaseLabel(t.ReleaseVersion)) {
 		return false
 	}
@@ -102,6 +110,9 @@ func (t Target) valid() bool {
 	return ok && len(t.Steps) == 0 && (len(t.Sequence()) == 0 || strings.TrimSpace(t.Environment) != "")
 }
 func (t Target) same(o Target) bool {
+	if t.PublicPR != o.PublicPR {
+		return false
+	}
 	return t.DeckRelease == o.DeckRelease && t.ReleaseVersion == o.ReleaseVersion && t.Repository == o.Repository && t.FullName == o.FullName && t.Branch == o.Branch && t.Kind == o.Kind && t.Environment == o.Environment && slices.Equal(t.Steps, o.Steps)
 }
 func (u Unit) Pending() bool {
@@ -243,7 +254,7 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 			return ErrInvalid
 		}
 		for k, t := range c.Targets {
-			if k == "" || !t.valid() {
+			if k == "" || t.PublicPR != "" || !t.valid() {
 				return ErrInvalid
 			}
 			if t.DeckRelease {
@@ -390,7 +401,18 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				return ErrInvalid
 			}
 			units := map[string]Unit{}
+			public := map[string]bool{}
 			for k, t := range c.Targets {
+				if t.PublicPR != "" {
+					// A one-off public proof cannot replace owner settings or authorize a release.
+					name, _, ok := repository.ParsePullLink(t.PublicPR)
+					name = strings.ToLower(name)
+					_, configured := b.Templates[k]
+					if !ok || configured || len(c.Tickets) != 1 || public[name] || len(public) >= 5 {
+						return ErrInvalid
+					}
+					public[name] = true
+				}
 				if t.Kind == "" {
 					t = b.Templates[k]
 				}

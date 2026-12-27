@@ -36,7 +36,8 @@ func (q *Queries) templateRepository(ctx context.Context, w, p uuid.UUID) (*Temp
 }
 
 type DeliveryLedger struct {
-	Repository *TemplateRepository `json:",omitempty"`
+	PublicPRHint string              `json:",omitempty"`
+	Repository   *TemplateRepository `json:",omitempty"`
 	fulfillment.Book
 	History []DeliveryEvent
 }
@@ -144,6 +145,14 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 		}
 	}
 	now := time.Now().UTC()
+	if c.Action == "plan" {
+		for name, target := range c.Targets {
+			_, configured := l.Templates[name]
+			if target.Kind == "git" && target.Repository > 0 && !configured {
+				return Reply{}, nil, DeliveryGap(publicPRHint)
+			}
+		}
+	}
 	if err = l.Apply(c, cmd.SessionID == nil, now); err != nil {
 		return Reply{}, nil, ErrInvalidCommand
 	}
@@ -158,6 +167,8 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 	return Reply{Status: 200, Body: body}, nil, nil
 }
 
+const publicPRHint = "For another public repo under the same GitHub owner, same work branch directly to main, set a single-ticket target {\"Kind\":\"git\",\"PublicPR\":\"https://github.com/OWNER/REPO/pull/NUMBER\"} and supply additional merge evidence. No template needed. Otherwise use a configured repository."
+
 // For active work after enablement show missing impact assessments, even when
 // the agent has never submitted a change. Do not materialize guessed history.
 func (q *Queries) DeliveryView(ctx context.Context, w, p uuid.UUID) (DeliveryLedger, error) {
@@ -168,6 +179,9 @@ func (q *Queries) DeliveryView(ctx context.Context, w, p uuid.UUID) (DeliveryLed
 	l.Repository, err = q.templateRepository(ctx, w, p)
 	if err != nil {
 		return l, err
+	}
+	if l.Repository != nil {
+		l.PublicPRHint = publicPRHint
 	}
 	if len(l.Plans) == 0 && len(l.Baseline) == 0 {
 		return l, nil
