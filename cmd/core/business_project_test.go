@@ -23,6 +23,8 @@ type businessProjectTransport struct {
 	pulls    map[int64]githubapp.Pull
 	calls    int
 	failScan bool
+	open     []githubapp.Pull
+	limited  bool
 }
 
 func (f *businessProjectTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -45,6 +47,12 @@ func (f *businessProjectTransport) RoundTrip(r *http.Request) (*http.Response, e
 		body = f.pulls[8]
 	case root + "/pulls":
 		body = []githubapp.Pull{f.pulls[8]}
+		if r.URL.Query().Get("state") == "open" {
+			body = f.open
+			if f.limited {
+				code = 429
+			}
+		}
 	default:
 		f.t.Fatalf("unexpected GitHub request path %q", r.URL.Path)
 	}
@@ -277,4 +285,5 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
 	if len(rows) != 2 || rows[0].Number+rows[1].Number != 15 {
 		t.Fatal("sync did not import the second PR")
 	}
+	testPullLinks(t, h, transport, p, actor, run, rejectElsewhere)
 }
