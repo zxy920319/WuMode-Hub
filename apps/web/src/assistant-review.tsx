@@ -19,14 +19,14 @@ function Decision({question:q,busy,answer,buffer}:{buffer?:{get:()=>string;set:(
    <button type="button" disabled={busy} onClick={()=>setLater(true)}>{t("Later","稍后处理")}</button></div>
  </form>
 }
-type Dispatch={id:string;device:string;agent?:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string;
+type Dispatch={id:string;device:string;agent?:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string;delivery?:boolean;transferring?:string;
  updated?:string;control?:string;events?:{action:string;question?:string;text:string;at:string}[];
- result?:{stage?:string;summary?:string;changes?:string;commit?:string;pr?:string}};
+ result?:{stage?:string;summary?:string;changes?:string;commit?:string;pr?:string;checkpoint?:{branch:string;head:string;local:number}}};
 function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(action:string,reply?:string)=>void}){
  const [note,setNote]=useState("");
  const working=run.state==="running", parked=["paused","retryable"].includes(run.state);
  const result=run.result, pr=result?.pr;
- const labels:Record<string,string>={answer:t("Answer","回答"),pause:t("Pause","暂停"),resume:t("Resume","继续原任务"),stop:t("Stop","停止"),note:t("Add instructions","补充指示")};
+ const labels:Record<string,string>={answer:t("Answer","回答"),pause:t("Pause","暂停"),resume:t("Resume","继续原任务"),stop:t("Stop","停止"),note:t("Add instructions","补充指示"),transfer:t("Handoff requested","请求换机"),received:t("Transferred from","已从此设备接手"),transferFailed:t("Destination preflight failed","接手电脑预检未通过")};
  return <div className="run-details">
   {run.updated&&<small>{t("Updated ","更新于 ")}{new Date(run.updated).toLocaleString()}</small>}
   {working&&<span role="status">{run.events?.some(e=>e.action==="answer")&&t("Answer received · resumed · ","电脑已收到回答并继续 · ")}{result?.stage}</span>}
@@ -47,7 +47,39 @@ function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(actio
   </div>
  </div>
 }
-type Device = {summaryRead?:boolean;summaryVersion?:number;developmentAgents?:string[];computer?:string;canDeliver?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
+type Device = {summaryRead?:boolean;summaryVersion?:number;developmentAgents?:string[];computer?:string;canDeliver?:boolean;canTransfer?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
+function Transfer({run,devices,busy,submit}:{run:Dispatch;devices:Device[];busy:boolean;submit:(device:Device,note:string)=>void}){
+ const [selected,select]=useState("");
+ const [note,setNote]=useState("");
+ if(run.state==="unknown")return <p>{t("Waiting for the original computer to confirm it has stopped writing.","等待原电脑确认停止写入，暂不可换机。")}</p>;
+ if(!["paused","needs_input","retryable"].includes(run.state)||!run.execution)return null;
+ const checkpoint=run.result?.checkpoint;
+ if(!checkpoint)return <small>{t("No verified checkout. Resume on the original computer and pause before transferring.","工作树待核对。请在原电脑恢复并暂停，再尝试换机。")}</small>;
+ const choices=devices.filter(d=>d.deviceId!==run.device&&d.development&&d.canTransfer&&d.developmentAgents?.includes(run.agent??"codex")&&(!run.delivery||d.canDeliver));
+ const target=choices.find(d=>d.deviceId+"."+d.leaseId===selected);
+ const name=(d:Device)=>[d.computer,d.deviceId.slice(0,8)].filter(Boolean).join(" · ");
+ if(run.transferring){
+   const next=devices.find(d=>d.deviceId===run.transferring);
+   return <p role="status">{t("Waiting for checkout verification on ","等待目标电脑核对工作树 ")}{next?name(next):run.transferring.slice(0,8)}{t(". The offer expires in two minutes. Resuming, answering or stopping the original task cancels the offer.","。两分钟未接手将失效。继续、回答或停止原任务会取消交接。")}</p>;
+ }
+ return <details className="run-details">
+  <summary>{t("Continue on another computer","换一台电脑继续")}</summary>
+  {run.events?.at(-1)?.action==="transferFailed"&&<p role="status">{t("The other computer could not start. Check its permissions, tool and Git baseline. This task remains here.","接手失败，请核对目标电脑的授权、工具和 Git 基线。原任务仍在此电脑。")}</p>}
+  <p>{t("Committed baseline","已提交基线")} <code>{checkpoint.branch} · {checkpoint.head.slice(0,12)}</code></p>
+  <p>{t("Uncommitted changes kept on this computer","留在原电脑的未提交变更")} · {checkpoint.local}</p>
+  <small>{t("The new computer starts a fresh session at the same commit with this ticket and your note. Local changes, chat history and credentials stay on the original computer.","新电脑从相同提交新开会话，接收原票和交接说明。本地变更、聊天记录和登录信息留在原电脑。")}</small>
+  {!choices.length?<p>{t("No other paired computer is online with a compatible tool and grant.","暂无支持换机且已授权相同工具的其他在线电脑。")}</p>:<>
+   <select disabled={busy} aria-label={t("Destination computer","接手电脑")} value={target?selected:""} onChange={e=>select(e.target.value)}>
+    <option value="">{t("Select destination computer","选择接手电脑")}</option>
+    {choices.map(d=><option key={d.deviceId} value={d.deviceId+"."+d.leaseId}>{name(d)}</option>)}
+   </select>
+   <textarea maxLength={500} value={note} disabled={busy} aria-label={t("Handoff note","交接说明")} placeholder={t("Next step or decisions. Do not include secrets.","补充下一步和已确认的决定，请勿填写密钥。")} onChange={e=>setNote(e.target.value)}/>
+   <button type="button" disabled={busy||!target} onClick={()=>{
+    if(target&&confirm(name(target)+" · "+run.agent+"\n"+t("Transfer this ticket and note, share project context with the provider and allow the tool to run commands there? Local changes will not move.","将工单和说明交给目标电脑，向工具服务商发送项目上下文并允许运行命令？原机未提交的变更不会迁移。")+(run.delivery?t(" Includes a branch push and draft PR."," 包括推送分支和创建草稿 PR。"):"")))submit(target,note.trim());
+   }}>{t("Confirm handoff","确认交接")}</button>
+  </>}
+ </details>
+}
 type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
@@ -135,6 +167,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      if(action==="pair"||action==="pairWorkspace")choose((body as {deviceId:string}).deviceId);
    }catch(err){
      const errors:Record<string,string>={
+       transfer:t("Handoff unavailable. Verify ownership, budget, target lease and the original checkpoint.","当前无法交接。请核对执行归属、预算、目标电脑连接和原机工作树。"),
        offline:t("Device offline or permission revoked.","设备已离线、租约变化或授权已撤销。"),
        changed:t("Ticket or instructions changed. Review before retrying.","任务状态、版本、指令或 Spec 已变化，请重新核对。"),
        blocked:t("Check dependencies and acceptance criteria.","请核对依赖和验收条件。"),
@@ -182,6 +215,10 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{paused:t("Paused","已暂停"),resuming:t("Waiting to resume","等待电脑恢复原任务"),retryable:t("Can resume","可恢复"),publishing:t("Preparing PR","正在交付"),needs_input:t("Needs you","需要你处理"),answered:t("Answer saved · waiting for computer","回答已保存 · 等待电脑继续"),waiting:t("Waiting · automatic retry","等待外部条件 · 自动重试"),done:t("Closed","已关票"),expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.tests==="passed"?t("Tests passed","测试通过"):dispatch.tests==="failed"?t("Tests failed","测试失败"):["review","done"].includes(dispatch.state)?t("Tests unverified","测试未核实"):null}</span>}
    </div>}
    {ticket&&dispatch&&<RunDetails key={dispatch.id} run={dispatch} busy={busy||offline} command={(control,reply)=>void submit("controlDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,control,reply})}/>}
+   {!queueDrafts&&ticket&&dispatch&&<Transfer key={keyForReply} run={dispatch} devices={devices} busy={busy||offline} submit={(d,reply)=>void submit("transferDevelopment",{
+    ticketId:ticket,dispatch:dispatch.id,execution:dispatch.execution,sequence:dispatch.sequence,deviceId:d.deviceId,leaseId:d.leaseId,
+    snapshotId:version,ticketVersion,agent:dispatch.agent,delivery:!!dispatch.delivery,confirmDevelopment:true,reply
+   })}/>}
    {decision}
    {!queueDrafts && ticket && version && current?.development && choices.length>0 && !["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
      <select aria-label={t("Development agent","开发 Agent")} value={selected} onChange={e=>setAgent(e.target.value)}>

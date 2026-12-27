@@ -10,11 +10,12 @@ import (
 )
 
 type developmentResult struct {
-	Summary string `json:"summary"`
-	Changes string `json:"changes"`
-	Commit  string `json:"commit"`
-	PR      string `json:"pr"`
-	Stage   string `json:"stage"`
+	Checkpoint *developmentCheckpoint `json:"checkpoint,omitempty"`
+	Summary    string                 `json:"summary"`
+	Changes    string                 `json:"changes"`
+	Commit     string                 `json:"commit"`
+	PR         string                 `json:"pr"`
+	Stage      string                 `json:"stage"`
 }
 type developmentQuestion struct {
 	Text        string   `json:"text"`
@@ -84,7 +85,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 			fail("changed")
 			return
 		}
-		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET
+		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET transfer=NULL,
         control=CASE WHEN $7='resume' THEN control ELSE $7 END, note=CASE WHEN $7='resume' THEN note ELSE $8 END,
         phase=CASE WHEN $7='resume' THEN 'resuming' WHEN $7='stop' AND phase IN ('paused','retryable','waiting','needs_input') THEN 'stopped' ELSE phase END,
         state=CASE WHEN $7='stop' AND phase IN ('paused','retryable','waiting','needs_input') THEN 'reported' ELSE state END,
@@ -113,7 +114,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 			w.WriteHeader(400)
 			return
 		}
-		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET phase='answered',reply=$7,events=events||jsonb_build_array(jsonb_build_object('actor',$5::uuid,'action','answer','question',question->>'text','text',$7::text,'at',clock_timestamp())),updated_at=clock_timestamp()
+		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET transfer=NULL,phase='answered',reply=$7,events=events||jsonb_build_array(jsonb_build_object('actor',$5::uuid,'action','answer','question',question->>'text','text',$7::text,'at',clock_timestamp())),updated_at=clock_timestamp()
  WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND `+dispatchAuthority+` AND seq=$6 AND snapshot_id=$8 AND state='claimed' AND phase='needs_input' AND reply IS NULL
  AND EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$3 AND e.id=a.execution AND e.snapshot_id=a.snapshot_id AND e.state='active')
  AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL AND d.development AND d.expires_at>clock_timestamp() AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver))`, ws, p, t, in.RequestID, actor, in.Sequence, reply, current.SnapshotID)
@@ -193,6 +194,13 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 		return
 	}
 	if op == "reserve" {
+		if offer, err := developmentTransferOffer(ctx, tx, ws, in); err == nil {
+			finish(offer)
+			return
+		} else if err != pgx.ErrNoRows {
+			w.WriteHeader(503)
+			return
+		}
 		// Reoffer until the same computer acknowledges the saved checkpoint.
 		var resume json.RawMessage
 		errResume := tx.QueryRow(ctx, `SELECT jsonb_build_object('ticket',ticket_id,'request',request_id,'snapshot',snapshot_id,'version',ticket_version,'sequence',seq,'reply',reply,'delivery',delivery,'agent',agent)
@@ -235,6 +243,10 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 		return
 	}
 	if op == "progress" {
+		if in.Result != nil && in.Result.Checkpoint != nil && !in.Result.Checkpoint.valid(in) {
+			w.WriteHeader(400)
+			return
+		}
 		if v := in.Result; v != nil && (len(v.Summary) > 1600 || len(v.Changes) > 4096 || len(v.Commit) > 40 || len(v.PR) > 512 || len(v.Stage) > 100) {
 			w.WriteHeader(400)
 			return
@@ -248,13 +260,29 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 			return
 		}
 		if in.Phase == "needs_input" || in.Phase == "waiting" || in.Phase == "paused" || in.Phase == "retryable" || in.Phase == "review" || in.Phase == "stopped" || in.Phase == "failed" {
+			// A failed destination preflight must not stop or reassign the
+			// original task. A committed transfer no longer matches this offer.
+			if in.Execution == uuid.Nil && in.Sequence == 1 && (in.Phase == "failed" || in.Phase == "retryable") {
+				tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches SET transfer=NULL,
+ events=events||jsonb_build_array(jsonb_build_object('action','transferFailed','text',$3::uuid,'at',clock_timestamp()))
+ WHERE workspace_id=$1 AND project_id=$2 AND state='claimed' AND transfer->>'device'=$3::uuid::text
+ AND transfer->>'lease'=$4::uuid::text AND transfer->>'id'=$5::uuid::text AND transfer ? 'key'`, ws, p, d, in.LeaseID, in.Dispatch)
+				if err != nil {
+					w.WriteHeader(503)
+					return
+				}
+				if tag.RowsAffected() == 1 {
+					finish(map[string]bool{"ok": true, "declined": true})
+					return
+				}
+			}
 			var recorded bool
 			if tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND request_id=$4 AND seq=$5 AND execution IS NOT DISTINCT FROM nullif($6::uuid,'00000000-0000-0000-0000-000000000000'::uuid) AND phase=$7 AND question IS NOT DISTINCT FROM $8::jsonb)`, ws, p, d, in.Dispatch, in.Sequence, in.Execution, in.Phase, in.Question).Scan(&recorded) == nil && recorded {
 				finish(map[string]bool{"ok": true})
 				return
 			}
 		}
-		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET result=coalesce($13::jsonb,a.result),control=CASE WHEN $6 IN ('paused','stopped') OR $14='ack' THEN '' ELSE control END,note=CASE WHEN $14='ack' OR $6='stopped' THEN '' ELSE note END,codex_thread=coalesce(a.codex_thread,nullif($12::uuid,$10)),lease_id=$5,question=$11,reply=NULL,phase=$6,seq=$7,tests=$8,execution=nullif($9::uuid,$10),updated_at=clock_timestamp(),
+		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET result=coalesce($13::jsonb,a.result-'checkpoint'),control=CASE WHEN $6 IN ('paused','stopped') OR $14='ack' THEN '' ELSE control END,note=CASE WHEN $14='ack' OR $6='stopped' THEN '' ELSE note END,codex_thread=coalesce(a.codex_thread,nullif($12::uuid,$10)),lease_id=$5,question=$11,reply=NULL,phase=$6,seq=$7,tests=$8,execution=nullif($9::uuid,$10),updated_at=clock_timestamp(),
  state=CASE WHEN $6 IN ('review','failed','stopped') THEN 'reported' ELSE 'claimed' END
  WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND request_id=$4 AND state='claimed' AND seq<$7
  AND (control='' OR (control='pause' AND $6 IN ('running','paused')) OR (control='stop' AND $6 IN ('running','stopped')) OR (control='note' AND $6 IN ('running','retryable') AND ($14<>'ack' OR note=$15)))

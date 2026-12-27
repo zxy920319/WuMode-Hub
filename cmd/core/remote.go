@@ -819,13 +819,23 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			if json.Unmarshal(in.Workspace, &report) != nil || len(report) == 0 {
 				return db.Reply{}, nil, db.ErrInvalidCommand
 			}
+			run := uuid.New()
 			if continuing {
-				if err := q.ContinueRun(ctx, target, sid, in, requirements); err != nil {
+				if _, transfer := report["transfer_from"]; transfer {
+					claim := op
+					claim.Scope = authority.Claim
+					if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), claim, id.Grant, in.Project, sid); err != nil {
+						return db.Reply{}, nil, err
+					}
+					err = q.AcceptDevelopmentTransfer(ctx, target, sid, run, in, requirements)
+				} else {
+					err = q.ContinueRun(ctx, target, sid, in, requirements)
+				}
+				if err != nil {
 					return db.Reply{}, nil, err
 				}
 				out.Version++ // The handoff and start share a transaction and receipt.
 			}
-			run := uuid.New()
 			_, err = q.StartExecution(ctx, db.StartExecutionParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: out.Version, SnapshotID: in.Snapshot, ExecutionID: run, WorkspaceReport: in.Workspace})
 			if err == nil {
 				err = q.StartAncestors(ctx, workspace, in.Project, in.Ticket)

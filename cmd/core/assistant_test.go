@@ -437,6 +437,7 @@ func TestAssistant(t *testing.T) {
 		if !strings.Contains(call("dispatchStatus", 200), "stopped") || !strings.Contains(call("owner:history", 200), "stopped") {
 			t.Fatal("missing progress")
 		}
+		exerciseDevelopmentTransfer(t, pool, ws, p, session, &input, &secret, call)
 		input = original
 	}
 
