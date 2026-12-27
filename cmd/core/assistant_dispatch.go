@@ -137,6 +137,15 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		w.WriteHeader(400)
 		return
 	}
+	// This only permits applying a separately confirmed local policy. Legacy
+	// dispatches and API clients never inherit permission from saved delivery.
+	if in.PermitProjectMerge {
+		var owner bool
+		if !in.Delivery || tx.QueryRow(ctx, "SELECT role='owner' AND NOT disabled FROM actors WHERE workspace_id=$1 AND id=$2", ws, actor).Scan(&owner) != nil || !owner {
+			w.WriteHeader(400)
+			return
+		}
+	}
 	var online bool
 	err := tx.QueryRow(ctx, `SELECT development AND $6=ANY(development_agents) AND (NOT $5::boolean OR can_deliver) AND revoked_at IS NULL AND expires_at>clock_timestamp() AND lease_id=$4 FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 FOR UPDATE`, ws, p, in.DeviceID, in.LeaseID, in.Delivery, in.Agent).Scan(&online)
 	if err != nil || !online {
@@ -168,12 +177,14 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		return
 	}
 	var state string
-	err = tx.QueryRow(ctx, `INSERT INTO assistant_dispatches AS a(request_id,workspace_id,project_id,ticket_id,device_id,lease_id,snapshot_id,ticket_version,requested_by,agent,delivery)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$11,$10 FROM assistant_devices WHERE workspace_id=$2 AND project_id=$3 AND device_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp() AND development AND revoked_at IS NULL
+	err = tx.QueryRow(ctx, `INSERT INTO assistant_dispatches AS a(request_id,workspace_id,project_id,ticket_id,device_id,lease_id,snapshot_id,ticket_version,requested_by,agent,delivery,events)
+ SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$11,$10,
+ CASE WHEN $12::boolean THEN jsonb_build_array(jsonb_build_object('actor',$9::uuid,'action','permitProjectMerge','at',clock_timestamp())) ELSE '[]'::jsonb END
+ FROM assistant_devices WHERE workspace_id=$2 AND project_id=$3 AND device_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp() AND development AND revoked_at IS NULL
  ON CONFLICT(request_id) DO UPDATE SET request_id=a.request_id
  WHERE (a.workspace_id,a.project_id,a.ticket_id,a.device_id,a.lease_id,a.snapshot_id,a.ticket_version,a.requested_by,a.delivery) = ($2,$3,$4,$5,$6,$7,$8,$9,$10)
- AND a.agent=$11
-	RETURNING state`, in.RequestID, ws, p, t, in.DeviceID, in.LeaseID, in.SnapshotID, version, actor, in.Delivery, in.Agent).Scan(&state)
+ AND a.agent=$11 AND (a.events @> '[{"action":"permitProjectMerge"}]')=$12
+	RETURNING state`, in.RequestID, ws, p, t, in.DeviceID, in.LeaseID, in.SnapshotID, version, actor, in.Delivery, in.Agent, in.PermitProjectMerge).Scan(&state)
 	if err != nil {
 		fail("duplicate")
 		return
@@ -210,9 +221,9 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 		}
 		var t, id, snap uuid.UUID
 		var version int64
-		var delivery bool
+		var delivery, permitProjectMerge bool
 		var agent string
-		err := tx.QueryRow(ctx, `SELECT ticket_id,request_id,snapshot_id,ticket_version,delivery,agent FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND lease_id=$4 AND expires_at>clock_timestamp() AND state='queued' AND agent=ANY($5::text[]) AND (NOT delivery OR $6) ORDER BY created_at LIMIT 1 FOR UPDATE`, ws, p, d, in.LeaseID, allowed, canDeliver).Scan(&t, &id, &snap, &version, &delivery, &agent)
+		err := tx.QueryRow(ctx, `SELECT ticket_id,request_id,snapshot_id,ticket_version,delivery,agent,events @> '[{"action":"permitProjectMerge"}]' FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND lease_id=$4 AND expires_at>clock_timestamp() AND state='queued' AND agent=ANY($5::text[]) AND (NOT delivery OR $6) ORDER BY created_at LIMIT 1 FOR UPDATE`, ws, p, d, in.LeaseID, allowed, canDeliver).Scan(&t, &id, &snap, &version, &delivery, &agent, &permitProjectMerge)
 		if err == pgx.ErrNoRows {
 			finish(map[string]bool{"idle": true})
 			return
@@ -231,7 +242,7 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 			w.WriteHeader(409)
 			return
 		}
-		finish(map[string]any{"request": id, "ticket": t, "snapshot": snap, "version": version, "delivery": delivery, "agent": agent})
+		finish(map[string]any{"request": id, "ticket": t, "snapshot": snap, "version": version, "delivery": delivery, "agent": agent, "permitProjectMerge": permitProjectMerge})
 		return
 	}
 	if op == "progress" {
