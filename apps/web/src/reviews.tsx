@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDraftGuard } from "./use-draft-guard";
 import { TaskFrom } from "./task-from";
 import { modern } from "./experience";
+import { ReviewExcerpt } from "./review-excerpt";
 import { PromptFromReview } from "./review-prompt";
 import type { Card, Project } from "./board-client";
 import { boardRoute } from "./board-route";
@@ -116,7 +117,7 @@ export function useReviews(
   const active = ready && loaded === source;
   // One draft per existing report or new-report entry point. The shared
   // logout handler wipes this session prefix. Never persist execution evidence.
-  function begin(report: Report) {
+  function begin(report: Report, exact = false) {
     const session = window.witchupDrafts.current();
     const key = session ? "witchup-draft::" + session + ":review:" + report.project + ":" +
       (report.revision ? report.id : "new:" + (report.ticket || "project")) : "";
@@ -128,7 +129,7 @@ export function useReviews(
       const row = key && sessionStorage.getItem(key);
       if (row) saved = JSON.parse(row);
     } catch { /* continuing in memory only */ }
-    if (saved && saved.project === report.project && (!report.revision || saved.id === report.id)) {
+    if (!exact && saved && saved.project === report.project && (!report.revision || saved.id === report.id)) {
       edit({ ...report, ...saved });
       mark(true);
       retain(true);
@@ -138,6 +139,16 @@ export function useReviews(
       retain(false);
     }
   }
+  const sourceLink=useRef(new URLSearchParams(location.hash.split("?")[1]));
+  useEffect(()=>{
+    const params=sourceLink.current;
+    const id=params.get("review");
+    if(!id || !active || !global || draft)return;
+    const report=rows.find(r=>r.id===id && r.project===params.get("project") && r.revision===Number(params.get("revision")));
+    params.delete("review");
+    if(report)begin(report,true);
+    else warn(t("Review revision unavailable.","复盘版本不可用。"));
+  },[active,global,rows,draft]);
   function update(next: Report) {
     edit(next);
     mark(true);
@@ -224,6 +235,7 @@ export function useReviews(
       forget();
       dialog.current?.close();
       reload((v) => v + 1);
+      const channel=new BroadcastChannel("witchup-memory-scope");channel.postMessage(draft.project);channel.close();
     } catch {
       warn(
         t("Save failed. Your draft is still here.", "保存失败，草稿已保留。"),
@@ -354,6 +366,8 @@ export function useReviews(
               }}>{t("Continue editing against latest", "按最新版继续编辑草稿")}</button>}
               <button type="button" onClick={()=>reload(v=>v+1)}>{t("Check latest", "重新核对")}</button>
             </section>}
+            {draft.revision>0 && !changed && !old && !conflict &&
+              <ReviewExcerpt key={"excerpt-"+draft.project+draft.id+draft.revision} project={draft.project} id={draft.id} revision={draft.revision} csrf={csrf} ready={active}/>}
             {draft.revision>0&&<ReviewActions key={draft.project+draft.id+draft.revision} report={draft}/>}
             {modern&&draft.revision>0&&<div className="next-review-actions">
               <small>{changed||old||conflict?t("Save or reconcile edits before using this revision.","请先保存或核对冲突再引用此复盘。"):t("Use saved revision","引用已保存版本")+" v"+draft.revision}</small>

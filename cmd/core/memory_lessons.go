@@ -12,6 +12,8 @@ import (
 )
 
 type lessonVersion struct {
+	ReviewID                                             string `json:",omitempty"`
+	SourceRevision                                       int64  `json:",omitempty"`
 	ID                                                   uuid.UUID
 	Revision                                             int64
 	Title, Body, Context, Scope, Space, Evidence, Commit string
@@ -60,6 +62,16 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if in.Action == "preview" || in.Action == "import" {
 		return m.importLessons(in, v.Commit, v.Project.Slug)
 	}
+	if in.ID != uuid.Nil && m.review == nil && (in.Action == "save" || in.Action == "archive" || in.Action == "delete") {
+		var managed bool
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM memory_actions WHERE workspace_id=$1 AND result->>'ID'=$2 AND result ? 'ReviewID')`, w, in.ID.String()).Scan(&managed)
+		if err != nil {
+			return nil, err
+		}
+		if managed {
+			return nil, deniedMemory
+		}
+	}
 	id := "knowledge:" + in.ID.String()
 	d, visible := v.Documents[id]
 	switch in.Action {
@@ -103,7 +115,11 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 			return nil, pgx.ErrNoRows
 		}
 		rows, e := tx.Query(ctx, `WITH versions AS (SELECT *,row_number() OVER(PARTITION BY lesson ORDER BY revision DESC) n FROM memory_writes WHERE workspace_id=$1 AND path=ANY($2) AND state='indexed')
-   SELECT lesson,revision,path,commit_sha,coalesce((SELECT a.result->>'Operation' FROM memory_actions a WHERE a.workspace_id=v.workspace_id AND a.scope_id=v.project_id AND a.actor=v.actor AND a.request_id=v.request_id),'') FROM versions v WHERE ($3 OR n=1) AND ($4='' OR EXISTS(SELECT FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$5 AND path=v.path AND strpos(lower(markdown),lower($4))>0)) ORDER BY created_at DESC,lesson LIMIT 26 OFFSET $6`, w, paths, history, in.Query, v.Snapshot, in.Offset)
+   SELECT lesson,revision,path,commit_sha,coalesce((SELECT a.result->>'Operation' FROM memory_actions a WHERE a.workspace_id=v.workspace_id AND a.scope_id=v.project_id AND a.actor=v.actor AND a.request_id=v.request_id),'') FROM versions v WHERE ($3 OR n=1) AND NOT EXISTS (
+   SELECT FROM memory_actions retired WHERE retired.workspace_id=v.workspace_id AND retired.scope_id=v.project_id
+   AND retired.result->>'Operation'='withdraw_review' AND retired.result->>'ID'=v.lesson::text
+   AND (retired.result->>'Revision')::bigint>=v.revision
+   ) AND ($4='' OR EXISTS(SELECT FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$5 AND path=v.path AND strpos(lower(markdown),lower($4))>0)) ORDER BY created_at DESC,lesson LIMIT 26 OFFSET $6`, w, paths, history, in.Query, v.Snapshot, in.Offset)
 		if e != nil {
 			return nil, e
 		}
@@ -138,12 +154,14 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 			header, body, ok := strings.Cut(strings.TrimPrefix(raw, "---\n"), "\n---\n")
 			var meta struct {
 				Title, Scope, Context, Evidence string
+				ReviewID                        string `yaml:"review_id"`
+				SourceRevision                  int64  `yaml:"source_revision"`
 				Space                           string `yaml:"space_id"`
 			}
 			if !ok || yaml.Unmarshal([]byte(header), &meta) != nil {
 				return nil, db.ErrMemoryUnavailable
 			}
-			items = append(items, lessonVersion{ref.ID, ref.Revision, meta.Title, strings.TrimSuffix(strings.TrimPrefix(body, "# "+meta.Title+"\n\n"), "\n"), meta.Context, meta.Scope, meta.Space, meta.Evidence, ref.Commit})
+			items = append(items, lessonVersion{meta.ReviewID, meta.SourceRevision, ref.ID, ref.Revision, meta.Title, strings.TrimSuffix(strings.TrimPrefix(body, "# "+meta.Title+"\n\n"), "\n"), meta.Context, meta.Scope, meta.Space, meta.Evidence, ref.Commit})
 		}
 		if in.Action == "export" {
 			if in.ID == uuid.Nil || len(items) != 1 {
@@ -224,6 +242,11 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 		in.Scope = "project"
 	}
 	meta := map[string]any{"schema_version": "1.0", "id": id, "type": "knowledge", "title": in.Title, "category": "lesson", "context": in.Context, "scope": in.Scope, "updated_at": time.Now().UTC().Format(time.RFC3339), "revision": in.Revision + 1, "source": map[string]string{"system": "hub", "ref": id}}
+	if m.review != nil {
+		meta["review_id"] = m.review.ReviewID
+		meta["source_revision"] = m.review.SourceRevision
+		meta["source"] = map[string]string{"system": "hub", "ref": in.Evidence}
+	}
 	var folder string
 	if in.Scope != "project" && (!m.owner || !in.Confirm) {
 		return nil, deniedMemory
@@ -251,7 +274,7 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	if rev != in.Revision || rev > 0 && (!visible || oldPath != path || d.Path != path) || rev == 0 && visible {
+	if rev != in.Revision || rev > 0 && (oldPath != path || m.review == nil && (!visible || d.Path != path)) || rev == 0 && visible {
 		return nil, conflictMemory
 	}
 	if retire {
@@ -274,7 +297,7 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, exists := tree.BlobID(path); exists != (rev > 0) {
+	if _, exists := tree.BlobID(path); exists != (rev > 0 && !m.restoreReview) {
 		return nil, conflictMemory
 	}
 	header, err := yaml.Marshal(meta)
