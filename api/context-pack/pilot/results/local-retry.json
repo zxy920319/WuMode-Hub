@@ -1,0 +1,23 @@
+[
+  {
+    "reason": "stop",
+    "count": 490,
+    "answer": "校验票额 [handoff/1] | 避免超售 [handoff/2] | 以账本为准 [handoff/3] | A 快照过旧 [facts/progress] | fail [facts/checks/check-1] | B 待核尾单 [handoff/6] | reconcile",
+    "key": "PX-09",
+    "ms": 3549.0
+  },
+  {
+    "reason": "stop",
+    "count": 409,
+    "answer": "恢复打印 [handoff/1] | 回单丢失 [handoff/2] | 按原操作号对账 [handoff/3] | A重发造成重复 [facts/progress] | unknown [handoff/5] | B仅缺回执；merge,delivery,deployment,acceptance,checks,runtime未知 [handoff/6][facts/state] | reconcile",
+    "key": "PX-14",
+    "ms": 2917.0
+  },
+  {
+    "reason": "stop",
+    "count": 326,
+    "answer": "停止搬迁 [handoff/1] | 票面 · 目标撤销 [handoff/2] | 保持取消 [handoff/3] | 未知 [handoff/4] | unknown [handoff/5] | 不重开 [handoff/6] | wait [handoff/7]",
+    "key": "PX-19",
+    "ms": 2328.0
+  }
+]
