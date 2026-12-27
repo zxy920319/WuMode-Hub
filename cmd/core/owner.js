@@ -9,7 +9,6 @@ try { locale = localStorage.getItem('witchup-language') || locale; } catch {}
 const zh = locale.startsWith('zh');
 const t = (en, cn) => zh ? cn : en;
 if (zh) {
-  document.documentElement.lang = 'zh-CN';
   document.title = 'WuMode Hub · 访问管理';
   if (login) login.querySelector('h1').textContent = '所有者登录';
   if (login) login.querySelector('span').textContent = '所有者口令';
@@ -124,21 +123,18 @@ async function load() {
   sessionList.replaceChildren();
   const remaining = data.sessions.filter(s => s.id !== data.current);
   others.hidden = !remaining.length;
+  if (remaining.length === 1) others.open = true;
   others.querySelector('summary').textContent = t('Other sessions','其他会话') + ' · ' + remaining.length;
   function sessionRow(session) {
     const current = session.id === data.current;
-    const row = document.createElement('article');
-    const info = document.createElement('div');
+    const row = element('article');
     const label = (current ? t('Current session · ','本次会话 · ') : t('Session · ','会话 · ')) + session.id.slice(0,8);
-    info.textContent = label;
-    const time = document.createElement('small');
-    time.textContent = t('Started ', '建立于 ') + stamp(session.created);
+    const info = element('div', label);
+    const time = element('small', t('Started ', '建立于 ') + stamp(session.created));
     if (session.expires) time.textContent += t(' · Expires ', ' · 到期于 ') + stamp(session.expires);
-    const button = document.createElement('button');
-    button.textContent = current
+    const button = element('button', current
       ? login ? t('Sign out','退出登录') : t('End session','结束会话')
-      : t('Revoke','撤销');
-    button.classList.toggle('danger', !current);
+      : t('Revoke','撤销'), current ? '' : 'danger');
     button.onclick = () => run(async () => {
       const warning = login ? '' : '\n' + endNote;
       if (!current && !confirm(label + '\n' + time.textContent + '\n' +
@@ -210,37 +206,22 @@ async function load() {
     consent.showModal();
   }
   if (data.calendar && !account.querySelector('a[href="/app/#calendar"]')) {
-    const link = document.createElement('a');
-    link.href = '/app/#calendar';
-    link.textContent = t('Open calendar', '日历');
-    const board = document.createElement('a');
-    board.href = '/app/#board';
-    board.textContent = t('Open board', '看板');
-    const install = document.createElement('a');
-    install.href = '/app/#install';
-    install.textContent = t('Install WuMode Hub', '安装 WuMode Hub');
-    const links = document.createElement('nav');
-    const home = document.createElement('a');
-    home.href = '/app/#home';
-    home.textContent = t('Home','首页');
-    const brand = document.querySelector('#hub-wordmark');
-    const current = document.createElement('a');
-    current.className = 'hub-account';
-    current.href = '/owner/';
-    current.setAttribute('aria-current','page');
-    current.textContent = t('Access management','访问管理');
-    links.className = 'hub-rail';
+    const links = element('nav', null, 'hub-rail');
     const icons = document.querySelector('#rail-icons').content.children;
-    [home, board, link, current].forEach((a, i) => a.prepend(icons[i].cloneNode(true)));
-    links.append(brand, home, board, link);
+    const current = linkTo('/owner/', t('Access management','访问管理'), 'hub-account');
+    current.setAttribute('aria-current','page');
+    links.append(document.querySelector('#hub-wordmark'));
+    [linkTo('/app/#home', t('Home','首页')), linkTo('/app/#board', t('Open board','看板')),
+      linkTo('/app/#calendar', t('Open calendar','日历')), current].forEach((link, i) => {
+        link.prepend(icons[i].cloneNode(true));
+        links.append(link);
+      });
     account.classList.add('hub-shell');
     account.parentElement.classList.add('with-rail');
-    if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) account.querySelector('.account-content').append(install);
-    const setup = document.createElement('a');
-    setup.href = '/app/#projects';
-    setup.textContent = t('Workspace settings', '工作区设置');
-    account.querySelector('.account-content').append(setup);
-    links.append(current);
+    const content = account.querySelector('.account-content');
+    if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone)
+      content.append(linkTo('/app/#install', t('Install WuMode Hub','安装 WuMode Hub')));
+    content.append(linkTo('/app/#projects', t('Workspace settings','工作区设置')));
     account.prepend(links);
   }
   return currentAccess;
@@ -254,8 +235,7 @@ async function showMobileMove(csrf) {
   panel.id='move-review';
   const title=element('h2',t('Verify this Hub','核对新 Hub'));
   const detail=element('p',t('Checking link…','正在检查链接…'));
-  const back=element('a',t('Create a new link','重新生成链接'));
-  back.href='/app/#projects';
+  const back=linkTo('/app/#projects',t('Create a new link','重新生成链接'));
   const cancel=element('button',t('Cancel','取消'));
   cancel.onclick=()=>panel.close();
   panel.append(title,detail,back,cancel);
@@ -350,6 +330,11 @@ function element(tag, text, cls) {
   if (cls) node.className = cls;
   return node;
 }
+function linkTo(href, label, cls) {
+  const link = element('a', label, cls);
+  link.href = href;
+  return link;
+}
 const scopeLabels = {
   read: t('Read project','读取项目'),
   claim: t('Claim tickets','领取任务'),
@@ -399,15 +384,6 @@ function accessButton(label, action, danger = false) {
   button.type = 'button';
   button.onclick = action;
   return button;
-}
-function accessChoice(parent, name, checked = false) {
-  const row = element('label', null, 'choice'),
-    box = element('input');
-  box.type = 'checkbox';
-  box.checked = checked;
-  row.append(box, element('span', name));
-  parent.append(row);
-  return box;
 }
 function accessPanel(name, help, button, csrf, build, danger=false) {
   if (saving || busy || modal.open) return;
@@ -494,23 +470,27 @@ function workspaceLabel(data) {
   return t('Workspace ', '工作区 ') + (data.workspace_id?.slice(0,8) || location.host);
 }
 function renderAgents(data, csrf, projects) {
-  const groups = new Map();
+  const groups = new Map(), roots = new Map(), merged = new Set();
+  const targets = new Map((data.grants || []).map(g => [g.session_id, new Map()]));
   for (const d of data.devices) {
     // Merged display labels, session counts and scopes are not identities.
     const key = d.id + '/' + (d.actor_id || d.session_id);
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(d);
+    if (!groups.has(key)) groups.set(key, {threads:[], grants:[]});
+    const group = groups.get(key);
+    group.threads.push(d);
+    targets.get(d.session_id)?.set(group, d.project_id);
+    if (d.id === d.manager) roots.set(d.id,d);
+    else merged.add(d.manager);
   }
-  const roots = [...new Map(data.devices.filter(d => d.id === d.manager).map(d => [d.id,d])).values()];
-  const merged = new Set(data.devices.filter(d => d.manager !== d.id).map(d => d.manager));
+  // Keep the server's newest-first order when selecting the credential.
+  for (const g of data.grants || [])
+    for (const [group,project] of targets.get(g.session_id)) group.grants.push({...g,project});
+  const registrations = [...groups.values()].map(group => group.threads[0]);
   const linked = /^#grant=([a-f0-9-]{36})$/.exec(location.hash)?.[1];
   if (projects.has(linked))
     devices.append(element('p', projects.get(linked) + t(' · Check the agent below. Authorized agents already cover this project.', ' · 在下方核对 Agent。已开启授权的 Agent 自动覆盖该项目。')));
-  for (const threads of groups.values()) {
+  for (const {threads,grants} of groups.values()) {
     const root = threads[0];
-    const bySession = new Map(threads.map(d => [d.session_id,d]));
-    const grants = (data.grants || []).filter(g => bySession.has(g.session_id))
-      .map(g => ({...g, device:root.id, project:bySession.get(g.session_id).project_id}));
     const revoked = root.business_revoked === true;
     const enabled = root.business_access === true && !revoked;
     const anchor = grants.find(g => g.unified_device && g.codex_device && (enabled || projects.has(g.project)));
@@ -518,8 +498,8 @@ function renderAgents(data, csrf, projects) {
     const agent = [root.label, root.profile, root.provider !== root.profile?.toLowerCase() && root.provider].filter(Boolean).join(' · ');
     // A registration ID is not a fingerprint. Extend the prefix on collision.
     const registration = root.id.slice(0,8);
-    const duplicate = data.devices.some(d => d.id !== root.id && d.id.startsWith(registration));
-    const shared = data.devices.some(d => d.id === root.id && d.actor_id !== root.actor_id);
+    const duplicate = registrations.some(d => d.id !== root.id && d.id.startsWith(registration));
+    const shared = registrations.some(d => d.id === root.id && d.actor_id !== root.actor_id);
     const identifier = [t('Registration ', '登记号 ') + (duplicate ? root.id : registration),
       shared && root.actor_id].filter(Boolean).join(' · ');
     const identity = [workspaceLabel(data), agent, identifier].join(' · ');
@@ -570,7 +550,7 @@ function renderAgents(data, csrf, projects) {
     if (old && !threads.some(d => d.business_revoked))
       card.append(revokeButton(t('Revoke legacy access', '撤销旧版授权'),
         t('All project grants will stop working.', '将立即停用全部项目授权。'), {
-          Changes: grants.map(g => ({ Grant: g.id, Device: g.device, Project: g.project, Remove: true })),
+          Changes: grants.map(g => ({ Grant: g.id, Device: root.id, Project: g.project, Remove: true })),
         }));
     card.append(more);
     devices.append(card);
@@ -587,7 +567,7 @@ function renderAgents(data, csrf, projects) {
         if (a.Device !== root.id) continue;
         const c = a.Change;
         if (c.Actor && c.Actor !== root.actor_id) continue;
-        if (c.Session && !bySession.has(c.Session)) continue;
+        if (c.Session && !threads.some(d => d.session_id === c.Session)) continue;
         const action = c.Action === 'business' ? (c.Enabled ? t('Authorized','已授权') : t('Revoked','已撤销')) :
           c.Action ||
           (c.Merge?.length
@@ -639,17 +619,11 @@ function renderAgents(data, csrf, projects) {
         more.append(row);
       }
       const details = element('details');
-      details.append(
-        element('summary', t('Device and session details', '设备和会话详情')),
-      );
-      details.append(element('small', [data.workspace_id, root.id, root.actor_id, root.provider].filter(Boolean).join(' · ')));
+      details.open = threads.length === 1;
+      details.append(element('summary', t('Device and session details', '设备和会话详情')),
+        element('small', [data.workspace_id, root.id, root.actor_id, root.provider].filter(Boolean).join(' · ')));
       for (const d of threads)
-        details.append(
-          element(
-            'small',
-            [d.label, d.id, projects.get(d.project_id), d.native_id, d.local_path, d.branch].join(' · '),
-          ),
-        );
+        details.append(element('small', [d.label, d.id, projects.get(d.project_id), d.native_id, d.local_path, d.branch].join(' · ')));
       if (old) {
         const legacy = element('details');
         legacy.append(element('summary',t('Previous permissions','旧版授权详情')));
@@ -676,7 +650,7 @@ function renderAgents(data, csrf, projects) {
             }),
           ),
         );
-        const candidates = roots.filter(
+        const candidates = [...roots.values()].filter(
           (d) =>
             d.id !== root.id &&
             d.provider === root.provider &&
@@ -694,19 +668,17 @@ function renderAgents(data, csrf, projects) {
                 t('Merge', '合并'),
                 csrf,
                 (parent) => {
-                  const choices = candidates.map((d) => [
-                    d.id,
-                    accessChoice(
-                      parent,
-                      [
-                        d.label,
-                        d.unified ? t('Unified', '统一设备') : t('Legacy', '旧版'),
-                        d.id.slice(0, 8),
-                      ].join(' · '),
-                    ),
-                  ]);
+                  for (const d of candidates) {
+                    const row = element('label', null, 'choice');
+                    const box = element('input');
+                    box.type = 'checkbox';
+                    box.value = d.id;
+                    const kind = d.unified ? t('Unified', '统一设备') : t('Legacy', '旧版');
+                    row.append(box, element('span', [d.label, kind, d.id.slice(0, 8)].join(' · ')));
+                    parent.append(row);
+                  }
                   return () => {
-                    const Merge = choices.filter(([, box]) => box.checked).map(([id]) => id);
+                    const Merge = Array.from(parent.querySelectorAll('input:checked'), box => box.value);
                     if (Merge.length) return { ...base, Merge };
                   };
                 },

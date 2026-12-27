@@ -226,7 +226,7 @@ try {
     await legacy(b).waitFor({state:'hidden'});
   } finally {await cli.dispose()}
   await b.locator('[aria-controls="browsers"]').click();
-  await b.locator('#other-sessions > summary').click();
+  assert.ok(await b.locator('#other-sessions').evaluate(el => el.open));
   b.once("dialog", d=>d.dismiss());
   await b.locator('#session-list').getByRole('button',{name:'撤销'}).click();
   b.once("dialog", d=>d.accept());

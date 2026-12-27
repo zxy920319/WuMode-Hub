@@ -27,6 +27,9 @@ export async function checkAccess(page, projects, mobile) {
     expires_at: "9999-12-31T00:00:00Z",
   }));
   let revision = 1, decisions = 0, reads = 0, writes = 0, status = 403, release, unavailable = false;
+  // Session display order differs from grant order. Use the newest eligible grant.
+  devices.unshift(devices.pop());
+  grants.splice(1,0,{...grants[0],id:"older",session_id:"chat2"});
   await page.route("**/owner/", r => r.fulfill({ contentType:"text/html; charset=utf-8", body:html }));
   await page.route("**/owner/sessions", r => r.fulfill({json:{
     current:sessions[0].id, csrf:"test", calendar:true, sessions,
@@ -56,7 +59,7 @@ export async function checkAccess(page, projects, mobile) {
         device.business_access=input.Business;
         device.business_revoked=!input.Business;
       }
-      if (!input.Business) grants.splice(0,1);
+      if (!input.Business) grants.splice(0,2);
       return r.abort();
     }
     writes++;
@@ -142,7 +145,10 @@ export async function checkAccess(page, projects, mobile) {
     await press("#confirm");
   };
   await visible(".device");
+  await press('.device:has-text("家庭服务器") .device-more > summary');
+  await visible('.device:has-text("家庭服务器") details details[open] > small');
   await rename();
+  assert.equal(await el('.device:has-text("工作电脑")').locator("details details[open]").count(),0);
   await visible("#settings-error:text('权限不足')");
   assert.equal(await el("#confirm").isVisible(), false);
   await press("#cancel");
