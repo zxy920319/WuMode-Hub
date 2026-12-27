@@ -79,6 +79,29 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	if !bytes.Contains(read("workspace.retro_list"), []byte("Investigate")) {
 		t.Fatal("retro")
 	}
+	// Old clients can still submit a report without a type or original ticket.
+	get := func(input any, code int) []byte {
+		return run(uuid.Nil, "workspace.retro_get", input, uuid.Nil, code)
+	}
+	get(empty, 400)
+	get(map[string]any{"ID": retro.ID, "TicketID": link}, 400)
+	get(map[string]any{"ID": uuid.New()}, 404)
+	if !bytes.Contains(get(map[string]any{"ID": retro.ID}, 200), []byte("Investigate")) {
+		t.Fatal("old report")
+	}
+	rev := retro
+	rev.Version, rev.TicketID, rev.RetroKind = 1, link, "comparison"
+	replay := uuid.New()
+	run(replay, "workspace.retro", rev, uuid.Nil, 200)
+	run(replay, "workspace.retro", rev, uuid.Nil, 200)
+	run(uuid.New(), "workspace.retro", rev, uuid.Nil, 409)
+	run(uuid.New(), "workspace.retro", retro, uuid.Nil, 409)
+	rev.Version, rev.TicketID, rev.RetroKind = 2, uuid.Nil, ""
+	run(uuid.New(), "workspace.retro", rev, uuid.Nil, 200)
+	ticketReport := get(map[string]any{"TicketID": link}, 200)
+	if !bytes.Contains(ticketReport, []byte("comparison")) || bytes.Contains(ticketReport, []byte("checkout")) {
+		t.Fatal("lost association")
+	}
 	c := panelCommand{ID: uuid.New(), Kind: "candidate", Note: retro.ID.String() + "@1", Title: "Review candidate", Body: "original"}
 	run(uuid.New(), "workspace.record", c, uuid.Nil, 200)
 	c.Kind = "approved"
@@ -199,6 +222,10 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	call(owner, "", map[string]any{"id": stale}, &shown, 200)
 	if shown.Applied {
 		t.Fatal("stale target marked as applied")
+	}
+	if !bytes.Contains(get(map[string]any{"ID": retro.ID, "Revision": 1}, 200), []byte("approved")) ||
+		bytes.Contains(get(map[string]any{"ID": retro.ID}, 200), []byte("approved")) {
+		t.Fatal("decision must follow original revision")
 	}
 	if !bytes.Contains(read("workspace.records"), []byte("approved")) {
 		t.Fatal("missing decision")

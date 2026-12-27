@@ -88,6 +88,49 @@ func testBusinessCLI(t *testing.T, run func(uuid.UUID, bool, string, ...string) 
 	}
 	t.Log("CLI read the project snapshot, saved properties once, rejected a stale update and verified from another chat")
 
+	if os.Getenv("WUMODE_TEST_REVIEW") == "1" {
+		// Redacted #138 comparison: premature close, deployment gap, then
+		// runtime evidence. No live report text, IDs or provider data.
+		id := uuid.New()
+		input := map[string]any{"ID": id, "TicketID": ticket, "Title": "Attachment delivery", "RetroKind": "comparison"}
+		get := encode(map[string]any{"input": map[string]any{"TicketID": ticket}})
+		review := func(ok bool, action, raw string) []byte {
+			t.Helper()
+			return run(chat, ok, raw, "--project", project.String(), "review", action)
+		}
+		for version, body := range []string{"Closed early", "Deployment missing", "Runtime checked"} {
+			input["Body"], input["Version"] = body, version
+			request := encode(map[string]any{"request_id": uuid.New(), "input": input})
+			action := "revise"
+			if version == 0 {
+				action = "create"
+			}
+			// Discard the receipt and reconcile from a new process.
+			review(true, action, request)
+			review(true, "get", get)
+			response := review(true, action, request)
+			var result struct {
+				Context struct {
+					ID               uuid.UUID
+					Revision         int
+					History, Records []json.RawMessage
+					Report           struct {
+						Kind, Body string
+						Ticket     uuid.UUID `json:"ticket_id"`
+					}
+				}
+			}
+			must(json.Unmarshal(response, &result))
+			d := result.Context
+			if d.ID != id || d.Revision != version+1 || len(d.History) != version+1 || d.Records == nil || len(d.Records) != 0 || d.Report.Body != body || d.Report.Ticket != ticket || d.Report.Kind != "comparison" {
+				t.Fatal("incorrect revision or duplicated write")
+			}
+			if !bytes.Contains(review(false, action, encode(map[string]any{"request_id": uuid.New(), "input": input})), []byte("409")) {
+				t.Fatal("stale revision accepted")
+			}
+		}
+		t.Log("Headless review #138: three revisions, no automatic actions, stale conflict and lost receipt recovery")
+	}
 	retro, record := uuid.New(), uuid.New()
 	call(chat, "workspace.retro", map[string]any{"request_id": uuid.New(), "input": map[string]any{"ID": retro, "Title": "CLI review", "Body": "Source"}}, 200)
 	candidate := map[string]any{"ID": record, "Kind": "candidate", "Note": retro.String() + "@1", "Title": "CLI suggestion", "Body": "Proposal"}
@@ -200,6 +243,12 @@ func testBusinessCLI(t *testing.T, run func(uuid.UUID, bool, string, ...string) 
 	t.Log("CLI could not apply an undecided request or borrow another session's decision. One owner approval yielded exactly one approved version")
 	return func() {
 		t.Helper()
+		if os.Getenv("WUMODE_TEST_REVIEW") == "1" {
+			raw := run(chat, false, encode(map[string]any{"input": map[string]any{"TicketID": ticket}}), "--project", project.String(), "review", "get")
+			if bytes.Contains(raw, []byte("Attachment delivery")) {
+				t.Fatal("revoked review disclosure")
+			}
+		}
 		call(other, "board.stream", nil, 401)
 		call(chat, "board.save_properties", save, 401)
 		call(chat, "workspace.record", resume, 401)
