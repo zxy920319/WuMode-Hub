@@ -113,15 +113,12 @@ func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 	out.CanIssue = g.Keys != nil
 	out.BusinessSupported = true
 	err := pgx.BeginTxFunc(ctx, g.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, "SELECT id,name,project_key FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY project_key", g.Workspace)
+		var err error
+		out.Projects, err = QueryRows(ctx, tx, pgx.RowToStructByPos[ProjectOption], "SELECT id,name,project_key FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY project_key", g.Workspace)
 		if err != nil {
 			return err
 		}
-		out.Projects, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ProjectOption])
-		if err != nil {
-			return err
-		}
-		rows, err = tx.Query(ctx, `SELECT coalesce((SELECT CASE WHEN g.revoked_at IS NOT NULL THEN 'revoked' WHEN g.expires_at<=now() THEN 'expired' ELSE '' END
+		out.Devices, err = QueryRows(ctx, tx, pgx.RowToStructByPos[DeviceOption], `SELECT coalesce((SELECT CASE WHEN g.revoked_at IS NOT NULL THEN 'revoked' WHEN g.expires_at<=now() THEN 'expired' ELSE '' END
  FROM agent_grants g WHERE (g.workspace_id,g.project_id,g.session_id)=(s.workspace_id,s.project_id,s.id)
  ORDER BY g.issued_at DESC LIMIT 1),''), EXISTS(SELECT FROM business_access ba WHERE ba.workspace_id=s.workspace_id AND ba.actor=s.actor_id AND ba.device=d.id AND ba.revoked_at IS NOT NULL),EXISTS(SELECT FROM business_access ba WHERE ba.workspace_id=s.workspace_id AND ba.actor=s.actor_id AND ba.device=d.id AND ba.revoked_at IS NULL),s.actor_id,coalesce(d.managed_by,d.id),EXISTS(SELECT FROM device_consents dc WHERE dc.workspace_id=d.workspace_id AND dc.device=d.id),s.ended_at IS NOT NULL,d.id,s.id,s.project_id,d.label,i.provider,i.profile_label,s.native_id,b.branch,b.local_path
  FROM collaboration_sessions s JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
@@ -133,19 +130,11 @@ func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 		if err != nil {
 			return err
 		}
-		out.Devices, err = pgx.CollectRows(rows, pgx.RowToStructByPos[DeviceOption])
-		if err != nil {
-			return err
-		}
-		rows, err = tx.Query(ctx, `SELECT EXISTS(SELECT FROM consent_projects c WHERE c.workspace_id=g.workspace_id AND c.grant_id=g.id),EXISTS(SELECT FROM consent_projects c WHERE c.workspace_id=g.workspace_id AND c.grant_id=g.id AND c.memory_hash IS NOT NULL),g.codex_device,g.id,g.session_id,g.scopes,g.expires_at FROM agent_grants g
+		out.Grants, err = QueryRows(ctx, tx, pgx.RowToStructByPos[GrantOption], `SELECT EXISTS(SELECT FROM consent_projects c WHERE c.workspace_id=g.workspace_id AND c.grant_id=g.id),EXISTS(SELECT FROM consent_projects c WHERE c.workspace_id=g.workspace_id AND c.grant_id=g.id AND c.memory_hash IS NOT NULL),g.codex_device,g.id,g.session_id,g.scopes,g.expires_at FROM agent_grants g
  JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(g.workspace_id,g.project_id,g.session_id)
  JOIN execution_devices d ON (d.workspace_id,d.id)=(s.workspace_id,s.device_id)
  JOIN actors a ON (a.workspace_id,a.id)=(s.workspace_id,s.actor_id)
  WHERE g.workspace_id=$1 AND d.revoked_at IS NULL AND NOT a.disabled AND (g.codex_device OR s.ended_at IS NULL) AND g.revoked_at IS NULL AND g.expires_at>now() ORDER BY g.issued_at DESC`, g.Workspace)
-		if err != nil {
-			return err
-		}
-		out.Grants, err = pgx.CollectRows(rows, pgx.RowToStructByPos[GrantOption])
 		if err != nil {
 			return err
 		}

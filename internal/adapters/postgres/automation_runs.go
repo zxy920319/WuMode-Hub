@@ -408,12 +408,9 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 			}
 		}
 		view.Describe(true, false)
-		rows, err := tx.Query(ctx, `SELECT seq,step_id,event,actor_id,effect_id,detail,recorded_at FROM automation_events
+		var err error
+		view.Events, err = QueryRows(ctx, tx, pgx.RowToStructByPos[a.Event], `SELECT seq,step_id,event,actor_id,effect_id,detail,recorded_at FROM automation_events
  WHERE workspace_id=$1 AND project_id=$2 AND run_id=$3 AND seq>$4 ORDER BY seq LIMIT 200`, access.Workspace, access.Project, id, after)
-		if err != nil {
-			return err
-		}
-		view.Events, err = pgx.CollectRows(rows, pgx.RowToStructByPos[a.Event])
 		if err != nil {
 			return err
 		}

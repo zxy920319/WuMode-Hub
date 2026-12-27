@@ -139,7 +139,7 @@ func (x *runner) related(title string, children bool) ([]a.Candidate, error) {
 	if children {
 		limit = 101
 	}
-	rows, err := x.q.db.Query(x.ctx, BoardView+`, visible AS (
+	result, err := QueryRows(x.ctx, x.q.db, pgx.RowToStructByPos[a.Candidate], BoardView+`, visible AS (
  SELECT w.id,coalesce(e.ticket->>'title',c.title,r.record->>'title') title,w.state,
  EXISTS(SELECT FROM board_links l WHERE l.ticket_id=w.id AND l.parent_ticket_id=$3) child
  FROM ticket_work w LEFT JOIN edits e ON e.ticket_id=w.id
@@ -149,10 +149,6 @@ func (x *runner) related(title string, children bool) ([]a.Candidate, error) {
  AND coalesce((e.ticket->>'board_archive')::boolean,false)=false AND NOT coalesce((r.record->>'archived')::boolean,false)
  ), ranked AS (SELECT *, (SELECT count(*) FROM unnest($4::text[]) term WHERE strpos(lower(title),term)>0) score FROM visible WHERE title IS NOT NULL AND child=$5)
  SELECT id,title,state FROM ranked WHERE $5 OR score>0 ORDER BY score DESC,id LIMIT $6`, x.Workspace, x.Project, x.run.Ticket, terms(title), children, limit)
-	if err != nil {
-		return nil, err
-	}
-	result, err := pgx.CollectRows(rows, pgx.RowToStructByPos[a.Candidate])
 	if len(result) > 100 {
 		return nil, a.Fault("planning_children_limit")
 	}

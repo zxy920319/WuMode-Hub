@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
@@ -121,28 +122,18 @@ func (s *ownerServer) readTimeline(w http.ResponseWriter, r *http.Request, p uui
 		w.WriteHeader(404)
 	case "evidence":
 		// Only recorded outcomes. Plans, approvals and proposals are not changes.
-		rows, err := s.store.Pool.Query(ctx, `SELECT recorded_at,revision,change FROM fulfillment_events
-   WHERE workspace_id=$1 AND project_id=$2 AND change->>'Action' in ('result','rollback','reverted','restore','unknown')
-   AND coalesce(change->>'Evidence','')<>'' ORDER BY recorded_at DESC,revision DESC LIMIT 21 OFFSET $3`, s.store.Workspace, p, offset)
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		defer rows.Close()
-		records := []timelineRecord{}
-		for rows.Next() {
+		records, err := db.QueryRows(ctx, s.store.Pool, func(row pgx.CollectableRow) (timelineRecord, error) {
 			var x timelineRecord
 			var at time.Time
 			var rev int64
-			if rows.Scan(&at, &rev, &x) != nil {
-				w.WriteHeader(503)
-				return
-			}
-			x.At = at
-			x.Revision = rev
-			records = append(records, x)
-		}
-		if rows.Err() != nil {
+			err := row.Scan(&at, &rev, &x)
+			// The event columns take precedence over fields in the JSON change.
+			x.At, x.Revision = at, rev
+			return x, err
+		}, `SELECT recorded_at,revision,change FROM fulfillment_events
+   WHERE workspace_id=$1 AND project_id=$2 AND change->>'Action' in ('result','rollback','reverted','restore','unknown')
+   AND coalesce(change->>'Evidence','')<>'' ORDER BY recorded_at DESC,revision DESC LIMIT 21 OFFSET $3`, s.store.Workspace, p, offset)
+		if err != nil {
 			w.WriteHeader(503)
 			return
 		}
@@ -152,27 +143,13 @@ func (s *ownerServer) readTimeline(w http.ResponseWriter, r *http.Request, p uui
 		}
 		encode(map[string]any{"records": records, "more": more})
 	case "sources":
-		rows, err := s.store.Pool.Query(ctx, "SELECT id,source_url,merged_at FROM project_deliveries WHERE workspace_id=$1 AND project_id=$2 AND status='merged' ORDER BY merged_at DESC", s.store.Workspace, p)
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		defer rows.Close()
 		type ref struct {
 			ID     uuid.UUID
 			URL    string
 			Merged *time.Time
 		}
-		refs := []ref{}
-		for rows.Next() {
-			var x ref
-			if rows.Scan(&x.ID, &x.URL, &x.Merged) != nil {
-				w.WriteHeader(503)
-				return
-			}
-			refs = append(refs, x)
-		}
-		if rows.Err() != nil {
+		refs, err := db.QueryRows(ctx, s.store.Pool, pgx.RowToStructByPos[ref], "SELECT id,source_url,merged_at FROM project_deliveries WHERE workspace_id=$1 AND project_id=$2 AND status='merged' ORDER BY merged_at DESC", s.store.Workspace, p)
+		if err != nil {
 			w.WriteHeader(503)
 			return
 		}

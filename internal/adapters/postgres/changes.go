@@ -35,7 +35,7 @@ type Triage struct {
 }
 
 func (q *Queries) Changes(ctx context.Context, w, p uuid.UUID) ([]Triage, error) {
-	rows, err := q.db.Query(ctx, `SELECT c.revision,c.sha,c.pr,c.rewritten,
+	return QueryRows(ctx, q.db, pgx.RowToStructByPos[Triage], `SELECT c.revision,c.sha,c.pr,c.rewritten,
  CASE WHEN d.ticket_id IS NOT NULL THEN 'linked' WHEN d.actor_id IS NOT NULL THEN 'dismissed'
  WHEN known.ticket_id IS NOT NULL THEN 'known' ELSE 'pending' END,
  coalesce(d.ticket_id::text,CASE WHEN d.actor_id IS NULL THEN known.ticket_id::text END,''),coalesce(d.reason,''),coalesce(d.actor_id::text,'')
@@ -52,10 +52,6 @@ func (q *Queries) Changes(ctx context.Context, w, p uuid.UUID) ([]Triage, error)
  AND (c.pr=0 OR split_part(e.external_id,'#',1)='https://github.com/'||b.full_name||'/pull/'||c.pr::text)
  ORDER BY e.recorded_at LIMIT 1) known ON true
  WHERE c.workspace_id=$1 AND c.project_id=$2 ORDER BY c.detected_at DESC,c.sha`, w, p)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[Triage])
 }
 
 // A nil ticket is an explicit dismissal. Both decisions need a reason.

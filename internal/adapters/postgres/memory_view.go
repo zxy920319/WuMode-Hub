@@ -24,11 +24,7 @@ func (m MemoryIndex) View(ctx context.Context, who MemoryIdentity, shared bool) 
 	}
 	w, s := m.Workspace, active.ID
 	r := knowledge.Registry{Projects: map[string]knowledge.Project{}, Spaces: map[string]knowledge.Space{}}
-	rows, err := m.Pool.Query(ctx, "SELECT registry FROM memory_projects WHERE workspace_id=$1 AND snapshot_id=$2", w, s)
-	if err != nil {
-		return nil, err
-	}
-	projects, err := pgx.CollectRows(rows, pgx.RowTo[knowledge.Project])
+	projects, err := QueryRows(ctx, m.Pool, pgx.RowTo[knowledge.Project], "SELECT registry FROM memory_projects WHERE workspace_id=$1 AND snapshot_id=$2", w, s)
 	if err != nil {
 		return nil, err
 	}
@@ -69,11 +65,7 @@ func (m MemoryIndex) View(ctx context.Context, who MemoryIdentity, shared bool) 
 			members = append(members, id)
 		}
 		if len(members) > 0 {
-			rows, err := m.Pool.Query(ctx, "SELECT c.project_id"+consentForDevice+" AND c.memory_hash IS NOT NULL AND c.project_id=ANY($3::uuid[])", w, who.Device, members)
-			if err != nil {
-				return nil, err
-			}
-			granted, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			granted, err := QueryRows(ctx, m.Pool, pgx.RowTo[uuid.UUID], "SELECT c.project_id"+consentForDevice+" AND c.memory_hash IS NOT NULL AND c.project_id=ANY($3::uuid[])", w, who.Device, members)
 			if err != nil {
 				return nil, err
 			}
@@ -99,7 +91,7 @@ func (m MemoryIndex) View(ctx context.Context, who MemoryIdentity, shared bool) 
 		}
 		return false
 	}}
-	rows, err = m.Pool.Query(ctx, `SELECT document_id,kind,scope,coalesce(project_id::text,''),coalesce(space_id,''),coalesce(repository_id,''),coalesce(component_id,''),title,path
+	rows, err := m.Pool.Query(ctx, `SELECT document_id,kind,scope,coalesce(project_id::text,''),coalesce(space_id,''),coalesce(repository_id,''),coalesce(component_id,''),title,path
  FROM memory_documents doc WHERE workspace_id=$1 AND snapshot_id=$2 AND (project_id=$3 OR scope IN ('space','global'))
  AND (NOT (doc.metadata ? 'review_id') OR EXISTS (
  SELECT FROM (

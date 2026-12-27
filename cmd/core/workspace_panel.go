@@ -345,11 +345,8 @@ func (s *ownerServer) panelMutation(ctx context.Context, pool businessStore, own
 				return pgx.ErrNoRows
 			}
 			if c.Archived || c.Note != "" || c.Version > 0 {
-				rows, err := tx.Query(ctx, documentImpact, ws, c.Project, c.ID, c.Archived, c.Note != "", c.Body)
-				if err != nil {
-					return err
-				}
-				affected, err = pgx.CollectRows(rows, pgx.RowTo[string])
+				var err error
+				affected, err = db.QueryRows(ctx, tx, pgx.RowTo[string], documentImpact, ws, c.Project, c.ID, c.Archived, c.Note != "", c.Body)
 				if err != nil {
 					return err
 				}

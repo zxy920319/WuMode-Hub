@@ -225,7 +225,7 @@ func (s *ownerServer) changeRows(ctx context.Context, project uuid.UUID, limit, 
 	return s.changeBatch(ctx, project, limit, offset, verified, uuid.Nil)
 }
 func (s *ownerServer) changeBatch(ctx context.Context, project uuid.UUID, limit, offset int, verified bool, id uuid.UUID) ([]changeRow, error) {
-	rows, err := s.store.Pool.Query(ctx, `SELECT d.id,d.github_id,d.pr,d.source_url,d.status,coalesce(d.sha,''),d.merged_at,d.data,
+	list, err := db.QueryRows(ctx, s.store.Pool, pgx.RowToStructByPos[changeRow], `SELECT d.id,d.github_id,d.pr,d.source_url,d.status,coalesce(d.sha,''),d.merged_at,d.data,
  coalesce((SELECT json_agg(json_build_object('Body',h.body->>'Note','Actor',h.actor,'At',h.recorded_at) ORDER BY h.recorded_at,h.request_id)
  FROM delivery_history h WHERE (h.workspace_id,h.project_id,h.id)=(d.workspace_id,d.project_id,d.id) AND source='owner'),'[]'),
  coalesce((SELECT json_agg(json_build_object('ID',h.request_id,'Actor',h.actor,'At',h.recorded_at,'Fact',body->'Fact') ORDER BY h.recorded_at,h.request_id)
@@ -238,11 +238,6 @@ func (s *ownerServer) changeBatch(ctx context.Context, project uuid.UUID, limit,
  AND (SELECT count(DISTINCT b.project_id) FROM active_repository_bindings b WHERE b.workspace_id=d.workspace_id AND b.github_id=d.github_id)=1
  AND EXISTS(SELECT FROM active_repository_bindings b WHERE b.workspace_id=d.workspace_id AND b.project_id=d.project_id AND b.github_id=d.github_id)))
  ORDER BY merged_at DESC NULLS LAST,d.id LIMIT NULLIF($3::int,0) OFFSET $4`, s.store.Workspace, project, limit, offset, verified, id)
-
-	if err != nil {
-		return nil, err
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[changeRow])
 	for i := range list {
 		list[i].Data.Sections = prSections(list[i].Data.Body)
 	}
