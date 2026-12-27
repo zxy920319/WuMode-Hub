@@ -93,6 +93,13 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.locator(".week button[data-selected]").waitFor();
   assert.match(await selectedDay.getAttribute("aria-label"), /2026-12-30/);
   assert.equal(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("project"),id);
+  await click(button("月"));
+  await page.locator(".month button[data-selected]").focus();
+  await page.keyboard.press("Control+k");
+  await search.fill("首页");
+  await search.press("Enter");
+  await page.locator(".next-needs h2").waitFor();
+  assert.equal(new URL(page.url()).hash, "#home");
   await checkAutomationRevision(page, click);
   await page.goto("about:blank");
   const b={...task,ID:crypto.randomUUID(),Key:"WU-80",Title:"第二个任务"};
