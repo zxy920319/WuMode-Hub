@@ -1,5 +1,5 @@
-import {SessionObservations} from "./activity-panel";
 /// <reference types="vite/client" />
+import {SessionObservations} from "./activity-panel";
 import {blankCard} from "./task-from";
 import {classic,modern} from "./experience";
 import {Compare,Navigation} from "./navigation";
