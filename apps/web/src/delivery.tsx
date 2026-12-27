@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import {BatchEditor,BatchReview,type Pinned} from "./release-preview";
 import {ReleaseInventory, pendingCount, releaseLabel, type ReleaseTarget} from "./release-inventory";
 import { t } from "./pwa-language";
 import { type Card, url } from "./board-client";
@@ -49,6 +50,8 @@ type Ledger = {
   Releases: Record<
     string,
     {
+      Preview?:Pinned;
+      Artifacts?:string[];Commits?:string[];Previous?:string;
       Product: string;
       Version: string;
       Scope: string;
@@ -192,7 +195,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
         abandon:t("Permanently abandon delivery","永久放弃交付"),
         waive:t("Permanently waive delivery steps","永久豁免交付阶段"),
         defer:t("Allow completion before delivery","允许先完成，稍后交付"),
-        decision:Change.Stage==="approved"?t("Authorize this release","授权本批次发布"):t("Pause release","暂缓发布")
+        decision:Change.Stage==="approved"?t("Authorize this release","授权本批次发布"):Change.Stage==="cancelled"?t("Cancel release","取消发布"):t("Pause release","暂缓发布")
       };
       if(!confirm([impact[Change.Action],batch && [batch.Product,batch.Target.Environment,batch.Version,batch.Scope].join(" · "),
         ...ids.map(key),...scope,Change.Steps && t("Stage index ","阶段索引 ")+String(Change.Steps),
@@ -339,6 +342,7 @@ export function DeliverySummary({
   open: (c: Card) => void;
 }) {
   const [filter, choose] = useState("");
+  const [preparing,prepare]=useState<ReleaseTarget|null|undefined>();
   const items = cards
     .map((c) => ({ c, rows: lines(d.plan(c)) }))
     .filter((x) => x.rows.length)
@@ -362,14 +366,17 @@ export function DeliverySummary({
       <DeliveryFeedback d={d}/>
       {d.book.ReviewStage&&<p role="status">{t("Imported history is incomplete. Check running versions.","导入记录不完整，请核对实际运行版本。")}</p>}
       {d.book.ProjectStage==="developing"&&<p>{t("No release configuration needed for development. Configure a target to prepare your first release.","开发时无需配置部署。准备首次发布时再添加目标，验证运行成功后自动转为已投入使用。")}</p>}
-      <ReleaseInventory rows={inventory} project={d.project} stage={d.book.ProjectStage} cards={cards} open={open}/>
+      <ReleaseInventory prepare={target=>prepare(target||null)} rows={inventory} project={d.project} stage={d.book.ProjectStage} cards={cards} open={open}/>
+      {preparing!==undefined&&d.book.ProjectStage!=="archived"&&<BatchEditor key={d.project+JSON.stringify(preparing?.Target)} rows={inventory} initial={preparing} binding={d.book.Repository} busy={d.busy} project={d.project} cancel={()=>prepare(undefined)} submit={change=>void d.save(change,cards)}/>}
       {!inventory.length && !items.length && !Object.keys(d.book.Releases || {}).length &&
         <p>{t("No delivery plans or releases recorded for this project.", "此项目尚未登记交付批次或待交付计划。")}</p>}
       {Object.entries(d.book.Releases || {}).reverse().map(([id, batch]) =>
         <section key={id}>
           <strong>{batch.Product} · {batch.Version} · {batch.Target.Environment}</strong>
           <p>{batch.Scope} · {labels[batch.Decision] || batch.Decision || t("Awaiting decision","等待决定")}</p>
-          {batch.Tickets.map(ticket=>{
+          {batch.Preview&&<BatchReview preview={batch.Preview} previous={batch.Previous||""} commits={batch.Commits||[]} artifact={batch.Artifacts?.[0]||""}
+            disabled={d.busy} decide={d.book?.ProjectStage!=="archived"&&batch.Decision==="pending"?Stage=>void d.save({Action:"decision",Release:id,Version:batch.Version,Product:batch.Product,Environment:batch.Target.Environment,Scope:batch.Scope,Stage},cards):undefined} />}
+          {(batch.Tickets||[]).map(ticket=>{
             const card=cards.find(c=>c.ID===ticket);
             return card ? <button type="button" key={ticket} onClick={()=>open(card)}>{card.Key} · {card.Title}</button> : <small key={ticket}>{ticket} </small>;
           })}

@@ -42,6 +42,7 @@ type Plan struct {
 	Abandoned                          bool
 }
 type Release struct {
+	Preview                                     *Preview `json:",omitempty"`
 	Commits, Artifacts, PRs, PreviousCommits    []string
 	Product, Previous, Version, Scope, Decision string
 	Target                                      Target
@@ -56,6 +57,7 @@ type Book struct {
 	Baseline  map[string]time.Time
 }
 type Change struct {
+	Preview                                                                                            *Preview   `json:",omitempty"`
 	ValidUntil                                                                                         *time.Time `json:",omitempty"`
 	RequiredPRs                                                                                        []int64    `json:",omitempty"`
 	Successor                                                                                          string     `json:",omitempty"`
@@ -252,6 +254,9 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 		b.Releases = map[string]Release{}
 		b.Templates = map[string]Target{}
 		b.Baseline = map[string]time.Time{}
+	}
+	if c.Preview != nil || c.Release != "" && b.Releases[c.Release].Preview != nil {
+		return b.reviewBatch(c, owner)
 	}
 	if c.Action == "main_commit" {
 		t := c.Targets[c.Product]

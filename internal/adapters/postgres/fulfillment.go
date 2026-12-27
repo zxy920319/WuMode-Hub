@@ -87,6 +87,18 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 	if l.Revision != v {
 		return Reply{}, nil, pgx.ErrNoRows
 	}
+	if c.Preview != nil || c.Action == "decision" && l.Releases[c.Release].Preview != nil && c.Stage == "approved" {
+		if cmd.SessionID != nil {
+			return Reply{}, nil, ErrInvalidCommand
+		}
+		view, err := q.DeliveryView(ctx, w, p)
+		if err != nil {
+			return Reply{}, nil, err
+		}
+		if err = view.checkPreview(c); err != nil {
+			return Reply{}, nil, err
+		}
+	}
 	if c.Action == "template" {
 		var guard struct{ BindingRevision *int64 }
 		if json.Unmarshal(data, &guard) != nil {

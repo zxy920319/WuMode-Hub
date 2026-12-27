@@ -57,6 +57,17 @@ export async function checkPriority(page, projects, rows, mobile){
       }
       await compare.getByLabel("状态").selectOption("pending");
       await compare.getByText("PR #88").waitFor();
+      await click(compare.getByText("准备部署"));
+      const form=page.locator(".batch-editor");
+      await form.getByText(/必须包含上列变更/).waitFor();
+      assert.equal(await form.getByText("提交待授权").isDisabled(),true);
+      await form.locator("textarea").fill("a".repeat(40));
+      await click(form.getByText("保存草稿"));
+      await click(form.getByText("取消准备"));
+      await click(compare.getByText("准备部署"));
+      await click(form.getByText("读取草稿"));
+      assert.equal(await form.locator("textarea").inputValue(),"a".repeat(40));
+      await click(form.getByText("取消准备"));
       await page.getByText("Hub · vTest · RP4").waitFor();
       await click(page.locator(".delivery-summary button").filter({hasText:task.Key}).first());
     } else {
