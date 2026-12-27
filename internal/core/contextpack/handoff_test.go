@@ -9,6 +9,20 @@ import (
 	"testing"
 )
 
+func TestHistoricalReceiptIsALeadNotVerification(t *testing.T) {
+	receipt := sample("receipt/closed", "historical-only-canary", true)
+	receipt.Kind, receipt.State, receipt.Authority = "receipt", "historical", "reported"
+	blocks := []Block{sample("ticket", "Ticket", true), sample("goal", "Goal", true), sample("facts/state", "done", true), sample("next", "review", true), receipt}
+	got, err := handoff(Input{Basis: Basis{FactsRevision: "rev", State: "done"}}, blocks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := got[4]
+	if !strings.Contains(q.Text, "未知") || !strings.Contains(q.Text, "历史回执") || strings.Contains(q.Text, "canary") || !slices.Contains(q.Refs, receipt.Refs[0]) {
+		t.Fatal("history is evidence of a past report only", q)
+	}
+}
+
 func TestHandoffSeven(t *testing.T) {
 	in := fixture()
 	in.TicketKey = "DEMO-17"

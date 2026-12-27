@@ -20,13 +20,17 @@ func handoff(in Input, blocks []Block) ([]Block, error) {
 		return nil, Fail("required_unavailable")
 	}
 	index := map[string]int{}
-	var decisions, background, verified, work []string
+	var decisions, background, verified, work, receipts []string
 	for i, b := range blocks {
 		if strings.HasPrefix(b.ID, "handoff/") {
 			return nil, Fail("source_conflict")
 		}
 		index[b.ID] = i
 		switch {
+		case b.Kind == "receipt" && b.State == "historical" && b.Required:
+			// A receipt is a lead for reconciling past results. It cannot
+			// promote an agent report to a current independent observation.
+			receipts = append(receipts, b.ID)
 		case b.ID == "scope" || b.ID == "excluded" || b.ID == "target" || b.ID == "description" || strings.HasPrefix(b.ID, "ac/") || b.Kind == "requirement_link":
 			decisions = append(decisions, b.ID)
 		case b.Kind == "idea" && b.State == "":
@@ -103,15 +107,21 @@ func handoff(in Input, blocks []Block) ([]Block, error) {
 	default:
 		ask("否决方案及理由", "未知。无可用讨论或进度记录，可按权限查阅历史。", "facts/state")
 	}
+	resultNote := "未知。未取得当前独立核验记录，可查 evidence。自报与完结不证明交付。"
+	resultRefs := []string{"facts/state"}
 	if len(verified) > 0 {
 		var results []string
 		for _, id := range verified {
 			results = append(results, blocks[index[id]].Text)
 		}
-		ask("已验证成果", strings.Join(results, " · ")+"。未列出的结果未知。", verified...)
-	} else {
-		ask("已验证成果", "未知。未取得当前独立核验记录，可查 evidence。自报与完结不证明交付。", "facts/state")
+		resultNote = strings.Join(results, " · ") + "。未列出的结果未知。"
+		resultRefs = verified
 	}
+	if len(receipts) > 0 {
+		resultNote += " 另见历史回执，按仓库核对提交，不能据此推断当前部署。"
+		resultRefs = append(resultRefs, receipts...)
+	}
+	ask("已验证成果", resultNote, resultRefs...)
 	remaining := "按当前进展逐项对照验收条件，缺证据的完成情况未知。"
 	if in.Basis.State == "todo" {
 		remaining = "尚未开工。按当前要求核对待办范围。"
