@@ -100,8 +100,12 @@
 .hub-next .column .capture[data-idle=true] button {display:none}
 .hub-next .work .cards {gap:10px}
 .hub-next .work .card {padding:15px 16px; border-radius:10px; min-height:114px; color:var(--ink)}
-.hub-next .work .card:hover {border-color:#ad9bd6; background:#fff; box-shadow:0 3px 8px #2c16480a}
-.hub-next .work .card .task-key {font-family:inherit; font-size:12.5px; line-height:1.5}
+.hub-next .work .card time {display:inline-block; margin:0}
+.hub-next .work .card .task-key {display:inline-block; margin-inline-end:6px; max-width:100%; font-family:inherit; font-size:12.5px; line-height:1.5}
+.hub-next .work .card-reason {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+  margin-bottom:6px; color:#744116; font-size:13px; line-height:1.45;
+}
 .hub-next .work .card-title {margin:9px 0 10px; font-size:15px; line-height:1.45; font-weight:650}
 .hub-next .work .card-meta {font-size:13px; line-height:1.5}
 .hub-next .work .assignee {height:auto; max-width:100%}
@@ -115,7 +119,30 @@
   border-radius:0 0 10px 10px; border:1px solid #ded7ea; border-top:0;
   background:#fff; color:var(--accent-dark); padding:8px 16px; font-size:14px;
 }
-.hub-next .work .open-children:hover {background:#f7f4ff}
+/* Only the pressed control responds. Drag indicators follow the pointer immediately. */
+@media (hover:hover) {
+  .hub-next .work:not([data-dragging]) .card:hover {border-color:#ad9bd6; background:#faf8ff}
+  .hub-next .work:not([data-dragging]) .open-children:hover {background:#f7f4ff}
+}
+@media (hover:none) {
+  .hub-next .work .card:hover {border-color:#ded7ea; background:var(--paper)}
+  .hub-next .work .card-actions .grip:hover {background:transparent}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .hub-next .work:not([data-dragging]) :is(.card,.open-children,.grip) {
+    transition:background-color 110ms ease-out, border-color 110ms ease-out;
+  }
+}
+.hub-next .work:not([data-dragging]) :is(.card,.open-children,.grip):enabled:active {
+  background:var(--accent-pale); border-color:var(--accent);
+}
+.hub-next .work[data-dragging] .card:hover {background:var(--paper); border-color:#ded7ea}
+.hub-next .work .column[data-end]::after {
+  content:""; position:absolute; inset:auto 12px 8px; height:3px; border-radius:2px; background:var(--accent);
+}
+/* The sub-board button is visually part of the parent card. */
+.hub-next .work .card[data-children][data-drop=after] {box-shadow:none}
+.hub-next .work .card-actions:has(.card[data-drop=after]) + .open-children {box-shadow:0 4px var(--accent)}
 .hub-next .work .open-children small {color:var(--muted)}
 .hub-next .project-board[data-dense=true] .work .card {min-height:76px; padding:8px 12px}
 .hub-next .project-board[data-dense=true] .work .card-title {margin:3px 0}
