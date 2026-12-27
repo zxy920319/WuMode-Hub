@@ -107,18 +107,18 @@ export async function checkDrafts(page, projects, mobile) {
     console.log("ideas OK");
     await go(board+"&reviews=1");
     await review.locator(".review-item").first().click();
-    await review.locator("textarea:not([name])").fill(text);
+    await review.getByRole("textbox",{name:"复盘内容"}).fill(text);
     await review.locator(".review-save").click();
     await page.keyboard.press("Escape");
     await review.getByText(/版本冲突/).waitFor();
     await review.locator("button").filter({hasText:"全部复盘"}).click();
     await review.locator(".review-item").first().click();
-    assert.equal(await review.locator("textarea:not([name])").inputValue(),text);
+    assert.equal(await review.getByRole("textbox",{name:"复盘内容"}).inputValue(),text);
     await page.keyboard.press("Escape");
     await review.waitFor({state:"hidden"});
     await go(board+"&reviews=1");
     await review.locator(".review-item").first().click();
-    assert.equal(await review.locator("textarea:not([name])").inputValue(),text);
+    assert.equal(await review.getByRole("textbox",{name:"复盘内容"}).inputValue(),text);
     await button(review,"按最新版继续编辑草稿").click();
     await review.locator(".review-save").click();
     await review.waitFor({state:"hidden"});
@@ -130,18 +130,18 @@ export async function checkDrafts(page, projects, mobile) {
       await page.locator(".next-tabs button").nth(2).click();
       const create=page.locator(".next-reviews .review-new");
       await create.click();
-      await review.locator("input:not([name])").first().fill("新建草稿");
-      await review.locator("textarea:not([name])").fill(text);
+      await review.getByRole("textbox",{name:"标题",exact:true}).fill("新建草稿");
+      await review.getByRole("textbox",{name:"复盘内容"}).fill(text);
       await button(review,"关闭").click();
       await review.waitFor({state:"hidden"});
       await create.click();
-      assert.equal(await review.locator("textarea:not([name])").inputValue(),text);
+      assert.equal(await review.getByRole("textbox",{name:"复盘内容"}).inputValue(),text);
       accept=true;
       await button(review,"放弃草稿").click();
       await review.waitFor({state:"hidden"});
       accept=false;
       await create.click();
-      assert.equal(await review.locator("textarea:not([name])").inputValue(),"");
+      assert.equal(await review.getByRole("textbox",{name:"复盘内容"}).inputValue(),"");
       await button(review,"关闭").click();
     }
     console.log("reviews OK");
@@ -194,6 +194,13 @@ export async function checkDrafts(page, projects, mobile) {
     await prefs.locator("select").selectOption("ticket.blocked");
     assert.match(await prefs.locator("option:checked").innerText(),/任务受阻/);
     await prefs.getByLabel("延迟提醒").check();
+    await prefs.getByText("开始",{exact:true}).waitFor();
+    await prefs.getByText("结束",{exact:true}).waitFor();
+    const end=prefs.getByLabel("结束",{exact:true});
+    await end.fill("08:30");
+    await end.blur();
+    assert.equal(await end.inputValue(),"08:30");
+    assert.ok(await save.isEnabled());
     await page.keyboard.press("Escape");
     assert(await prefs.isVisible());
     await save.click();
@@ -204,6 +211,7 @@ export async function checkDrafts(page, projects, mobile) {
     await prefs.getByText("已保存",{exact:true}).waitFor();
     assert(await save.isDisabled());
     assert.equal(prefsData.quiet.start,"22:00");
+    assert.equal(prefsData.quiet.end,"08:30");
     assert(prompts>0);
     console.log("preferences OK");
   }

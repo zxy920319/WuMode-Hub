@@ -547,11 +547,13 @@ function Browser({
         <div className="mem-tools">
           <input
             type="search"
+            aria-label={t("Search knowledge", "搜索知识与原文")}
             placeholder={t("Search knowledge", "搜索知识与原文")}
             value={query}
             onChange={(e) => search(e.target.value)}
           />
           <select
+            aria-label={t("Knowledge category", "知识分类")}
             value={kind}
             onChange={(e) => {
               filter(e.target.value);
@@ -570,7 +572,7 @@ function Browser({
         </div>
       )}
       {tab === "graph" && projects && (
-        <select value={other} onChange={(e) => compare(e.target.value)}>
+        <select aria-label={t("Compare with project", "对比项目")} value={other} onChange={(e) => compare(e.target.value)}>
           <option value="">{t("Current project", "当前项目")}</option>
           {projects
             .filter((p) => p.ID !== project)

@@ -1,4 +1,5 @@
 import { postJSON } from "./post-json";
+import { CopyButton } from "./copy-button";
 import { Timeline } from "./change-timeline";
 import { HubIcon } from "./hub-icon";
 import { useEffect, useState, useRef } from "react";
@@ -309,21 +310,10 @@ export function ProjectChanges({
                   {t("Draft spec from delivery", "从成果起草规格")}
                 </button>
               )}
-              <button
-                onClick={() =>
-                  void navigator.clipboard
-                    .writeText(
-                      location.href.split("#")[0] +
-                        "#board?project=" +
-                        project +
-                        "&change=" +
-                        x.ID,
-                    )
-                    .catch(() => warn(t("Copy failed", "复制失败")))
-                }
-              >
-                {t("Copy link", "复制链接")}
-              </button>
+              <CopyButton
+                label={t("Copy link", "复制链接")}
+                read={() => location.href.split("#")[0] + "#board?project=" + project + "&change=" + x.ID}
+              />
               <a href={x.URL} target="_blank" rel="noreferrer">
                 GitHub <HubIcon name="ArrowUpRight" />
               </a>
