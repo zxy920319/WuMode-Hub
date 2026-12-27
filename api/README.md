@@ -756,6 +756,20 @@ Owner GET /app/board/workspace/catalog lists active and archived projects in the
 
 GET /app/board/workspace/{project} returns document metadata. Append /{document} for its body and history. GET /app/board/workspace/overview/{project} and POST /remote/v1/overview expose the project name, goal, explicitly adopted charter revisions, sync status and five recent sources. The remote action requires a bound native session and Read on the project. The Go CLI command is witchup overview. Adopting a revision shares that revision with project readers. Another project never inherits by name.
 
+### Optional document links and household reminders
+
+For an authorized `POST /app/board/memory` with Action `document`, the optional
+`source_url` identifies the indexed file at the returned commit. Core checks
+the configured GitHub Memory repository by numeric ID. Local Git, lookup
+failure or an unsafe path gives no external link. Clients must use the matching
+snapshot and never infer a destination from the workspace repository.
+
+The optional protected Messenger collection feed requires an explicit
+`WUMODE_COLLECTION_TIMEZONE` (IANA name, legacy prefix accepted). The previous
+day at 19:00 and the collection date at midnight are civil times in that zone.
+Missing or invalid configuration prevents import. Existing entries retain
+their stored zone and identity.
+
 ### Memory Space charters
 
 In the source project's Charter & sync panel, choose a Memory Space under Sharing scope, select a published Spec and give the reason. Sharing grants all current and future member projects access to the published charter, including its change note. Each subsequent publication takes effect on the next read. Drafts and other documents stay private. Project Instructions remain independent. Existing project-only references stay pinned. To migrate, link the original document once, leaving its URL and revision history intact.
