@@ -79,6 +79,11 @@ func ApplyFacts(in *Input, f Facts) error {
 			message += " " + r.Summary
 		}
 		required := r.Kind == "block" || r.Outcome == "fail" || r.Outcome == "failed"
+		if r.Kind == "requirement_link" {
+			required = true
+			authority = "verified"
+			message += " related_ticket=" + r.RelatedTicket
+		}
 		state := "current"
 		if r.Historical {
 			authority = "background"

@@ -135,6 +135,9 @@ func (q *Queries) ContextFacts(ctx context.Context, t RemoteContextParams, snap 
 		return f, err
 	}
 	projectTrace(&f, trace, t.ProjectID.String())
+	if err = q.requirementFacts(ctx, t, &f); err != nil {
+		return f, err
+	}
 	if err = q.activeChecks(ctx, t, &f, stale); err != nil {
 		return f, err
 	}
@@ -223,6 +226,42 @@ func projectTrace(f *cp.Facts, t Trace, project string) {
 }
 
 var safeRef = regexp.MustCompile("^[A-Za-z0-9._:-]{1,120}$")
+
+func (q *Queries) requirementFacts(ctx context.Context, t RemoteContextParams, f *cp.Facts) error {
+	var linked bool
+	if err := q.db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM project_records WHERE workspace_id=$1 AND project_id=$2 AND kind='requirement_decision'
+ AND (body::jsonb->>'Original'=$3 OR body::jsonb->>'Successor'=$3))`, t.WorkspaceID, t.ProjectID, t.ID.String()).Scan(&linked); err != nil || !linked {
+		return err
+	}
+	g, err := q.requirementGraph(ctx, t.WorkspaceID, t.ProjectID)
+	if err != nil {
+		return err
+	}
+	appendLinks(f, g, t.ID)
+	return nil
+}
+
+func appendLinks(f *cp.Facts, g requirementGraph, id uuid.UUID) {
+	for _, e := range g.events {
+		if _, ok := g.active[e.ID]; !ok || e.Original != id && e.Successor != id {
+			continue
+		}
+		other, state := e.Successor, "superseded_by"
+		if e.Relation == "duplicates" {
+			state = "duplicate_of"
+		}
+		if id == e.Successor {
+			other, state = e.Original, e.Relation
+		}
+		if _, ok := g.tickets[other]; !ok {
+			continue
+		}
+		if e.Coverage != "full" || !g.current(e) {
+			state = "review_" + state
+		}
+		f.Records = append(f.Records, cp.Fact{ID: e.ID.String(), Kind: "requirement_link", Source: "requirement_decision", Outcome: state, RelatedTicket: other.String(), At: e.At.UTC().Format(time.RFC3339Nano), Version: fmt.Sprintf("%d-%d", e.OriginalVersion, e.SuccessorVersion)})
+	}
+}
 
 func evidenceRef(id string) string {
 	if id == "" || safeRef.MatchString(id) && !unsafeFact.MatchString(id) {

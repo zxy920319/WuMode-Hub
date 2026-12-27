@@ -24,17 +24,18 @@ type Facts struct {
 	Records      []Fact            `json:"records"`
 }
 type Fact struct {
-	Snapshot   string `json:"snapshot_id,omitempty"`
-	Criterion  string `json:"criterion,omitempty"`
-	PR         int64  `json:"pr,omitempty"`
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Source     string `json:"source"`
-	Outcome    string `json:"outcome"`
-	Summary    string `json:"summary,omitempty"`
-	At         string `json:"at,omitempty"`
-	Historical bool   `json:"historical,omitempty"`
-	Omitted    bool   `json:"omitted,omitempty"`
-	Version    string `json:"version,omitempty"`
-	Supersedes string `json:"supersedes,omitempty"`
+	RelatedTicket string `json:"related_ticket,omitempty"`
+	Snapshot      string `json:"snapshot_id,omitempty"`
+	Criterion     string `json:"criterion,omitempty"`
+	PR            int64  `json:"pr,omitempty"`
+	ID            string `json:"id"`
+	Kind          string `json:"kind"`
+	Source        string `json:"source"`
+	Outcome       string `json:"outcome"`
+	Summary       string `json:"summary,omitempty"`
+	At            string `json:"at,omitempty"`
+	Historical    bool   `json:"historical,omitempty"`
+	Omitted       bool   `json:"omitted,omitempty"`
+	Version       string `json:"version,omitempty"`
+	Supersedes    string `json:"supersedes,omitempty"`
 }
