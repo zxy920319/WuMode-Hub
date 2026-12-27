@@ -149,19 +149,31 @@ func (trace *Trace) classify(p uuid.UUID) {
 
 // RecordedOutcome is a historical receipt, never inferred from the board lane.
 type RecordedOutcome struct {
-	ID       string
-	At       time.Time
-	Summary  string
-	Evidence json.RawMessage
-	Merges   json.RawMessage
+	ID              string
+	At              time.Time
+	Summary         string
+	Evidence        json.RawMessage
+	Merges          json.RawMessage
+	CurrentCriteria json.RawMessage `json:",omitempty"`
 }
 
 func (q *Queries) RecordedOutcomes(ctx context.Context, w, p, t uuid.UUID) ([]RecordedOutcome, error) {
-	rows, err := q.db.Query(ctx, `SELECT r.id::text, r.recorded_at, coalesce(r.payload->>'summary',''), r.payload->'evidence', r.payload#>'{git,Merges}'
- FROM executions e JOIN execution_results r USING(workspace_id,project_id)
+	rows, err := q.db.Query(ctx, `WITH latest AS (
+ SELECT tw.state,tw.assignment_epoch,tw.row_version,c.id::text snap,
+ c.canonical_json::json#>'{ticket,definition,acceptance}' criteria
+ FROM ticket_work tw LEFT JOIN LATERAL (
+ SELECT id,canonical_json FROM context_snapshots WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3
+ ORDER BY created_at DESC,id DESC LIMIT 1
+ ) c ON true WHERE tw.workspace_id=$1 AND tw.project_id=$2 AND tw.id=$3
+ )
+ SELECT r.id::text, r.recorded_at, coalesce(r.payload->>'summary',''), r.payload->'evidence', r.payload#>'{git,Merges}',
+ CASE WHEN l.state='done' AND e.assignment_epoch=l.assignment_epoch AND e.state='completed'
+ AND r.payload->>'snapshot_id'=l.snap THEN l.criteria END
+ FROM executions e JOIN execution_results r USING(workspace_id,project_id) CROSS JOIN latest l
  WHERE (e.workspace_id,e.project_id,e.ticket_id)=($1,$2,$3) AND r.execution_id=e.id
- UNION ALL SELECT g.id::text,g.recorded_at,g.summary,g.evidence::json,(g.git->'Merges')::json
- FROM group_decisions g WHERE (g.workspace_id,g.project_id,g.ticket_id)=($1,$2,$3)
+ UNION ALL SELECT g.id::text,g.recorded_at,g.summary,g.evidence::json,(g.git->'Merges')::json,
+ CASE WHEN l.state='done' AND g.version=l.row_version AND g.git->>'Snapshot'=l.snap THEN l.criteria END
+ FROM group_decisions g CROSS JOIN latest l WHERE (g.workspace_id,g.project_id,g.ticket_id)=($1,$2,$3)
  ORDER BY 2 DESC,1`, w, p, t)
 	if err != nil {
 		return nil, err

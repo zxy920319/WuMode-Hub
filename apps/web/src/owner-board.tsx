@@ -2969,7 +2969,7 @@ export function OwnerBoard({
                 </ul>
               </section>
             )}
-            {!offline && !failed && record?.ID === current.ID && record.Outcomes?.length ? (
+            {!offline && !failed && record?.ID === current.ID && record.Version === current.Version && (record.Outcomes?.length || record.Scope?.closed || (current.State==="done" && current.Criteria?.length)) ? (
               <OutcomeHistory card={record} />
             ) : null}
             {(current.Summary || current.Commit) && (
