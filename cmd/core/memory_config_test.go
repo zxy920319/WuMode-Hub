@@ -31,7 +31,7 @@ func TestIntegrationConfig(t *testing.T) {
 		main()
 		os.Exit(0)
 	}
-	for _, key := range []string{"WUMODE_SYNC_PROJECT", "WUMODE_GITHUB_APP_FILE", "WUMODE_GITHUB_WEBHOOK_SECRET_FILE", "WUMODE_MEMORY_REPOSITORY_ID", "WUMODE_MEMORY_BRANCH"} {
+	for _, key := range []string{"WUMODE_SYNC_PROJECT", "WUMODE_GITHUB_APP_FILE", "WUMODE_GITHUB_WEBHOOK_SECRET_FILE", "WUMODE_MEMORY_GIT_DIR", "WUMODE_MEMORY_REPOSITORY_ID", "WUMODE_MEMORY_BRANCH"} {
 		t.Setenv(key, "")
 	}
 	verify := func(app, webhook, memory string, bad bool) {

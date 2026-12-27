@@ -1,5 +1,7 @@
 # Documentation map
 
+[Docker 离线初始化与中断恢复](offline-setup.zh-CN.md) 说明新实例的输入、数据卷、首个 Owner 和验证范围。[发行物检查](distribution-audit.zh-CN.md) 记录个人环境隔离及跨组件边界。
+
 Current development starts with [Witchup Hub](../README.md), [Core and deployment contracts](../api/README.md), and [remote CLI access](external-agent-login.zh-CN.md). Current published requirements and task records live in Witchup.
 
 [项目级 Ticket Key](ticket-keys.zh-CN.md) 说明编号、无界面精确查询、只读迁移预览与恢复。

@@ -30,6 +30,8 @@ var businessRules = func() map[string]businessRule {
 	add("project", true, true, "workspace.bind assistant.develop assistant.review")
 	add("workspace", true, false, "calendar.personal.create calendar.personal.edit calendar.personal.delete calendar.personal.move calendar.personal.complete calendar.personal.skip calendar.personal.reopen calendar.personal.future calendar.personal.rename calendar.personal.remind")
 	add("workspace", true, true, "calendar.personal.notify")
+	add("project", false, false, "workspace.pull_links")
+	add("project", true, false, "workspace.link_pull workspace.recheck_pulls")
 	return m
 }()
 
