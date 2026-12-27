@@ -150,7 +150,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 		must(err)
 		h.keys = testKeys{}
 		h.app = &installedCalendar{project: original}
-		if os.Getenv("WUMODE_TEST_EXECUTION_REVIEW") == "1" {
+		if os.Getenv("WUMODE_TEST_EXECUTION_REVIEW") == "1" || os.Getenv("WUMODE_TEST_RELEASE_JOURNEY") == "1" {
 			must(h.installApp("../../apps/web/calendar-dist", ""))
 		}
 		handler.Store(h)
@@ -473,6 +473,22 @@ func TestBusinessSessionCLI(t *testing.T) {
 	}
 	count(0)
 	t.Log("recovered an interrupted post-commit response and acknowledged it after readback")
+	if os.Getenv("WUMODE_TEST_RELEASE_JOURNEY") == "1" {
+		running := runJourney(t, pool, w, recovered, actor)
+		snapshot := read(chat, recovered, "manage", remote.Request{Kind: "delivery_status"})
+		var status db.DeliveryLedger
+		must(json.Unmarshal(snapshot.Context, &status))
+		if len(status.Inventory) != 1 || status.Inventory[0].Running != running || status.Inventory[0].Pending != 1 || status.Releases["rollback"].Phase != "rollback" {
+			t.Fatal("CLI inventory differs")
+		}
+		digest := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+		input, _ := json.Marshal(map[string]any{"cookie": ownerCookie, "value": browser, "origin": origin, "project": recovered, "spki": base64.StdEncoding.EncodeToString(digest[:]), "running": running})
+		probe := exec.CommandContext(ctx, "node", "release_journey.browser.mjs")
+		probe.Stdin = bytes.NewReader(input)
+		probe.Stderr = os.Stderr
+		must(probe.Run())
+		t.Log("CLI/Edge matched live release, pending delta, rollback and workspace")
+	}
 	var sessions int
 	must(pool.QueryRow(ctx, "SELECT count(DISTINCT resolved_session_id) FROM agent_grant_audit WHERE workspace_id=$1 AND resolved_session_id IN ($2,$3)", w, a.Session, b.Session).Scan(&sessions))
 	if sessions != 2 {

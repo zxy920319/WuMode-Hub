@@ -113,3 +113,17 @@ result 可选传 ValidUntil（RFC3339），过期或恢复后待重新核对。�
 Core 的 release-once 由受控执行机显式调用，不是后台任务。只接受已批准的 Preview。专用数据库连接 WUMODE_RELEASE_DATABASE 不传入驱动。标准输入指定 Workspace、Project、Worker UUID 及 Release、Product、Environment、Version、RepositoryID、Repository、Branch、Checkout 和 Driver，路径为执行机受保护的绝对路径。驱动在检出目录之外，必须独立校验环境及实际运行版本。
 
 按项目串行，目标不一致、Git 不是完整干净的 origin 主线、制品或基线不符时不激活。内部 runner 回执禁止从 Web 或 Agent 伪造。已记录意图的中断执行只查探针，不重做部署。需核对的 unknown 继续以同一批次查询，failed 或 rollback 查明原因再重新授权。仅完整的 SHA、摘要、健康、资源、持久配置核验可建立运行基线。不会代关票。
+
+### 上线前迁移与回退
+
+1. 先备份数据库、部署配置、当前镜像 ID 和应用数据，并在副本上验证可恢复。新版本复用 fulfillment_events，不重写历史验收或批量补造运行证据。先在副本升级所有读写该账本的 Core 实例，核对既有项目、仓库绑定、授权和运行记录，再开放新操作。没有有效运行证据的旧项目需人工核对。
+2. 仅本人可决定新批次。执行机使用独立账户、受限的项目数据库访问、固定工作目录和单一环境驱动。限制账户读取范围并只允许必要的项目加锁与事件追加，隔离执行机与日常会话。限制配置文件、归档包、SSH 主机和私钥访问。用受保护的连接配置，勿把密钥放进 JSON、草稿或日志。切勿将用户提交的路径或脚本直接交给执行机。
+3. 同步可信远端，按授权 SHA 建立独立完整检出。核对当前服务版本、备份时效、空闲空间、CI、迁移兼容性及回退条件。首次建立环境时独立验证为空，不能以网络错误代替空环境。Pi 驱动只更新已初始化且有已核实基线的栈，需先按 deploy/pi/README.md 准备目标。用 core release-once 从标准输入读取审批对应配置。无执行机时保留待执行，普通合并不启动本命令。
+4. 在项目交付中回查运行 SHA、摘要、验证时间、实际包含项和剩余差异。unknown 时先恢复只读探针并对同批次重新核对。若目标仍在旧版本，核对持久配置和数据兼容性，再决定下一批。需要实际回退时，按授权使用保留的兼容制品及配置，复验健康、关键资源和真实版本。不要只回退页面状态。
+5. 回退 Hub 本身前停止新批次并保全账本。没有新事件时可恢复旧镜像。已有 Preview 或 runner 等事件时旧 Core 可能无法回放，优先使用兼容修复版本。恢复旧库必须先评估并另行授权处理备份后新增数据，保留原始审计记录，不删除事件以规避兼容问题。
+
+### 隔离验收记录（2026-12-27）
+
+- TestIsolatedReleasePostgres 运行真实本地 Git、独立编译的驱动、临时 PostgreSQL 与回环 HTTP 文件服务。它生成、复制、激活并读取实际制品，保存旧内容并实测恢复。第一次包含直接提交、无票 PR 和两张空计划票。第二次只包含当次批准的三张票，新增项留在下一批。断开核验得到 unknown，恢复后只重查。后一次失败恢复上一版，归档隐藏提醒，恢复后再次呈现差异。
+- 完整联验需先构建 Web，配置 WUMODE_TEST_POSTGRES 指向可丢弃的 PostgreSQL URL，并设置 WUMODE_TEST_BUSINESS_EXE 为安装版 CLI 的绝对路径、WUMODE_TEST_TICKET_HOOK=1、WUMODE_TEST_RELEASE_JOURNEY=1。执行 go test -count=1 -v -run '^TestBusinessSessionCLI$' ./cmd/core。测试使用临时 HTTPS Hub、临时设备授权、独立 Core release-once 进程与浏览器。CLI、工作区和项目筛选对照同一运行 SHA、一项剩余差异与回滚状态。新分支只用临时库，不修改实际设备授权。
+- 仓库绑定、提供方合并证明、本人决定及故障信号是测试夹具。bash deploy/pi/test-release.sh 以模拟 Docker 核对真实脚本。未验证实体 RP4、生产 SSH、真实 ARM 镜像传输、生产数据迁移或线上回退。生产发布需要另行明确授权。
