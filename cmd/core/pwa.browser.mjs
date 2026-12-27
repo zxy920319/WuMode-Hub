@@ -1251,6 +1251,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.getByText(/Offline ·/).waitFor();
   await button("Save").click();
   await page.getByText(/Unsynced draft/).waitFor();
+  assert.ok(!new URLSearchParams(new URL(page.url()).hash.split("?")[1]).has("entry"));
   await page.reload();
   await page.getByText(/Offline. Reconnect/).waitFor();
   await page.context().setOffline(false);

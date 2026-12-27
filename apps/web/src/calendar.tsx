@@ -763,7 +763,7 @@ function Calendar() {
         };
         localStorage.setItem(draftKey, JSON.stringify(pending));
         keep(pending);
-        open(null);
+        finishEditing();
         warn("");
       } catch {
         warn(
@@ -849,7 +849,7 @@ function Calendar() {
       if (RequestID) clearPending();
       else if (draft && edit === draft.row && Action === draft.action) discard();
       if (revision.current === submitted) {
-        open(null);
+        finishEditing();
         reportSaved(Action==="complete"?t("Completed. Personal tasks can be reopened in this list.","已完成。个人任务可在列表中重新打开。"):Action==="reopen"?t("Reopened","已重新打开"):t("Saved","已保存"));
       }
       else {
@@ -946,6 +946,15 @@ function Calendar() {
       d.setUTCMonth(d.getUTCMonth() + n, 1);
       visit(iso(d));
     } else visit(shift(day, n * days.length));
+  }
+  function finishEditing() {
+    open(null);
+    // A completed edit must not reopen the preview above an offline draft.
+    if (installed && location.hash === route && route.startsWith("#calendar?") &&
+        new URLSearchParams(route.split("?")[1]).has("entry")) {
+      history.replaceState(history.state, "", calendarHash());
+      setRoute(location.hash);
+    }
   }
   function editor(r: Entry) {
     warn("");
@@ -1254,7 +1263,7 @@ function Calendar() {
           entry={edit}
           save={save}
           close={() => {
-            open(null);
+            finishEditing();
             warn("");
           }}
           error={error}
