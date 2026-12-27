@@ -102,6 +102,13 @@ dialog.hub-modal.memory-dialog {
     radial-gradient(#d7e2e8 1px, transparent 1px) 0 0/18px 18px,
     #f8fafc;
 }
+.mem .mem-tools button.mem-icon {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
 .mem-map .mem-tools:last-child {
   max-height: 120px;
   overflow: auto;

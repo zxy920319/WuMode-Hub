@@ -216,7 +216,10 @@ try {
     const sessions=[false,true].map((ended,i)=>({session:"example-"+i,bound:!ended,ended:ended?at:null,provider:"test",profile:"local",started:at,tickets:[parent.ID],ticket_keys:{[parent.ID]:parent.Key},path:"/example/"+i,branch:"branch-"+i}));
     const feeds=[];
     let writes=0, rejectFact=false;
-    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async()=>{throw Error()}}}));
+    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
+      if(!text.endsWith("&change=pr-1")) throw Error();
+      window.copied=text;
+    }}}));
     await page.route("**/owner/feeds",r=>{
       const req=r.request().postDataJSON();
       writes++;
@@ -306,6 +309,14 @@ try {
           await log.getByText("回退凭据").waitFor();
           assert.ok(await fits());
           await button(panel,"管理来源与导入 PR").click();
+          for(const n of [1,2]){
+            const entry=panel.locator("#change-pr-"+n);
+            await entry.locator(":scope > summary").click();
+            await button(entry,"复制链接").click();
+            await entry.getByText(n===1?"已复制":"复制失败，重试",{exact:true}).waitFor();
+            assert.equal(await page.evaluate(()=>window.copied),base+"#board?project="+id+"&change=pr-1");
+            await entry.locator(":scope > summary").click();
+          }
           assert.ok(!await name.isVisible());
           await button(nav,"全部").click();
           await name.waitFor();
@@ -612,7 +623,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       rows = input.kind === "delete" ? [] : [{id: input.id, title: input.title, body: input.body, version: input.version+1}];
       return route.fulfill({ json: {ok:true} });
     });
-    for (const width of [1280,390]) {
+    for (const width of [1280,390,320]) {
       await page.setViewportSize({width,height:820});
       await page.goto("https://fixture.invalid/app/#home");
       await page.locator('a[data-dest="waza"]:visible').click();
@@ -650,8 +661,20 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await main.locator("select").selectOption("2");
       await main.locator("select").selectOption("1");
       const steps=main.locator("fieldset section");
-      if(width>500) await steps.last().dragTo(steps.first());
-      else await steps.last().locator("button").first().click();
+      const up=steps.last().getByRole("button",{name:"上移"});
+      assert.ok(await steps.last().evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      const rect=await up.boundingBox();
+      assert.ok(rect.width>=44 && rect.height>=44);
+      if(width>500) {
+        await steps.last().dragTo(steps.first());
+        assert.equal(await main.locator("[data-drop]").count(),0);
+      } else {
+        await up.press("Enter");
+        const down=steps.first().getByRole("button",{name:"下移"});
+        assert.ok(await down.evaluate(el=>el===document.activeElement));
+        await down.press("Enter");
+        await up.click();
+      }
       await main.locator(".primary").click();
       await main.locator("summary").first().waitFor();
       assert.deepEqual(combos[0].steps,["1","2"]);
