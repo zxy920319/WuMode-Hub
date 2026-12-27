@@ -39,6 +39,8 @@ func (f changeFact) valid() bool {
 	switch f.Kind {
 	case "link":
 		return f.Ticket != uuid.Nil && (f.Coverage == "full" || f.Coverage == "partial" || f.Coverage == "none")
+	case "archive_only", "include_change":
+		return shaPattern.MatchString(f.SHA)
 	case "rollback":
 		return f.Reverts != uuid.Nil
 	case "check", "review", "release", "deployment", "runtime":
@@ -73,6 +75,18 @@ func (s *ownerServer) recordFactIn(ctx context.Context, pool businessStore, owne
 		}
 		if err != pgx.ErrNoRows {
 			return err
+		}
+		if f.Kind == "archive_only" || f.Kind == "include_change" {
+			if f.SHA != merged {
+				return db.ErrInvalidCommand
+			}
+			var allowed bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM actors WHERE workspace_id=$1 AND id=$2 AND role='owner' AND NOT disabled)", ws, owner).Scan(&allowed); err != nil {
+				return err
+			}
+			if !allowed {
+				return db.ErrInvalidCommand
+			}
 		}
 		if f.Kind == "rollback" {
 			if f.Reverts == id {

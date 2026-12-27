@@ -45,7 +45,7 @@ func entryScope(action, kind string) authority.Scope {
 			scope = authority.ProjectManage
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "labels", "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+		case "change_log", "labels", "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
 		case "vault_status", "vault_history", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -436,6 +436,20 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
+	if action == "manage" && in.Kind == "change_log" {
+		page, err := s.changeLog(ctx, in)
+		if errors.Is(err, db.ErrInvalidCommand) {
+			w.WriteHeader(400)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Context, _ = json.Marshal(page)
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}

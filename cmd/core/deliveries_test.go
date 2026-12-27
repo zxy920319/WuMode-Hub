@@ -13,6 +13,7 @@ import (
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"github.com/zxy920319/WuMode-Hub/migrations"
 	"net/http/httptest"
 	"os"
@@ -72,6 +73,7 @@ func TestDeliveryPostgres(t *testing.T) {
 	cmd := panelCommand{Action: "import", Body: link, ID: uuid.New(), Project: p}
 	now := time.Now().UTC().Truncate(time.Second)
 	pull := githubapp.Pull{Number: 72, URL: link, State: "closed", Merged: true, MergedAt: &now, Updated: now, SHA: strings.Repeat("a", 40), Title: "Example"}
+	pull.Base.Ref = "main"
 	pull.Base.Repo = githubapp.RepoInfo{ID: 1478474222, FullName: "zxy920319/WuMode-Hub"}
 	if path := compat.Getenv("WUMODE_PR72_FIXTURE"); path != "" {
 		raw, e := os.ReadFile(path)
@@ -150,6 +152,26 @@ func TestDeliveryPostgres(t *testing.T) {
 	if strings.Count(md, "Follow-up") != 1 || strings.Count(md, "### [PR #72]") != 1 || !strings.Contains(md, pull.Title) {
 		t.Fatal(md)
 	}
+	page, err := server.changeLog(ctx, remote.Request{Project: p, Task: json.RawMessage(`{"pr":72,"limit":1}`)})
+	must(err)
+	if len(page.Items) != 1 || page.Items[0].Key != "change:github-1478474222-pr-72" || len(page.Items[0].Corrections) != 1 {
+		t.Fatal("missing or duplicate merge")
+	}
+	page, err = server.changeLog(ctx, remote.Request{Project: p, Task: json.RawMessage(`{"from":"2099-01-01"}`)})
+	must(err)
+	if len(page.Items) != 0 {
+		t.Fatal("date filter")
+	}
+	for _, kind := range []string{"archive_only", "include_change"} {
+		fact, _ := json.Marshal(changeFact{Kind: kind, SHA: pull.SHA, Summary: "verify archive", Evidence: link})
+		must(server.recordFact(ctx, owner, panelCommand{Project: p, ID: uuid.New(), Body: rows[0].ID.String(), Note: string(fact)}))
+		page, err = server.changeLog(ctx, remote.Request{Project: p})
+		must(err)
+		if (len(page.Items) == 0) != (kind == "archive_only") {
+			t.Fatal("archive classification")
+		}
+	}
+	md = get("md")
 	pull.Merged = false
 	pull.MergedAt = nil
 	pull.State = "open"
