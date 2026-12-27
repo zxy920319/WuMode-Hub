@@ -9,6 +9,8 @@ import (
 )
 
 type Target struct {
+	DeckRelease       bool   `json:",omitempty"`
+	ReleaseVersion    string `json:",omitempty"`
 	Repository        int64
 	FullName, Branch  string
 	Kind, Environment string
@@ -67,7 +69,24 @@ func (t Target) Sequence() []string {
 	}
 	return steps[t.Kind]
 }
+func releaseLabel(value string) bool {
+	if value == "" || len(value) > 64 || strings.Contains(value, "..") {
+		return false
+	}
+	for i, r := range value {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && strings.ContainsRune("._-", r)) {
+			return false
+		}
+	}
+	return true
+}
 func (t Target) valid() bool {
+	if t.ReleaseVersion != "" && (!t.DeckRelease || !releaseLabel(t.ReleaseVersion)) {
+		return false
+	}
+	if t.DeckRelease && (!releaseLabel(t.Environment) || t.Repository != 0 || !slices.Contains([]string{"package", "service", "install", "site", "desktop"}, t.Kind)) {
+		return false
+	}
 	if t.Kind == "custom" {
 		if len(t.Steps) == 0 {
 			return false
@@ -83,7 +102,7 @@ func (t Target) valid() bool {
 	return ok && len(t.Steps) == 0 && (len(t.Sequence()) == 0 || strings.TrimSpace(t.Environment) != "")
 }
 func (t Target) same(o Target) bool {
-	return t.Repository == o.Repository && t.FullName == o.FullName && t.Branch == o.Branch && t.Kind == o.Kind && t.Environment == o.Environment && slices.Equal(t.Steps, o.Steps)
+	return t.DeckRelease == o.DeckRelease && t.ReleaseVersion == o.ReleaseVersion && t.Repository == o.Repository && t.FullName == o.FullName && t.Branch == o.Branch && t.Kind == o.Kind && t.Environment == o.Environment && slices.Equal(t.Steps, o.Steps)
 }
 func (u Unit) Pending() bool {
 	return u.Exception != "waive" && len(u.Target.Sequence()) > 0 && u.Stage != "delivered"
@@ -227,6 +246,13 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 			if k == "" || !t.valid() {
 				return ErrInvalid
 			}
+			if t.DeckRelease {
+				for name, current := range b.Templates {
+					if name != k && current.DeckRelease {
+						return ErrInvalid
+					}
+				}
+			}
 			b.Templates[k] = t
 			if b.Baseline[k].IsZero() {
 				b.Baseline[k] = now
@@ -367,6 +393,9 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 			for k, t := range c.Targets {
 				if t.Kind == "" {
 					t = b.Templates[k]
+				}
+				if t.DeckRelease && !t.same(b.Templates[k]) {
+					return ErrInvalid
 				}
 				if b.Templates[k].Repository != 0 && t.Repository == 0 {
 					return ErrInvalid
