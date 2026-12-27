@@ -952,7 +952,11 @@ export function OwnerBoard({
   useEffect(()=>{
     if(loading || !movedFocus.current) return;
     const card = document.querySelector<HTMLElement>('[data-card="'+CSS.escape(movedFocus.current)+'"]');
-    (card || menuButton.current)?.focus();
+    if (card?.getClientRects().length) card.focus();
+    else {
+      document.querySelector<HTMLElement>(".column[data-active] h3")?.focus();
+      notify(old=>old+" · "+t("Task outside this view","任务不在当前视图中"));
+    }
     movedFocus.current="";
   },[loading,cards]);
   const [moveError, explain] = useState("");
@@ -986,7 +990,7 @@ export function OwnerBoard({
     const column = el?.closest<HTMLElement>("[data-lane]");
     if (!column) return;
     const i = Number(column.dataset.lane);
-    const target = el?.closest<HTMLElement>("[data-card]");
+    const target = el?.closest(".card-actions")?.querySelector<HTMLElement>("[data-card]") ?? el?.closest<HTMLElement>("[data-card]");
     const rect = target?.getBoundingClientRect();
     const after = rect && y > rect.top + rect.height / 2;
     const id = target?.dataset.card;
@@ -1130,6 +1134,7 @@ export function OwnerBoard({
       chooseMove(null);
       if (detail.current?.open) detail.current.close();
       movedFocus.current=source.ID;
+      setCapturing(false);
       setStage(i);
       notify(
         from === i
@@ -2031,6 +2036,7 @@ export function OwnerBoard({
                     {lanes[1].filter((c) => c.State === "blocked").length}
                   </small>
                 )}
+                {movable && <small id="move-help">{t("Select the grip to move. On a card, Alt + ↑/↓ reorders and Alt + ←/→ changes columns.", "点按卡片把手移动。聚焦卡片后，Alt + ↑/↓ 排序，Alt + ←/→ 换列。")}</small>}
                 <div className="columns">
                   {lanes.map((lane, i) => (
                     <section
@@ -2056,7 +2062,7 @@ export function OwnerBoard({
                         <i
                           className={"stage-dot " + ["", "doing", "done"][i]}
                         />
-                        <h3>{labels[stages[i]]}</h3>
+                        <h3 tabIndex={-1}>{labels[stages[i]]}</h3>
                         {lane.some((c) => c.State === "blocked") && (
                           <small>
                             {t("Blocked", "受阻")}{" "}
@@ -2157,6 +2163,7 @@ export function OwnerBoard({
                             ].join(" · ");
                             return (
                             <Fragment key={c.ID}>
+                            <div className="card-actions">
                             <button
                               className="card"
                               draggable={movable}
@@ -2164,6 +2171,8 @@ export function OwnerBoard({
                               data-children={kids.length>0 || undefined}
                               aria-description={kids.length ? breakdown : undefined}
                               data-card={c.ID}
+                              aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined}
+                              aria-describedby={movable ? "move-help" : undefined}
                               data-drop={
                                 drop.endsWith(c.ID)
                                   ? drop.split(":")[0]
@@ -2230,13 +2239,32 @@ export function OwnerBoard({
                                 .join(" · ")}
                               onClick={() => show(c)}
                             >
-                              <span
+                              <span className="task-key">{c.Key}</span>
+                              {c.Due && (
+                                <time
+                                  dateTime={c.Due}
+                                  className={
+                                    new Date(c.Due + "T23:59:59") <
+                                      new Date() && !["done","cancelled"].includes(c.State)
+                                      ? "late"
+                                      : ""
+                                  }
+                                >
+                                  {dueLabel(c)}
+                                </time>
+                              )}
+                              {c.Cover && <FileCover csrf={csrf} project={project} cover={c.Cover} />}
+                              <strong className="card-title">{c.Title}</strong>
+                              {!!c.FileCount && <small>{t("Attachments","附件")} · {c.FileCount}</small>}
+                              {meta(c)}
+                            </button>
+                              <button type="button" disabled={!movable}
                                 className="grip"
                                 title={t(
                                   "Drag or click to move",
                                   "拖拽或点击移动",
                                 )}
-                                aria-hidden="true"
+                                aria-label={t("Move","移动")+" "+c.Key}
                                 onPointerDown={(e) => {
                                   if (e.pointerType === "mouse" || !movable)
                                     return;
@@ -2278,36 +2306,18 @@ export function OwnerBoard({
                                     );
                                   }
                                 }}
-                                onPointerCancel={finishDrag}
+                                onPointerCancel={()=>{suppressClick.current=Date.now()+500;finishDrag()}}
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  if (Date.now() < suppressClick.current)
+                                  if (e.detail && Date.now() < suppressClick.current)
                                     return;
                                   if (!busy && !dialog.current?.open)
                                     openMove(c, i, "");
                                 }}
                               >
                                 <HubIcon name="GripVertical" />
-                              </span>
-                              <span className="task-key">{c.Key}</span>
-                              {c.Due && (
-                                <time
-                                  dateTime={c.Due}
-                                  className={
-                                    new Date(c.Due + "T23:59:59") <
-                                      new Date() && !["done","cancelled"].includes(c.State)
-                                      ? "late"
-                                      : ""
-                                  }
-                                >
-                                  {dueLabel(c)}
-                                </time>
-                              )}
-                              {c.Cover && <FileCover csrf={csrf} project={project} cover={c.Cover} />}
-                              <strong className="card-title">{c.Title}</strong>
-                              {!!c.FileCount && <small>{t("Attachments","附件")} · {c.FileCount}</small>}
-                              {meta(c)}
-                            </button>
+                              </button>
+                            </div>
                             {kids.length>0 && <button className="open-children" disabled={busy || !!title}
                               title={breakdown} aria-label={[t("View subtasks","查看子任务"), c.Key, breakdown].join(" · ")} onClick={()=>openSubboard(c)}>
                               {t("Sub-board", "子看板")} {completed}/{kids.length}
@@ -2362,7 +2372,7 @@ export function OwnerBoard({
           csrf={csrf}
           project={project}
           close={() => {
-            setSection("");manage(false);
+            setSection("");manage(false);menuButton.current?.focus();
             reload((v) => v + 1);
           }}
         />
@@ -2380,7 +2390,7 @@ export function OwnerBoard({
       <dialog closedby="any" ref={settings}
         className="settings-dialog"
         aria-labelledby="board-settings-title"
-        onClose={() => showSettings(false)}
+        onClose={() => {showSettings(false); if(!document.querySelector("dialog[open]")) menuButton.current?.focus()}}
       >
         <header>
           <h2 id="board-settings-title">{t("Settings", "设置")}</h2>
@@ -2429,12 +2439,6 @@ export function OwnerBoard({
                 ))}
               </select>
             </label>
-            <small>
-              {t(
-                "Alt + ↑/↓ reorders. Alt + ←/→ changes the task status.",
-                "Alt + ↑/↓ 调整顺序，Alt + ←/→ 变更任务状态。",
-              )}
-            </small>
             <label>
               {t("Find position by key or title (includes filtered tasks)","按编号或标题找位置（含已筛掉的任务）")}
               <input type="search" value={moveFilter} disabled={busy} onChange={e=>{filterMove(e.target.value); setAnchor("")}}/>
@@ -2519,7 +2523,11 @@ export function OwnerBoard({
           setEditing(false);
           inspect("");
           newDraft(null);
-          trigger.current?.focus({ preventScroll: true });
+          if (!movedFocus.current && trigger.current) {
+            const origin=trigger.current;
+            const target=origin.isConnected ? origin : origin.dataset.card && document.querySelector<HTMLElement>('[data-card="'+CSS.escape(origin.dataset.card)+'"]');
+            (target || menuButton.current)?.focus({preventScroll:true});
+          }
         }}
       >
         {current && (

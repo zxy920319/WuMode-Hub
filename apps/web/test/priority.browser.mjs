@@ -72,11 +72,18 @@ export async function checkPriority(page, projects, rows, mobile){
     await page.getByText("搜索中…").waitFor();
     assert.ok(await card.isVisible());
     await search.fill("");
+    const grip=page.getByRole("button",{name:"移动 "+task.Key,exact:true});
+    await click(grip);
+    await page.locator(".move-dialog[open] select").first().selectOption("1");
+    await click(button("取消"));
+    assert.equal(moves.length,0);
+    assert.ok(await grip.evaluate(e=>document.activeElement===e));
     await card.press("Alt+ArrowRight");
     await click(button("按原请求重试移动"));
     assert.equal(moves.length,2);
     assert.equal(moves[0],moves[1]);
     await page.locator('[data-lane="1"] [data-card]').first().waitFor();
+    await page.waitForFunction(()=>document.activeElement?.matches('[data-lane="1"] [data-card]'));
     await click(card);
     await click(modal.getByText("按现状关闭",{exact:true}));
     await modal.getByText("尚需验证",{exact:true}).first().waitFor();
