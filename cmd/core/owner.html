@@ -157,6 +157,10 @@ dialog[data-consent]{border:0;border-radius:16px;padding:24px;width:min(94%,480p
 #business-decision footer{margin-top:20px;justify-content:flex-end;gap:8px}
 #business-decision .decision-approve{background:var(--accent);border-color:transparent;color:white}
 #business-decision .decision-approve:enabled:hover{background:var(--accent-dark)}
+@media(max-width:660px){
+  body :is(button,select,summary,input:not([type=checkbox],[type=radio])){min-height:44px;min-width:min(44px,100%)}
+  button.danger{margin-inline:4px}
+}
 </style>
 <script src="/owner/app.js" defer></script>
 </head>

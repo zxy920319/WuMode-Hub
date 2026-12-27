@@ -26,7 +26,7 @@ export async function checkUX(page,projects,rows,mobile) {
       if(mobile){
         for(const target of await page.locator(".next-bar button:visible,.notice-bell:visible,.next-bottom a:visible").all()){
           const box=await target.boundingBox();
-          if(box) assert.ok(box.width>=43.9 && box.height>=43.9,JSON.stringify(box));
+          if(box) assert.ok(box.width>=43.9 && box.height>=43.9,JSON.stringify([await target.getAttribute("class"),box]));
         }
       }
       await click(menu);
