@@ -110,6 +110,10 @@ func Compile(in Input, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	return finish(r, selected, omitted, o)
+}
+
+func finish(r Result, selected []Block, omitted []string, o Options) (Result, error) {
 	r.Omitted = omitted
 	r.Metering.Budget = o.Budget
 	r.Payload, r.Metering.Units = render(selected, o.Format)
