@@ -90,10 +90,20 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
     }
     if(action==="lessons"||action==="history"){
       const data=await send<{Items:Row[];More:boolean;Trace?:Event[]}>({...cmd,Query:row?"":query,ID:row?.ID,Shared:true});
-      audit(data.Trace || []);list(data.Items);hasMore=data.More;version(row);
+      audit(data.Trace || []);list(data.Items);hasMore=data.More;version(row ? {...row,Revision:data.Items[0]?.Scope==="retired"?0:row.Revision} : undefined);
     }
     if(action==="organize"){preview(await send<Preview>(cmd));input({});}
     choose([]);select(action);startEdit();page(pos);next(hasMore);
+  }
+  async function retire(row:Row, action:"delete"|"archive") {
+    const prompt=action==="archive"
+      ? t("Move this lesson to the Git archive? It will leave search results.","移入 Git 归档？这条经验将不再出现在搜索结果中。")
+      : t("Delete this lesson from current knowledge? Git history will remain.","从当前知识中删除这条经验？Git 历史仍会保留。");
+    if(!confirm(row.Title+" · v"+row.Revision+"\n"+prompt)) return;
+    const result=await send<{Status:string}>({Action:action,ID:row.ID,Revision:row.Revision,
+      Scope:row.Scope,Space:row.Space,Shared:true,Confirm:true},true);
+    list([]);
+    if(result.Status==="searchable") await open("history",0,row);
   }
   async function saveLesson(row:Row) {
     if(row.Scope!=="project"&&!confirm(t("Share only generalized steps with no private context?","确认已去除项目私有信息并共享这些步骤？")))return;
@@ -186,8 +196,9 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
       </>}
       {(tab==="lessons"||tab==="history")&&<>
         <div className="pm-row">{current?<button onClick={()=>void run(()=>open("lessons"))}>{t("Back to lessons","返回经验")}</button>:<>
-          <input type="search" value={query} placeholder={t("Search lessons","搜索经验")} onChange={e=>search(e.target.value)}/>
+          <input type="search" value={query} placeholder={t("Search lessons or paste ID","搜索经验或粘贴 ID")} onChange={e=>search(e.target.value)}/>
           <button onClick={()=>void run(()=>open("lessons"))}>{t("Search","搜索")}</button>
+          <button disabled={!/^[a-f0-9-]{36}$/i.test(query.trim())} onClick={()=>void run(()=>open("history",0,{ID:query.trim(),Revision:0,Title:"",Body:""}))}>{t("History by ID","按 ID 查历史")}</button>
           <button onClick={()=>startEdit({ID:crypto.randomUUID(),Revision:0,Title:"",Body:"",Evidence:"",Scope:"project"})}>{t("New lesson","新增经验")}</button></>}</div>
         {draft&&<>
           {(["Title","Context","Body","Evidence"] as const).map((field,i)=><label key={field}>{[t("Title","标题"),t("Applies to","适用条件"),t("Steps and limits","步骤和限制"),t("Evidence","依据")][i]}
@@ -207,13 +218,18 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
           <button disabled={!!concurrent||!draft.Title||!draft.Body||!draft.Evidence} onClick={()=>void run(()=>saveLesson(draft))}>{t("Save lesson","保存经验")}</button>
           <button onClick={()=>startEdit()}>{t("Cancel","取消")}</button>
         </>}
-        {!draft&&entries.map(row=><article key={row.ID+row.Revision}>{show(row)}
+        {!draft&&entries.map(row=><article key={row.ID+row.Revision}>{row.Scope==="retired"?<strong>{row.Title==="delete"?t("Deleted","已删除"):t("Archived","已归档")} · v{row.Revision} · {row.Commit}</strong>:show(row)}
+          <small>ID · {row.ID}</small>
           {current&&trace.filter(event=>event.Commit===row.Commit).map(event=>
             <p key={event.RequestID}><small>{event.Note && event.Note+" · "}{t("Request","请求")} {event.RequestID}</small></p>)}
           <div className="pm-row">
             {!current&&<button onClick={()=>void run(()=>open("history",0,row))}>{t("History","历史")}</button>}
-            <button onClick={()=>startEdit({...row,Revision:current?.Revision||row.Revision})}>{current?t("Review restore","预览恢复"):t("Edit","编辑")}</button>
-            <button onClick={()=>exportFile("lesson-"+row.ID+".json",{format:"wumode-lessons-v1",entries:[row]})}>{t("Export","导出")}</button>
+            {!current&&<>
+              <button onClick={()=>void run(()=>retire(row,"archive"))}>{t("Archive","归档")}</button>
+              <button onClick={()=>void run(()=>retire(row,"delete"))}>{t("Delete","删除")}</button>
+            </>}
+            {(!current||current.Revision>0)&&<button onClick={()=>startEdit({...row,Revision:current?.Revision||row.Revision})}>{current?t("Review restore","预览恢复"):t("Edit","编辑")}</button>}
+            {row.Scope!=="retired"&&<button onClick={()=>exportFile("lesson-"+row.ID+".json",{format:"wumode-lessons-v1",entries:[row]})}>{t("Export","导出")}</button>}
           </div></article>)}
       </>}
       {(more||offset>0)&&<div className="pm-row">
