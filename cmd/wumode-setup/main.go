@@ -283,6 +283,10 @@ func password(r io.Reader) ([]byte, error) {
 }
 
 func install(ctx context.Context, dir string, input io.Reader) error {
+	return installImages(ctx, dir, input, compat.Getenv("WUMODE_INSTALL_IMAGE"), pgImage)
+}
+
+func installImages(ctx context.Context, dir string, input io.Reader, tag, postgres string) error {
 	i, fresh, err := load(dir)
 	if err != nil {
 		return err
@@ -304,7 +308,6 @@ func install(ctx context.Context, dir string, input io.Reader) error {
 	if err = localDocker(ctx); err != nil {
 		return err
 	}
-	tag := compat.Getenv("WUMODE_INSTALL_IMAGE")
 	if fresh {
 		if tag == "" {
 			return errors.New("set WUMODE_INSTALL_IMAGE to the verified local Core image")
@@ -313,13 +316,16 @@ func install(ctx context.Context, dir string, input io.Reader) error {
 		if i.Core, err = resolve(ctx, tag); err != nil {
 			return err
 		}
-		if i.Postgres, err = resolve(ctx, pgImage); err != nil {
+		if i.Postgres, err = resolve(ctx, postgres); err != nil {
 			return err
 		}
 		if err = publish(filepath.Join(dir, "initializing.json"), i); err != nil {
 			return errors.New("cannot save initializing.json: check permissions and hard link support")
 		}
 	} else {
+		if postgres != pgImage && i.Postgres != postgres {
+			return errors.New("database image changed: recover with the original kit")
+		}
 		if tag != "" {
 			id, e := resolve(ctx, tag)
 			if e != nil || id != i.Core {
@@ -350,8 +356,8 @@ func install(ctx context.Context, dir string, input io.Reader) error {
 }
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: wumode-setup <installation-directory>")
+	if len(os.Args) < 2 || len(os.Args) > 3 {
+		fmt.Fprintln(os.Stderr, "usage: wumode-setup [--offline] <installation-directory> or wumode-setup --verify")
 		os.Exit(2)
 	}
 	parent, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -361,6 +367,13 @@ func main() {
 	var input io.Reader
 	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice == 0 {
 		input = os.Stdin
+	}
+	if len(os.Args) == 3 || strings.HasPrefix(os.Args[1], "--") {
+		if err := kitCommand(ctx, os.Args[1:], input); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := install(ctx, os.Args[1], input); err != nil {
 		fmt.Fprintln(os.Stderr, err)

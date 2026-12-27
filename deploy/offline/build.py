@@ -1,0 +1,126 @@
+"""Build local candidate ZIPs from one clean commit. Never push or deploy."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+PG = {
+    "amd64": "postgres@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006",
+    "arm64": "postgres@sha256:9124959a4a853dcfc415b43f7f57ba1b40cb44358498014d61bcc5dfc44e0767",
+}
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, **kwargs)
+
+
+def output(*args):
+    return run(*args, stdout=subprocess.PIPE).stdout.decode().strip()
+
+
+def checksum(file):
+    with file.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def compile_go(dest, package, system, arch):
+    env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0")
+    run("go", "build", "-tags", "timetzdata", "-trimpath", "-o", dest,
+        "./cmd/" + package, env=env)
+
+
+def image_id(ref, platform):
+    identity, actual = output("docker", "image", "inspect", "--format",
+                              "{{.Id}} {{.Os}}/{{.Architecture}}", ref).split()
+    if actual != platform:
+        raise ValueError(f"{ref} does not match {platform}")
+    return identity
+
+
+def package(arch, revision, dest, tmp):
+    platform = "linux/" + arch
+    print("Packaging", platform, revision, flush=True)
+    pg = image_id(PG[arch], platform)
+    context = tmp / ("context-" + arch)
+    context.mkdir()
+    shutil.copy("deploy/offline/Dockerfile", context)
+    shutil.copytree("apps/web/calendar-dist", context / "calendar-dist")
+    compile_go(context / "core", "core", "linux", arch)
+    with (context / "ca-certificates.crt").open("wb") as file:
+        run("docker", "run", "--rm", "--network=none", "--pull=never",
+            "--platform", platform, "--entrypoint", "cat", pg,
+            "/etc/ssl/certs/ca-certificates.crt", stdout=file)
+    iid = tmp / ("id-" + arch)
+    run("docker", "build", "--network=none", "--pull=false", "--provenance=false",
+        "--platform", platform, "--label", "org.opencontainers.image.revision=" + revision,
+        "--iidfile", iid, context)
+    core = image_id(iid.read_text().strip(), platform)
+    kit = tmp / arch
+    kit.mkdir()
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "deploy/local/compose.yaml",
+                 "deploy/offline/README.md"):
+        shutil.copy(name, kit)
+    compile_go(kit / "wumode-setup", "wumode-setup", "linux", arch)
+    shutil.copy(tmp / "wumode-setup.exe", kit)
+    images = kit / "images.tar"
+    run("docker", "image", "save", "--output", images, core, pg)
+    with tarfile.open(images) as archive:
+        entries = json.load(archive.extractfile("manifest.json"))
+        if any(e.get("RepoTags") for e in entries) or len(entries) != 2:
+            raise ValueError("expected two untagged images")
+        ids = {"sha256:" + hashlib.file_digest(archive.extractfile(e["Config"]),
+                                               "sha256").hexdigest() for e in entries}
+        if ids != {core, pg}:
+            raise ValueError("archive does not contain both pinned configs")
+    manifest = dict(Schema=1, Revision=revision, Arch=arch, Core=core, Postgres=pg,
+                    PostgresSource=PG[arch], PostgresVersion="17.12-alpine",
+                    WebRoot="/web/calendar/", WindowsLauncher="amd64",
+                    Migrations=sorted(p.name for p in Path("migrations").glob("*.sql")),
+                    Files={p.name: checksum(p) for p in kit.iterdir()})
+    (kit / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    path = dest / f"wumode-{revision[:12]}-linux-{arch}.zip"
+    with zipfile.ZipFile(path, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
+        for file in sorted(kit.iterdir()):
+            info = zipfile.ZipInfo.from_file(file, file.name)
+            info.create_system = 3
+            info.external_attr = (0o100755 if file.name == "wumode-setup" else 0o100644) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with archive.open(info, "w") as out, file.open("rb") as src:
+                shutil.copyfileobj(src, out)
+    return checksum(path) + "  " + path.name + "\n"
+
+
+def main(dest):
+    os.chdir(ROOT)
+    if os.getenv("DOCKER_HOST") or not output("docker", "context", "inspect", "--format",
+            "{{.Endpoints.docker.Host}}").startswith(("npipe://", "unix://")):
+        raise ValueError("use a local Docker Engine")
+    revision = output("git", "rev-parse", "HEAD")
+
+    def verify_source():
+        if output("git", "status", "--porcelain") or revision != output("git", "rev-parse", "HEAD"):
+            raise ValueError("use a clean checkout at a fixed commit")
+
+    verify_source()
+    dest.mkdir(parents=True, exist_ok=False)
+    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+    run(npm, "ci", "--prefer-offline", "--no-audit", "--no-fund")
+    run(npm, "run", "build", "-w", "@wumode/web")
+    with tempfile.TemporaryDirectory() as work:
+        tmp = Path(work)
+        compile_go(tmp / "wumode-setup.exe", "wumode-setup", "windows", "amd64")
+        sums = "".join(package(a, revision, dest, tmp) for a in PG)
+    verify_source()
+    (dest / "SHA256SUMS").write_text(sums, encoding="ascii", newline="\n")
+    print(sums)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve())
