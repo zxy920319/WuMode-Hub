@@ -88,6 +88,9 @@ func TestDeliveryPostgres(t *testing.T) {
 	get := func(format string) string {
 		w := httptest.NewRecorder()
 		path := boardPath + "/workspace/changes/" + p.String()
+		if strings.HasPrefix(format, "?") {
+			path += format
+		}
 		if format == "md" {
 			path += "/CHANGELOG.md"
 		}
@@ -126,6 +129,24 @@ func TestDeliveryPostgres(t *testing.T) {
 	must(json.Unmarshal([]byte(get("json")), &rows))
 	if len(rows) != 1 || rows[0].SHA != pull.SHA {
 		t.Fatal("invalid merge")
+	}
+	if got := get("?view=merges&pr=72"); !strings.Contains(got, pull.SHA) || strings.Contains(got, "Body") {
+		t.Fatal("merge summary")
+	}
+	if got := get("?view=manage&id=" + rows[0].ID.String()); !strings.Contains(got, pull.SHA) {
+		t.Fatal("missing source")
+	}
+	if got := get("?view=merges&offset=20"); !strings.Contains(got, `"items":[]`) {
+		t.Fatal("empty page")
+	}
+	if got := get("?view=evidence"); !strings.Contains(got, `"records":[]`) {
+		t.Fatal("no execution evidence")
+	}
+	chainReq := httptest.NewRequest("GET", boardPath+"/workspace/changes/"+p.String()+"?view=requirements&ticket=APP-01&pr=72&id="+rows[0].ID.String(), nil)
+	deniedChain := httptest.NewRecorder()
+	server.readChanges(deniedChain, chainReq)
+	if deniedChain.Code != 404 || deniedChain.Body.Len() != 0 {
+		t.Fatal("unlinked requirement exposed")
 	}
 	note := panelCommand{Action: "annotate", ID: uuid.New(), Project: p, Body: rows[0].ID.String(), Note: "Follow-up"}
 	must(server.writeChange(ctx, owner, note))

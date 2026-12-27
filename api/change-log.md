@@ -15,6 +15,12 @@
 - 仅有日志归档的 PR 交由所有者使用现有工作区 fact 操作记录 archive_only，误标可用 include_change 更正。需提交对应合并 SHA、证据链接和原因。标题或正文声明不会触发豁免。
 - 结果短句取标题，空标题回退到变更段首行。可能含敏感信息或不适合直接引用时，archive 为 review，不生成索引。筛查有局限，提交前仍须核对摘要和接收范围。
 
+## 项目变更记录
+
+项目设置的「交付记录」默认按合并时间倒序展示，每页 20 条。输入功能关键词、完整票号或 #PR 查询。作者提及的票号不建立关联。只有本项目已关联的票可按需展开需求沿革，沿用当前需求判断与待复核标记。点开作者说明才读取该条 PR 正文。管理来源时按页读取，并单独取得回滚选择所需的原链接。
+
+已登录的工作区所有者通过 GET `/app/board/workspace/changes/{project}?view=merges` 读取摘要。可用 offset、pr、ticket 或 query，需求详情用 view=requirements 并传原变更 id、pr 与 ticket。view=evidence 按时间列出有依据的执行与回滚步骤，覆盖非 PR 交付，不把发布意向当作结果。管理入口用 view=manage，可传 id 或 offset。view=sources 仅返回原链接、标识和时间。导出及旧接口保持兼容。上述查询不调模型、不发起部署。
+
 ## 批量准备 Memory PR
 
 在受权的 Memory 工作分支中核对 registry/projects.yaml 的项目、仓库 ID 与分支。将上面查询返回的一个或多个完整 JSON 响应依次交给下列程序。每批上限 16 MiB。只处理当前项目，输出补丁供审核，无网络请求，也不直接改动工作区。
