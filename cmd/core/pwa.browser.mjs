@@ -683,7 +683,7 @@ export async function testApp(browser, origin, password,access,ticket) {
       throw error;
     }
   }
-  const lane = moved.locator("..");
+  const lane = page.locator(".column .cards").filter({hasText: "Nested capture"});
   const titles = () => lane.locator(".card-title").allTextContents();
   const initial = await titles();
   const at = initial.indexOf("Nested capture");
