@@ -123,6 +123,9 @@ func run(ctx context.Context, addr string) error {
 		if err != nil {
 			return err
 		}
+		if err := owner.configureMove(compat.Getenv("WUMODE_MOVE_NOTICE")); err != nil {
+			return err
+		}
 		if err := owner.installApp("/web/calendar", compat.Getenv("WUMODE_OWNER_PROJECT")); err != nil {
 			return err
 		}
