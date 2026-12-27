@@ -32,6 +32,8 @@ Activity v1 has no per-event execution ID, tool name or retry flag. Attribution 
 
 Within a generation and child, pair each call alias independently. Count a retry only after a failure of that same call in the same turn. Report tool and child time, explicit waits, their overlap and the union of both. Whole turn duration is context only. Incomplete intervals add no invented duration. A run returns at most 2,000 observations for pairing, flagged when truncated. Consult the indicated progress receipt and existing ticket evidence separately for outcomes. No new collection or raw text storage.
 
+To exercise the real session comparison on Windows, build the Web bundle, use disposable PostgreSQL and set WUMODE_TEST_BUSINESS_EXE to the installed CLI's absolute path and WUMODE_TEST_EXECUTION_REVIEW to 1. Run `go test -count=1 -run ^TestBusinessSessionCLI$ ./cmd/core`. A temporary device claims and starts a fixture, the CLI replays four synthetic callbacks, and Edge compares the authorized response and rendered execution with the CLI read. No live hooks are installed.
+
 ## Snapshot
 
 Owners can also use `GET /app/board/activity?agent=codex&limit=10` with

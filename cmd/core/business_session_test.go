@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -149,6 +150,9 @@ func TestBusinessSessionCLI(t *testing.T) {
 		must(err)
 		h.keys = testKeys{}
 		h.app = &installedCalendar{project: original}
+		if os.Getenv("WUMODE_TEST_EXECUTION_REVIEW") == "1" {
+			must(h.installApp("../../apps/web/calendar-dist", ""))
+		}
 		handler.Store(h)
 	}
 	restart()
@@ -348,6 +352,31 @@ func TestBusinessSessionCLI(t *testing.T) {
 	req.Version = read(chat, original, "claim", req).Version
 	req.Key, req.Workspace = uuid.New(), json.RawMessage(`{"checkout":"isolated"}`)
 	started := read(chat, original, "start", req)
+	if os.Getenv("WUMODE_TEST_EXECUTION_REVIEW") == "1" {
+		deviceID := enrolled.Device.String()
+		run(chat, true, "", "--device", deviceID, "--project", original.String(), "config", origin, original.String(), cert)
+		run(chat, true, token, "--device", deviceID, "--project", original.String(), "login")
+		turn := uuid.NewString()
+		for _, kind := range []string{"PreModelRequest", "PreToolUse", "PostToolUse", "Stop"} {
+			payload, _ := json.Marshal(map[string]string{"hook_event_name": kind, "session_id": chat.String(), "turn_id": turn, "tool_use_id": "example"})
+			run(chat, true, string(payload), "--device", deviceID, "--project", original.String(), "activity", "codex")
+		}
+		run(chat, true, "", "--device", deviceID, "--project", original.String(), "activity", "sync")
+		filter, _ := json.Marshal(map[string]uuid.UUID{"ticket_id": ticket})
+		result := read(chat, original, "manage", remote.Request{Kind: "activity_snapshot", Task: filter})
+		var view struct{ Executions []executionReview }
+		must(json.Unmarshal(result.Context, &view))
+		if len(view.Executions) != 1 || view.Executions[0].Execution != *started.Execution || view.Executions[0].Review.Calls != 1 {
+			t.Fatal("missing attributed call")
+		}
+		digest := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+		input, _ := json.Marshal(map[string]any{"cookie": ownerCookie, "value": browser, "origin": origin, "project": original, "ticket": ticket, "spki": base64.StdEncoding.EncodeToString(digest[:]), "record": view.Executions[0]})
+		probe := exec.CommandContext(ctx, "node", "execution_review.browser.mjs")
+		probe.Stdin = bytes.NewReader(input)
+		probe.Stderr = os.Stderr
+		must(probe.Run())
+		t.Log("execution review CLI/Edge matched the same authorized execution and call")
+	}
 	offered := read(other, original, "context", remote.Request{Ticket: ticket})
 	if started.Execution == nil || offered.Continuable == nil || *offered.Continuable != *started.Execution {
 		t.Fatal("missing eligible continuation")
