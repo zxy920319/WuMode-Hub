@@ -19,6 +19,8 @@ services:
   core:
     image: "${WUMODE_LOCAL_CORE:?use the pinned Core image}"
     pull_policy: never
+    # Engine-level restarts do not honor Compose's service_healthy ordering.
+    restart: "on-failure:5"
     depends_on:
       db:
         condition: service_healthy
