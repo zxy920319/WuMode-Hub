@@ -35,6 +35,8 @@ unset pass
 3. 安装器从 images.tar 加载固定的 PostgreSQL 17 Alpine 和内含迁移与 PWA 的 Core。数据库仅有 Unix socket。首次生成仅适用于 127.0.0.1 的三个月自签名证书。私钥位于专用 Docker 卷。安装目录的 local-cert.pem 是公证书。用只信任该文件的客户端检查 /api/v1/health/ready，核对证书和到期日期，再访问 /owner/ 登录并打开 /app/。系统和浏览器不会自动信任证书，遇到警告时先解决信任问题，不跳过验证。未提供自动续期。健康检查不能证明 Agent 已配对。
 4. 停止用相同程序和目录，把 --up 换为 --down。此操作保留外部卷。重新启动用 --up。初始化中断时保留同一目录、端口、卷和原包，再执行 --offline。已有 Owner 不会被重置。不要用新版本包覆盖旧实例。丢失文件时按原摘要重新解压并使用原实例目录。若 Compose 失败，检查 Docker Desktop、端口、磁盘、证书以及项目 wumode-<Workspace>-local 的状态。不要清空卷。安装目录本身无法替代数据库和密钥备份。
 
+Docker 直接同时重启两个容器时不会等待数据库健康检查。Core 异常退出后最多自动重试五次。若仍未恢复，先核对数据库健康和卷，再使用 --down 与 --up 有序启动。未配置宿主机开机自动启动。
+
 ## 维护者复现
 
 在独立干净的源码检出中准备 Python 3.11+、项目要求的 Node 和 Go、本地 Docker 和双架构模拟能力。按 build.py 的 PG 映射分别运行 `docker pull --platform linux/<arch> postgres@sha256:<digest>`，再运行 `python deploy/offline/build.py <仓库外新目录>`。只有生成 SHA256SUMS 后才可试用。开发数据库 Compose 不能代替本包。仅在 AMD64 实验机模拟 ARM64 时显式设置 DOCKER_DEFAULT_PLATFORM=linux/arm64 并单列结果。候选包未签名，公开分发前另行核对镜像及依赖许可、源码义务与发布授权。
