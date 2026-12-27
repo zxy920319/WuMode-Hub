@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Columns3,
@@ -158,7 +158,7 @@ export function Navigation({
       <nav
         id={rail ? "board-sidebar" : undefined}
         aria-label="WuMode Hub"
-        className={"hub-rail next-rail" + (page === "board" ? " rail" : "")}
+        className={"hub-rail next-rail" + (rail ? " rail" : "")}
       >
         <strong className="hub-brand">
           <img src={logo} alt="" />
@@ -172,7 +172,7 @@ export function Navigation({
         </div>
       </nav>
       <div className="next-bar">
-        {page === "board" ? (
+        {rail ? (
           <nav className="board-location" aria-label={t("Breadcrumb", "面包屑")}>
             {rail && <button className="sidebar-switch" onClick={rail.toggle}
               aria-label={rail.expanded ? t("Collapse sidebar","收起侧栏") : t("Expand sidebar","展开侧栏")}
@@ -207,8 +207,8 @@ export function Navigation({
       <nav className="next-bottom" aria-label={t("Main navigation", "主导航")}>
         {list[0]}
         {list[1]}
-        {page === "board" ? cloneElement(list[2], {"aria-current": "page"}) : list[2]}
-        {list[4]}
+        {page === "board" ? list[8] : list[2]}
+        {page === "calendar" ? list[7] : list[4]}
         <button type="button" onClick={() => more.current?.showModal()}>
           <Ellipsis size={20} />
           {t("More", "更多")}
@@ -219,6 +219,8 @@ export function Navigation({
           <strong>{t("More", "更多")}</strong>
           {dismiss}
         </div>
+        {page==="board" && list[2]}
+        {page==="calendar" && list[4]}
         {list.slice(6)}
         {account}
         <Compare hash={hash} />

@@ -265,7 +265,7 @@ export function useReviews(
     draft?.project === project && cards.find((c) => c.ID === draft.ticket);
   const bound = versions[0]?.ticket;
   return {
-    title,
+    global, title,
     count: active ? visible.length : "—",
     start,
     active,
@@ -300,6 +300,7 @@ export function useReviews(
           edit(undefined);
           mark(false);
           setConflict(false);
+          if(global && history.state?.reviewReturn && !history.state.boardDetail) history.back();
           setGlobal(false);
           warn("");
           if (error) reload((v) => v + 1);

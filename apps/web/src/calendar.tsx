@@ -468,7 +468,11 @@ function Calendar() {
     return () => document.documentElement.classList.remove(page);
   }, [home, ideas, waza, onBoard]);
   useEffect(() => {
-    const change = () => setRoute(location.hash);
+    const change = (event:HashChangeEvent) => {
+      if(location.hash==="#board?reviews=1" && event.oldURL && !new URL(event.oldURL).hash.startsWith("#board"))
+        history.replaceState({...history.state,reviewReturn:true},"",location.href);
+      setRoute(location.hash);
+    };
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);

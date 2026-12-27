@@ -139,7 +139,7 @@ export function OwnerBoard({
   const [projects, list] = useState<Project[]>([]);
   const [project, select] = useState("");
   const initial = useRef(new URLSearchParams(location.hash.split("?")[1]));
-  const [reviewPanel, viewReviews]=useState(false);
+  const [reviewPanel, viewReviews]=useState(modern && initial.current.has("reviewPanel"));
   const [overview, overviewMode]=useState(modern&&initial.current.has("overview")&&!initial.current.has("ticket"));
   const [requested, choose] = useState(() => {
     const id = initial.current.get("project") || "";
@@ -641,7 +641,7 @@ export function OwnerBoard({
       remember(sessionID, project, focus);
   }, [project, synced, loading, readError, draft, sessionID, focus]);
   useEffect(() => {
-    if (!project || loading || readError || !synced) return;
+    if (!project || loading || readError || !synced || !location.hash.startsWith("#board")) return;
     if (initial.current.has("ticket")) {
       const ref = initial.current.get("ticket")!;
       const target = byID.get(ref) ?? cards.find((c) => c.Key === ref.toUpperCase());
@@ -661,6 +661,8 @@ export function OwnerBoard({
       "",
       boardRoute(project, {
         overview: overview&&!focus,
+        reviewPanel,
+        reviews: window.history.state?.reviewReturn,
         change:
           panel && initial.current.get("project") === project
             ? initial.current.get("change") || undefined
@@ -679,6 +681,7 @@ export function OwnerBoard({
   }, [
     project,
     overview,
+    reviewPanel,
     focus,
     loading,
     synced,
@@ -1269,7 +1272,7 @@ export function OwnerBoard({
   }, [query, results.ids, owner, priority, tag, scope, all, history, state]);
   const ready = !offline && !loading && !!project && !readError;
   const reviews=useReviews(project,projects,cards,scope,csrf,ready,panel,show);
-  const reviewLink=<a href="#board?reviews=1" onClick={e=>{e.preventDefault();reviews.browse()}}><HubIcon name="AlignLeft"/>{reviews.title}</a>;
+  const reviewLink=<a aria-current={reviews.global?"page":undefined} href="#board?reviews=1" onClick={e=>{e.preventDefault();reviews.browse()}}><HubIcon name="AlignLeft"/>{reviews.title}</a>;
   const compareHash=boardRoute(project,{compare:handoff.current,scope,history,all,compact:dense,tree:outline,state,priority,tag,ticket:!draft?focus:undefined});
   const sectionPanel=(area:string)=>{setSection(area);manage(true)};
   const openAssistant=()=>{setAssistantOpen(true);assistantPanel.current?.showModal()};
@@ -1747,7 +1750,7 @@ export function OwnerBoard({
           : undefined
       }
     >
-      {modern?<Navigation page="board" projectName={projectName}
+      {modern?<Navigation page={reviewPanel || reviews.global ? "reviews" : "board"} projectName={projectName}
         rail={{expanded:sidebar, toggle:()=>setSidebar(v=>!v),
           recent: recentProjects.length>0 && <div className="recent-boards">
             <small>{t("Recent projects","最近项目")}</small>
@@ -1779,7 +1782,7 @@ export function OwnerBoard({
             {reviewLink}<a href="#waza"><HubIcon name="AlignLeft"/>Waza</a>
             <a
               className="selected"
-              aria-current="page"
+              aria-current={reviews.global?undefined:"page"}
               href="#board"
               onClick={(e) => {
                 e.preventDefault();
@@ -1822,7 +1825,7 @@ export function OwnerBoard({
           <a href="#home">{t("Home", "首页")}</a>
           <a
             href="#board"
-            aria-current="page"
+            aria-current={reviews.global?undefined:"page"}
             onClick={(e) => {
               e.preventDefault();
               jump("work");
