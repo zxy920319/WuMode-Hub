@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { HubIcon } from "./hub-icon";
 import { HubRail } from "./hub-rail";
 import { WorkspacePanel } from "./workspace-panel";
+import { WorkspaceSetup } from "./workspace-setup";
 import { t } from "./pwa-language";
 import { boardRoute } from "./board-route";
 import { readBoard } from "./board-client";
@@ -293,6 +294,7 @@ export function Projects({
         ) : null}
         {rows && !offline && (
           <>
+            <WorkspaceSetup session={session} csrf={csrf} empty={!all.length} changed={() => reload(v => v + 1)} />
             <div className="project-tools catalog-filters">
               {modern && <Search aria-hidden size={17} />}
               <input

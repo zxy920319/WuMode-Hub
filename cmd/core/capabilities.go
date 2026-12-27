@@ -112,6 +112,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		}
 	}
 	web("workspace", "project", "charter review stop", true)
+	web("workspace", "workspace", "setup", true)
 	web("assistant", "project", "savePolicy summaryAccess pair disconnect revoke", true)
 	web("assistant", "workspace", "pairWorkspace", true)
 	web("automation", "project", "options manager caller grant", true)

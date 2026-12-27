@@ -89,6 +89,7 @@ function signedOut() {
   account.parentElement.prepend(document.querySelector('#hub-wordmark'));
   account.querySelector('.hub-rail')?.remove();
   account.querySelector('.account-content > a[href="/app/#install"]')?.remove();
+  account.querySelector('.account-content > a[href="/app/#projects"]')?.remove();
   account.classList.remove('hub-shell');
   if (login) login.hidden = false;
   if (password) password.value = '';
@@ -230,6 +231,10 @@ async function load() {
     account.classList.add('hub-shell');
     account.parentElement.classList.add('with-rail');
     if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone) account.querySelector('.account-content').append(install);
+    const setup = document.createElement('a');
+    setup.href = '/app/#projects';
+    setup.textContent = t('Workspace settings', '工作区设置');
+    account.querySelector('.account-content').append(setup);
     links.append(current);
     account.prepend(links);
   }
