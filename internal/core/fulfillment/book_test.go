@@ -11,6 +11,42 @@ func apply(t *testing.T, b *Book, c Change, owner bool) {
 		t.Fatalf("%s: %v", c.Action, err)
 	}
 }
+func TestDeckReleaseTemplate(t *testing.T) {
+	target := Target{DeckRelease: true, Kind: "service", Environment: "staging", ReleaseVersion: "v1.0"}
+	template := Change{Action: "template", Targets: map[string]Target{"App": target}}
+	plan := Change{Action: "plan", Version: "v1.0", Tickets: []string{"a"}, Targets: template.Targets}
+	for _, invalid := range []string{"-v", "../prod", "abc;", "not a tag"} {
+		if releaseLabel(invalid) {
+			t.Fatal(invalid)
+		}
+	}
+	if new(Book).Apply(template, false, time.Now()) == nil || new(Book).Apply(plan, false, time.Now()) == nil {
+		t.Fatal("agent enabled releases")
+	}
+	b := new(Book)
+	apply(t, b, template, true)
+	if b.Apply(Change{Action: "template", Targets: map[string]Target{"Other": target}}, true, time.Now()) == nil {
+		t.Fatal("ambiguous release")
+	}
+	apply(t, b, plan, false)
+	apply(t, b, Change{Action: "request", Release: "one", Product: "App", Version: "v1.0", Scope: "merged", Tickets: plan.Tickets}, false)
+	result := Change{Action: "result", Release: "one", Stage: "running", Scope: "deploy", Included: plan.Tickets, Evidence: "reserved", Reason: "dispatch", Next: "read back"}
+	if b.Apply(result, false, time.Now()) == nil {
+		t.Fatal("unapproved release")
+	}
+	apply(t, b, Change{Action: "decision", Release: "one", Stage: "approved"}, true)
+	apply(t, b, result, false)
+	result.Stage = "passed"
+	apply(t, b, result, false)
+	if b.Plans["a"].Missing(false) == "" {
+		t.Fatal("deploy without verification")
+	}
+	result.Scope = "verify"
+	apply(t, b, result, false)
+	if b.Plans["a"].Missing(false) != "" {
+		t.Fatal("missing verified result")
+	}
+}
 func TestPartialReleaseRetryRollback(t *testing.T) {
 	b := new(Book)
 	ids := []string{"A", "B", "C"}

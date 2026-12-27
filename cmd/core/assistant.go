@@ -20,6 +20,9 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
+	BudgetVersion                                       int                  `json:"budgetVersion,omitempty"`
+	TokenBudget                                         *int64               `json:"tokenBudget,omitempty"`
+	TransferClient                                      uuid.UUID            `json:"transferClient,omitzero"`
 	Operation                                           string               `json:"operation,omitempty"`
 	Handoff                                             []deviceCheck        `json:"handoff,omitempty"`
 	AutomationVersion                                   int                  `json:"automationVersion,omitempty"`
@@ -31,6 +34,7 @@ type assistantInput struct {
 	Control                                             string               `json:",omitempty"`
 	Result                                              *developmentResult   `json:",omitempty"`
 	Delivery                                            bool                 `json:",omitempty"`
+	PermitProjectMerge                                  bool                 `json:"permitProjectMerge,omitempty"`
 	Computer, Reply                                     string               `json:",omitempty"`
 	Question                                            *developmentQuestion `json:",omitempty"`
 	Dispatch, Execution, CodexThread                    uuid.UUID            `json:",omitzero"`
@@ -51,6 +55,8 @@ type assistantInput struct {
 	Capabilities                                        []string
 }
 type assistantDevice struct {
+	BudgetVersion     int       `json:"budgetVersion,omitempty"`
+	CanTransfer       bool      `json:"canTransfer"`
 	SummaryRead       bool      `json:"summaryRead"`
 	SummaryVersion    int64     `json:"summaryVersion"`
 	DevelopmentAgents []string  `json:"developmentAgents"`
@@ -124,7 +130,7 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if !native && op == "list" {
-		rows, e := tx.Query(ctx, "SELECT summary_read,summary_version,CASE WHEN development AND expires_at>clock_timestamp() THEN development_agents ELSE ARRAY[]::text[] END,can_deliver,computer,workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
+		rows, e := tx.Query(ctx, "SELECT budget_version,transfer_client IS NOT NULL,summary_read,summary_version,CASE WHEN development AND expires_at>clock_timestamp() THEN development_agents ELSE ARRAY[]::text[] END,can_deliver,computer,workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
 		if e != nil {
 			w.WriteHeader(503)
 			return
@@ -135,6 +141,10 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		respond(list)
+		return
+	}
+	if !native && op == "transferDevelopment" {
+		s.transferDevelopment(w, r, tx, in, owner, respond)
 		return
 	}
 	if !native && (op == "develop" || op == "cancelDevelopment" || op == "answerDevelopment" || op == "controlDevelopment") {
@@ -292,7 +302,7 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 				w.WriteHeader(503)
 				return
 			}
-			out = map[string]any{"generation": gen, "pending": pending, "developmentVersion": 2, "automationVersion": a.Protocol}
+			out = map[string]any{"generation": gen, "pending": pending, "developmentVersion": 2, "budgetVersion": 1, "automationVersion": a.Protocol, "transferVersion": 1}
 		case "register", "renew", "unregister":
 			if in.Generation != gen || (op == "register" && active && !matches) {
 				w.WriteHeader(409)
@@ -320,7 +330,7 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 			if automated && op != "unregister" {
 				provider = "local"
 			}
-			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET automation_provider=$14,generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8,development=$10,computer=left($11::text,64),can_deliver=$12,development_agents=$13 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register", len(agents) > 0, in.Computer, in.Delivery && len(agents) > 0, agents, provider)
+			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET budget_version=$16,transfer_client=nullif($15::uuid,'00000000-0000-0000-0000-000000000000'),automation_provider=$14,generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8,development=$10,computer=left($11::text,64),can_deliver=$12,development_agents=$13 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register", len(agents) > 0, in.Computer, in.Delivery && len(agents) > 0, agents, provider, in.TransferClient, in.BudgetVersion)
 			if e != nil || tag.RowsAffected() != 1 {
 				w.WriteHeader(409)
 				return

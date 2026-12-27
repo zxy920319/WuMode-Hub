@@ -17,7 +17,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/memory"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/secretfiles"
-	"github.com/zxy920319/WuMode-Hub/internal/core"
 )
 
 func main() {
@@ -63,7 +62,10 @@ func main() {
 			}
 			return
 		case "healthcheck":
-			if ready(ctx) != nil {
+			if err := ready(ctx); err != nil {
+				if compat.Getenv("WUMODE_DOCKER_LOCAL") == "1" {
+					slog.Error(localHealthHint(err))
+				}
 				os.Exit(1)
 			}
 			return
@@ -81,7 +83,7 @@ func main() {
 		}
 		return
 	}
-	addr, err := core.Address(compat.Getenv("WUMODE_CORE_ADDR"))
+	addr, err := listenerAddress()
 	if err == nil {
 		err = run(ctx, addr)
 	}
@@ -172,6 +174,11 @@ func run(ctx context.Context, addr string) error {
 			pair, err := tls.LoadX509KeyPair(cert, key)
 			if err != nil {
 				return errors.New("owner TLS certificate and key required")
+			}
+			if compat.Getenv("WUMODE_DOCKER_LOCAL") == "1" {
+				if err := localCertificate(pair, time.Now()); err != nil {
+					return err
+				}
 			}
 			if tailMode {
 				return owner.serveTailnet(ctx, listener, pair, tailID)

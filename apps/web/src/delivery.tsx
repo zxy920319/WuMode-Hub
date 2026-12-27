@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "./pwa-language";
 import { type Card, url } from "./board-client";
-type Target = { Kind: string; Environment: string; Steps?: string[] };
+type Target = { Kind: string; Environment: string; Steps?: string[]; DeckRelease?:boolean; ReleaseVersion?:string };
 const sequences: Record<string, string[]> = {
   service: ["deploy", "verify"],
   install: ["install", "verify"],
@@ -363,7 +363,7 @@ export function DeliverySummary({
         <summary>项目交付模板</summary>
         {Object.entries(d.book.Templates || {}).map(([k, t]) => (
           <p key={k}>
-            {k} · {label(t.Kind)} · {t.Environment}
+            {k} · {label(t.Kind)} · {t.Environment}{t.DeckRelease && " · Deck → wumode-release.yml · " + (t.ReleaseVersion || "Git SHA")}
           </p>
         ))}
         <form
@@ -378,6 +378,8 @@ export function DeliverySummary({
                 [k]: {
                   Kind,
                   Environment: f.get("env"),
+                  DeckRelease: f.has("automatic"),
+                  ReleaseVersion: f.has("automatic") ? String(f.get("version")).trim() : "",
                   Repository: Number(f.get("repo")),
                   FullName: f.get("fullName"),
                   Branch: f.get("branch"),
@@ -406,6 +408,10 @@ export function DeliverySummary({
             ))}
           </select></label>
           <label>{t("Environment","目标环境或位置")}<input name="env" placeholder={t("Environment","目标环境或位置")} /></label>
+          <label><input type="checkbox" name="automatic" />{t("Request a release after a verified Deck PR merge","Deck 核验 PR 合并后申请发布")}</label>
+          <label>{t("Optional version, defaults to the merge SHA","可选版本号，默认取合并提交 SHA")}<input name="version" maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" placeholder="v1.2.3" /></label>
+          <small>{t("One target per project. Requires a local opt-in and batch approval before wumode-release.yml runs. Use a service, package, desktop, install or site template. Save the same product unchecked to disable.",
+            "每个项目可选一个服务、包、桌面、安装或站点目标。执行电脑需单独启用，每批授权后才运行 wumode-release.yml。取消勾选并保存同名交付物可停用。")}</small>
           <details>
             <summary>其他仓库</summary>
             <label>{t("GitHub ID","GitHub 数字 ID")}<input name="repo" type="number" placeholder={t("GitHub ID","GitHub 数字 ID")} /></label>
@@ -505,6 +511,14 @@ export function DeliveryDetail({
               {u.Exception === "defer" ? "先完成，稍后交付 · " : ""}
               {u.Reason} {u.Evidence}
             </p>
+            {u.Target.DeckRelease && <div>
+              <span>{t("Release step","发布阶段")} · {label(u.Next || u.Stage)}</span>
+              {r && <p>{r.Scope}</p>}
+              {r && ["failed", "rollback"].includes(u.Stage) && <button type="button" disabled={d.busy}
+                onClick={() => void d.save({Action:"request", Product:k, Tickets:[c.ID], Version:u.Version,
+                  Release:crypto.randomUUID(), Scope:r.Scope, Reason:"Retry after failed release"}, cards)}>
+                {t("Request a new approval for retry","重新申请授权后重试")}</button>}
+            </div>}
             {outstanding(u) && (
               <details>
                 <summary>{t("Choose steps","选择部分阶段")}</summary>
