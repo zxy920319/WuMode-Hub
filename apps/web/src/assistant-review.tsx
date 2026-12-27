@@ -26,7 +26,7 @@ function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(actio
  const [note,setNote]=useState("");
  const working=run.state==="running", parked=["paused","retryable"].includes(run.state);
  const result=run.result, pr=result?.pr;
- const labels:Record<string,string>={answer:t("Answer","回答"),pause:t("Pause","暂停"),resume:t("Resume","继续原任务"),stop:t("Stop","停止"),note:t("Add instructions","补充指示")};
+ const labels:Record<string,string>={permitProjectMerge:t("Allowed conditional merge under the computer's project policy","已允许按电脑上的项目策略有条件合并"),answer:t("Answer","回答"),pause:t("Pause","暂停"),resume:t("Resume","继续原任务"),stop:t("Stop","停止"),note:t("Add instructions","补充指示")};
  return <div className="run-details">
   {run.updated&&<small>{t("Updated ","更新于 ")}{new Date(run.updated).toLocaleString()}</small>}
   {working&&<span role="status">{run.events?.some(e=>e.action==="answer")&&t("Answer received · resumed · ","电脑已收到回答并继续 · ")}{result?.stage}</span>}
@@ -34,7 +34,8 @@ function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(actio
   {result?.summary&&<p>{result.summary}</p>}
   {result?.changes&&<details><summary>{t("Changed files","变更摘要")}</summary><pre>{result.changes}</pre></details>}
   {result?.commit&&<code>{result.commit.slice(0,12)}</code>}
-  {pr&&/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr)&&<a target="_blank" rel="noopener noreferrer" href={pr}>{run.state==="done"?t("View merged PR","查看合并记录"):t("Review PR · closes after verified merge","审核 PR · 合并后自动核验关票")}</a>}
+  {pr&&/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr)&&<a target="_blank" rel="noopener noreferrer" href={pr}>{run.state==="done"?t("View merged PR","查看合并记录"):t("Review PR","审核 PR")}</a>}
+  {pr&&run.state==="review"&&<small>{result?.stage}</small>}
   {!!run.events?.length&&<details><summary>{t("Decisions and controls","回答与操作记录")} · {run.events.length}</summary>
     {run.events.map((event,i)=><p key={i}><small>{new Date(event.at).toLocaleString()} · {labels[event.action]}</small><br/>{event.question} {event.text}</p>)}</details>}
   {working&&!run.control&&<details><summary>{labels.note}</summary>
@@ -80,6 +81,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const [ready,setReady]=useState(false);
  const [codeTicket,setCodeTicket]=useState(false);
  const [delivery,setDelivery]=useState(false);
+ const [allowMerge,setAllowMerge]=useState(false);
  const [agent,setAgent]=useState("");
  const [version,setVersion]=useState("");
  const [offline,setOffline]=useState(false);
@@ -120,6 +122,8 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const device=preferred || (preference(key)!==undefined && devices.length===1 && !devices[0].model.startsWith("API · ") && devices[0].model!=="Codex (OpenAI)" ? devices[0].deviceId : "");
  const current=devices.find(d=>d.deviceId===device);
  const deliveryKey="assistant-delivery:"+project+":"+device;
+ useEffect(()=>setAllowMerge(false),[deliveryKey,current?.leaseId,delivery,ticket,version,agent]);
+ const permitProjectMerge=delivery&&allowMerge;
  useEffect(()=>{setDelivery(!!(codeTicket&&current?.canDeliver&&preference(deliveryKey)==="true"))},[deliveryKey,codeTicket,current?.canDeliver,ticket]);
  function choose(id:string){select({key,id});persist(key,id);window.dispatchEvent(new Event("assistant-changed"));setError("")}
  async function submit(action:string,body:object){
@@ -188,13 +192,14 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
         <option value="">{t("Select development agent","选择开发 Agent")}</option>
         {choices.map(([id,label])=><option key={id} value={id}>{label}</option>)}
      </select>
-     {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>{setDelivery(e.target.checked);persist(deliveryKey,String(e.target.checked))}}/>{t("Code tickets · push a new branch, draft a PR and close after verified merge (no release)","代码票 · 推送新分支并创建草稿 PR，人工合并后核验关票（不发布）")}</label>}
+     {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>{setDelivery(e.target.checked);persist(deliveryKey,String(e.target.checked))}}/>{t("Push a new branch and create a draft PR by default. No release.","推送新分支，默认创建草稿 PR，不发布。")}</label>}
+     {codeTicket && current.canDeliver && delivery && <label><input type="checkbox" checked={allowMerge} disabled={busy} onChange={e=>setAllowMerge(e.target.checked)}/>{t("Allow conditional merge for this task if enabled for this project in Deck. Requires approval and passing checks.","若 Deck 已为此项目开启自动合并，允许此任务在审核和检查通过后自动合并。")}</label>}
       <small>{t("The agent may send the ticket, instructions, specs and code to its provider and run commands on the computer. A worktree does not restrict file access. Unclaimed requests expire in 2 minutes.","所选工具可向服务商发送工单、指令、Spec 和代码，并在电脑上执行命令。工作树不限制文件访问。两分钟未领取自动失效。")}</small>
       {selected==="grok"&&<strong>{t("Grok runs with sandboxing disabled.","Grok 将关闭沙箱运行。")}</strong>}
       {selected==="codebuddy"&&<strong>{t("CodeBuddy automatically approves tool actions.","CodeBuddy 将自动批准工具操作。")}</strong>}
      <button type="button" disabled={busy||!selected||!ready||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
-       if(!confirm(target+" · "+selected+"\n"+t("Send ticket, instructions, specs and code to this agent and its provider and run commands on the computer? Sent content cannot be recalled.","向此 Agent 及服务商发送任务、指令、Spec 与代码，并允许在电脑上执行命令？发送后不可撤回。")+(delivery?t(" Includes branch push and draft PR."," 包括推送分支及创建草稿 PR。"):"")))return;
-       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,confirmDevelopment:true});
+       if(!confirm(target+" · "+selected+"\n"+t("Send ticket, instructions, specs and code to this agent and its provider and run commands on the computer? Sent content cannot be recalled.","向此 Agent 及服务商发送任务、指令、Spec 与代码，并允许在电脑上执行命令？发送后不可撤回。")+(permitProjectMerge?t(" Includes branch push, PR and conditional merge under the computer's project policy."," 包括推送分支、创建 PR 及按电脑上的项目策略有条件合并。"):delivery?t(" Includes branch push and draft PR."," 包括推送分支及创建草稿 PR。"):"")))return;
+       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,...(permitProjectMerge?{permitProjectMerge:true}:{}),confirmDevelopment:true});
      }}>{t("Run on computer","派发到电脑执行")}</button>
      {!ready && <small>{t("Requires a ready to-do leaf with satisfied dependencies.","仅可派发依赖已满足、已准备的待办子任务。")}</small>}
    </div>}
