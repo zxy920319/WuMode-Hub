@@ -65,11 +65,18 @@ export async function testApp(browser, origin, password,access,ticket) {
   await memoryAction("Settings");
   await memories.getByText(/do not change device access/).waitFor();
   await memories.getByLabel("Automatic capture").selectOption("candidate");
+  const actions = [];
+  const track = req => {
+    if (req.url().endsWith("/owner/personal-memory")) actions.push(req.postDataJSON().Action);
+  };
+  pocket.on("request",track);
   await memoryAction("Save settings");
   await memories.getByRole("status").filter({hasText:"Saved"}).waitFor();
   const file={name:"sample.md",mimeType:"text/markdown",buffer:Buffer.from("Text only")};
   await memories.locator('input[type="file"]').setInputFiles(file);
   await memories.getByText("Text only").waitFor();
+  pocket.off("request",track);
+  assert.deepEqual(actions, ["settings","preview"]);
   await memoryAction("Cancel");
   assert.equal(await memories.getByText("Text only").count(),0);
   await memories.locator('input[type="file"]').setInputFiles(file);

@@ -57,7 +57,8 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
     if(write) {
       key.current={json:"",id:""};
       notify((data.Status || t("Saved","已保存"))+" · "+(data.Commit || ""));
-      if (!project || data.Commit) reload();
+      // Settings return their own revision. A list read here can race the next import preview.
+      if (project ? data.Commit : cmd.Action !== "settings") reload();
     }
     return data;
   }
