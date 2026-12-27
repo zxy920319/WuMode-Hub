@@ -194,6 +194,7 @@ export function ControlCenter({
                           key={keyOf(item)}
                           project={item.p.ID}
                           ticket={item.c.ID}
+                          ticketKey={item.c.Key}
                           state={item.c.State}
                           csrf={csrf}
                           logout={logout}

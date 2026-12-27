@@ -111,6 +111,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			ops[kind+"."+action] = op
 		}
 	}
+	web("board", "project", "context-preview", true)
 	web("workspace", "project", "charter review stop", true)
 	web("workspace", "workspace", "setup", true)
 	web("assistant", "project", "savePolicy summaryAccess pair disconnect revoke", true)

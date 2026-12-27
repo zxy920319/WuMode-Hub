@@ -145,6 +145,9 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 		if f.Execution != req.Execution.String() || f.Progress != nil || f.Revision == previous.Revision {
 			t.Fatal("A07: wrong assignment or stale progress after handoff")
 		}
+		if caller == token {
+			testLinkedPreview(t, h, p, id, sid, f)
+		}
 		read.Kind, read.Object = "report", uuid.MustParse(previous.Progress.ID)
 		send("context-facts", caller, read, 409)
 	}

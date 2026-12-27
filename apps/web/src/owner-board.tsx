@@ -15,6 +15,7 @@ import { FileLibrary, FileCover } from "./file-library";
 import {Inbox} from "./inbox";
 import {ProjectSearch, recent} from "./projects";
 import { TicketSession } from "./ticket-sessions";
+import { HandoffPreview } from "./handoff-preview";
 import { AutomationRuns } from "./automation-runs";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
 import { OutcomeHistory } from "./outcome-history";
@@ -3005,7 +3006,9 @@ export function OwnerBoard({
                 <p>{current.Progress}</p>
               </>
             )}
-            {record?.ID === current.ID && !!record.Sessions?.length && (
+            {!offline && !failed && !draft && record?.ID === current.ID && record.Version === current.Version &&
+              <HandoffPreview project={project} ticket={record.ID} ticketKey={record.Key} version={record.Version} csrf={csrf}/>}
+            {!offline && !failed && record?.ID === current.ID && !!record.Sessions?.length && (
               <details className="detail-review session-list">
                 <summary>{t("Linked sessions", "关联会话")} · {record.Sessions.length}</summary>
                 <SessionObservations project={project}>{label=>record.Sessions!.map(session => (
