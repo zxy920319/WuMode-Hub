@@ -250,6 +250,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await panel.getByLabel("Project name").fill("Sample project");
   await panel.getByText("Save project").click();
   await panel.getByText("Archive project").waitFor();
+  await panel.getByText("No matching records",{exact:true}).first().waitFor();
+  await panel.getByRole("button",{name:"Manage sources and import PRs"}).click();
   await panel.getByText(/Import a merged PR/).waitFor();
   assert.equal(await branch.inputValue(), "release/test");
   assert.equal(await panel.getByLabel("Project category").inputValue(),"Research");
@@ -274,6 +276,8 @@ export async function testApp(browser, origin, password,access,ticket) {
     ),
     panel.getByText("Save project").click(),
   ]);
+  const managePRs=panel.getByRole("button",{name:"Manage sources and import PRs"});
+  if(await managePRs.isVisible())await managePRs.click();
   await panel.getByText(/Import a merged PR/).waitFor();
   const savedPhoto=await page.evaluate(async ()=>(await (await fetch("/app/board/workspace")).json()).find(p=>p.category==="Research").background);
   assert.equal(savedPhoto,"data:image/png;base64,"+pixel);
