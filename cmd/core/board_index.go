@@ -60,7 +60,7 @@ const indexFrom = `
 `
 const indexWhere = ` WHERE w.workspace_id=$1 AND w.project_id=$2 AND NOT p.archived `
 
-const indexSQL = `WITH edits AS (` + db.BoardIndexEdits + `), board_links AS (` + db.BoardLinks + `), finished AS (
+const indexSQL = db.BoardView + `, finished AS (
  SELECT ticket_id,max(at) at FROM (
  SELECT ticket_id,at FROM owner_board_moves WHERE workspace_id=$1 AND project_id=$2 AND state='done'
  UNION ALL SELECT ticket_id,recorded_at FROM manual_reviews WHERE workspace_id=$1 AND project_id=$2

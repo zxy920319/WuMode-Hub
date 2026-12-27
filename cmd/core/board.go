@@ -29,9 +29,9 @@ type boardProject struct {
 }
 
 // Display-only. A progress report must never change the requirements snapshot.
-const activeProgressSQL = `CASE WHEN w.session_id IS NULL THEN '' ELSE coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
+const activeProgressSQL = `coalesce((SELECT pr.summary FROM executions ex JOIN remote_progress pr USING(workspace_id,project_id)
  WHERE pr.execution_id=ex.id AND (ex.workspace_id,ex.project_id,ex.ticket_id,ex.session_id,ex.assignment_epoch)=(w.workspace_id,w.project_id,w.id,w.session_id,w.assignment_epoch)
- AND ex.state='active' ORDER BY pr.recorded_at DESC,pr.request_id DESC LIMIT 1),'') END`
+ AND ex.state='active' ORDER BY pr.recorded_at DESC,pr.request_id DESC LIMIT 1),'')`
 
 // These reads have already joined the latest edit as ed.
 const joinedStateVersion = `coalesce(CASE WHEN (ed.ticket->>'board_row_version')::bigint=w.row_version THEN (ed.ticket->>'board_state_version')::bigint END,w.row_version)`
