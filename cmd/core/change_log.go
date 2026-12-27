@@ -171,7 +171,7 @@ func (s *ownerServer) filteredChanges(ctx context.Context, project uuid.UUID, of
 	query := strings.ToLower(f.Query)
 	skipped := 0
 	for start := 0; ; start += 50 {
-		list, err := s.changeBatch(ctx, project, 50, start, true, uuid.Nil, f.PR)
+		list, err := s.changeBatch(ctx, project, 50, start, uuid.Nil, &f.PR)
 		if err != nil {
 			return page, err
 		}

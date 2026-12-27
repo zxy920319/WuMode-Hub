@@ -166,7 +166,7 @@ func (s *ownerServer) readTimeline(w http.ResponseWriter, r *http.Request, p uui
 				return
 			}
 		}
-		list, err := s.changeBatch(ctx, p, 21, offset, false, id, 0)
+		list, err := s.changeBatch(ctx, p, 21, offset, id, nil)
 		if err != nil {
 			w.WriteHeader(503)
 			return
