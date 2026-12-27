@@ -133,6 +133,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			testRelocationCLI(t, store, root, d, in)
 		})
 	}
+	if root := os.Getenv("WUMODE_DOCTOR_CLI"); root != "" {
+		t.Run("doctor CLI", func(t *testing.T) {
+			device := connect()
+			testDoctorCLI(t, store, root, device, start(t, device, p), q, func() {
+				if err := grants.RevokeDevice(ctx, owner, device.Device); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
 	t.Run("device_project_and_native_identity", func(t *testing.T) {
 		sessions := map[uuid.UUID]bool{}
 		for _, d := range []db.DeviceBundle{a, b} {
