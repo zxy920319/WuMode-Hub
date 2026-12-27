@@ -18,6 +18,12 @@ func advice(in Input) (string, string) {
 		return "reconcile", "先核对回执，确认仅缺回执时仅补报，勿重复运行。"
 	case in.Basis.State == "done":
 		return "review", "复核成果，不能由完结推断交付或清理许可。"
+	case in.Basis.State == "blocked":
+		return "wait", "核对阻塞原因与解除条件，确认解除前保持暂停。"
+	case in.Basis.State == "todo" && in.Basis.FactsRevision != "":
+		return "review", "尚未开工。先核对范围、依赖和归属，读取不构成认领或启动。"
+	case in.Basis.State == "in_progress" && in.Basis.FactsRevision != "":
+		return "review", "先核对执行归属和最新进度。结果不明先对账，仅缺回执时只补报，勿重复运行。"
 	default:
 		return "review", "核对当前要求、执行归属和证据；预览不授予执行或外发权限。"
 	}
@@ -60,13 +66,14 @@ func Compile(in Input, o Options) (Result, error) {
 	}
 	b := in.Basis
 	b.PublicationVersions = maps.Clone(b.PublicationVersions)
+	b.IdeaVersions = maps.Clone(b.IdeaVersions)
 	if b.ProjectID == "" || b.TicketID == "" || len(in.Blocks) == 0 {
 		return Result{}, Fail("required_unavailable")
 	}
 	if o.Mode != "pointer" && (!slices.ContainsFunc(in.Blocks, func(b Block) bool { return b.Required }) || b.SnapshotID == "" || b.RowVersion <= 0 || b.State == "") {
 		return Result{}, Fail("required_unavailable")
 	}
-	if o.Mode == "full" && (len(in.Missing) > 0 || len(in.Conflicts) > 0) {
+	if o.Mode == "full" && (slices.ContainsFunc(in.Missing, blocksFull) || len(in.Conflicts) > 0) {
 		return Result{}, Fail("required_unavailable")
 	}
 	b.CompilerVersion = "1"
@@ -83,7 +90,7 @@ func Compile(in Input, o Options) (Result, error) {
 	if in.UnknownWrite {
 		r.Missing = append(r.Missing, Gap{"receipt", "unknown"})
 	}
-	if len(r.Missing) > 0 || len(r.Conflicts) > 0 {
+	if len(r.Missing) > 0 && (o.Mode != "full" || slices.ContainsFunc(r.Missing, blocksFull)) || len(r.Conflicts) > 0 {
 		r.Status = "partial"
 	}
 	if r.Status == "partial" || o.Mode == "preview" {
@@ -92,6 +99,12 @@ func Compile(in Input, o Options) (Result, error) {
 	normalized, err := Normalize(blocks)
 	if err != nil {
 		return Result{}, err
+	}
+	if o.Mode == "full" && in.TicketKey != "" {
+		normalized, err = handoff(in, normalized)
+		if err != nil {
+			return Result{}, err
+		}
 	}
 	selected, omitted, err := Select(normalized, o)
 	if err != nil {
