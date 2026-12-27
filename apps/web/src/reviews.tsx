@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import { useDraftGuard } from "./use-draft-guard";
 import { TaskFrom } from "./task-from";
@@ -211,19 +212,15 @@ export function useReviews(
     wait(true);
     warn("");
     try {
-      const res = await fetch(base, {
-        method: "POST",
-        headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          Action: "retro",
-          Project: draft.project,
-          ID: draft.id,
-          TicketID: draft.ticket,
-          RetroKind: draft.kind,
-          Title: draft.title,
-          Body: draft.body,
-          Version: draft.revision,
-        }),
+      const res = await postJSON(base, csrf, {
+        Action: "retro",
+        Project: draft.project,
+        ID: draft.id,
+        TicketID: draft.ticket,
+        RetroKind: draft.kind,
+        Title: draft.title,
+        Body: draft.body,
+        Version: draft.revision,
       });
       if (res.status === 409) {
         update(draft);

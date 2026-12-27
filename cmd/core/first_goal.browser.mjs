@@ -84,6 +84,31 @@ try {
   assert.ok(commands.every(c=>["presence","list","project-summary","projectHealth"].includes(c)));
   assert.deepEqual(errors,[]);
   step("goal recovered, README instructions confirmed, one goal write, no dispatch");
+
+  await reopened.locator(".next-overview").getByRole("button",{name:"Open board",exact:true}).click();
+  const card = cards[0];
+  const tile = reopened.locator('[data-card="'+card.ID+'"]').first();
+  await tile.waitFor();
+  await reopened.waitForTimeout(500); // initial WebSocket sync
+  const csrf = await reopened.evaluate(async () => (await (await fetch("/owner/sessions")).json()).csrf);
+  const reads = [];
+  reopened.on("request", r => {
+    if(r.method()==="GET" && r.url().includes("/app/board")) reads.push(r.url());
+  });
+  const start = performance.now();
+  const status = await reopened.evaluate(async ({csrf, project, ID, Version}) => {
+    const response = await fetch("/app/data", {
+      method:"POST",
+      headers:{"Content-Type":"application/json","X-CSRF-Token":csrf,"X-WuMode-Project":project},
+      body:JSON.stringify({Action:"due",Row:{ID,Version,Start:"2027-01-03"}}),
+    });
+    return response.status;
+  },{csrf,project:projects[0].ID,ID:card.ID,Version:card.Version});
+  assert.equal(status,204);
+  await tile.getByText(/2027-01-03/).waitFor();
+  console.log("calendar write to visible date",Math.round(performance.now()-start),"ms");
+  assert.deepEqual(reads,[]);
+  assert.deepEqual(errors,[]);
 } catch (error) {
   // Browser transport exceptions can contain request headers.
   console.error("First goal failed",error.name,error.stack?.split("\n").find(s=>s.includes("first_goal.browser.mjs:"))?.trim());

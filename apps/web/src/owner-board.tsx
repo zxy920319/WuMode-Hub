@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { postJSON } from "./post-json";
 import { applyDue } from "./board-delta";
 import { savedCapture } from "./capture";
 import {SessionObservations} from "./activity-panel";
@@ -416,13 +417,7 @@ export function OwnerBoard({
         return true;
       }
       if (retry && (await reconcile())) return;
-      const res = await fetch(data.Create ? url + "/edit" : url, {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(data),
-      });
+      const res = await postJSON(data.Create ? url + "/edit" : url, csrf, data);
       if (res.status === 401) logout();
       if (res.status === 401 || res.status === 403) {
         if (!retry) pending.current = null;
@@ -717,7 +712,7 @@ export function OwnerBoard({
     cache.current.delete(sessionID + "/" + delta!.split(":")[1]);
     if (next !== cards) display(next);
   },
-    !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline);
+    !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline, true);
 
 
   const [ideaPage, setIdeaPage] = useState({ticket:"",offset:0});
@@ -833,7 +828,7 @@ export function OwnerBoard({
       }
       const source = window.history.state?.source;
       const subboard = window.history.state?.subboard;
-      if (!id && !detail.current?.open && source?.project === project && source.ticket === scope) {
+      function restoreSource() {
         setScope(source.scope);
         restoreView(source);
         setOwner(source.owner);
@@ -845,15 +840,21 @@ export function OwnerBoard({
         tree(source.outline);
         compact(source.dense);
         setStage(source.stage);
+      }
+      function restoreSubboard() {
+        reset();
+        setScope(subboard);
+        setHistory(params.has("history"));
+        setStage(Math.max(0, columns.findIndex(group => children(subboard).some(c => group.includes(c.State)))));
+      }
+      if (!id && !detail.current?.open && source?.project === project && source.ticket === scope) {
+        restoreSource();
         requestAnimationFrame(() => {
           document.querySelector<HTMLButtonElement>('.card[data-card="'+CSS.escape(source.ticket)+'"]')?.focus({preventScroll:true});
           window.scrollTo(0,source.scroll);
         });
       } else if (!id && !detail.current?.open && subboard && params.get("scope") === subboard) {
-        reset();
-        setScope(subboard);
-        setHistory(params.has("history"));
-        setStage(Math.max(0, columns.findIndex(group => children(subboard).some(c => group.includes(c.State)))));
+        restoreSubboard();
       } else if (!id && detail.current?.open) {
         if (!dismissDetail()) {
           window.history.pushState(
@@ -863,11 +864,7 @@ export function OwnerBoard({
         }
         // Browser Forward from a restored parent to its subboard.
         if (subboard && subboard === focus && params.get("scope") === subboard) {
-          reset();
-          setScope(subboard);
-          setHistory(params.has("history"));
-          const first = columns.findIndex(group => children(subboard).some(c => group.includes(c.State)));
-          setStage(Math.max(first, 0));
+          restoreSubboard();
         }
       } else if (id && (!detail.current?.open || id!==focus)) {
         if(editing && !editor.current?.canDismiss()){
@@ -886,17 +883,7 @@ export function OwnerBoard({
           detail.current?.querySelectorAll(".modal-content,.task-main,.task-activity,.reader-body").forEach((el,i)=>el.scrollTop=panes[i]||0);
         };
         if (source?.project === project && source.ticket === card.ID) {
-          setScope(source.scope);
-          restoreView(source);
-          setOwner(source.owner);
-          setTag(source.tag);
-          setPriority(source.priority);
-          setState(source.state);
-          setHistory(source.history);
-          setAll(source.all);
-          tree(source.outline);
-          compact(source.dense);
-          setStage(source.stage);
+          restoreSource();
           setActivityOpen(source.activityOpen);
           restorePanes.current = () => {
             if (!detail.current?.open) return;
@@ -1147,13 +1134,7 @@ export function OwnerBoard({
     try {
       const submit = (ConfirmedWarnings?: string[]) => {
       body=original && !ConfirmedWarnings ? original : JSON.stringify({ID:source.ID, Project:project, Request:crypto.randomUUID(), Version:source.Version, Placement:{...placement,ConfirmedWarnings}});
-      return fetch(url + "/edit", {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body,
-      });
+      return postJSON(url + "/edit", csrf, body);
       };
       let response = await submit();
       if(response.status < 500) retryMove(undefined);
@@ -3063,10 +3044,7 @@ function CloseAsIs({ticket,csrf,project,closed}:{ticket:Card;csrf:string;project
     if (busy || version!==ticket.Version) return;
     wait(true);warn("");
     try {
-      const result=await fetch("/app/board/workspace",{
-        method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},
-        body:JSON.stringify({Action:"stop",Project:project,ID:ticket.ID,Version:version,Note:note})
-      }).catch(()=>null);
+      const result=await postJSON("/app/board/workspace", csrf, {Action:"stop",Project:project,ID:ticket.ID,Version:version,Note:note}).catch(()=>null);
       const response=await fetch(url+"/"+project+"/"+ticket.ID,{cache:"no-store",redirect:"error"});
       if(!response.ok) throw Error();
       const [next]:Card[]=await response.json();

@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { Timeline } from "./change-timeline";
 import { HubIcon } from "./hub-icon";
 import { useEffect, useState, useRef } from "react";
@@ -102,19 +103,13 @@ export function ProjectChanges({
     if (key !== request.current.key)
       request.current = { key, id: crypto.randomUUID() };
     try {
-      const result = await fetch(base, {
-        method: "POST",
-        redirect: "error",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          Action: action,
-          Project: project,
-          ID: request.current.id,
-          Name: action === "bind" ? body : "",
-          Body: body,
-          Note: note,
-        }),
+      const result = await postJSON(base, csrf, {
+        Action: action,
+        Project: project,
+        ID: request.current.id,
+        Name: action === "bind" ? body : "",
+        Body: body,
+        Note: note,
       });
       if (!result.ok) {
         warn(

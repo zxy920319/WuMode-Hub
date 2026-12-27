@@ -104,6 +104,7 @@ export function useLive(
   refresh: (delta?: string) => void,
   paused = false,
   enabled = true,
+  acceptDue = false,
 ) {
   const latest = useRef({ refresh, paused });
   const pending = useRef(false);
@@ -122,13 +123,13 @@ export function useLive(
       const due = domain.startsWith("due:");
       if (domain !== "sync" && !domains.split(" ").includes(due ? "board" : domain)) return;
       // Only a single, uninterrupted event can advance a local cursor.
-      delta = !timer && due && !latest.current.paused ? domain : undefined;
+      delta = acceptDue && !timer && due && !latest.current.paused ? domain : undefined;
       if (timer) return;
       timer = window.setTimeout(() => {
         timer = 0;
         if (latest.current.paused) pending.current = true;
         else latest.current.refresh(delta);
-      }, 150);
+      }, delta ? 16 : 150);
     };
     listeners.add(listen);
     stop ??= connectHub();
@@ -141,5 +142,5 @@ export function useLive(
         stop = undefined;
       }
     };
-  }, [domains, enabled]);
+  }, [domains, enabled, acceptDue]);
 }

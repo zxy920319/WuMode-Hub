@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
 import { t, zh } from "./pwa-language";
 import { suggestProject } from "./project-setup";
@@ -72,11 +73,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
       Version: 0, Kind: "general",
     } : { ...prefs, name: prefs.name.trim() };
     try {
-      const res = await fetch(create ? "/app/board/workspace" : "/owner/setup", {
-        method: "POST", cache: "no-store", redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(payload),
-      });
+      const res = await postJSON(create ? "/app/board/workspace" : "/owner/setup", csrf, payload);
       if (res.status === 401 || res.status === 403) {
         report(t("Access denied. Check your owner session.", "访问被拒绝，请检查所有者登录状态。"));
         return;

@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { savedCapture } from "./capture";
 import { useRef } from "react";
 import { ArrowRight, CalendarDays, Lightbulb, Plus, ScrollText, WandSparkles } from "lucide-react";
@@ -207,12 +208,7 @@ export function Home({
         }
         persist(project, title, id);
         submitted = true;
-        const res = await fetch(url, {
-          method: "POST",
-          redirect: "error",
-          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-          body: JSON.stringify(data),
-        });
+        const res = await postJSON(url, csrf, data);
         if (res.status === 401) {
           hold(id);
           return logout();

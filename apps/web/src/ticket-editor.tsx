@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { goalAncestors } from "./goal-reference";
 import { groupSnapshot } from "./board-model";
 import { useImperativeHandle, type Ref, useMemo, useEffect, useRef, useState } from "react";
@@ -327,13 +328,7 @@ export function EditTicket({
     setBusy(true);
     notify("");
     try {
-      const response = await fetch(url + "/edit", {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body,
-      });
+      const response = await postJSON(url + "/edit", csrf, body);
       if (response.status === 422) {
         const { delivery } = await response.json();
         keep("");

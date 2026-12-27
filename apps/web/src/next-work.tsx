@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
 import { ArrowRight, Copy, Plus } from "lucide-react";
 import { labels, readBoard, type Card } from "./board-client";
@@ -9,10 +10,7 @@ type Summary = {project_id:string; repository:{full_name:string}|null; policy:{t
 type Props = { project:string; csrf:string; recorded:string; code:boolean; cards:Card[]; capture:React.ReactNode; show:(card:Card)=>void; logout:()=>void };
 
 export async function inspectProject(project:string, csrf:string, action:string, data:object={}, signal?:AbortSignal) {
-  const response=await fetch("/owner/assistant", {method:"POST",redirect:"error",cache:"no-store",
-    headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},
-    body:JSON.stringify({action,projectId:project,...data}),
-    signal:signal?AbortSignal.any([signal,AbortSignal.timeout(8000)]):AbortSignal.timeout(8000)});
+  const response=await postJSON("/owner/assistant", csrf, {action,projectId:project,...data}, signal?AbortSignal.any([signal,AbortSignal.timeout(8000)]):AbortSignal.timeout(8000));
   if(!response.ok) throw Error(String(response.status));
   return response.json();
 }

@@ -22,3 +22,9 @@ test("preserves due and assistant items, skips closed tasks and retains a simult
   const rows=collect([item("done",{State:"done"}),item("due",{State:"todo",Due:"2026-01-01"}),item("both",{Approval:true})],[{...device,needs:["both"]}],"2026-01-01");
   assert.deepEqual(rows.map(x=>[x.kind,x.question]),[[3,true],[2,false]]);
 });
+
+test("an unavailable presence feed retains questions observed by Home",()=>{
+  const [question] = collect([item("ask",{State:"in_progress",Question:true})], null, "");
+  assert.equal(question.kind,0);
+  assert.ok(needsAction(question));
+});
