@@ -1,0 +1,52 @@
+{
+  "schema": "witchup.context-package/1",
+  "mode": "preview",
+  "purpose": "handoff",
+  "status": "complete",
+  "basis": {
+    "project_id": "demo",
+    "ticket_id": "17",
+    "snapshot_id": "s1",
+    "row_version": 2,
+    "state": "in_progress",
+    "compiler_version": "1",
+    "policy_version": "1"
+  },
+  "payload": "• 自报 [ticket] DEMO-17 · AC-1 尚未核验，合入未知\n• 建议 [next] 核对当前要求、执行归属和证据；预览不授予执行或外发权限。",
+  "citations": {
+    "next": [
+      0
+    ],
+    "ticket": [
+      1
+    ]
+  },
+  "sources": [
+    {
+      "source": "hub",
+      "object_id": "17",
+      "version": "2",
+      "locator": "state"
+    },
+    {
+      "source": "hub",
+      "object_id": "ticket",
+      "version": "1",
+      "locator": "ticket"
+    }
+  ],
+  "missing": [],
+  "conflicts": [],
+  "omitted": [],
+  "metering": {
+    "units": 79,
+    "budget_units": 512
+  },
+  "restrictions": [
+    "no_egress",
+    "requires_fresh_context",
+    "preview_only"
+  ],
+  "advice": "review",
+  "content_id": "4e61661896de4863b3fa82af9929d9061b3f470def083328ffa5da340d6421b6"
+}
