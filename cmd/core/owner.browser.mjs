@@ -42,7 +42,10 @@ try {
   assert.deepEqual(consentPosts,[]);
   assert.equal(await b.locator('#add-agent').evaluate(el=>el===document.activeElement),true);
   await b.locator('#add-agent').press('Enter');
-  assert.match(await b.locator('#settings-form code').innerText(),/wumode connect/);
+  const hub = new URL(url).origin;
+  assert.equal(await b.locator('#settings-form code').first().innerText(),hub);
+  await b.locator('#settings-form summary').click();
+  assert.equal(await b.locator('#settings-form details code').innerText(),'wumode connect '+hub);
   await b.keyboard.press('Escape');
   await a.goto(url+'#connect='+createHash('sha256').update(nonce).digest('hex'));
   await a.reload();
@@ -67,7 +70,7 @@ try {
     const origin=process.env.OWNER_TEST_ORIGIN;
     const result=await client.post(origin+'/remote/v1/connect',{
       headers:{'WuMode-Version':'1',Origin:origin,Authorization:'Bearer '+nonce.toString('hex')},
-      data:{Native:randomUUID(),Path:'C:/Work Space/Project',Branch:'main'}
+      data:{Native:randomUUID()}
     });
     assert.equal(result.status(),200);
     paired=await result.json();

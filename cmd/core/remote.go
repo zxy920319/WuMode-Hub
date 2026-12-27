@@ -124,6 +124,10 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			vaultJSON(w, map[string]string{"scope": "memory:read"})
 			return
 		}
+		// The initial device grant needs a session row, not a local checkout.
+		if input.Path == "" && input.Branch == "" {
+			input.Path, input.Branch = "wumode://unbound", "unbound"
+		}
 		bundle, err := g.Connect(r.Context(), token, input.Native, input.Path, input.Branch)
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(404)
