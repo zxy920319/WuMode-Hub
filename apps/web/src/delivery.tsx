@@ -35,6 +35,8 @@ type Plan = {
   Abandoned: boolean;
 };
 type Ledger = {
+  ProjectStage?:"developing"|"in_use"|"archived";
+  ReviewStage?:boolean;
   Repository?: Binding;
   Revision: number;
   Plans: Record<string, Plan>;
@@ -237,6 +239,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
   function badge(c: Card) {
     if (!book) return "";
     const p = plan(c);
+    if (book.ProjectStage==="developing" && !Object.keys(p?.Units||{}).length) return p?.Verified?"已合入 main":"";
     if (!p)
       return c.Type === "code"
         ? c.State === "done"
@@ -333,10 +336,12 @@ export function DeliverySummary({
   return (
     <details className="delivery-summary">
       <summary>
-        待交付 {items.length}　
+        {d.book.ProjectStage==="developing"?"开发中 · 项目成果":d.book.ProjectStage==="archived"?"已归档 · 交付历史":d.book.ProjectStage==="in_use"?"已投入使用 · 待交付":"待交付"} {items.length}　
         {[...kinds].map((k) => k + " " + matches(k).length).join(" · ")}
       </summary>
       <DeliveryFeedback d={d}/>
+      {d.book.ReviewStage&&<p role="status">{t("Imported history is incomplete. Check running versions.","导入记录不完整，请核对实际运行版本。")}</p>}
+      {d.book.ProjectStage==="developing"&&<p>{t("No release configuration needed for development. Configure a target to prepare your first release.","开发时无需配置部署。准备首次发布时再添加目标，验证运行成功后自动转为已投入使用。")}</p>}
       {!items.length && !Object.keys(d.book.Releases || {}).length &&
         <p>{t("No delivery plans or releases recorded for this project.", "此项目尚未登记交付批次或待交付计划。")}</p>}
       {Object.entries(d.book.Releases || {}).reverse().map(([id, batch]) =>
@@ -371,14 +376,14 @@ export function DeliverySummary({
           {rows.map((x) => x.text).join(" / ")}
         </button>
       ))}
-      <details className="template-editor">
+      {d.book.ProjectStage!=="archived"&&<details className="template-editor">
         <summary>{t("Project delivery templates","项目交付模板")}</summary>
         <p>{t("Just merging code or trying it locally? Skip this step. WuMode checks the project PR and can verify a linked public PR under the same GitHub owner on the same work branch, merged directly to main.",
           "只合并代码或在本机试用，可以跳过。WuMode 会核对项目的 PR。同一 GitHub 账号或组织下，其他公开仓库同名工作分支直接合入 main 的 PR，也能随工单一起核对。")}</p>
         <p>{t("Save a template for repeat installations, releases or other repositories. Saving never starts a release.",
           "需要反复安装、发布或使用其他仓库时，再保存模板。保存不会启动发布。")}</p>
         <TemplateForm d={d} book={d.book}/>
-      </details>
+      </details>}
     </details>
   );
 }

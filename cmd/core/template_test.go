@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
 	"testing"
 )
 
@@ -31,6 +32,10 @@ func TestDeliveryTemplatePostgres(t *testing.T) {
 	must(err)
 	ledger, err := q.DeliveryView(ctx, ws, p)
 	must(err)
+	if ledger.ProjectStage != db.Developing || ledger.ReviewStage {
+		t.Fatal("new project")
+	}
+	must(q.CheckDelivery(ctx, ws, p, blocked, true, false))
 	if ledger.Repository == nil || ledger.Repository.ID != 42 || ledger.Repository.Revision != 1 {
 		t.Fatal(ledger.Repository)
 	}
@@ -49,7 +54,33 @@ func TestDeliveryTemplatePostgres(t *testing.T) {
 	must(change(1, `{"Action":"plan","Version":"v1","Tickets":["`+blocked.String()+`"],"Targets":{"App":{}}}`))
 	ledger, err = q.DeliveryView(ctx, ws, p)
 	must(err)
+	if ledger.ProjectStage != db.Developing {
+		t.Fatal("configuration is not a release")
+	}
 	if target := ledger.Plans[blocked.String()].Units["App"].Target; target.Repository != 82 || target.Environment != "lab" || target.Branch != "work" {
 		t.Fatal(target)
+	}
+	id := blocked.String()
+	must(change(2, `{"Action":"request","Release":"first","Scope":"one","Version":"v1","Product":"App","Tickets":["`+id+`"]}`))
+	must(change(3, `{"Action":"decision","Release":"first","Stage":"approved"}`))
+	// Replay a previously accepted agent result as the migration would.
+	for i, step := range []string{"deploy", "verify"} {
+		event := fulfillment.Change{Action: "result", Release: "first", Scope: step, Included: []string{id}, Stage: "passed", Evidence: "receipt"}
+		_, err = pool.Exec(ctx, "INSERT INTO fulfillment_events(workspace_id,project_id,revision,actor_id,session_id,recorded_at,change) VALUES($1,$2,$3,$4,$5,now(),$6)", ws, p, 5+i, owner, uuid.New(), event)
+		must(err)
+		l, err := q.DeliveryView(ctx, ws, p)
+		must(err)
+		if (l.ProjectStage == db.InUse) != (step == "verify") {
+			t.Fatal(step, l.ProjectStage)
+		}
+	}
+	for _, archived := range []bool{true, false} {
+		_, err = pool.Exec(ctx, "UPDATE projects SET archived=$3 WHERE workspace_id=$1 AND id=$2", ws, p, archived)
+		must(err)
+		l, err := q.DeliveryView(ctx, ws, p)
+		must(err)
+		if archived && (l.ProjectStage != db.Archived || change(6, template) == nil) || !archived && l.ProjectStage != db.InUse || len(l.History) != 6 {
+			t.Fatal("archive/restore", l.ProjectStage)
+		}
 	}
 }

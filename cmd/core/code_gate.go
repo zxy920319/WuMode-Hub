@@ -211,7 +211,7 @@ func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.
 		return nil, err
 	}
 	plan, ok := ledger.Plans[t.ID.String()]
-	if !ok {
+	if !ok && ledger.ProjectStage != db.Developing {
 		return nil, db.DeliveryGap("record affected products or a no-release reason")
 	}
 	for _, required := range plan.RequiredPRs {
