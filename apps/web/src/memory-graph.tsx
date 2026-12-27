@@ -118,6 +118,15 @@ export default function MemoryGraph({
   if (parent.has(selected)) {
     for (let id = selected; id; id = parent.get(id) || "") route.add(id);
   }
+  const camera = useRef<{scope:string;zoom:number;position:ReturnType<Graph["getPosition"]>}|undefined>(undefined);
+  const cameraScope=JSON.stringify([layout,focus,depth,kind,rel]);
+  const [generation,renderedGraph]=useState(0);
+  useEffect(()=>{
+    if(focus && !all.has(focus)){
+      const previous=[...history].reverse().find(id=>all.has(id)) || "";
+      center(previous);select(previous);
+    }else if(selected && !all.has(selected)) select(focus);
+  },[nodes,focus,selected]);
   const key = JSON.stringify([visible, connections, layout, focus]);
   function move(id: string) {
     record((prev) => [...prev, focus]);
@@ -259,8 +268,17 @@ export default function MemoryGraph({
             ];
           if (link) evidence(link.Kind + " · " + link.Evidence);
         });
-        return g.render().then(() => {
+        return g.render().then(async () => {
+          if(disposed) return;
+          const saved=camera.current;
+          if(saved?.scope===cameraScope){
+            await g.zoomTo(saved.zoom,false);
+            if(disposed) return;
+            await g.translateTo(saved.position,false);
+          }
+          if(disposed)return;
           rendered = true;
+          renderedGraph(v=>v+1);
         });
       })
       .catch(() => {
@@ -268,7 +286,9 @@ export default function MemoryGraph({
       });
     return () => {
       disposed = true;
-      graph.current?.destroy();
+      const g=graph.current;
+      if(g && rendered) camera.current={scope:cameraScope,zoom:g.getZoom(),position:g.getPosition()};
+      g?.destroy();
       graph.current = null;
     };
   }, [key]);
@@ -286,7 +306,7 @@ export default function MemoryGraph({
         false,
       )
       .catch(() => fail(true));
-  }, [selected, key]);
+  }, [selected, key, generation]);
   return (
     <div className="mem-map">
       <div className="mem-tools">
@@ -342,13 +362,13 @@ export default function MemoryGraph({
         >
           ↶
         </button>
-        <button type="button" onClick={() => graph.current?.zoomBy(1.25)}>
+        <button aria-label={t("Zoom in","放大")} type="button" onClick={() => graph.current?.zoomBy(1.25)}>
           ＋
         </button>
-        <button type="button" onClick={() => graph.current?.zoomBy(0.8)}>
+        <button aria-label={t("Zoom out","缩小")} type="button" onClick={() => graph.current?.zoomBy(0.8)}>
           −
         </button>
-        <button type="button" onClick={() => graph.current?.fitView()}>
+        <button aria-label={t("Fit graph","重置视野")} type="button" onClick={() => graph.current?.fitView()}>
           {t("Fit", "适配")}
         </button>
         <button
@@ -387,6 +407,16 @@ export default function MemoryGraph({
         </small>
       )}
       <div ref={box} className="mem-canvas" />
+      {selected && <details>
+        <summary>{t("Relations and evidence","关系与证据")} · {all.get(selected)?.Title}</summary>
+        {links.filter(l=>l.From===selected || l.To===selected).map((l,i)=>{
+          const other=all.get(l.From===selected ? l.To:l.From);
+          return other && <p key={i}>
+            {l.From===selected?"→":"←"} {l.Kind} · <button type="button" onClick={()=>move(other.ID)}>{other.Kind} · {other.Title}</button>
+            <small>{l.Evidence}</small>
+          </p>
+        })}
+      </details>}
       <small>
         {visible.length} / {matches.length} · {connections.length}{" "}
         {t("links", "条关系")} {edge}{" "}
@@ -401,7 +431,7 @@ export default function MemoryGraph({
         type="search"
         value={query}
         onChange={(e) => search(e.target.value)}
-        placeholder={t("Find node", "定位节点")}
+        aria-label={t("Find node","定位节点")} placeholder={t("Find node", "定位节点")}
       />
       <div className="mem-tools">
         {[...all.values()]
@@ -410,7 +440,7 @@ export default function MemoryGraph({
               ? n.Title.toLowerCase().includes(query.toLowerCase())
               : ids.has(n.ID),
           )
-          .slice(0, 100)
+          .slice(0, limit)
           .map((n) => (
             <button
               type="button"
@@ -418,7 +448,7 @@ export default function MemoryGraph({
               aria-pressed={selected === n.ID}
               onClick={() => move(n.ID)}
             >
-              {n.Title}
+              {n.Kind} · {n.Title}
             </button>
           ))}
       </div>
