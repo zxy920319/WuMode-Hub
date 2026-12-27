@@ -145,6 +145,15 @@ func run(ctx context.Context, addr string) error {
 			go owner.runMessenger(messengerCtx)
 			go forwardBoards(messengerCtx)
 		}
+		if v := compat.Getenv("WUMODE_TICKET_SCAN_PROJECT"); v != "" {
+			id, err := uuid.Parse(v)
+			if err != nil || id == uuid.Nil {
+				return errors.New("invalid ticket scan project")
+			}
+			scanCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			go owner.followPullTickets(scanCtx, id)
+		}
 		if v := compat.Getenv("WUMODE_SYNC_PROJECT"); v != "" {
 			id, err := uuid.Parse(v)
 			if err != nil || id == uuid.Nil {

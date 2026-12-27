@@ -235,6 +235,8 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 		return b.result()
 	case "workspace.timeline":
 		return scan(projectTimeline, ws, p)
+	case "workspace.pull_links":
+		return pullLinks(ctx,tx,ws,p)
 	case "workspace.changes":
 		return s.changes(ctx, p, 0)
 	case "workspace.records":

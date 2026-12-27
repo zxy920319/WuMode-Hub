@@ -26,6 +26,7 @@ import { TaskLayout, ActivityLog } from "./task-layout";
 import { Archive, Bot, BookOpen, CircleCheck, Download, Ellipsis, FileText, FolderCog, History, Info, ListTree, Settings2, Tags, TextCursorInput, Database } from "lucide-react";
 import { ResultReviews } from "./result-reviews";
 import { TicketContributions } from "./delivery-facts";
+import { PullLinks } from "./pull-links";
 import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
 import { VaultHistory } from "./vault-history";
@@ -2827,6 +2828,9 @@ export function OwnerBoard({
             ))}
             </>}
             contributions={<>
+            {!draft && current.Type === "code" && (
+              <PullLinks key={current.ID} ticket={current.ID} project={project} csrf={csrf} />
+            )}
             {!draft && (
               <TicketContributions
                 key={"contributions-" + current.ID}
