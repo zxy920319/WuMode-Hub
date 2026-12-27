@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { AlignLeft, Plus, ArrowLeft, Copy as CopyIcon, Layers, FileText } from "lucide-react";
+import { CopyButton } from "./copy-button";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlignLeft, Plus, ArrowLeft, GripVertical, ArrowUp, ArrowDown, Layers, FileText } from "lucide-react";
 import { TaskFrom } from "./task-from";
 import { modern } from "./experience";
 import { HubRail } from "./hub-rail";
@@ -364,8 +365,8 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                         <strong ref={modern ? titleRef : undefined} tabIndex={modern ? -1 : undefined}>{item.title}</strong>
                         {!modern && !combo && <p style={{whiteSpace:"pre-wrap"}}>{item.body}</p>}
                       </div>
-                      {!combo && <Copy read={() => Promise.resolve(item.body)} />}
-                      {modern && combo && <Copy read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
+                      {!combo && <CopyButton className="waza-copy" read={() => item.body} />}
+                      {modern && combo && <CopyButton className="waza-copy" read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
                       {modern && <div className="next-waza-actions">
                         <TaskFrom csrf={csrf} disabled={!!pending} label={t("Use for a task","用于任务")} title={item.title} description={()=>bodyFor(item)}/>
                       </div>}
@@ -443,28 +444,6 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
     </div>
   );
 }
-function Copy({ read,label }: { read: () => Promise<string>;label?:string }) {
-  const [message, setMessage] = useState("");
-  return (
-    <button
-      type="button"
-      className="waza-copy"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(await read());
-          setMessage(t("Copied", "已复制"));
-        } catch {
-          setMessage(t("Copy failed", "复制失败"));
-        }
-        setTimeout(() => setMessage(""), 2000);
-      }}
-    >
-      {modern && <CopyIcon size={15} aria-hidden/>}
-      <span aria-live="polite">{message || label || t("Copy", "复制")}</span>
-    </button>
-  );
-}
-
 function Step({
   csrf,
   id,
@@ -495,7 +474,7 @@ function Step({
         </summary>
         <p style={{ whiteSpace: "pre-wrap" }}>{body}</p>
       </details>
-      <Copy read={read} />
+      <CopyButton className="waza-copy" read={read} />
     </section>
   );
 }
@@ -512,13 +491,33 @@ function Steps({
   update: (steps: string[]) => void;
 }) {
   const [drag, start] = useState<number>();
-  function move(from: number, to: number) {
+  const [target, setTarget] = useState<number>();
+  const list = useRef<HTMLFieldSetElement>(null);
+  const focus = useRef<{ index: number; direction: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!focus.current) return;
+    const { index, direction } = focus.current;
+    focus.current = null;
+    const row = list.current?.querySelectorAll("section")[index];
+    const button = row?.querySelector<HTMLButtonElement>('[data-move="' + direction + '"]:enabled')
+      ?? row?.querySelector<HTMLButtonElement>("[data-move]:enabled");
+    button?.focus();
+  }, [steps]);
+
+  function finishDrag() {
+    start(undefined);
+    setTarget(undefined);
+  }
+  function move(from: number, to: number, direction?: string) {
+    if (from === to) return;
+    if (direction) focus.current = { index: to, direction };
     const result = steps.slice();
     result.splice(to, 0, ...result.splice(from, 1));
     update(result);
   }
   return (
     <fieldset
+      ref={list}
       disabled={disabled}
       style={{ border: 0, padding: 0, minWidth: 0, marginBlock: 16 }}
     >
@@ -542,43 +541,50 @@ function Steps({
         <section
           key={i + id}
           draggable={!disabled}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            cursor: "grab",
-            marginBlock: 8,
-          }}
+          className="combo-step"
+          data-drop={drag !== undefined && drag !== i && target === i
+            ? drag < i ? "after" : "before"
+            : undefined}
           onDragStart={(e) => {
             e.dataTransfer.setData("text/plain", String(i));
             start(i);
           }}
-          onDragEnd={() => start(undefined)}
-          onDragOver={(e) => e.preventDefault()}
+          onDragEnd={finishDrag}
+          onDragOver={(e) => {
+            if (disabled || drag === undefined) return;
+            e.preventDefault();
+            setTarget(i);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTarget(undefined);
+          }}
           onDrop={(e) => {
             e.preventDefault();
             if (!disabled && drag !== undefined) move(drag, i);
-            start(undefined);
+            finishDrag();
           }}
         >
-          <span style={{ flex: 1, minWidth: 0 }}>
-            ⠿ {i + 1}. {choices.find((p) => p.id === id)?.title || id}
+          <GripVertical size={16} aria-hidden />
+          <span>
+            {i + 1}. {choices.find((p) => p.id === id)?.title || id}
           </span>
           <button
             type="button"
             disabled={!i}
             aria-label={t("Move up", "上移")}
-            onClick={() => move(i, i - 1)}
+            data-move="up"
+            onClick={() => move(i, i - 1, "up")}
           >
-            ↑
+            <ArrowUp size={18} aria-hidden />
           </button>
           <button
             type="button"
             disabled={i === steps.length - 1}
             aria-label={t("Move down", "下移")}
-            onClick={() => move(i, i + 1)}
+            data-move="down"
+            onClick={() => move(i, i + 1, "down")}
           >
-            ↓
+            <ArrowDown size={18} aria-hidden />
           </button>
           <button
             type="button"

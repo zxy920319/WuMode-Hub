@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDraftGuard } from "./use-draft-guard";
 import { TaskFrom } from "./task-from";
 import { modern } from "./experience";
@@ -48,6 +48,7 @@ export function useReviews(
   panel: boolean,
   openTicket: (c: Card) => void,
 ) {
+  const headingId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [global, setGlobal] = useState(() =>
     new URLSearchParams(location.hash.split("?")[1]).has("reviews"),
@@ -305,6 +306,7 @@ export function useReviews(
         ref={dialog}
         closedby={busy?"closerequest":"any"} aria-busy={busy}
         className="review-dialog"
+        aria-labelledby={headingId}
         onCancel={(e) => {
           if (!canLeave()) e.preventDefault();
         }}
@@ -319,7 +321,7 @@ export function useReviews(
         }}
       >
         <header>
-          <h2>{draft ? name(draft.project) + " · " + title : title}</h2>
+          <h2 id={headingId}>{draft ? name(draft.project) + " · " + title : title}</h2>
           <button disabled={busy} onClick={() => { if (canLeave()) dialog.current?.close(); }}>
             {t("Close", "关闭")}
           </button>

@@ -154,10 +154,14 @@ export async function checkUX(page,projects,rows,mobile) {
       await page.keyboard.press("Escape");
       await detail.waitFor({state:"hidden"});
       assert.ok(!await locked());
+      // The dialog closes before its history.go() finishes. Wait for the board
+      // entry or the next click can open reviews from the board instead of home.
+      await page.waitForFunction(()=>!history.state?.boardDetail && !location.hash.includes("ticket="));
       await page.goto(base+"#home");
+      await page.locator("html.home-page").waitFor();
       const reviews=page.locator('a[href="#board?reviews=1"]:visible').first();
       await click(reviews);
-      await page.locator("dialog.review-dialog[open]").waitFor();
+      await page.getByRole("dialog",{name:"复盘",exact:true}).waitFor();
       await page.keyboard.press("Escape");
       await page.waitForURL("**/#home").catch(async e=>{
         console.log(page.url(),await page.evaluate(()=>[history.state?.reviewReturn,document.querySelector("dialog[open]")?.className]));

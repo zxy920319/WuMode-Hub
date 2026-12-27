@@ -60,9 +60,11 @@ export function ExecutionReview({
   const [failed, fail] = useState(false);
   const [offset, go] = useState(0);
   const [sequence, refresh] = useState(0);
-  const reload = () => {
+  // Keep keyed, expanded runs mounted while refreshing the same page.
+  const reload = () => refresh((n) => n + 1);
+  const changePage = (next: number) => {
     set(undefined);
-    refresh((n) => n + 1);
+    go(next);
   };
   useLive("activity board projects", () => {
     if (open) reload();
@@ -71,7 +73,6 @@ export function ExecutionReview({
     if (!open) return;
     const c = new AbortController();
     fail(false);
-    set(undefined);
     const query = new URLSearchParams({
       project_id: project,
       ticket_id: ticket,
@@ -84,7 +85,10 @@ export function ExecutionReview({
         if (!c.signal.aborted) set(data.executions);
       })
       .catch(() => {
-        if (!c.signal.aborted) fail(true);
+        if (!c.signal.aborted) {
+          set(undefined);
+          fail(true);
+        }
       });
     const timer = setInterval(reload, 60000);
     return () => {
@@ -196,14 +200,14 @@ export function ExecutionReview({
               <button
                 type="button"
                 disabled={!offset}
-                onClick={() => go(offset - 5)}
+                onClick={() => changePage(offset - 5)}
               >
                 {t("Previous", "上一页")}
               </button>
               <button
                 type="button"
                 disabled={runs?.length !== 5}
-                onClick={() => go(offset + 5)}
+                onClick={() => changePage(offset + 5)}
               >
                 {t("Next", "下一页")}
               </button>

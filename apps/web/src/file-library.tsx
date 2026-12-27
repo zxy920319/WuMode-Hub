@@ -262,6 +262,7 @@ function Shelf(p: Props & {active:boolean}) {
         <div className="file-actions">
           <input
             type="search"
+            aria-label={t("Search files", "搜索文件")}
             placeholder={t("Search files", "搜索文件")}
             value={query}
             onChange={(e) => {
@@ -269,11 +270,16 @@ function Shelf(p: Props & {active:boolean}) {
               page(0);
             }}
           />
-          <select value={filter} onChange={(e) => choose(e.target.value)}>
-            <option value="">{t("All types", "所有类型")}</option>
-            {["image/", "video/", "application/pdf", "text/"].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
+          <select
+            aria-label={t("File type on this page", "本页文件类型")}
+            value={filter}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">{t("All types on this page", "本页所有类型")}</option>
+            <option value="image/">{t("Images", "图片")}</option>
+            <option value="video/">{t("Videos", "视频")}</option>
+            <option value="application/pdf">PDF</option>
+            <option value="text/">{t("Text", "文本")}</option>
           </select>
           {target && (
             <button

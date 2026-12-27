@@ -334,7 +334,9 @@ export async function checkPriority(page, projects, rows, mobile){
   const chooser=page.waitForEvent("filechooser");
   await drop.press("Enter");
   await (await chooser).setFiles([]);
-  const search=detail.getByPlaceholder("搜索文件").first();
+  const search=detail.getByRole("searchbox",{name:"搜索文件"}).first();
+  const types=detail.getByRole("combobox",{name:"本页文件类型"}).first();
+  assert.equal(await types.getByRole("option",{name:"图片"}).getAttribute("value"),"image/");
   await search.fill("proof");
   await click(detail.locator("summary").filter({hasText:"附件"}).first());
   await click(detail.locator("summary").filter({hasText:"附件"}).first());

@@ -232,6 +232,33 @@
   .hub-next .library .as-list .project-appearance[open] {grid-area:2/2/auto/-1}
   .hub-next .library .as-list .project-appearance[open] summary {margin-left:auto}
 }
+.combo-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-block: 8px;
+}
+.combo-step[draggable=true] {cursor: grab}
+.combo-step > svg {flex: none; color: var(--muted)}
+.combo-step > span {flex: 1; min-width: 0; overflow-wrap: anywhere}
+.pocket .combo-step button[data-move] {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+}
+.combo-step[data-drop]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  border-top: 2px solid var(--accent);
+  pointer-events: none;
+}
+.combo-step[data-drop=before]::after {top: -5px}
+.combo-step[data-drop=after]::after {bottom: -5px}
+
 .hub-next .waza-library {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto;
