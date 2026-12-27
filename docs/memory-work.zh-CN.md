@@ -46,3 +46,9 @@ Agent 在原设备和项目参数下先运行 `memory status`，再向 `memory w
 保存时带上读到的 Revision、Evidence 和可选的 Note（修改理由）。Hub 按库串行提交。项目经验的 history、changes、diff 会在 Trace 返回本页对应的 Revision、Commit、RequestID、Note 和 Evidence。按 Commit 与 Items 对照。该记录仅供有权项目查询，不写入共享正文或导出包。
 
 遇到 409 时先保留草稿，按 ID 重读。如果版本变了，网页会同时展示草稿和新版。手动合并后明确选择以新版继续编辑，再保存。CLI 同样先核对 history，再以最新 Revision 和新 RequestID 提交合并结果。仅忙碌或回执未知时先对账，原样重试沿用原请求号。未获授权和待确认的提交不会覆盖已生效版本。
+
+## 本地索引的启动恢复
+
+已绑定本地 Git 时，Hub 启动会按当前分支对账已提交但未发布的写入。无需重发原始编辑。重复启动不产生新提交，也不会启用未绑定或已冻结的来源。启动对账超时或失败时保留其他 Hub 功能，检查 `/core memory-status`。
+
+Local.GitHead 是磁盘上的实际提交，Local.Head 是 Hub 已确认的提交，Index.Active 是已发布的索引版本。Local.Pending 和 PendingSeconds 表示尚待对账的提交与等待秒数。查看 Index.Reason 判断失败阶段。若外部修改导致分叉，先查明原因，不能以外部 HEAD 覆盖已确认版本。补索引用 `/core memory-sync`，清空派生索引后用 `/core memory-rebuild`。这些操作只处理 Git 知识，Idea 按 Hub 当前版本与授权单独查询。

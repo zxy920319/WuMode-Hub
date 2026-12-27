@@ -127,6 +127,11 @@ func run(ctx context.Context, addr string) error {
 		if _, err = owner.integrationConfig(); err != nil {
 			return err
 		}
+		if owner.localMemory != nil {
+			if err := owner.resumeLocalMemory(ctx); err != nil {
+				slog.Warn("local Memory reconciliation pending; inspect memory-status before retrying memory-sync")
+			}
+		}
 		if path := compat.Getenv("WUMODE_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)
 			if err != nil {
