@@ -67,3 +67,15 @@
 项目概览的「配置交付去向」和待交付面板打开同一个编辑器。无仓库可跳过。可从现有模板或历史已交付目标选择，历史建议不开启自动发布。使用当前项目仓库时不填其他仓库字段。其他仓库需要一起提供 Repository、FullName 和 Branch。
 
 网页 GET /app/board/{project}/delivery 与无界面 manage delivery_status 共用 Repository（ID、FullName、Target、Revision）及 Templates。无有效绑定时省略 Repository。本人经原有 POST /app/board/delivery 保存 template 时，Change 可传 BindingRevision（无绑定为 0）防止绑定变化。冲突后保留输入并核对最新绑定和台账，送达未知时先回读，复用原 Request。保存后按交付物名称逐字段比对，后续 plan 中对应 Targets 值传空对象复用模板。合并、部署和运行验证分别核对。Agent 不获得本人写入权。
+
+## 逐票核对和会话接入
+
+在 capabilities 中核对 board.delivery_gaps 后，用 read 权限发送 `manage`。输入示例为 `{"kind":"delivery_gaps","ticket_id":"<UUID>","evidence":{"AC-1":"已核对文件"},"merges":[{"pr":7,"head":"<head SHA>","result":"<merge SHA>"}]}`。不提供候选材料也可读。返回的 missing 列出本次试交仍缺的 Goal、人工要求、验收、产品和 PR 证明。pending_delivery 与 state 独立。plan.Units 按产品保留版本、失败、回滚、未验证、下一步及证据。非仓库票的 git 为 not_required，可用 custom 目标记录资源版本与运行回读。
+
+T10 样例见 cmd/core/code_gate_test.go。主仓 plan 的 RequiredPRs 可明确列出 1 至 10 个不重复的正整数。未指定沿用原行为。PRs 仍为引用。指定 [7,8] 而只提供 7 时返回 missing_pr:8，正式 complete 拒绝。补齐 7、8、后续到 main 及额外仓证明后，服务按原规则逐项核实。回读 verified_main 及 verified.Merges。仅有本项目当前绑定的已合并记录时，merged_to_target 按 PR 号提供提交，git 为 observed_merge。无法证明时为 unknown。试交无缺项不代表合并已核实。Agent 不能通过重写 plan 删掉必需 PR。
+
+本人通过原有看板 delivery 接口提交 after_completion 或 require_delivery，精确指定 Tickets、Product、Environment、Version 与 Reason。前者仅将指定待交付环节移至开发完成后，归档仍检查。已有票不自动改变。运行验收、人工门禁、Goal 和 Git 核验保持有效。supersede 还须给出后继票 UUID（Successor）和 Evidence，两张票均已完成，要求同项目同产品与环境、不同版本。仅退出原产品的待交付提醒，保留原版本和历史，不计为上线。上述操作不授权部署。
+
+无表结构变化。先升级 Hub，再启用 Client 显式 ticket-hook。回退 Client 可继续用原流程。使用新增台账动作后旧版服务无法重放，回退服务时保留新事件读取逻辑或前向修复，不能删除交付历史。查询原完成回执时，把原始 complete 的 request_id 改名为 object_id，保留相同执行、版本、材料和会话，传 kind=delivery_gaps。只在已完成且原请求内容与本会话回执吻合时返回 matching_completion_receipt=true。查询不会重提写入。
+
+自动化验证使用 TestOwnerSessions、TestNineTicketsIndependentDelivery、TestOwnerSuperseded。临时库配合 WUMODE_TEST_BUSINESS_EXE、WUMODE_TEST_BUSINESS_PARITY=1 和 WUMODE_TEST_TICKET_HOOK=1 运行 TestBusinessSessionCLI，可验证真实 CLI 进程与临时 Hub。GitHub 多 PR、九票发布及回滚使用测试数据。无外部模型、无实际发布。

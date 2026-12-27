@@ -167,13 +167,13 @@ func TestBusinessSessionCLI(t *testing.T) {
 	post("", map[string]any{"ID": ticket, "Project": original, "Title": "Shared work"})
 	post("/edit", db.BoardEdit{ID: ticket, Project: original, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
 	var syncCalls atomic.Int32
-	var loseCreate, loseResponse, loseReport, offlineReport atomic.Bool
+	var loseCreate, loseResponse, loseReport, offlineReport, loseComplete atomic.Bool
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == remote.Prefix+"report" && offlineReport.Load() {
 			panic(http.ErrAbortHandler)
 		}
 		dropACK := r.URL.Path == remote.Prefix+"sync-access" && syncCalls.Add(1) == 2
-		if dropACK || r.URL.Path == remote.Prefix+"manage" && loseCreate.Swap(false) || r.URL.Path == remote.Prefix+"sync-access" && loseResponse.Swap(false) || r.URL.Path == remote.Prefix+"report" && loseReport.Swap(false) {
+		if r.URL.Path == remote.Prefix+"complete" && loseComplete.Swap(false) || dropACK || r.URL.Path == remote.Prefix+"manage" && loseCreate.Swap(false) || r.URL.Path == remote.Prefix+"sync-access" && loseResponse.Swap(false) || r.URL.Path == remote.Prefix+"report" && loseReport.Swap(false) {
 			rec := httptest.NewRecorder()
 			handler.Load().ServeHTTP(rec, r)
 			if rec.Code != 200 {
@@ -259,6 +259,56 @@ func TestBusinessSessionCLI(t *testing.T) {
 			t.Fatal("wrong session")
 		}
 		return response
+	}
+	if os.Getenv("WUMODE_TEST_TICKET_HOOK") == "1" {
+		entry := uuid.New()
+		post("", map[string]any{"ID": entry, "Project": original, "Title": "Round trip"})
+		post("/edit", db.BoardEdit{ID: entry, Project: original, Version: 1, Request: uuid.New(), Title: "Round trip", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
+		current := func() remote.Response { return read(chat, original, "context", remote.Request{Ticket: entry}) }
+		first := current()
+		hook := func(action string, ok bool, input any, flags ...string) []byte {
+			t.Helper()
+			body, err := json.Marshal(input)
+			must(err)
+			return run(chat, ok, string(body), append([]string{"--project", original.String(), "ticket-hook", action, first.TicketKey}, flags...)...)
+		}
+		hook("start", true, nil)
+		if current().Assigned {
+			t.Fatal("preview claimed work")
+		}
+		hook("start", true, nil, "--apply")
+		active := current()
+		if active.Execution == nil {
+			t.Fatal("no execution")
+		}
+		hook("start", true, nil, "--apply")
+		if *current().Execution != *active.Execution {
+			t.Fatal("duplicate start")
+		}
+		if !bytes.Contains(hook("stop", true, map[string]any{}), []byte("AC-1")) {
+			t.Fatal("stop must list missing acceptance")
+		}
+		input := map[string]any{"request_id": uuid.New(), "row_version": active.Version, "execution_id": active.Execution, "snapshot_id": active.Snapshot, "summary": "Review complete"}
+		hook("report", true, input)
+		active = current()
+		input["row_version"], input["request_id"] = active.Version, uuid.New()
+		hook("complete", false, input)
+		input["evidence"] = map[string]string{"AC-1": "verified from fixture"}
+		input["execution_id"] = uuid.New()
+		hook("complete", false, input)
+		input["execution_id"] = active.Execution
+		loseComplete.Store(true)
+		hook("complete", false, input)
+		if current().State != "done" || loseComplete.Load() {
+			t.Fatal("expected committed completion before loss")
+		}
+		restart()
+		if !bytes.Contains(hook("complete", true, input), []byte("reconciled")) {
+			t.Fatal("reconciled result missing")
+		}
+		input["summary"] = "different"
+		hook("complete", false, input)
+		t.Log("ticket-hook preview, authorized start, repeat, report, stop, stale execution, lost completion and restart verified")
 	}
 	labels := remote.Request{Kind: "labels"}
 	write := func(id, p uuid.UUID, name string) {

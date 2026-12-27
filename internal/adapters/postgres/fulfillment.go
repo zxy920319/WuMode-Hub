@@ -132,6 +132,19 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 		if c.Action == "agent_approve" && (cmd.SessionID == nil || assigned == nil || *assigned != *cmd.SessionID || state != "in_progress") {
 			return Reply{}, nil, ErrInvalidCommand
 		}
+		if c.Action == "supersede" {
+			successor, parseErr := uuid.Parse(c.Successor)
+			if cmd.SessionID != nil || state != "done" || parseErr != nil || successor.String() != c.Successor {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+			var done bool
+			if err = q.db.QueryRow(ctx, "SELECT state='done' FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, p, successor).Scan(&done); err != nil {
+				return Reply{}, nil, err
+			}
+			if !done {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+		}
 		if c.Action == "history" && state != "done" {
 			return Reply{}, nil, ErrInvalidCommand
 		}
