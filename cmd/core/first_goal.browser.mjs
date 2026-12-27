@@ -131,6 +131,22 @@ try {
   await tile.getByText(/2027-01-04/).waitFor();
   await other.getByText(/2027-01-05/).waitFor();
   assert.match(await tile.innerText(),/2027-01-04/);
+
+  // The hidden board still receives the delta. Only expanding the goal needs its full text.
+  const detail = origin + "/app/board/" + project + "/" + card.ID;
+  const before = reopened.waitForResponse(detail);
+  await reopened.locator(".next-tabs").getByRole("button",{name:"Overview",exact:true}).click();
+  const [selected] = await (await before).json();
+  await recovered.getByRole("button",{name:"Later",exact:true}).click();
+  const detailReads = () => reads.filter(url => url === detail).length;
+  const count = detailReads();
+  assert.equal(await setDue(selected,"2027-01-06"),204);
+  await tile.getByText(/2027-01-06/).waitFor({state:"attached"});
+  assert.equal(detailReads(),count);
+  const after = reopened.waitForResponse(detail);
+  await recovered.getByRole("button",{name:"Continue",exact:true}).click();
+  assert.equal((await (await after).json())[0].Due,"2027-01-06");
+  assert.equal(detailReads(),count+1);
   assert.deepEqual(errors,[]);
 } catch (error) {
   // Browser transport exceptions can contain request headers.

@@ -276,8 +276,7 @@ export function OwnerBoard({
         read(""), candidate ? load(candidate).then(items=>({items}),error=>({error})) : Promise.resolve({}),
       ]);
       if (controller.signal.aborted) return;
-      const previous = requested || project;
-      const missing = !!previous && !rows.some((p) => p.ID === previous);
+      const missing = !!candidate && !rows.some((p) => p.ID === candidate);
       if (missing) {
         cache.current.delete(cacheKey);
         display([]);
@@ -300,7 +299,7 @@ export function OwnerBoard({
           return;
         }
       }
-      const id = missing ? rows[0]?.ID || "" : previous || rows[0]?.ID || "";
+      const id = (!missing && candidate) || rows[0]?.ID || "";
       if (missing) {
         select(id);
         if (requested && requested !== id) {
@@ -359,6 +358,13 @@ export function OwnerBoard({
       });
     return () => controller.abort();
   }, [requested, offline, revision, updates, csrf, sessionID]);
+  function finishCapture() {
+    pending.current = null;
+    uncertain(false);
+    setCapturing(false);
+    edit("");
+    reload((n) => n + 1);
+  }
   function abandon() {
     if (
       !window.confirm(
@@ -371,12 +377,8 @@ export function OwnerBoard({
       )
     )
       return;
-    pending.current = null;
-    uncertain(false);
-    setCapturing(false);
-    edit("");
+    finishCapture();
     warn("");
-    reload((n) => n + 1);
   }
   const [recorded, setRecorded] = useState("");
   useEffect(()=>{if(!overview)setRecorded("")},[overview,project]);
@@ -407,11 +409,7 @@ export function OwnerBoard({
       async function reconcile(response?: Response) {
         const saved = await savedCapture(data, logout, response);
         if (!saved) return false;
-        reload(v=>v+1);
-        pending.current = null;
-        uncertain(false);
-        edit("");
-        setCapturing(false);
+        finishCapture();
         notify(t("Task added", "已添加任务") + " · " + saved.Key);
         if (overview) setRecorded(saved.ID);
         return true;
@@ -2645,9 +2643,7 @@ export function OwnerBoard({
               </button>
             )}
             </>}
-            editor={<>
-            {editing ? (
-              draft || loaded || record?.ID === current.ID ? (
+            editor={editing && (draft || record?.ID === current.ID ? (
               <EditTicket
                 stashed={()=>notify(t("Draft saved in this session","草稿已暂存于当前会话"))}
                 labelNames={props.data.Labels.map(x=>x.Name)}
@@ -2688,7 +2684,7 @@ export function OwnerBoard({
                     }
                     detail.current?.close();
                     reset();
-                    if (update) notify(update);
+                    notify(update);
                     setScope(next.Parent || "");
                     setHistory(next.Archived || next.State === "cancelled");
                     setStage(next.State === "cancelled" ? 2 : 0);
@@ -2703,14 +2699,10 @@ export function OwnerBoard({
                   setEditing(false);
                 }}
               />
-              ) : (
-                <p role="status">{t("Loading task…", "正在加载任务…")}</p>
-              )
-            ) : null}
-            </>}
-            notice={<>
-                {laterEdit && <p role="status">{laterEdit}</p>}
-            </>}
+            ) : (
+              <p role="status">{t("Loading task…", "正在加载任务…")}</p>
+            ))}
+            notice={laterEdit && <p role="status">{laterEdit}</p>}
             fields={<>
                 {!offline&&<CardFields key={current.ID} model={props} id={current.ID}/>}
             </>}
