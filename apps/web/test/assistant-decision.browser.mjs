@@ -53,12 +53,19 @@ try{
  assert.doesNotMatch(await page.locator("main").textContent(),/unverified|测试未核实/);
  assert.deepEqual(answers.map(a=>[a.requestId,a.sequence,a.ticketId,a.reply]),[["dispatch",7,"t","保留，只隐藏入口"]]);
  dispatch.state="running";
+ dispatch.tokenBudget=5000;
  dispatch.events=[{action:"answer",text:"保留",at:new Date().toISOString()}];
  await page.reload();
  await page.getByText(/电脑已收到回答并继续/).waitFor();
  await page.getByText("本轮结束后暂停").click();
+ await page.getByText("继续时调整预算").click();
+ const cap=page.getByLabel("追加后的总上限");
+ await cap.fill("4999");
+ assert.equal(await page.getByRole("button",{name:"继续原任务"}).isDisabled(),true);
+ await cap.fill("7200");
  await page.getByRole("button",{name:"继续原任务"}).click();
  await page.getByText("等待电脑恢复原任务").waitFor();
  assert.deepEqual(answers.slice(1).map(a=>[a.requestId,a.sequence,a.control]),[["dispatch",7,"pause"],["dispatch",7,"resume"]]);
+ assert.equal(answers.at(-1).tokenBudget,7200);
  console.log("Assistant decision browser flow passed");
 }finally{await browser.close()}

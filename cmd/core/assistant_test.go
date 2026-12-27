@@ -312,8 +312,27 @@ func TestAssistant(t *testing.T) {
 		if !strings.Contains(call("owner:history", 200), `"agent":"dsh"`) {
 			t.Fatal("missing DSH dispatch agent")
 		}
+		call("owner:cancelDevelopment", 200)
+		input.RequestID = uuid.New()
+		limit := int64(9000)
+		input.TokenBudget = &limit
+		call("owner:develop", 400) // unsupported agent
+		input.Agent = "codex"
+		call("owner:develop", 409) // legacy device, no budget support
+		input.TokenBudget = nil
+		input.BudgetVersion = 1
+		call("renew", 200)
+		input.RequestID = uuid.New()
+		input.TokenBudget = &limit
+		limit = -1
+		call("owner:develop", 400)
+		limit = 9000
+		call("owner:develop", 200)
+		limit = 10000
+		call("owner:develop", 409) // conflicting replay
+		input.TokenBudget = nil
 		input.Dispatch = input.RequestID
-		if !strings.Contains(call("reserve", 200), input.Dispatch.String()) {
+		if got := call("reserve", 200); !strings.Contains(got, input.Dispatch.String()) || !strings.Contains(got, `"tokenBudget":9000`) {
 			t.Fatal("missing reservation")
 		}
 		if !strings.Contains(call("reserve", 200), "idle") {
@@ -401,9 +420,14 @@ func TestAssistant(t *testing.T) {
 		call("progress", 200)
 		for _, phase := range []string{"retryable", "running"} {
 			input.Control = "resume"
+			input.TokenBudget = &limit
+			limit = 8000
+			call("owner:controlDevelopment", 409) // no reduction
+			limit = 10000
 			call("owner:controlDevelopment", 200)
 			call("owner:controlDevelopment", 409)
-			if !strings.Contains(call("reserve", 200), input.Dispatch.String()) {
+			input.TokenBudget = nil
+			if got := call("reserve", 200); !strings.Contains(got, input.Dispatch.String()) || !strings.Contains(got, `"tokenBudget": 10000`) && !strings.Contains(got, `"tokenBudget":10000`) {
 				t.Fatal("resume lost")
 			}
 			input.Control = ""

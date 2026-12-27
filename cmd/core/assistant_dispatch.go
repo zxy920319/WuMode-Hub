@@ -69,6 +69,11 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		}
 		json.NewEncoder(w).Encode(map[string]any{"requestId": in.RequestID, "state": state})
 	}
+	if in.TokenBudget != nil && (*in.TokenBudget < 0 || *in.TokenBudget > 1_000_000_000_000 ||
+		!(in.Action == "develop" && in.Agent == "codex" || in.Action == "controlDevelopment" && in.Control == "resume")) {
+		w.WriteHeader(400)
+		return
+	}
 	if t == uuid.Nil || in.RequestID == uuid.Nil || actor == uuid.Nil {
 		w.WriteHeader(400)
 		return
@@ -85,16 +90,17 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 			return
 		}
 		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET
-        control=CASE WHEN $7='resume' THEN control ELSE $7 END, note=CASE WHEN $7='resume' THEN note ELSE $8 END,
+        token_budget=coalesce($10::bigint,token_budget), control=CASE WHEN $7='resume' THEN control ELSE $7 END, note=CASE WHEN $7='resume' THEN note ELSE $8 END,
         phase=CASE WHEN $7='resume' THEN 'resuming' WHEN $7='stop' AND phase IN ('paused','retryable','waiting','needs_input') THEN 'stopped' ELSE phase END,
         state=CASE WHEN $7='stop' AND phase IN ('paused','retryable','waiting','needs_input') THEN 'reported' ELSE state END,
-        events=events||jsonb_build_array(jsonb_build_object('actor',$5::uuid,'action',$7::text,'text',$8::text,'at',clock_timestamp())),
+        events=events||jsonb_build_array(jsonb_build_object('actor',$5::uuid,'action',$7::text,'text',$8::text,'tokenBudget',$10::bigint,'at',clock_timestamp())),
         updated_at=clock_timestamp()
         WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND `+dispatchAuthority+` AND seq=$6 AND state='claimed'
           AND (control='' OR ($7='stop' AND control IN ('pause','note')) OR ($7='resume' AND control='note'))
           AND (($7='resume' AND phase IN ('paused','retryable')) OR ($7 IN ('note','pause','stop') AND phase='running') OR ($7='stop' AND phase IN ('paused','retryable','waiting','needs_input')))
           AND ($7='stop' OR snapshot_id=$9)
-          AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL AND ($7 IN ('pause','stop') OR (d.development AND d.expires_at>clock_timestamp() AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver))))`, ws, p, t, in.RequestID, actor, in.Sequence, in.Control, note, current.SnapshotID)
+          AND ($10::bigint IS NULL OR (a.agent='codex' AND a.token_budget>0 AND ($10=0 OR $10>=a.token_budget)))
+          AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL AND ($7 IN ('pause','stop') OR ((a.token_budget=0 OR d.budget_version=1) AND d.development AND d.expires_at>clock_timestamp() AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver))))`, ws, p, t, in.RequestID, actor, in.Sequence, in.Control, note, current.SnapshotID, in.TokenBudget)
 		if err != nil || tag.RowsAffected() != 1 {
 			fail("changed")
 			return
@@ -116,7 +122,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		tag, err := tx.Exec(ctx, `UPDATE assistant_dispatches a SET phase='answered',reply=$7,events=events||jsonb_build_array(jsonb_build_object('actor',$5::uuid,'action','answer','question',question->>'text','text',$7::text,'at',clock_timestamp())),updated_at=clock_timestamp()
  WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND request_id=$4 AND `+dispatchAuthority+` AND seq=$6 AND snapshot_id=$8 AND state='claimed' AND phase='needs_input' AND reply IS NULL
  AND EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$3 AND e.id=a.execution AND e.snapshot_id=a.snapshot_id AND e.state='active')
- AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL AND d.development AND d.expires_at>clock_timestamp() AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver))`, ws, p, t, in.RequestID, actor, in.Sequence, reply, current.SnapshotID)
+ AND EXISTS(SELECT FROM assistant_devices d WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.device_id=a.device_id AND d.revoked_at IS NULL AND (a.token_budget=0 OR d.budget_version=1) AND d.development AND d.expires_at>clock_timestamp() AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver))`, ws, p, t, in.RequestID, actor, in.Sequence, reply, current.SnapshotID)
 		if err != nil || tag.RowsAffected() != 1 {
 			fail("changed")
 			return
@@ -138,7 +144,7 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		return
 	}
 	var online bool
-	err := tx.QueryRow(ctx, `SELECT development AND $6=ANY(development_agents) AND (NOT $5::boolean OR can_deliver) AND revoked_at IS NULL AND expires_at>clock_timestamp() AND lease_id=$4 FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 FOR UPDATE`, ws, p, in.DeviceID, in.LeaseID, in.Delivery, in.Agent).Scan(&online)
+	err := tx.QueryRow(ctx, `SELECT development AND (coalesce($7::bigint,0)=0 OR budget_version=1) AND $6=ANY(development_agents) AND (NOT $5::boolean OR can_deliver) AND revoked_at IS NULL AND expires_at>clock_timestamp() AND lease_id=$4 FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 FOR UPDATE`, ws, p, in.DeviceID, in.LeaseID, in.Delivery, in.Agent, in.TokenBudget).Scan(&online)
 	if err != nil || !online {
 		fail("offline")
 		return
@@ -168,12 +174,12 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 		return
 	}
 	var state string
-	err = tx.QueryRow(ctx, `INSERT INTO assistant_dispatches AS a(request_id,workspace_id,project_id,ticket_id,device_id,lease_id,snapshot_id,ticket_version,requested_by,agent,delivery)
- SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$11,$10 FROM assistant_devices WHERE workspace_id=$2 AND project_id=$3 AND device_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp() AND development AND revoked_at IS NULL
+	err = tx.QueryRow(ctx, `INSERT INTO assistant_dispatches AS a(request_id,workspace_id,project_id,ticket_id,device_id,lease_id,snapshot_id,ticket_version,requested_by,agent,delivery,token_budget)
+ SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$11,$10,coalesce($12::bigint,0) FROM assistant_devices WHERE workspace_id=$2 AND project_id=$3 AND device_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp() AND development AND revoked_at IS NULL
  ON CONFLICT(request_id) DO UPDATE SET request_id=a.request_id
  WHERE (a.workspace_id,a.project_id,a.ticket_id,a.device_id,a.lease_id,a.snapshot_id,a.ticket_version,a.requested_by,a.delivery) = ($2,$3,$4,$5,$6,$7,$8,$9,$10)
- AND a.agent=$11
-	RETURNING state`, in.RequestID, ws, p, t, in.DeviceID, in.LeaseID, in.SnapshotID, version, actor, in.Delivery, in.Agent).Scan(&state)
+ AND a.agent=$11 AND a.token_budget=coalesce($12::bigint,0)
+	RETURNING state`, in.RequestID, ws, p, t, in.DeviceID, in.LeaseID, in.SnapshotID, version, actor, in.Delivery, in.Agent, in.TokenBudget).Scan(&state)
 	if err != nil {
 		fail("duplicate")
 		return
@@ -186,20 +192,20 @@ func (s *ownerServer) dispatch(w http.ResponseWriter, r *http.Request, tx pgx.Tx
 func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx.Tx, in assistantInput, op string, finish func(any)) {
 	ctx := r.Context()
 	ws, p, d := s.store.Workspace, in.ProjectID, in.DeviceID
-	var valid, canDeliver bool
+	var valid, canDeliver, canBudget bool
 	var allowed []string
-	if tx.QueryRow(ctx, `SELECT development AND revoked_at IS NULL AND instance_id=$4 AND generation=$5 AND lease_id=$6 AND expires_at>clock_timestamp(), development_agents,can_deliver FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 FOR UPDATE`, ws, p, d, in.InstanceID, in.Generation, in.LeaseID).Scan(&valid, &allowed, &canDeliver) != nil || !valid {
+	if tx.QueryRow(ctx, `SELECT development AND revoked_at IS NULL AND instance_id=$4 AND generation=$5 AND lease_id=$6 AND expires_at>clock_timestamp(), development_agents,can_deliver,budget_version=1 FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 FOR UPDATE`, ws, p, d, in.InstanceID, in.Generation, in.LeaseID).Scan(&valid, &allowed, &canDeliver, &canBudget) != nil || !valid {
 		w.WriteHeader(409)
 		return
 	}
 	if op == "reserve" {
 		// Reoffer until the same computer acknowledges the saved checkpoint.
 		var resume json.RawMessage
-		errResume := tx.QueryRow(ctx, `SELECT jsonb_build_object('ticket',ticket_id,'request',request_id,'snapshot',snapshot_id,'version',ticket_version,'sequence',seq,'reply',reply,'delivery',delivery,'agent',agent)
- FROM assistant_dispatches a WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND state='claimed' AND agent=ANY($4::text[]) AND (NOT delivery OR $5)
+		errResume := tx.QueryRow(ctx, `SELECT jsonb_build_object('ticket',ticket_id,'request',request_id,'snapshot',snapshot_id,'version',ticket_version,'sequence',seq,'reply',reply,'delivery',delivery,'agent',agent,'tokenBudget',token_budget)
+ FROM assistant_dispatches a WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND state='claimed' AND agent=ANY($4::text[]) AND (NOT delivery OR $5) AND (token_budget=0 OR $6)
  AND (phase IN ('answered','resuming') OR (phase='waiting' AND updated_at<=clock_timestamp()-interval '30 seconds'))
  AND ((phase='resuming' AND execution IS NULL) OR EXISTS(SELECT FROM executions e WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=a.ticket_id AND e.id=a.execution AND e.snapshot_id=a.snapshot_id AND e.state='active'))
- ORDER BY updated_at LIMIT 1 FOR UPDATE`, ws, p, d, allowed, canDeliver).Scan(&resume)
+ ORDER BY updated_at LIMIT 1 FOR UPDATE`, ws, p, d, allowed, canDeliver, canBudget).Scan(&resume)
 		if errResume == nil {
 			finish(resume)
 			return
@@ -212,7 +218,8 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 		var version int64
 		var delivery bool
 		var agent string
-		err := tx.QueryRow(ctx, `SELECT ticket_id,request_id,snapshot_id,ticket_version,delivery,agent FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND lease_id=$4 AND expires_at>clock_timestamp() AND state='queued' AND agent=ANY($5::text[]) AND (NOT delivery OR $6) ORDER BY created_at LIMIT 1 FOR UPDATE`, ws, p, d, in.LeaseID, allowed, canDeliver).Scan(&t, &id, &snap, &version, &delivery, &agent)
+		var budget int64
+		err := tx.QueryRow(ctx, `SELECT ticket_id,request_id,snapshot_id,ticket_version,delivery,agent,token_budget FROM assistant_dispatches WHERE workspace_id=$1 AND project_id=$2 AND device_id=$3 AND lease_id=$4 AND expires_at>clock_timestamp() AND state='queued' AND agent=ANY($5::text[]) AND (NOT delivery OR $6) AND (token_budget=0 OR $7) ORDER BY created_at LIMIT 1 FOR UPDATE`, ws, p, d, in.LeaseID, allowed, canDeliver, canBudget).Scan(&t, &id, &snap, &version, &delivery, &agent, &budget)
 		if err == pgx.ErrNoRows {
 			finish(map[string]bool{"idle": true})
 			return
@@ -231,7 +238,7 @@ func (s *ownerServer) development(w http.ResponseWriter, r *http.Request, tx pgx
 			w.WriteHeader(409)
 			return
 		}
-		finish(map[string]any{"request": id, "ticket": t, "snapshot": snap, "version": version, "delivery": delivery, "agent": agent})
+		finish(map[string]any{"request": id, "ticket": t, "snapshot": snap, "version": version, "delivery": delivery, "agent": agent, "tokenBudget": budget})
 		return
 	}
 	if op == "progress" {

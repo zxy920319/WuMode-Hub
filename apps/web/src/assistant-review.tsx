@@ -19,11 +19,16 @@ function Decision({question:q,busy,answer,buffer}:{buffer?:{get:()=>string;set:(
    <button type="button" disabled={busy} onClick={()=>setLater(true)}>{t("Later","稍后处理")}</button></div>
  </form>
 }
-type Dispatch={id:string;device:string;agent?:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string;
- updated?:string;control?:string;events?:{action:string;question?:string;text:string;at:string}[];
+const validCap=(value:string,min=1)=>/^\d{1,13}$/.test(value)&&Number(value)>=min&&Number(value)<=1_000_000_000_000;
+type Dispatch={tokenBudget?:number;id:string;device:string;agent?:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string;
+ updated?:string;control?:string;events?:{tokenBudget?:number;action:string;question?:string;text:string;at:string}[];
  result?:{stage?:string;summary?:string;changes?:string;commit?:string;pr?:string}};
-function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(action:string,reply?:string)=>void}){
+function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(action:string,reply?:string,tokenBudget?:number)=>void}){
  const [note,setNote]=useState("");
+ const [increase,setIncrease]=useState("");
+ const [remove,setRemove]=useState(false);
+ const cap=run.tokenBudget??0;
+ useEffect(()=>{setIncrease("");setRemove(false)},[run.id,run.sequence,cap]);
  const working=run.state==="running", parked=["paused","retryable"].includes(run.state);
  const result=run.result, pr=result?.pr;
  const labels:Record<string,string>={answer:t("Answer","回答"),pause:t("Pause","暂停"),resume:t("Resume","继续原任务"),stop:t("Stop","停止"),note:t("Add instructions","补充指示")};
@@ -32,22 +37,33 @@ function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(actio
   {working&&<span role="status">{run.events?.some(e=>e.action==="answer")&&t("Answer received · resumed · ","电脑已收到回答并继续 · ")}{result?.stage}</span>}
   {working&&run.control&&<small role="status">{labels[run.control]} · {t("Waiting for computer","等待电脑确认")}</small>}
   {result?.summary&&<p>{result.summary}</p>}
+  {cap>0&&<div>
+   <small>{t("Token budget for this run","本次派发 Token 预算")} · {cap.toLocaleString()}</small>
+   {parked&&<details><summary>{t("Adjust budget on resume","继续时调整预算")}</summary>
+     <label>{t("New total limit","追加后的总上限")} <input type="text" inputMode="numeric" disabled={busy||remove} placeholder={String(cap)} value={increase} onChange={e=>setIncrease(e.target.value.trim())}/></label>
+     <label><input type="checkbox" checked={remove} disabled={busy} onChange={e=>setRemove(e.target.checked)}/>{t("Remove this dispatch limit only","仅解除本次派发的上限")}</label>
+     <small>{t("Local Deck budgets still apply. Use a higher limit or leave it unchanged.","保留 Deck 本机预算。可提高总上限或留空保持原值。")}</small>
+   </details>}
+  </div>}
   {result?.changes&&<details><summary>{t("Changed files","变更摘要")}</summary><pre>{result.changes}</pre></details>}
   {result?.commit&&<code>{result.commit.slice(0,12)}</code>}
   {pr&&/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(pr)&&<a target="_blank" rel="noopener noreferrer" href={pr}>{run.state==="done"?t("View merged PR","查看合并记录"):t("Review PR · closes after verified merge","审核 PR · 合并后自动核验关票")}</a>}
   {!!run.events?.length&&<details><summary>{t("Decisions and controls","回答与操作记录")} · {run.events.length}</summary>
-    {run.events.map((event,i)=><p key={i}><small>{new Date(event.at).toLocaleString()} · {labels[event.action]}</small><br/>{event.question} {event.text}</p>)}</details>}
+    {run.events.map((event,i)=><p key={i}><small>{new Date(event.at).toLocaleString()} · {labels[event.action]}</small><br/>{event.question} {event.text}{event.tokenBudget!=null&&<> · {t("Run limit","派发上限")} {event.tokenBudget||t("Removed","已解除")}</>}</p>)}</details>}
   {working&&!run.control&&<details><summary>{labels.note}</summary>
    <textarea aria-label={labels.note} value={note} maxLength={1000} placeholder={t("Applied at the next safe step. No secrets.","下一步生效，请勿填写密码或密钥。")} onChange={e=>setNote(e.target.value)}/>
    <button type="button" disabled={busy||!note.trim()} onClick={()=>command("note",note.trim())}>{t("Send","发送指示")}</button></details>}
   <div className="assistant-bar">
    {working&&!run.control&&<button type="button" disabled={busy} onClick={()=>command("pause")}>{t("Pause after this step","本轮结束后暂停")}</button>}
-   {parked&&<button type="button" disabled={busy} onClick={()=>command("resume")}>{labels.resume}</button>}
+   {parked&&<button type="button" disabled={busy||(!remove&&!!increase&&!validCap(increase,cap+1))} onClick={()=>{
+     if(remove&&!confirm(t("Remove this token limit and continue?","确认解除本次派发上限并继续？")))return;
+     command("resume",undefined,remove?0:increase?Number(increase):undefined)
+    }}>{labels.resume}</button>}
    {(working||parked||["waiting","needs_input"].includes(run.state))&&run.control!=="stop"&&<button type="button" disabled={busy} onClick={()=>{if(confirm(run.id+" · "+run.device+"\n"+t("Stop and keep local changes?","停止本次执行并保留本机修改？")))command("stop")}}>{labels.stop}</button>}
   </div>
  </div>
 }
-type Device = {summaryRead?:boolean;summaryVersion?:number;developmentAgents?:string[];computer?:string;canDeliver?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
+type Device = {budgetVersion?:number;summaryRead?:boolean;summaryVersion?:number;developmentAgents?:string[];computer?:string;canDeliver?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
 type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
@@ -80,6 +96,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const [ready,setReady]=useState(false);
  const [codeTicket,setCodeTicket]=useState(false);
  const [delivery,setDelivery]=useState(false);
+ const [limit,setLimit]=useState("");
  const [agent,setAgent]=useState("");
  const [version,setVersion]=useState("");
  const [offline,setOffline]=useState(false);
@@ -153,8 +170,9 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const grants=current?.developmentAgents??[];
  const tools=[["codex","Codex"],["dsh","DeepSeek Harness"],["agy","Antigravity"],["grok","Grok"],["codebuddy","CodeBuddy"]];
  const choices=tools.filter(([id])=>grants.includes(id));
- useEffect(()=>setAgent(""),[project,device,current?.leaseId,ticket]);
+ useEffect(()=>{setAgent("");setLimit("")},[project,device,current?.leaseId,ticket]);
  const selected=choices.some(([id])=>id===agent)?agent:"";
+ const canBudget=selected==="codex"&&current?.budgetVersion===1;
  const codex=current?.model==="Codex (OpenAI)";
  const pending=entries.some(e=>e.version===version && ["running","queued"].includes(e.state));
  return <section className="assistant-review">
@@ -181,20 +199,26 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
        <button type="button" disabled={busy} onClick={()=>void submit("cancelDevelopment",{ticketId:ticket,requestId:dispatch.id})}>{t("Cancel request","取消派发")}</button>
      </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{paused:t("Paused","已暂停"),resuming:t("Waiting to resume","等待电脑恢复原任务"),retryable:t("Can resume","可恢复"),publishing:t("Preparing PR","正在交付"),needs_input:t("Needs you","需要你处理"),answered:t("Answer saved · waiting for computer","回答已保存 · 等待电脑继续"),waiting:t("Waiting · automatic retry","等待外部条件 · 自动重试"),done:t("Closed","已关票"),expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.tests==="passed"?t("Tests passed","测试通过"):dispatch.tests==="failed"?t("Tests failed","测试失败"):["review","done"].includes(dispatch.state)?t("Tests unverified","测试未核实"):null}</span>}
    </div>}
-   {ticket&&dispatch&&<RunDetails key={dispatch.id} run={dispatch} busy={busy||offline} command={(control,reply)=>void submit("controlDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,control,reply})}/>}
+   {ticket&&dispatch&&<RunDetails key={dispatch.id} run={dispatch} busy={busy||offline} command={(control,reply,tokenBudget)=>void submit("controlDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,control,reply,tokenBudget})}/>}
    {decision}
    {!queueDrafts && ticket && version && current?.development && choices.length>0 && !["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
      <select aria-label={t("Development agent","开发 Agent")} value={selected} onChange={e=>setAgent(e.target.value)}>
         <option value="">{t("Select development agent","选择开发 Agent")}</option>
         {choices.map(([id,label])=><option key={id} value={id}>{label}</option>)}
      </select>
+     {canBudget&&<details>
+       <summary>{t("Run budget (optional)","本次预算（可选）")}{limit?" · "+limit+" Token":""}</summary>
+       <label>{t("Token limit","Token 上限")} <input type="text" inputMode="numeric" value={limit} disabled={busy} maxLength={13} placeholder={t("No limit","不设置")} onChange={e=>setLimit(e.target.value.trim())}/></label>
+       {!!limit&&!validCap(limit)&&<small role="alert">{t("Enter 1 to 1,000,000,000,000 tokens.","请输入 1 至 1,000,000,000,000 之间的整数。")}</small>}
+       <small>{t("Deck counts Codex review and development. At the limit or if metering is unavailable, the next turn pauses. A single turn may exceed the limit. Counts and cost stay on the computer.","Deck 统计 Codex 评审和开发。达到上限或计量不完整时暂停下一轮，单轮可能超限。用量和费用仅在本机查看。")}</small>
+     </details>}
      {codeTicket && current.canDeliver && <label><input type="checkbox" checked={delivery} disabled={busy} onChange={e=>{setDelivery(e.target.checked);persist(deliveryKey,String(e.target.checked))}}/>{t("Code tickets · push a new branch, draft a PR and close after verified merge (no release)","代码票 · 推送新分支并创建草稿 PR，人工合并后核验关票（不发布）")}</label>}
       <small>{t("The agent may send the ticket, instructions, specs and code to its provider and run commands on the computer. A worktree does not restrict file access. Unclaimed requests expire in 2 minutes.","所选工具可向服务商发送工单、指令、Spec 和代码，并在电脑上执行命令。工作树不限制文件访问。两分钟未领取自动失效。")}</small>
       {selected==="grok"&&<strong>{t("Grok runs with sandboxing disabled.","Grok 将关闭沙箱运行。")}</strong>}
       {selected==="codebuddy"&&<strong>{t("CodeBuddy automatically approves tool actions.","CodeBuddy 将自动批准工具操作。")}</strong>}
-     <button type="button" disabled={busy||!selected||!ready||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
-       if(!confirm(target+" · "+selected+"\n"+t("Send ticket, instructions, specs and code to this agent and its provider and run commands on the computer? Sent content cannot be recalled.","向此 Agent 及服务商发送任务、指令、Spec 与代码，并允许在电脑上执行命令？发送后不可撤回。")+(delivery?t(" Includes branch push and draft PR."," 包括推送分支及创建草稿 PR。"):"")))return;
-       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,confirmDevelopment:true});
+     <button type="button" disabled={busy||!selected||!ready||(canBudget&&!!limit&&!validCap(limit))||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
+       if(!confirm(target+" · "+selected+(canBudget&&limit?" · "+limit+" Token":"")+"\n"+t("Send ticket, instructions, specs and code to this agent and its provider and run commands on the computer? Sent content cannot be recalled.","向此 Agent 及服务商发送任务、指令、Spec 与代码，并允许在电脑上执行命令？发送后不可撤回。")+(delivery?t(" Includes branch push and draft PR."," 包括推送分支及创建草稿 PR。"):"")))return;
+       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,tokenBudget:canBudget&&limit?Number(limit):undefined,confirmDevelopment:true});
      }}>{t("Run on computer","派发到电脑执行")}</button>
      {!ready && <small>{t("Requires a ready to-do leaf with satisfied dependencies.","仅可派发依赖已满足、已准备的待办子任务。")}</small>}
    </div>}
