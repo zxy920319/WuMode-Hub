@@ -519,6 +519,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       const params = new URL(r.request().url()).searchParams;
       if(params.has("q")){
         searches.push(params.get("q"));
+        if (params.get("q")==="unavailable") return r.fulfill({status:503});
         return r.fulfill({json:[done[0].ID]});
       }
       if(params.has("page")){
@@ -542,6 +543,15 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
     assert.equal(await lane.count(),1);
     assert.deepEqual(searches,["description-only"]);
+    const searchTop = (await search.boundingBox()).y;
+    await search.fill("unavailable");
+    await page.locator(".search-retry").waitFor();
+    assert.equal((await search.boundingBox()).y, searchTop);
+    assert.equal(await page.locator(".search-context").innerText(), "上次搜索结果");
+    assert.equal(await lane.count(),1);
+    assert.equal(await page.locator(".column .empty").count(),0);
+    await search.fill("description-only");
+    await page.locator(".search-state").waitFor({state:"hidden"});
     assert.ok(!page.url().includes("description-only"));
     await page.reload();
     await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
@@ -657,6 +667,28 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await page.locator(".pocket p").first().waitFor();
     const input=page.locator(".pocket textarea");
     await input.fill("Keep thinking");
+    const destination = page.locator(".idea-destination");
+    assert.match(await destination.innerText(), /项目想法/);
+    const attach = page.locator('.pocket form input[type="checkbox"]');
+    page.once("dialog", d=>d.dismiss());
+    await attach.click();
+    assert.equal(await input.inputValue(),"Keep thinking");
+    page.once("dialog", d=>d.accept());
+    await attach.click();
+    assert.match(await destination.innerText(), /独立想法/);
+    assert.equal(await input.inputValue(),"");
+    if (width === 390) {
+      await input.focus();
+      await page.setViewportSize({width,height:430});
+      await page.waitForFunction(() => {
+        const save = document.querySelector(".pocket form .primary").getBoundingClientRect();
+        const nav = document.querySelector(".next-bottom").getBoundingClientRect();
+        return save.bottom <= nav.top && document.querySelector(".pocket textarea").getBoundingClientRect().top >= 56;
+      });
+      await page.setViewportSize({width,height:820});
+    }
+    await attach.click();
+    assert.equal(await input.inputValue(),"Keep thinking");
     await input.press("Control+Enter");
     await page.locator(".pocket [role=status]").filter({hasText:/无权|denied/}).waitFor();
     assert.equal(await input.inputValue(),"Keep thinking");

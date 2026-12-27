@@ -84,6 +84,23 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.waitForFunction(() => document.activeElement?.matches(".notice-bell"));
   await page.emulateMedia({reducedMotion:"no-preference"});
   await page.unroute(messenger);
+
+  await page.goto("https://fixture.invalid/app/#calendar?view=3&day=2026-12-30&project="+id);
+  const selectedDay = page.locator(".calendar-content button[data-selected]");
+  await selectedDay.waitFor();
+  assert.match(await selectedDay.getAttribute("aria-label"), /2026-12-30/);
+  await click(button("周"));
+  await page.locator(".week button[data-selected]").waitFor();
+  assert.match(await selectedDay.getAttribute("aria-label"), /2026-12-30/);
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("project"),id);
+  await click(button("月"));
+  await page.locator(".month button[data-selected]").focus();
+  await page.keyboard.press("Control+k");
+  await search.fill("首页");
+  await search.press("Enter");
+  await page.locator(".next-needs h2").waitFor();
+  assert.equal(new URL(page.url()).hash, "#home");
+  await checkAutomationRevision(page, click);
   await page.goto("about:blank");
   const b={...task,ID:crypto.randomUUID(),Key:"WU-80",Title:"第二个任务"};
   const c={...task,ID:crypto.randomUUID(),Key:"WU-81",Title:"第三个任务"};
@@ -150,4 +167,39 @@ export async function checkUX(page,projects,rows,mobile) {
       console.log(width,entry,"field, tag and empty result passed");
     }
   }
+}
+
+async function checkAutomationRevision(page, click) {
+  const definition = {
+    id: crypto.randomUUID(), title: "发布检查", version: 3,
+    revisions: [crypto.randomUUID(), crypto.randomUUID()],
+  };
+  const [active, prior] = definition.revisions;
+  const responses = {
+    options: {projects:[], devices:[], interactive:[], interactive_active:false},
+    catalog: [{...definition, active}],
+    get: {draft:definition, snapshot:definition, version:3, active},
+    preview: {preview:"fixture", InFlight:2},
+  };
+  const endpoint = "**/app/board/automation";
+  await page.route(endpoint, route => {
+    const {kind} = route.request().postDataJSON();
+    assert.ok(Object.hasOwn(responses, kind), kind);
+    return route.fulfill({json:responses[kind]});
+  });
+  await page.goto("https://fixture.invalid/app/#automation");
+  await click(page.locator("[data-definition]"));
+  const state = page.locator(".revision-state");
+  assert.match(await state.innerText(), /已保存的草稿/);
+  const versions = page.locator(".auto-detail select").first();
+  await versions.selectOption(active);
+  await state.getByText("已启用修订", {exact:true}).waitFor();
+  await versions.selectOption(prior);
+  await state.getByText("已发布修订 · 未启用", {exact:true}).waitFor();
+  assert.ok((await state.innerText()).includes(active));
+  assert.equal(await versions.inputValue(), prior);
+  await click(page.getByRole("button", {name:"模拟",exact:true}));
+  await page.locator(".auto-preview").getByText(/未执行变更/).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.unroute(endpoint);
 }

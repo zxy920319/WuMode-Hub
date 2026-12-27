@@ -419,7 +419,7 @@ export function Projects({
                     </div>
                     <div className="project-info">
                       <h3>
-                        {archive ? p.name : <a href={open(p)}>{p.name}</a>}
+                        {archive ? p.name : <a href={open(p)} title={modern ? p.name + t(" · Overview", " · 概况") : undefined}>{p.name}</a>}
                       </h3>
                       <p>{p.description || p.category || (modern ? "" : "—")}</p>
                       <div className="project-stats">

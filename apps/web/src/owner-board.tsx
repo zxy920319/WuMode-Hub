@@ -1447,6 +1447,32 @@ export function OwnerBoard({
       </span>
     );
   }
+  const activeFilters = (filterCount > 0 || props.field) && (
+    <div className="board-filters" role="group" aria-label={t("Active filters and order","当前筛选和排序")}>
+      {modern && !offline && (results.pending || results.failed) && (
+        <span className="search-context" role="status">
+          {results.ids ? t("Previous results", "上次搜索结果") : t("Search not applied", "尚未应用搜索")}
+        </span>
+      )}
+      {modern && !offline && results.failed &&
+        <button className="search-retry" onClick={()=>reload(v=>v+1)}>{t("Retry search", "重试搜索")}</button>}
+      {([
+        [labels[state],()=>setState("")],
+        [priority && priorityLabel(priority),()=>setPriority("")],
+        [tag && "#"+tag,()=>setTag("")],
+        [owner,()=>setOwner("")],
+        [query.trim(),()=>search("")],
+        [history && t("History","历史"),()=>setHistory(false)],
+        [all && t("Descendants","含下级"),()=>setAll(false)],
+        [props.field && t("Order by ","排序 · ")+props.field,()=>{props.sort("");props.filter("")}],
+        [props.match && props.field+" ∋ "+props.match,()=>props.filter("")],
+        ...props.tags.map(x=>["#"+x,()=>props.filterTags(props.tags.filter(y=>y!==x))]),
+      ] as [string | false,()=>void][]).map(([label,remove],i)=>label && (
+        <button key={i} aria-label={t("Remove ","移除 ")+label} onClick={remove}>{label} <HubIcon name="X"/></button>
+      ))}
+      {filterCount>0 && <button onClick={clearFilters}>{t("Clear filters","清除筛选")} ({filterCount})</button>}
+    </div>
+  );
   const projectUpdates = <>
               <DeliverySummary key={project} d={delivery} cards={cards} open={show} />
               <section className="attention" id="queue">
@@ -1958,8 +1984,8 @@ export function OwnerBoard({
               <span/><span/><span/>
             </div>
           )}
-          {results.pending && <p role="status">{t("Searching…","搜索中…")}</p>}
-          {(results.failed || donePage.failed) && <button onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button>}
+          {!modern && results.pending && <p role="status">{t("Searching…","搜索中…")}</p>}
+          {((!modern && results.failed) || donePage.failed) && <button onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button>}
           {notice && !moving && !readError && !offline && <p role="status">{notice}</p>}
           {pendingMove?.project===project && <div role="alert">
             {pendingMove.source.Key} · {t("Verify the refreshed order before retrying.", "请核对刷新后的顺序。")}
@@ -1994,25 +2020,7 @@ export function OwnerBoard({
                     {!modern && byID.get(scope)?.Title}
                   </button>
                 )}
-                {(filterCount > 0 || props.field) && (
-                  <div className="board-filters" role="group" aria-label={t("Active filters and order","当前筛选和排序")}>
-                    {([
-                      [labels[state],()=>setState("")],
-                      [priority && priorityLabel(priority),()=>setPriority("")],
-                      [tag && "#"+tag,()=>setTag("")],
-                      [owner,()=>setOwner("")],
-                      [query.trim(),()=>search("")],
-                      [history && t("History","历史"),()=>setHistory(false)],
-                      [all && t("Descendants","含下级"),()=>setAll(false)],
-                      [props.field && t("Order by ","排序 · ")+props.field,()=>{props.sort("");props.filter("")}],
-                      [props.match && props.field+" ∋ "+props.match,()=>props.filter("")],
-                      ...props.tags.map(x=>["#"+x,()=>props.filterTags(props.tags.filter(y=>y!==x))]),
-                    ] as [string | false,()=>void][]).map(([label,remove],i)=>label && (
-                      <button key={i} aria-label={t("Remove ","移除 ")+label} onClick={remove}>{label} <HubIcon name="X"/></button>
-                    ))}
-                    {filterCount>0 && <button onClick={clearFilters}>{t("Clear filters","清除筛选")} ({filterCount})</button>}
-                  </div>
-                )}
+                {!modern && activeFilters}
                 <div className="board-toolbar">
                   <div className="board-label">
                     {modern?<div className="next-view">
@@ -2041,7 +2049,11 @@ export function OwnerBoard({
                           search(e.target.value);
                         }}
                       />
-                      <kbd>/</kbd>
+                      {modern && !offline && (results.pending || results.failed)
+                        ? <span className="search-state" role="status" data-failed={results.failed}>
+                            {results.failed ? t("Search failed", "搜索失败") : t("Searching…","搜索中…")}
+                          </span>
+                        : <kbd>/</kbd>}
                     </label>
                     <div className="filter">
                       <span>
@@ -2056,10 +2068,11 @@ export function OwnerBoard({
                     </div>
                   </div>
                 </div>
+                {modern && activeFilters}
                 {outline && (
                   <details className="outline" open onToggle={e=>{if(modern&&!e.currentTarget.open)tree(false)}}>
                     <summary>{t("Task tree navigation", "任务树导航")}</summary>
-                    {!hierarchy.length && (
+                    {!hierarchy.length && !results.pending && !results.failed && !offline && (
                       <p>{t("No matching tasks", "没有符合条件的任务")}</p>
                     )}
                     {hierarchy.map((c) => {

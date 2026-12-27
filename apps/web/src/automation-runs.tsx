@@ -159,7 +159,7 @@ export function AutomationRuns({csrf,project,ticket,initial}:{csrf:string;projec
       <span>{labels[row.status] || row.status} · {new Date(row.created_at).toLocaleString()}</span>
     </button>)}
     {view && <section aria-busy={busy}>
-      <h3>{labels[view.progress.status] || view.progress.status}</h3>
+      <h3>{initial && t("Run status · ", "运行状态 · ")}{labels[view.progress.status] || view.progress.status}</h3>
       <small>Run · {view.run_id}<br/>{t("Revision","修订")} · {view.revision_id}<br/>{view.session_id?t("Interactive agent","交互式 Agent"):t("Triggering actor","触发者")} · {view.actor_id}</small>
       {view.session_id?<small>{t("Session","会话")} · {view.session_id}</small>:<p>{t("Unattended Assistant · independent device policy","无人值守 Assistant · 独立设备策略")}</p>}
       <p>{t("Attempt","尝试")} {view.progress.attempt} · {view.progress.parameters.label} · {view.progress.parameters.source}</p>

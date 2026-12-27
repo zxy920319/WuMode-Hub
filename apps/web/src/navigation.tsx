@@ -256,8 +256,11 @@ export function Navigation({
                 : t("Search pages", "搜索页面")
             }
             onKeyDown={(e) => {
-              if (e.key === "Enter" && results.length && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229)
+              if (e.key === "Enter" && results.length && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229) {
+                // Closing restores focus. Don't let Enter also activate the underlying control.
+                e.preventDefault();
                 finder.current?.querySelector("a")?.click();
+              }
             }}
           />
           <small role="status">{t("Pages and loaded items only","仅搜索页面和已加载的内容")} · {Math.min(results.length,40)} / {results.length}
