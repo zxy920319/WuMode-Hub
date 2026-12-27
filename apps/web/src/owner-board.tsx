@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { postJSON } from "./post-json";
+import { loadJSON } from "./get-json";
 import { applyDue } from "./board-delta";
 import { savedCapture } from "./capture";
 import {SessionObservations} from "./activity-panel";
@@ -41,8 +42,7 @@ import {AssistantStatus} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
 import { WorkEstimate } from "./work-estimate";
 import mark from "./assets/wumode.svg?raw";
-import { childIndex, groupSnapshot, stages, unfinishedParents } from "./board-model";
-import { boardScope } from "./board-scope.js";
+import { cardTrail, childIndex, groupSnapshot, scopedCards, stages, unfinishedParents } from "./board-model";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";
 
 import { t, language } from "./pwa-language";
@@ -55,7 +55,7 @@ import {
   readBoard,
 } from "./board-client";
 import { GoalReference } from "./goal-reference";
-import { useProperties, PropertiesPanel, CardFields, FieldFilter } from "./board-properties";
+import { useProperties, useSelection, PropertiesPanel, CardFields, FieldFilter } from "./board-properties";
 import { EditTicket } from "./ticket-editor";
 import { boardRoute } from "./board-route";
 type Prompt = Event & { prompt(): Promise<void> };
@@ -176,7 +176,7 @@ export function OwnerBoard({
   const [panel, manage] = useState(initial.current.has("change"));
   const [outline, tree] = useState(initial.current.has("tree"));
   const [dense, compact] = useState(initial.current.has("compact"));
-  const [fold, collapse] = useState<string[]>([]);
+  const [fold, collapse] = useSelection();
   function create(parent: string | null, id = crypto.randomUUID() as string) {
     toggle(false);
     const next=blankCard(id,parent,projects.find(p=>p.ID===project)?.DefaultType||"general");
@@ -619,12 +619,7 @@ export function OwnerBoard({
   const loaded = record && record.ID === focus && record.Version === indexed?.Version ? record : null;
   // Index rows omit Criteria and may omit Tags. Never edit from that stub.
   const current = draft || loaded || (editing && record?.ID === focus ? record : null) || indexed;
-  const trail:Card[]=[];
-  const seen=new Set<string>();
-  for(let node=byID.get(scope);node&&!seen.has(node.ID);node=byID.get(node.Parent||"")){
-    seen.add(node.ID);
-    trail.unshift(node);
-  }
+  const trail = useMemo(() => cardTrail(byID, scope), [byID, scope]);
   function switchProject(id:string){
     viewReviews(false);
     overviewMode(modern);
@@ -705,12 +700,18 @@ export function OwnerBoard({
     priority,
     tag,
   ]);
+  // Two notifications can arrive before React commits the first card.
+  const liveCards = useRef(cards);
+  useLayoutEffect(() => { liveCards.current = cards; }, [cards]);
   useLive("board projects", delta => {
     const next = delta && !readingIndex.current && !readError && project
-      ? applyDue(cards, project, delta) : undefined;
+      ? applyDue(liveCards.current, project, delta) : undefined;
     if (!next) return background(v => v + 1);
     cache.current.delete(sessionID + "/" + delta!.split(":")[1]);
-    if (next !== cards) display(next);
+    if (next !== liveCards.current) {
+      liveCards.current = next;
+      display(next);
+    }
   },
     !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline, true);
 
@@ -720,23 +721,13 @@ export function OwnerBoard({
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (draft || !focus || !project || offline) { setRecord(null); return; }
-    const controller = new AbortController();
     setFailed(false);
     setRecord(old => old?.ID === focus ? old : null);
-    async function readEvidence() {
-      const res = await fetch(
-        url + "/" + project + "/" + encodeURIComponent(focus) + (ideaOffset ? "/ideas/"+ideaOffset : ""),
-        { cache: "no-store", redirect: "error", signal: controller.signal },
-      );
-      if (!res.ok) throw Error();
-      const rows: Card[] = await res.json();
+    const path = url + "/" + project + "/" + encodeURIComponent(focus) + (ideaOffset ? "/ideas/"+ideaOffset : "");
+    return loadJSON<Card[]>(path, rows => {
       if (rows.length !== 1 || rows[0].ID !== focus) throw Error();
-      if (!controller.signal.aborted) setRecord(rows[0]);
-    }
-    readEvidence().catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
-    });
-    return () => controller.abort();
+      setRecord(rows[0]);
+    }, () => setFailed(true));
   }, [project, focus, offline, revision, updates, ideaOffset, indexed?.Version]);
   useEffect(() => {
     if (!title) return;
@@ -799,12 +790,7 @@ export function OwnerBoard({
     restore?.();
   }, [focus]);
 
-  const chain: Card[] = [];
-  for (let c = current; c?.Parent && byID.has(c.Parent); ) {
-    c = byID.get(c.Parent);
-    if (!c || chain.includes(c)) break;
-    chain.unshift(c);
-  }
+  const chain = useMemo(() => cardTrail(byID, current?.Parent), [byID, current?.Parent]);
   useEffect(() => {
     const origin=location.href;
     const entry=window.history.state;
@@ -972,26 +958,14 @@ export function OwnerBoard({
   const queue = cards.filter(delivery.book?.ProjectStage?otherReason:reason);
   const [fullQueue, showQueue] = useState(false);
   useEffect(() => showQueue(false), [project]);
-  const exact = cards.find((c) => c.Key === query.trim().toUpperCase());
+  const keyQuery = query.trim().toUpperCase();
+  const exact = useMemo(() => cards.find(c => c.Key === keyQuery), [cards, keyQuery]);
   const results = useBoardSearch(project,exact ? "" : query,synced,logout,offline);
   const searched=!!exact || !!results.ids;
-  const scoped = boardScope(
-    cards.map((c) => ({
-      ...c,
-      id: c.ID,
-      parent_ticket_id: c.Parent,
-      state: c.State,
-      archived: c.Archived,
-    })),
-    [],
-    {
-      parentId: scope || null,
-      history,
-      view:
-        outline || state || all || searched || owner || priority || tag || props.tags.length || props.match
-          ? "aggregate"
-          : "level",
-    },
+  const aggregate = !!(outline || state || all || searched || owner || priority || tag || props.tags.length || props.match);
+  const scoped = useMemo(
+    () => exact ? [] : scopedCards(cards, byID, childrenByParent, scope, trail, history, aggregate),
+    [exact, cards, byID, childrenByParent, scope, trail, history, aggregate],
   );
   // Exact ticket keys are already indexed, including unloaded history.
   const visible = exact ? [exact] : scoped.filter(
@@ -1239,23 +1213,16 @@ export function OwnerBoard({
   }
   const hierarchy: Card[] = [];
   if (outline) {
-    const groups = new Map<string, Card[]>(),
-      seen = new Set<string>();
-    for (const c of cards) {
-      const key = c.Parent || "";
-      const list = groups.get(key) || [];
-      list.push(c);
-      groups.set(key, list);
-    }
+    const seen = new Set<string>();
     const selected = new Set(visible.map((c) => c.ID));
-    const stack = [...(groups.get(scope) || [])].reverse();
+    const stack = [...children(scope)].reverse();
     while (stack.length) {
       const c = stack.pop()!;
       if (seen.has(c.ID)) continue;
       seen.add(c.ID);
       if (selected.has(c.ID)) hierarchy.push(c);
-      if (!fold.includes(c.ID) || !selected.has(c.ID))
-        stack.push(...[...(groups.get(c.ID) || [])].reverse());
+      if (!fold.has(c.ID) || !selected.has(c.ID))
+        stack.push(...[...children(c.ID)].reverse());
     }
   }
   const lanes = columns.map((group) =>
@@ -2068,7 +2035,7 @@ export function OwnerBoard({
                       let p = c.Parent,
                         depth = 0;
                       const seen = new Set<string>();
-                      while (p && byID.has(p) && !seen.has(p)) {
+                      while (p && depth < 6 && byID.has(p) && !seen.has(p)) {
                         seen.add(p);
                         depth++;
                         p = byID.get(p)?.Parent || null;
@@ -2077,22 +2044,16 @@ export function OwnerBoard({
                         <div
                           key={c.ID}
                           style={{
-                            paddingInlineStart: Math.min(depth, 6) * 12,
+                            paddingInlineStart: depth * 12,
                           }}
                         >
                           {children(c.ID).length > 0 && (
                             <button
                               aria-label={t("Toggle subtasks", "展开或折叠子任务") + " " + c.Title}
-                              aria-expanded={!fold.includes(c.ID)}
-                              onClick={() =>
-                                collapse(
-                                  fold.includes(c.ID)
-                                    ? fold.filter((id) => id !== c.ID)
-                                    : [...fold, c.ID],
-                                )
-                              }
+                              aria-expanded={!fold.has(c.ID)}
+                              onClick={() => collapse(c.ID, !fold.has(c.ID))}
                             >
-                              {fold.includes(c.ID) ? <HubIcon name="Plus" /> : <HubIcon name="Minus" />}
+                              {fold.has(c.ID) ? <HubIcon name="Plus" /> : <HubIcon name="Minus" />}
                             </button>
                           )}
                           <button onClick={() => show(c)}>

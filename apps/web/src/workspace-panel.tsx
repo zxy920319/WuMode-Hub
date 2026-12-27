@@ -1,3 +1,4 @@
+import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
 import {modern} from "./experience";
@@ -52,13 +53,8 @@ type Doc = {
   published: number | null;
   revisions: Revision[];
 };
-async function read<T>(path: string): Promise<T> {
-  const res = await fetch(base + path, {
-    cache: "no-store",
-    redirect: "error",
-  });
-  if (!res.ok) throw Error();
-  return res.json();
+function read<T>(path: string) {
+  return getJSON<T>(base + path);
 }
 type Report = {
   id: string;

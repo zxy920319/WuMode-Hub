@@ -102,11 +102,12 @@ jobs:
       - run: node --test integrations/magicmirror/agenda.test.mjs
       - name: Exercise home navigation and quick capture in Chrome
         run: npm run test:home -w @wumode/web
-      - name: Exercise owner and calendar flows in Chrome
+      - name: Exercise owner, first goal and calendar flows in Chrome
         env:
           WUMODE_TEST_OWNER_BROWSER: '1'
           WUMODE_TEST_CALENDAR_BROWSER: '1'
-        run: go test -count=1 -v -run '^(TestOwnerSessions|TestCalendarBrowser)$' ./cmd/core
+          WUMODE_TEST_FIRST_GOAL: '1'
+        run: go test -count=1 -v -run '^(TestOwnerSessions|TestCalendarBrowser|TestFirstGoalBrowser)$' ./cmd/core
 
   migration:
     name: Offline migration and historical compatibility

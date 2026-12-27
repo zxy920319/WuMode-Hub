@@ -1,3 +1,4 @@
+import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
 import { t, zh } from "./pwa-language";
@@ -9,10 +10,8 @@ type Preferences = { name: string; language: string; zone: string; version: numb
 type Setup = { move_candidates?: string[]; preferences: Preferences; authentication: string; has_projects: boolean };
 type Draft = { preferences?: Preferences; project?: { id: string; name: string; key: string } };
 
-export async function readSetup(signal: AbortSignal): Promise<Setup> {
-  const response = await fetch("/owner/setup", { cache: "no-store", redirect: "error", signal });
-  if (!response.ok) throw Error();
-  return response.json();
+export function readSetup(signal: AbortSignal) {
+  return getJSON<Setup>("/owner/setup", signal);
 }
 
 function restore(key: string): Draft {

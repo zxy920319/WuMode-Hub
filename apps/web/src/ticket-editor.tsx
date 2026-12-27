@@ -1,3 +1,4 @@
+import { getResponse } from "./get-json";
 import { postJSON } from "./post-json";
 import { goalAncestors } from "./goal-reference";
 import { groupSnapshot } from "./board-model";
@@ -51,11 +52,7 @@ export function EditTicket({
     [specs, listSpecs] = useState<{ id: string; title: string }[]>([]);
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch(url + "/workspace/specs/" + project, {
-      cache: "no-store",
-      redirect: "error",
-      signal: ctrl.signal,
-    })
+    getResponse(url + "/workspace/specs/" + project, ctrl.signal)
       .then((r) => r.json())
       .then((rows) =>
         listSpecs(
@@ -368,10 +365,7 @@ export function EditTicket({
         return;
       }
       if (response.status !== 204) throw Error();
-      const read = await fetch(url + "/" + project + "/" + card.ID, {
-        cache: "no-store",
-        redirect: "error",
-      });
+      const read = await getResponse(url + "/" + project + "/" + card.ID);
       if (read.status === 401 && await window.witchupDrafts.expired()) return window.witchupDrafts.expire(sessionID);
       if (!read.ok) throw Error();
       const [next]: Card[] = await read.json();

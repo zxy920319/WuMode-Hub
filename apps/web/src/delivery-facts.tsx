@@ -1,3 +1,4 @@
+import { getJSON, loadJSON } from "./get-json";
 import { HubIcon } from "./hub-icon";
 import { useEffect, useState } from "react";
 import { t } from "./pwa-language";
@@ -55,21 +56,7 @@ export function TicketContributions({
   const [rows, show] = useState<Row[]>([]);
   const [failed, fail] = useState(false);
   useEffect(() => {
-    const ctrl = new AbortController();
-    fetch("/app/board/workspace/changes/" + project, {
-      cache: "no-store",
-      redirect: "error",
-      signal: ctrl.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) throw Error();
-        const data: Row[] = await res.json();
-        if (!ctrl.signal.aborted) show(data);
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) fail(true);
-      });
-    return () => ctrl.abort();
+    return loadJSON<Row[]>("/app/board/workspace/changes/" + project, show, () => fail(true));
   }, [project, ticket]);
   if (failed)
     return <p>{t("Contribution history unavailable", "贡献记录暂不可用")}</p>;
@@ -126,12 +113,7 @@ export function DeliveryFacts({
   const evidence = kind !== "rollback" && !link;
   async function load() {
     try {
-      const res = await fetch("/app/board/" + project, {
-        cache: "no-store",
-        redirect: "error",
-      });
-      if (!res.ok) throw Error();
-      list(await res.json());
+      list(await getJSON<typeof tickets>("/app/board/" + project));
       fail(false);
     } catch {
       fail(true);

@@ -1,3 +1,4 @@
+import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { CopyButton } from "./copy-button";
 import { Timeline } from "./change-timeline";
@@ -62,22 +63,10 @@ export function ProjectChanges({
   const [error, warn] = useState("");
   const request = useRef({ key: "", id: "" });
   async function reload(signal?: AbortSignal) {
-    const response = await fetch(
-      url +
-        "?view=manage&offset=" +
-        offset +
-        (detail ? "&id=" + encodeURIComponent(detail) : ""),
-      { signal, redirect: "error", cache: "no-store" },
-    );
-    if (!response.ok) throw Error();
-    const rows: Change[] = (await response.json()) || [];
-    const sources = await fetch(url + "?view=sources", {
-      signal,
-      redirect: "error",
-      cache: "no-store",
-    });
-    if (!sources.ok) throw Error();
-    const links = await sources.json();
+    const path = url + "?view=manage&offset=" + offset +
+      (detail ? "&id=" + encodeURIComponent(detail) : "");
+    const rows = (await getJSON<Change[] | null>(path, signal)) || [];
+    const links = await getJSON<Change[] | null>(url + "?view=sources", signal);
     if (!signal?.aborted) {
       reference(links || []);
       setMore(rows.length > 20);

@@ -1,3 +1,4 @@
+import { loadJSON } from "./get-json";
 import { useEffect, useState } from "react";
 import { t } from "./pwa-language";
 import { mergeDate } from "./merge-date";
@@ -62,18 +63,8 @@ function useSource<T>(url: string) {
   const [attempt, retry] = useState(0);
   const [result, set] = useState<{ url: string; data?: T; failed?: boolean }>();
   useEffect(() => {
-    const ctrl = new AbortController();
     set(undefined);
-    fetch(url, { signal: ctrl.signal, redirect: "error", cache: "no-store" })
-      .then(async (r) => {
-        if (!r.ok) throw Error();
-        const data = await r.json();
-        if (!ctrl.signal.aborted) set({ url, data });
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) set({ url, failed: true });
-      });
-    return () => ctrl.abort();
+    return loadJSON<T>(url, data => set({ url, data }), () => set({ url, failed: true }));
   }, [url, attempt]);
   const current = result?.url === url ? result : undefined;
   return {

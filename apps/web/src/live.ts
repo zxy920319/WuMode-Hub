@@ -129,7 +129,7 @@ export function useLive(
         timer = 0;
         if (latest.current.paused) pending.current = true;
         else latest.current.refresh(delta);
-      }, delta ? 16 : 150);
+      }, delta ? 0 : 150);
     };
     listeners.add(listen);
     stop ??= connectHub();

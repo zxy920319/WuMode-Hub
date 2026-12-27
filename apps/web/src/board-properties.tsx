@@ -1,5 +1,7 @@
 import { postJSON } from "./post-json";
-import { useEffect, useRef, useState } from "react";
+import { loadJSON } from "./get-json";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { labelIndex } from "./board-model";
 import { type Card, url, readBoard } from "./board-client";
 import { t } from "./pwa-language";
 
@@ -315,6 +317,20 @@ export function FieldFilter({ m }: { m: Model }) {
     </>
   );
 }
+export function useSelection() {
+  const [selected, set] = useState(() => new Set<string>());
+  function select(id?: string, checked = true) {
+    if (id === undefined) return set(new Set());
+    set(prev => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+  return [selected, select] as const;
+}
+
 export function PropertiesPanel({
   m,
   cards,
@@ -332,7 +348,7 @@ export function PropertiesPanel({
   const [dirty,mark]=useState(false);
   const canLeave=()=>!busy && (!dirty || confirm(t("Discard unsaved fields?","放弃未保存的字段或标签？")));
   const [query, find] = useState(""),
-    [selected, select] = useState<string[]>([]),
+    [selected, select] = useSelection(),
     [name, pick] = useState("");
   const [busy, lock] = useState(false),
     [message, say] = useState(""),
@@ -340,13 +356,9 @@ export function PropertiesPanel({
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  const names = [
-    ...new Set([
-      ...m.data.Labels.map((x) => x.Name),
-      ...cards.flatMap((c) => c.Tags || []),
-    ]),
-  ];
-  const label = m.data.Labels.find((x) => x.Name === name);
+  const labels = useMemo(() => labelIndex(m.data.Labels, cards), [m.data.Labels, cards]);
+  const names = [...labels.keys()];
+  const label = labels.get(name)?.label;
   async function apply(
     list: Card[],
     transform: (tags: string[]) => string[],
@@ -386,11 +398,10 @@ export function PropertiesPanel({
       refresh();
     }
   }
-  const linked = cards.filter((c) => c.Tags?.includes(name));
+  const linked = labels.get(name)?.cards ?? [];
   const others = m.data.Labels.filter((x) => x.Name !== name);
-  const visible = cards.filter((c) =>
-    (c.Key + " " + c.Title).toLowerCase().includes(query.toLowerCase()),
-  );
+  const search = query.toLowerCase();
+  const visible = name ? cards.filter(c => (c.Key + " " + c.Title).toLowerCase().includes(search)) : [];
   return (
     <dialog
       ref={dialog}
@@ -436,7 +447,7 @@ export function PropertiesPanel({
           />
           <div className="property-list">
             {names
-              .filter((x) => x.toLowerCase().includes(query.toLowerCase()))
+              .filter((x) => x.toLowerCase().includes(search))
               .map((x) => (
                 <div key={x}>
                   <input
@@ -456,7 +467,7 @@ export function PropertiesPanel({
                     style={{
                       borderLeft:
                         "6px solid " +
-                        (m.data.Labels.find((l) => l.Name === x)?.Color ||
+                        (labels.get(x)?.label?.Color ||
                           "#64748b"),
                     }}
                     onClick={() => {
@@ -464,7 +475,7 @@ export function PropertiesPanel({
                     merge("");
                     }}
                   >
-                    {x} · {cards.filter((c) => c.Tags?.includes(x)).length}
+                    {x} · {labels.get(x)!.cards.length}
                   </button>
                 </div>
               ))}
@@ -556,13 +567,13 @@ export function PropertiesPanel({
                 {target ? t("Merge", "合并") : t("Delete", "删除")}
               </button>
               <h3>
-                {name} · {selected.length}
+                {name} · {selected.size}
               </h3>
               <button
-                disabled={!selected.length}
+                disabled={!selected.size}
                 onClick={() =>
                   apply(
-                    cards.filter((c) => selected.includes(c.ID)),
+                    cards.filter((c) => selected.has(c.ID)),
                     (xs) => [...xs, name],
                   )
                 }
@@ -570,10 +581,10 @@ export function PropertiesPanel({
                 {t("Add", "添加标签")}
               </button>
               <button
-                disabled={!selected.length}
+                disabled={!selected.size}
                 onClick={() =>
                   apply(
-                    cards.filter((c) => selected.includes(c.ID)),
+                    cards.filter((c) => selected.has(c.ID)),
                     (xs) => xs.filter((x) => x !== name),
                   )
                 }
@@ -585,14 +596,8 @@ export function PropertiesPanel({
                   <label key={c.ID}>
                     <input
                       type="checkbox"
-                      checked={selected.includes(c.ID)}
-                      onChange={(e) =>
-                        select(
-                          e.target.checked
-                            ? [...selected, c.ID]
-                            : selected.filter((id) => id !== c.ID),
-                        )
-                      }
+                      checked={selected.has(c.ID)}
+                      onChange={(e) => select(c.ID, e.target.checked)}
                     />
                     {c.Key} · {c.Title}
                   </label>
@@ -638,25 +643,11 @@ function Archive({
     [kind, pick] = useState(""),
     [query, find] = useState(""),
     [alpha, sort] = useState(false);
-  const [selected, select] = useState<string[]>([]);
+  const [selected, select] = useSelection();
   useEffect(() => {
-    const controller = new AbortController();
     set(undefined);
-    fetch(url + "/workspace/archives/" + project, {
-      cache: "no-store",
-      redirect: "error",
-      signal: controller.signal,
-    })
-      .then((r) => {
-        if (!r.ok) throw Error();
-        return r.json();
-      })
-      .then(items=>{if(!controller.signal.aborted)set(items)})
-      .catch(() => {
-        if (!controller.signal.aborted)
-          say(t("Cannot load archive", "无法读取归档"));
-      });
-    return () => controller.abort();
+    return loadJSON<Entry[]>(url + "/workspace/archives/" + project, set, () =>
+      say(t("Cannot load archive", "无法读取归档")));
   }, [project, tick]);
   const names: Record<string, string> = {
     task: "任务卡片",
@@ -695,7 +686,7 @@ function Archive({
         ? a.title.localeCompare(b.title)
         : (b.at || "").localeCompare(a.at || ""),
     );
-  const chosen = visible.filter((x) => selected.includes(x.kind + x.id));
+  const chosen = visible.filter((x) => selected.has(x.kind + x.id));
   async function apply(list: Entry[]) {
     lock(true);
     let count = 0;
@@ -745,7 +736,7 @@ function Archive({
       );
     } finally {
       lock(false);
-      select([]);
+      select();
       reload((n) => n + 1);
       refresh();
     }
@@ -759,7 +750,7 @@ function Archive({
         value={String(archived)}
         onChange={(e) => {
           view(e.target.value === "true");
-          select([]);
+          select();
         }}
       >
         <option value="true">{t("Archived", "已归档")}</option>
@@ -801,14 +792,8 @@ function Archive({
             <input
               type="checkbox"
               disabled={map.has(x.id) && !["done", "cancelled"].includes(map.get(x.id)!.State)}
-              checked={selected.includes(key)}
-              onChange={(e) =>
-                select(
-                  e.target.checked
-                    ? [...selected, key]
-                    : selected.filter((y) => y !== key),
-                )
-              }
+              checked={selected.has(key)}
+              onChange={(e) => select(key, e.target.checked)}
             />
             {t(x.kind, names[x.kind])} · {x.title}
             <small>

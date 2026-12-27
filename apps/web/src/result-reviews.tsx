@@ -1,3 +1,4 @@
+import { getResponse } from "./get-json";
 import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
 import { t } from "./pwa-language";
@@ -40,9 +41,7 @@ export function ResultReviews({
   async function reload(request = pending) {
     wait(true);
     try {
-      const res = await fetch(url + "/reviews?" + new URLSearchParams({project,ticket}), {
-        cache:"no-store",redirect:"error"
-      });
+      const res = await getResponse(url + "/reviews?" + new URLSearchParams({project,ticket}));
       if (!res.ok) {
         if ([401,403,404].includes(res.status)) set([]);
         throw Error(String(res.status));
