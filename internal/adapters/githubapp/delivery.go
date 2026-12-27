@@ -83,7 +83,7 @@ func public(ctx context.Context, path string, out any) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode == 429 || res.StatusCode == 403 && (res.Header.Get("Retry-After") != "" || res.Header.Get("X-RateLimit-Remaining") == "0") {
-		return ErrLimited
+		return limited(res.Header, time.Now())
 	}
 	if res.StatusCode != 200 {
 		return ErrDenied

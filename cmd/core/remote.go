@@ -6,12 +6,14 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 	"github.com/zxy920319/WuMode-Hub/internal/core/fulfillment"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -875,6 +877,16 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	reply, _, err := db.ExecuteChecked(ctx, s.store.Pool, cmd, guard, apply)
 	if errors.Is(err, errVerifyDelivery) {
 		err = s.verifyDelivery(ctx, &check, in.Merges)
+		if errors.Is(err, githubapp.ErrLimited) {
+			var limit githubapp.RateLimit
+			if errors.As(err, &limit) {
+				w.Header().Set("Retry-After", strconv.FormatInt(limit.Seconds, 10))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]string{"machine_code": githubapp.ErrLimited.Error()})
+			return
+		}
 		if err == nil {
 			commitCtx, cancel := context.WithDeadline(ctx, check.deadline)
 			defer cancel()

@@ -17,11 +17,18 @@ import (
 )
 
 type mergeFixture struct {
+	limited     bool
 	before      func()
 	rejectChild bool
 }
 
 func (f mergeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
+	if f.limited {
+		h := http.Header{}
+		h.Set("X-RateLimit-Remaining", "0")
+		h.Set("Retry-After", "37")
+		return &http.Response{StatusCode: 403, Header: h, Body: io.NopCloser(strings.NewReader("private provider details"))}, nil
+	}
 	if f.before != nil {
 		f.before()
 	}
@@ -240,6 +247,12 @@ func testCodeTicket(t *testing.T, ctx context.Context, h *ownerServer, actor, p 
 	second.PR = 8
 	req.Merges[0].Onward = nil
 	req.Merges = append(req.Merges, second)
+	// No success receipt or mutation on quota exhaustion. Retry the identical request.
+	http.DefaultTransport = mergeFixture{limited: true}
+	send("complete", token, req, 429)
+	if current := send("context", token, remote.Request{Ticket: id}, 200); current.State != "in_progress" || current.Version != req.Version {
+		t.Fatal("limited verification changed the ticket")
+	}
 	calls = 0
 	http.DefaultTransport = mergeFixture{before: func() { calls++ }}
 	if send("complete", token, req, 200).State != "done" {
