@@ -126,6 +126,13 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		return startWithChecks(t, device, project, nil, goals...)
 	}
 
+	if root := os.Getenv("WUMODE_RELOCATION_CLI"); root != "" {
+		t.Run("relocate CLI", func(t *testing.T) {
+			d := connect()
+			in := start(t, d, p)
+			testRelocationCLI(t, store, root, d, in)
+		})
+	}
 	t.Run("device_project_and_native_identity", func(t *testing.T) {
 		sessions := map[uuid.UUID]bool{}
 		for _, d := range []db.DeviceBundle{a, b} {
