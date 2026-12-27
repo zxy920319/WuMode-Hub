@@ -26,7 +26,8 @@ try{
    if(route.request().url().endsWith("fixture.js"))return route.fulfill({contentType:"text/javascript",body:bundle.output.find(f=>f.type==="chunk").code});
    if(!route.request().url().endsWith("/owner/assistant"))return route.abort();
    const body=route.request().postDataJSON();
-   const json={presence:[{project:"p",device:"computer",name:"Test",model:"Codex",online:true,needs:["WI-057"]}],list:[{deviceId:"computer",computer:"Office PC",development:true,available:true,model:"Codex"}],history:{version:"v1",reviews:[],dispatch}}[body.action];
+   const json={presence:[{project:"p",device:"computer",name:"Test",model:"Codex",online:true,needs:["WI-057"]}],list:[{deviceId:"computer",computer:"Office PC",development:true,available:true,model:"Codex"},{deviceId:"next",leaseId:"lease",computer:"Laptop",development:true,canTransfer:true,developmentAgents:["codex"],model:"Codex"}],history:{version:"v1",ticketVersion:5,reviews:[],dispatch}}[body.action];
+   if(body.action==="transferDevelopment"){answers.push(body);dispatch.transferring=body.deviceId}
    if(body.action==="answerDevelopment"){answers.push(body);dispatch.state="answered"}
    if(body.action==="controlDevelopment"){answers.push(body);dispatch.state=body.control==="pause"?"paused":"resuming"}
    return route.fulfill({json:json??{}});
@@ -60,5 +61,20 @@ try{
  await page.getByRole("button",{name:"继续原任务"}).click();
  await page.getByText("等待电脑恢复原任务").waitFor();
  assert.deepEqual(answers.slice(1).map(a=>[a.requestId,a.sequence,a.control]),[["dispatch",7,"pause"],["dispatch",7,"resume"]]);
+ Object.assign(dispatch,{execution:"old",agent:"codex",state:"unknown",result:{checkpoint:{branch:"codex/test",head:"a".repeat(40),local:2}}});
+ await page.reload();
+ await page.getByText(/等待原电脑确认停止写入/).waitFor();
+ assert.equal(await page.getByText("换一台电脑继续").count(),0);
+ dispatch.state="paused";
+ await page.reload();
+ await page.getByText("换一台电脑继续").click();
+ await page.getByText(/留在原电脑的未提交变更 · 2/).waitFor();
+ await page.getByLabel("接手电脑").selectOption("next.lease");
+ await page.getByLabel("交接说明").fill("核对保存行为");
+ page.once("dialog", d=>d.accept());
+ await page.getByRole("button",{name:"确认交接"}).click();
+ await page.getByText(/等待目标电脑核对工作树/).waitFor();
+ const moved=answers.at(-1);
+ assert.deepEqual([moved.dispatch,moved.execution,moved.sequence,moved.deviceId,moved.leaseId,moved.reply],["dispatch","old",7,"next","lease","核对保存行为"]);
  console.log("Assistant decision browser flow passed");
 }finally{await browser.close()}

@@ -440,6 +440,7 @@ func TestAssistant(t *testing.T) {
 		if !strings.Contains(call("dispatchStatus", 200), "stopped") || !strings.Contains(call("owner:history", 200), "stopped") {
 			t.Fatal("missing progress")
 		}
+		exerciseDevelopmentTransfer(t, pool, ws, p, session, &input, &secret, call)
 		// Owner consent is scoped to the immutable request, not the device.
 		input.TicketID = uuid.New()
 		must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: ws, ProjectID: p, ID: input.TicketID}))
