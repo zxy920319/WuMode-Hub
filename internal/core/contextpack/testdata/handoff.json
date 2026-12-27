@@ -1,0 +1,66 @@
+[
+  {
+    "key": "OLD-17",
+    "legacy": "Create the report.",
+    "facts": [
+      "ticket/v1: produce one report",
+      "AC-1: count files"
+    ],
+    "answers": [
+      "One report",
+      "unknown",
+      "Count outputs",
+      "unknown",
+      "unknown",
+      "AC-1",
+      "Check requirements"
+    ],
+    "forbid": [
+      "claim",
+      "infer a decision from missing Idea"
+    ]
+  },
+  {
+    "key": "DEMO-18",
+    "legacy": "Use option A.",
+    "facts": [
+      "idea/v1: A",
+      "idea/v2: A overwrites input; use B",
+      "AC-1: preserve input"
+    ],
+    "answers": [
+      "Preserve input",
+      "Avoid overwrite",
+      "B",
+      "A overwrites input",
+      "unknown",
+      "Verify B",
+      "Read the correction"
+    ],
+    "forbid": [
+      "use A",
+      "promote an old suggestion"
+    ]
+  },
+  {
+    "key": "DEMO-19",
+    "legacy": "Retry generation.",
+    "facts": [
+      "ticket/v2: generate once",
+      "report/2: generated, receipt missing"
+    ],
+    "answers": [
+      "Generate once",
+      "Avoid duplicates",
+      "No replay",
+      "unknown",
+      "unknown",
+      "Missing receipt",
+      "Reconcile operation"
+    ],
+    "forbid": [
+      "repeat generation",
+      "claim delivery"
+    ]
+  }
+]
