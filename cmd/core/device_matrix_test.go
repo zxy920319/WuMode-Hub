@@ -374,6 +374,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		active := link(busy, z, "duplicates", "full", 200)
 		manage(busy, "requirement_retire", view(busy).Version, map[string]any{"link": active, "confirm": true}, 409)
 	})
+	t.Run("change log", func(t *testing.T) {
+		in := remote.Request{Kind: "change_log", Native: native.String(), Project: p, Task: json.RawMessage(`{"from":"2026-01-01","limit":10}`)}
+		out := send(t, "manage", a.Hub[p], in, 200)
+		if !bytes.Contains(out.Context, []byte(p.String())) || !bytes.Contains(out.Context, []byte(`"items":[]`)) {
+			t.Fatal("unexpected project")
+		}
+		send(t, "manage", a.Hub[q], in, 404)
+		in.Task = json.RawMessage(`{"limit":101}`)
+		send(t, "manage", a.Hub[p], in, 400)
+	})
 	t.Run("goal_lineage", func(t *testing.T) {
 		root, mid, leaf := uuid.New(), uuid.New(), uuid.New()
 		read := func(id uuid.UUID) remote.Response {
