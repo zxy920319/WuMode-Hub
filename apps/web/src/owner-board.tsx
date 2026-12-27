@@ -1915,7 +1915,7 @@ export function OwnerBoard({
           )}
           {results.pending && <p role="status">{t("Searching…","搜索中…")}</p>}
           {(results.failed || donePage.failed) && <button onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button>}
-          {notice && !readError && !offline && <p role="status">{notice}</p>}
+          {notice && !moving && !readError && !offline && <p role="status">{notice}</p>}
           {pendingMove?.project===project && <div role="alert">
             {pendingMove.source.Key} · {t("Verify the refreshed order before retrying.", "请核对刷新后的顺序。")}
             <button disabled={!movable} onClick={()=>void reorder(pendingMove.source,pendingMove.lane,pendingMove.at,pendingMove.body)}>{t("Retry same move","按原请求重试移动")}</button>
@@ -2050,7 +2050,7 @@ export function OwnerBoard({
                     })}
                   </details>
                 )}
-                <div className="stages">
+                <div className="stages" role="group" aria-label={t("Board columns","看板分栏")}>
                   {stages.map((s, i) => (
                     <button
                       key={s}
@@ -2066,6 +2066,7 @@ export function OwnerBoard({
                         e.preventDefault();
                         point(e.currentTarget, e.clientY, true);
                       }}
+                      aria-label={labels[s]+" · "+(ready ? lanes[i].length : "—")+t(" tasks"," 项任务")}
                       aria-pressed={i === (capturing ? 0 : stage)}
                       onClick={() => {
                         setCapturing(false);
@@ -2078,7 +2079,7 @@ export function OwnerBoard({
                       </span>
                     </button>
                   ))}
-                <button aria-pressed={stage===3&&!capturing} onClick={()=>{setCapturing(false);setStage(3)}}>{reviews.title} <span className="badge">{reviews.count}</span></button></div>
+                <button aria-label={reviews.title+" · "+reviews.count+t(" reviews"," 条复盘")} aria-pressed={stage===3&&!capturing} onClick={()=>{setCapturing(false);setStage(3)}}>{reviews.title} <span className="badge">{reviews.count}</span></button></div>
                 {lanes[1].some((c) => c.State === "blocked") && (
                   <small className="blocked-count">
                     {t(

@@ -397,12 +397,12 @@ export function Ideas({
               ))}
               {data.total > 25 && (
                 <footer>
-                  <button disabled={!offset} onClick={() => page(offset - 25)}>
+                  <button aria-label={t("Previous page","上一页")} disabled={!offset} onClick={() => page(offset - 25)}>
                     ←
                   </button>
                   {offset + 1}–{offset + data.items.length} / {data.total}
                   <button
-                    disabled={offset + 25 >= data.total}
+                    aria-label={t("Next page","下一页")} disabled={offset + 25 >= data.total}
                     onClick={() => page(offset + 25)}
                   >
                     →

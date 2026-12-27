@@ -311,7 +311,7 @@ export default function MemoryGraph({
     <div className="mem-map">
       <div className="mem-tools">
         <select
-          aria-label="Layout"
+          aria-label={t("Layout","布局")}
           value={layout}
           onChange={(e) => arrange(e.target.value)}
         >
@@ -320,7 +320,7 @@ export default function MemoryGraph({
           ))}
         </select>
         <select
-          aria-label="Depth"
+          aria-label={t("Depth","关系深度")}
           value={depth}
           onChange={(e) => level(+e.target.value)}
         >
@@ -330,13 +330,13 @@ export default function MemoryGraph({
             </option>
           ))}
         </select>
-        <select value={kind} onChange={(e) => filter(e.target.value)}>
+        <select aria-label={t("Node type","节点类型")} value={kind} onChange={(e) => filter(e.target.value)}>
           <option value="">{t("Nodes", "节点")}</option>
           {[...new Set(nodes.map((n) => n.Kind))].map((k) => (
             <option key={k}>{k}</option>
           ))}
         </select>
-        <select value={rel} onChange={(e) => relation(e.target.value)}>
+        <select aria-label={t("Relation type","关系类型")} value={rel} onChange={(e) => relation(e.target.value)}>
           <option value="">{t("Relations", "关系")}</option>
           {[...new Set(["属于", ...edges.map((e) => e.Kind)])].map((k) => (
             <option key={k}>{k}</option>
@@ -418,7 +418,7 @@ export default function MemoryGraph({
         })}
       </details>}
       <small>
-        {visible.length} / {matches.length} · {connections.length}{" "}
+        {visible.length} / {matches.length} {t("nodes","个节点")} · {connections.length}{" "}
         {t("links", "条关系")} {edge}{" "}
         {error && t("Use list view", "请使用列表视图")}
       </small>
