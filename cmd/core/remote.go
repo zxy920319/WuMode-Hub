@@ -1004,6 +1004,13 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(conflict)
 		return
 	}
+	var missingGoal db.GoalGap
+	if errors.As(err, &missingGoal) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"missing": missingGoal})
+		return
+	}
 	var gap db.DeliveryGap
 	if errors.As(err, &gap) {
 		w.WriteHeader(422)

@@ -74,7 +74,7 @@ func (c CheckTarget) gap(raw string, sid, snapshot uuid.UUID, unit fulfillment.U
 // Identity comes from the authenticated session. Reports cannot grant approval.
 func (q *Queries) CheckOutcome(ctx context.Context, a RemoteContextParams, r Requirements, sid, snapshot uuid.UUID, evidence map[string]string) error {
 	if gaps := r.goalGaps(evidence); len(gaps) > 0 {
-		return DeliveryGap("check " + strings.Join(gaps, ", "))
+		return GoalGap(gaps)
 	}
 	var units map[string]fulfillment.Unit
 	for _, ac := range r.Ticket.Definition.Acceptance {
