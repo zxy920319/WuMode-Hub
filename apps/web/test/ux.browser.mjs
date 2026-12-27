@@ -23,6 +23,12 @@ export async function checkUX(page,projects,rows,mobile) {
       const base="https://fixture.invalid"+entry;
       await page.goto(base+"#board?project="+id);
       const menu=page.locator('.project-board button[aria-label="菜单"]');
+      if(mobile){
+        for(const target of await page.locator(".next-bar button:visible,.notice-bell:visible,.next-bottom a:visible").all()){
+          const box=await target.boundingBox();
+          if(box) assert.ok(box.width>=43.9 && box.height>=43.9,JSON.stringify(box));
+        }
+      }
       await click(menu);
       await page.getByLabel("按字段排序").selectOption("Size");
       await page.getByLabel("所有标签").selectOption("Alpha");
