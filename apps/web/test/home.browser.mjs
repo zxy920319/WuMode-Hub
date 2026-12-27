@@ -309,6 +309,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       const awaiting=answers===0;
       const item={project,name:projects[0].Name,device:"fixture",model:"dev",online:true,needs:awaiting?[task.Key]:[]};
       switch(body.action){
+        case "project-summary":return r.fulfill({json:{project_id:project}});
         case "presence":return r.fulfill({json:[item]});
         case "list":return r.fulfill({json:[]});
         case "history":return r.fulfill({json:{reviews:[],version:"v1",dispatch:{id:"request",device:"fixture",sequence:7,agent:"codebuddy",state:awaiting?"needs_input":"answered",question:awaiting?{text:"使用哪个时区？",options:["UTC","Local"]}:undefined}}});
@@ -410,7 +411,14 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
     assert.equal(await lane.count(),1);
     assert.deepEqual(searches,["description-only"]);
+    assert.ok(!page.url().includes("description-only"));
+    await page.reload();
+    await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
+    assert.equal(await search.inputValue(),"description-only");
+    await page.getByText("搜索中…").waitFor({state:"hidden"});
+    assert.equal(await lane.count(),1);
     await search.fill("");
+    await page.locator(".board-more").click();
     await lane.nth(19).waitFor({state:"attached"});
     await page.locator(".board-more").click();
     await lane.nth(24).waitFor({state:"attached"});

@@ -258,9 +258,10 @@ export function WorkspacePanel({
     if (p?.row_version && !d && (modern || section)) jumpTo(modern ? area : section!);
   }, [area, p?.id, d?.id, section]);
   useEffect(() => {
+    const origin=location.href, entry=window.history.state;
     const back = () => {
       if (ref.current?.open && !exit())
-        window.history.pushState({ workspacePanel: true }, "", location.href);
+        window.history.pushState(entry, "", origin);
     };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);

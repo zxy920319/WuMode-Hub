@@ -145,6 +145,8 @@ export function OwnerBoard({
     const id = initial.current.get("project") || "";
     return /^[0-9a-f-]{36}$/i.test(id) ? id : "";
   });
+  const savedView = useRef(window.history.state?.boardView);
+  const handoff = useRef(crypto.randomUUID());
   const hydrated = useRef("");
   const quick = draftKey(sessionID, project, "quick");
   const last = useRef(
@@ -473,6 +475,35 @@ export function OwnerBoard({
   const [scope, setScope] = useState(() => initial.current.get("scope") || ""),
     [history, setHistory] = useState(initial.current.has("history")),
     [all, setAll] = useState(initial.current.has("all"));
+  // Keep private filters on this history entry. A comparison tab may request
+  // a copy from its live source, without persisting search text in the URL.
+  const view={project,sessionID,query,owner,stage,field:props.field,match:props.match,tags:props.tags};
+  function restoreView(value:typeof view) {
+    if(value?.project!==project || value.sessionID!==sessionID) return;
+    search(value.query);setOwner(value.owner);setStage(value.stage);
+    props.sort(value.field);props.filter(value.match);props.filterTags(value.tags);
+  }
+  useEffect(()=>{
+    if(!project || !synced) return;
+    restoreView(savedView.current);
+    savedView.current=null;
+    const source=initial.current.get("compare");
+    initial.current.delete("compare");
+    if(!source || !window.BroadcastChannel) return;
+    const channel=new BroadcastChannel("board:"+source);
+    channel.onmessage=e=>{restoreView(e.data);channel.close()};
+    channel.postMessage("view");
+    const timer=setTimeout(()=>channel.close(),3000);
+    return ()=>{clearTimeout(timer);channel.close()};
+  },[project,!!synced]);
+  useEffect(()=>{
+    if(!project || !synced || loading || readError || !location.hash.startsWith("#board")) return;
+    window.history.replaceState({...window.history.state,boardView:view},"",location.href);
+    if(!window.BroadcastChannel) return;
+    const channel=new BroadcastChannel("board:"+handoff.current);
+    channel.onmessage=e=>{if(e.data==="view") channel.postMessage(view)};
+    return ()=>channel.close();
+  },[project,synced,loading,readError,query,owner,stage,props.field,props.match,props.tags,focus,scope]);
   const [sidebar, setSidebar] = useState(true);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuPanel = useRef<HTMLDivElement>(null);
@@ -537,6 +568,7 @@ export function OwnerBoard({
     };
   }, [projectName]);
   function reset() {
+    props.clear();
     beforeSearch.current = null;
     setCapturing(false);
     setState("");
@@ -706,7 +738,7 @@ export function OwnerBoard({
     const kids = children(parent.ID);
     const nav = window.history;
     const source = {
-      project, ticket: parent.ID, scope, query, owner, tag, priority, state, history, all,
+      ...view, ticket: parent.ID, scope, tag, priority, state, history, all,
       outline, dense, stage, activityOpen, scroll: window.scrollY,
       modalScroll: detail.current?.querySelector(".modal-content")?.scrollTop ?? 0,
       mainScroll: detail.current?.querySelector(".task-main")?.scrollTop ?? 0,
@@ -755,15 +787,31 @@ export function OwnerBoard({
     chain.unshift(c);
   }
   useEffect(() => {
-    function navigate() {
-      if (!location.hash.startsWith("#board")) return;
+    const origin=location.href;
+    const entry=window.history.state;
+    function navigate(event:PopStateEvent) {
+      if (!location.hash.startsWith("#board")) {
+        if (detail.current?.open && editing && !editor.current?.canDismiss()) {
+          event.stopImmediatePropagation();
+          window.history.pushState(entry,"",origin);
+        }
+        return;
+      }
       const params = new URLSearchParams(location.hash.split("?")[1]);
       const id = params.get("ticket");
+      if(params.get("project") && params.get("project")!==project) {
+        if(editing && !editor.current?.canDismiss()) {
+          window.history.pushState(entry,"",origin);
+          return;
+        }
+        location.reload();
+        return;
+      }
       const source = window.history.state?.source;
       const subboard = window.history.state?.subboard;
       if (!id && !detail.current?.open && source?.project === project && source.ticket === scope) {
         setScope(source.scope);
-        search(source.query);
+        restoreView(source);
         setOwner(source.owner);
         setTag(source.tag);
         setPriority(source.priority);
@@ -785,9 +833,7 @@ export function OwnerBoard({
       } else if (!id && detail.current?.open) {
         if (!dismissDetail()) {
           window.history.pushState(
-            { boardDetail: true },
-            "",
-            draft ? location.href : boardRoute(project, { ticket: focus }),
+            entry, "", origin,
           );
           return;
         }
@@ -805,7 +851,7 @@ export function OwnerBoard({
         show(card, true);
         if (source?.project === project && source.ticket === card.ID) {
           setScope(source.scope);
-          search(source.query);
+          restoreView(source);
           setOwner(source.owner);
           setTag(source.tag);
           setPriority(source.priority);
@@ -832,7 +878,7 @@ export function OwnerBoard({
     }
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
-  }, [cards, editing, focus, project, draft, scope]);
+  });
   function dismissDetail() {
     if (editing && !editor.current?.canDismiss()) return false;
     detail.current?.close();
@@ -1224,7 +1270,7 @@ export function OwnerBoard({
   const ready = !offline && !loading && !!project && !readError;
   const reviews=useReviews(project,projects,cards,scope,csrf,ready,panel,show);
   const reviewLink=<a href="#board?reviews=1" onClick={e=>{e.preventDefault();reviews.browse()}}><HubIcon name="AlignLeft"/>{reviews.title}</a>;
-  const compareHash=boardRoute(project,{scope,history,all,compact:dense,tree:outline,state,priority,tag,ticket:!draft?focus:undefined});
+  const compareHash=boardRoute(project,{compare:handoff.current,scope,history,all,compact:dense,tree:outline,state,priority,tag,ticket:!draft?focus:undefined});
   const sectionPanel=(area:string)=>{setSection(area);manage(true)};
   const openAssistant=()=>{setAssistantOpen(true);assistantPanel.current?.showModal()};
   const count = ready ? queue.length : "—";
@@ -1871,7 +1917,7 @@ export function OwnerBoard({
             <button disabled={!movable} onClick={()=>void reorder(pendingMove.source,pendingMove.lane,pendingMove.at,pendingMove.body)}>{t("Retry same move","按原请求重试移动")}</button>
             <button disabled={!movable} onClick={()=>retryMove(undefined)}>{t("Checked","已核对")}</button>
           </div>}
-          {readError && <div><p role="alert">{readError}</p><button disabled={loading||offline} onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button></div>}
+          {readError && <div><p role="alert">{readError}</p><button disabled={loading||offline} onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button> <a href="#projects">{t("View projects","查看项目")}</a></div>}
           {!project && !loading && !readError && (
             <p>{t("No active projects", "没有可用项目")}</p>
           )}
