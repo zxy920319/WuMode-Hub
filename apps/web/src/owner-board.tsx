@@ -1,4 +1,7 @@
 /// <reference types="vite/client" />
+import { postJSON } from "./post-json";
+import { applyDue } from "./board-delta";
+import { savedCapture } from "./capture";
 import {SessionObservations} from "./activity-panel";
 import {blankCard} from "./task-from";
 import {classic,modern} from "./experience";
@@ -204,6 +207,7 @@ export function OwnerBoard({
   const [readError, readWarn] = useState("");
   const [error, warn] = useState("");
   const [dragActive, drag] = useState(false);
+  const readingIndex = useRef(false);
   const [updates, background] = useState(0);
   const props = useProperties(project,offline?"":csrf,updates);
   const [revision, reload] = useState(0);
@@ -257,6 +261,7 @@ export function OwnerBoard({
     const controller = new AbortController();
     const read = (path: string) =>
       readBoard(path, controller.signal, logout);
+    readingIndex.current = true;
     const candidate = requested || project;
     const cacheKey = sessionID + "/" + candidate;
     const cached = cache.current.get(cacheKey);
@@ -350,7 +355,7 @@ export function OwnerBoard({
           );
       })
       .finally(() => {
-        if (!controller.signal.aborted) wait(false);
+        if (!controller.signal.aborted) { readingIndex.current = false; wait(false); }
       });
     return () => controller.abort();
   }, [requested, offline, revision, updates, csrf, sessionID]);
@@ -399,21 +404,9 @@ export function OwnerBoard({
     lock(true);
     warn("");
     try {
-      async function reconcile() {
-        const response = await fetch(url + "/" + data.Project, {
-          cache: "no-store",
-          redirect: "error",
-        });
-        if (response.status === 401) {
-          logout();
-          throw Error("denied");
-        }
-        if (response.status === 403) throw Error("denied");
-        if (!response.ok) throw Error();
-        const rows: Card[] = await response.json();
-        const saved = rows.find((c) => c.ID === data.ID && c.Title === data.Title);
+      async function reconcile(response?: Response) {
+        const saved = await savedCapture(data, logout, response);
         if (!saved) return false;
-        display(rows);
         reload(v=>v+1);
         pending.current = null;
         uncertain(false);
@@ -424,13 +417,7 @@ export function OwnerBoard({
         return true;
       }
       if (retry && (await reconcile())) return;
-      const res = await fetch(data.Create ? url + "/edit" : url, {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(data),
-      });
+      const res = await postJSON(data.Create ? url + "/edit" : url, csrf, data);
       if (res.status === 401) logout();
       if (res.status === 401 || res.status === 403) {
         if (!retry) pending.current = null;
@@ -453,9 +440,11 @@ export function OwnerBoard({
         );
         return;
       }
-      if (res.status !== 204 || !(await reconcile())) throw Error();
+      if (res.status !== 204 || !(await reconcile(res))) throw Error();
     } catch (e) {
       uncertain(true);
+      if (e instanceof Error && e.message === "changed")
+        return warn(t("Title changed. Check the original task.", "标题已变化，请核对原任务。"));
       if (e instanceof Error && e.message === "denied") {
         warn(
           t(
@@ -716,8 +705,14 @@ export function OwnerBoard({
     priority,
     tag,
   ]);
-  useLive("board projects", () => background(v => v + 1),
-    !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline);
+  useLive("board projects", delta => {
+    const next = delta && !readingIndex.current && !readError && project
+      ? applyDue(cards, project, delta) : undefined;
+    if (!next) return background(v => v + 1);
+    cache.current.delete(sessionID + "/" + delta!.split(":")[1]);
+    if (next !== cards) display(next);
+  },
+    !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline, true);
 
 
   const [ideaPage, setIdeaPage] = useState({ticket:"",offset:0});
@@ -833,7 +828,7 @@ export function OwnerBoard({
       }
       const source = window.history.state?.source;
       const subboard = window.history.state?.subboard;
-      if (!id && !detail.current?.open && source?.project === project && source.ticket === scope) {
+      function restoreSource() {
         setScope(source.scope);
         restoreView(source);
         setOwner(source.owner);
@@ -845,15 +840,21 @@ export function OwnerBoard({
         tree(source.outline);
         compact(source.dense);
         setStage(source.stage);
+      }
+      function restoreSubboard() {
+        reset();
+        setScope(subboard);
+        setHistory(params.has("history"));
+        setStage(Math.max(0, columns.findIndex(group => children(subboard).some(c => group.includes(c.State)))));
+      }
+      if (!id && !detail.current?.open && source?.project === project && source.ticket === scope) {
+        restoreSource();
         requestAnimationFrame(() => {
           document.querySelector<HTMLButtonElement>('.card[data-card="'+CSS.escape(source.ticket)+'"]')?.focus({preventScroll:true});
           window.scrollTo(0,source.scroll);
         });
       } else if (!id && !detail.current?.open && subboard && params.get("scope") === subboard) {
-        reset();
-        setScope(subboard);
-        setHistory(params.has("history"));
-        setStage(Math.max(0, columns.findIndex(group => children(subboard).some(c => group.includes(c.State)))));
+        restoreSubboard();
       } else if (!id && detail.current?.open) {
         if (!dismissDetail()) {
           window.history.pushState(
@@ -863,11 +864,7 @@ export function OwnerBoard({
         }
         // Browser Forward from a restored parent to its subboard.
         if (subboard && subboard === focus && params.get("scope") === subboard) {
-          reset();
-          setScope(subboard);
-          setHistory(params.has("history"));
-          const first = columns.findIndex(group => children(subboard).some(c => group.includes(c.State)));
-          setStage(Math.max(first, 0));
+          restoreSubboard();
         }
       } else if (id && (!detail.current?.open || id!==focus)) {
         if(editing && !editor.current?.canDismiss()){
@@ -886,17 +883,7 @@ export function OwnerBoard({
           detail.current?.querySelectorAll(".modal-content,.task-main,.task-activity,.reader-body").forEach((el,i)=>el.scrollTop=panes[i]||0);
         };
         if (source?.project === project && source.ticket === card.ID) {
-          setScope(source.scope);
-          restoreView(source);
-          setOwner(source.owner);
-          setTag(source.tag);
-          setPriority(source.priority);
-          setState(source.state);
-          setHistory(source.history);
-          setAll(source.all);
-          tree(source.outline);
-          compact(source.dense);
-          setStage(source.stage);
+          restoreSource();
           setActivityOpen(source.activityOpen);
           restorePanes.current = () => {
             if (!detail.current?.open) return;
@@ -1147,13 +1134,7 @@ export function OwnerBoard({
     try {
       const submit = (ConfirmedWarnings?: string[]) => {
       body=original && !ConfirmedWarnings ? original : JSON.stringify({ID:source.ID, Project:project, Request:crypto.randomUUID(), Version:source.Version, Placement:{...placement,ConfirmedWarnings}});
-      return fetch(url + "/edit", {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body,
-      });
+      return postJSON(url + "/edit", csrf, body);
       };
       let response = await submit();
       if(response.status < 500) retryMove(undefined);
@@ -1971,7 +1952,7 @@ export function OwnerBoard({
           </nav>}
           {reviewPanel&&ready&&<section className="next-reviews"><button className="review-all" onClick={()=>reviews.browse(project)}>{t("Search project reviews","搜索项目复盘")}</button>{reviews.column}</section>}
           {modern&&overview&&!reviewPanel&&ready&&<ProjectOverview key={project} project={project} cards={cards}
-            csrf={csrf} recorded={recorded} code={projects.find(p=>p.ID===project)?.DefaultType==="code"}
+            csrf={csrf} recorded={recorded} description={projects.find(p=>p.ID===project)?.Description} code={projects.find(p=>p.ID===project)?.DefaultType==="code"}
             capture={scope ? <button onClick={()=>create(null)}>{t("Record a goal","记录目标")}</button> :
               <form className="goal-entry" onSubmit={e=>{e.preventDefault();void save()}}>
                 <input aria-label={t("Work goal","工作目标")} maxLength={200} value={title} readOnly={busy||retry}
@@ -3063,10 +3044,7 @@ function CloseAsIs({ticket,csrf,project,closed}:{ticket:Card;csrf:string;project
     if (busy || version!==ticket.Version) return;
     wait(true);warn("");
     try {
-      const result=await fetch("/app/board/workspace",{
-        method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},
-        body:JSON.stringify({Action:"stop",Project:project,ID:ticket.ID,Version:version,Note:note})
-      }).catch(()=>null);
+      const result=await postJSON("/app/board/workspace", csrf, {Action:"stop",Project:project,ID:ticket.ID,Version:version,Note:note}).catch(()=>null);
       const response=await fetch(url+"/"+project+"/"+ticket.ID,{cache:"no-store",redirect:"error"});
       if(!response.ok) throw Error();
       const [next]:Card[]=await response.json();

@@ -893,6 +893,7 @@ func (q *Queries) SetPersonalTaskCompletion(ctx context.Context, arg SetPersonal
 const setTicketDue = `-- name: SetTicketDue :one
 UPDATE ticket_work SET due_date=$4, row_version=row_version+1
 WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$5 AND state<>'cancelled'
+ AND set_config('wumode.calendar_due',id::text||':'||row_version::text,true) IS NOT NULL
 RETURNING id, due_date, row_version
 `
 

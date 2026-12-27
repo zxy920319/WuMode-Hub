@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
 import { FileLibrary } from "./file-library";
 import { useLive } from "./live";
@@ -117,24 +118,18 @@ export function ProjectCharter({
     wait(true);
     fail(false);
     try {
-      const res = await fetch(base, {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          Action: "charter",
-          Project: project,
-          ID: crypto.randomUUID(),
-          Version: target?.version ?? current?.version ?? 0,
-          Body: JSON.stringify({
-            Space: space,
-            Project: source,
-            Doc: candidate.id,
-            Revision: candidate.published,
-          }),
-          Note: reason,
+      const res = await postJSON(base, csrf, {
+        Action: "charter",
+        Project: project,
+        ID: crypto.randomUUID(),
+        Version: target?.version ?? current?.version ?? 0,
+        Body: JSON.stringify({
+          Space: space,
+          Project: source,
+          Doc: candidate.id,
+          Revision: candidate.published,
         }),
+        Note: reason,
       });
       if (!res.ok) throw Error();
       const latest=await get<Overview>("/overview/"+project);

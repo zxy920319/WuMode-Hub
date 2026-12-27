@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { CopyButton } from "./copy-button";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlignLeft, Plus, ArrowLeft, GripVertical, ArrowUp, ArrowDown, Layers, FileText } from "lucide-react";
@@ -25,14 +26,7 @@ async function request<T>(
   data: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch("/app/board/waza", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-    body: JSON.stringify(data),
-    signal,
-    cache: "no-store",
-    redirect: "error",
-  });
+  const response = await postJSON("/app/board/waza", csrf, data, signal);
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
 }

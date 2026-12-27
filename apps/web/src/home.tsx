@@ -1,3 +1,5 @@
+import { postJSON } from "./post-json";
+import { savedCapture } from "./capture";
 import { useRef } from "react";
 import { ArrowRight, CalendarDays, Lightbulb, Plus, ScrollText, WandSparkles } from "lucide-react";
 import { modern, overviewLink } from "./experience";
@@ -197,15 +199,8 @@ export function Home({
         say(t("Original project unavailable.", "原项目已不可用。"));
         return;
       }
-      const findSaved = async () =>
-        (
-          (await readBoard(
-            "/" + project,
-            new AbortController().signal,
-            logout,
-          )) as Card[]
-        ).find((c) => c.ID === id && c.Title === title.trim());
-      let saved = pending ? await findSaved() : undefined;
+      const data = {ID: id, Project: project, Title: title.trim()};
+      let saved = pending ? await savedCapture(data, logout) : undefined;
       if (!saved) {
         if (checkOnly) {
           say(t("Not found. No new request sent.", "暂未查到记录，未重新提交。"));
@@ -213,16 +208,7 @@ export function Home({
         }
         persist(project, title, id);
         submitted = true;
-        const res = await fetch(url, {
-          method: "POST",
-          redirect: "error",
-          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-          body: JSON.stringify({
-            ID: id,
-            Project: project,
-            Title: title.trim(),
-          }),
-        });
+        const res = await postJSON(url, csrf, data);
         if (res.status === 401) {
           hold(id);
           return logout();
@@ -235,7 +221,7 @@ export function Home({
           );
           return;
         }
-        saved = await findSaved();
+        saved = await savedCapture(data, logout, res);
         if (!saved) throw Error();
       }
       persist(project, "", "");
@@ -244,12 +230,14 @@ export function Home({
       hold("");
       say([t("Task added", "已添加待办"), saved.Key].filter(Boolean).join(" · "));
       reload((v) => v + 1);
-    } catch {
+    } catch (error) {
       if (!submitted) {
         say(t("Could not verify project. Nothing sent.", "无法核对项目，未提交。"));
         return;
       }
       hold(id);
+      if (error instanceof Error && error.message === "changed")
+        return say(t("Title changed. Check the original task.", "标题已变化，请核对原任务。"));
       say(pending ? t("Could not verify the previous save.", "暂时无法核对上次保存结果。") : "");
     } finally {
       setOperation(null);

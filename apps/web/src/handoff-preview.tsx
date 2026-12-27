@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { type Card, readBoard, url } from "./board-client";
 import { t } from "./pwa-language";
@@ -92,11 +93,7 @@ function copyText(data:Reply, target:Target) {
 }
 
 async function read(target:Target,signal:AbortSignal){
-  const res=await fetch(url+"/context-preview",{
-    method:"POST",cache:"no-store",redirect:"error",signal,
-    headers:{"Content-Type":"application/json","X-CSRF-Token":target.csrf},
-    body:JSON.stringify({Project:target.project,Ticket:target.ticket,Session:target.session,Purpose:"handoff"}),
-  });
+  const res=await postJSON(url+"/context-preview", target.csrf, {Project:target.project,Ticket:target.ticket,Session:target.session,Purpose:"handoff"}, signal);
   if(!res.ok) throw Error(String(res.status));
   const data:Reply=await res.json();
   return {data,text:copyText(data,target)};

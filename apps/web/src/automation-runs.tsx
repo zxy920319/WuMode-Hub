@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import {useRef, useState} from "react";
 import {t} from "./pwa-language";
 import {boardRoute} from "./board-route";
@@ -90,11 +91,7 @@ export function AutomationRuns({csrf,project,ticket,initial}:{csrf:string;projec
   const pending=useRef<{id:string;cursor:number;key:string;op:string;reason:string} | null>(null);
 
   async function post<T>(body:object):Promise<T>{
-    const res=await fetch("/app/board/automation",{
-      method:"POST",cache:"no-store",
-      headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},
-      body:JSON.stringify({project_id:project,...body}),
-    });
+    const res=await postJSON("/app/board/automation", csrf, {project_id:project,...body});
     if(!res.ok) throw new Error();
     return res.json();
   }

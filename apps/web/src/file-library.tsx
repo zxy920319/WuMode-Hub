@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useState, useRef } from "react";
 import { t } from "./pwa-language";
 import "./file-library.css";
@@ -26,20 +27,14 @@ export async function files<T>(
   request_id = crypto.randomUUID(),
   row_version = 0,
 ): Promise<T> {
-  const res = await fetch("/app/board/files", {
-    method: "POST",
-    headers: { "X-CSRF-Token": p.csrf, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      kind,
-      project_id: p.project,
-      object_id,
-      task,
-      offset,
-      request_id,
-      row_version,
-    }),
-    cache: "no-store",
-    redirect: "error",
+  const res = await postJSON("/app/board/files", p.csrf, {
+    kind,
+    project_id: p.project,
+    object_id,
+    task,
+    offset,
+    request_id,
+    row_version,
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Error(body.code || String(res.status));

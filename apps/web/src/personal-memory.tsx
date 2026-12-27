@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "./modal";
 import { t } from "./pwa-language";
@@ -53,11 +54,7 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
 
   useEffect(() => { dialog.current?.showModal(); }, []);
   function post(input: object, signal?: AbortSignal) {
-    return fetch("/owner/personal-memory", {
-      method: "POST", cache: "no-store", signal,
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-      body: JSON.stringify(input),
-    });
+    return postJSON("/owner/personal-memory", csrf, input, signal);
   }
   useEffect(() => {
     if (draft) return;

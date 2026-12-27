@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "./modal";
 import { t } from "./pwa-language";
@@ -40,13 +41,7 @@ async function request(
   fields = {},
   signal?: AbortSignal,
 ): Promise<Data> {
-  const res = await fetch("/app/board/memory", {
-    method: "POST",
-    cache: "no-store",
-    headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-    body: JSON.stringify({ Project: project, Action, ...fields }),
-    signal,
-  });
+  const res = await postJSON("/app/board/memory", csrf, { Project: project, Action, ...fields }, signal);
   if (!res.ok) throw Error(res.headers.get("WuMode-Memory-State") || String(res.status));
   if (res.status === 204) return {} as Data;
   const result = await res.json();

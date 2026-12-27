@@ -122,8 +122,10 @@ try {
     if (path.startsWith("/app/board/home/")) {
       return r.fulfill({json:visibleProjects.map(p=>({...p,Cards:rows[projects.indexOf(p)]}))});
     }
-    if (path === "/app/board/" + projects[0].ID + "/" + rows[0][0].ID)
-      return r.fulfill({ json: [rows[0][0]] });
+    for (const [i, p] of projects.entries()) {
+      const prefix = "/app/board/" + p.ID + "/";
+      if (path.startsWith(prefix)) return r.fulfill({ json: rows[i].filter(c=>c.ID===path.slice(prefix.length)) });
+    }
     if(path==="/app/board/memory")return r.fulfill({status:403})
     if (path === "/app/board") {
       if (req.method() === "POST") {
@@ -148,6 +150,36 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_DELTA_TEST) {
+    const {ID: project} = projects[1], card = rows[1][0];
+    card.Version = 1;
+    let socket;
+    const reads = [];
+    page.on("request", r => {
+      if (r.url().includes("/app/board")) reads.push(r.url());
+    });
+    await page.routeWebSocket("**/app/board/stream", ws => { socket = ws; ws.send("sync"); });
+    await page.goto("https://fixture.invalid/app/#board?project=" + project);
+    const tile = page.locator('[data-card="' + card.ID + '"]').first();
+    await tile.getByText(/2026-01-08/).waitFor();
+    await page.waitForTimeout(450);
+    reads.length = 0;
+    socket.send("due:" + project + ":" + card.ID + ":2:2026-12-30");
+    await tile.getByText(/2026-12-30/).waitFor();
+    socket.send("due:" + projects[0].ID + ":" + card.ID + ":3:2026-12-31");
+    await page.waitForTimeout(350);
+    assert.deepEqual(reads, []);
+    assert.match(await tile.innerText(), /2026-12-30/);
+    card.Version = 4;
+    card.Due = "2027-01-01";
+    socket.send("due:" + project + ":" + card.ID + ":4:2027-01-01");
+    await tile.getByText(/2027-01-01/).waitFor();
+    assert.ok(reads.some(url => url.endsWith(project + "?index=1")));
+    assert.deepEqual(errors, []);
+    console.log("Calendar delta, unrelated project and version gap passed");
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_PREVIEW_TEST) {
     await checkControlCenter(page,projects,rows);
     assert.deepEqual(errors,[]);

@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import { type Card, url, readBoard } from "./board-client";
 import { t } from "./pwa-language";
@@ -22,13 +23,7 @@ const kinds: Record<string, string> = {
   url: "网址",
 };
 export async function post(path: string, csrf: string, data: object) {
-  const res = await fetch(url + path, {
-    method: "POST",
-    cache: "no-store",
-    redirect: "error",
-    headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
+  const res = await postJSON(url + path, csrf, data);
   if (!res.ok)
     throw Error(
       res.status === 409

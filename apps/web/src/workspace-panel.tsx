@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
 import {modern} from "./experience";
 import {Memory} from "./memory";
@@ -148,13 +149,7 @@ export function WorkspacePanel({
     hideFeed();
     feedOwner.current=p.id;
     try {
-      const res = await fetch("/owner/feeds", {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(revoke ? { Revoke: revoke } : { Project: p.id }),
-      });
+      const res = await postJSON("/owner/feeds", csrf, revoke ? { Revoke: revoke } : { Project: p.id });
       if (!res.ok) throw Error();
       if (!revoke) {
         const value=(await res.json()).token;
@@ -366,13 +361,7 @@ export function WorkspacePanel({
     wait(true);
     warn("");
     try {
-      const res = await fetch(base, {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(body),
-      });
+      const res = await postJSON(base, csrf, body);
       if (res.status === 409) {
         const conflict = await res.json().catch(() => null);
         if (Array.isArray(conflict?.affected)) {

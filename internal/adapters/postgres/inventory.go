@@ -45,49 +45,57 @@ type observation struct {
 	until            *time.Time
 }
 
-func (q *Queries) inventory(ctx context.Context, w, p uuid.UUID, l *DeliveryLedger) error {
-	rows, err := q.db.Query(ctx, `SELECT d.github_id,d.pr,d.sha,d.data->>'Base',d.merged_at
+func (q *Queries) inventory(ctx context.Context, w uuid.UUID, books ledgers) error {
+	ids := books.ids()
+	if err := q.loadRepositories(ctx, w, books, ids); err != nil {
+		return err
+	}
+	var p uuid.UUID
+	rows, err := q.db.Query(ctx, `SELECT d.project_id,d.github_id,d.pr,d.sha,d.data->>'Base',d.merged_at
  FROM project_deliveries d JOIN repository_bindings b ON
  (b.workspace_id,b.project_id,b.revision,b.github_id)=(d.workspace_id,d.project_id,d.binding_revision,d.github_id)
- WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.status='merged' AND d.provider_updated IS NOT NULL
+ WHERE d.workspace_id=$1 AND d.project_id=ANY($2) AND d.status='merged' AND d.provider_updated IS NOT NULL
  AND d.merged_at IS NOT NULL AND d.sha<>'' AND d.data->>'Base'=b.canonical_branch
  AND (SELECT count(DISTINCT a.project_id)=1 AND bool_or(a.project_id=d.project_id)
- FROM active_repository_bindings a WHERE a.workspace_id=d.workspace_id AND a.github_id=d.github_id)`, w, p)
+ FROM active_repository_bindings a WHERE a.workspace_id=d.workspace_id AND a.github_id=d.github_id)`, w, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	var imports []MainChange
+	imports := map[uuid.UUID][]MainChange{}
 	for rows.Next() {
 		var m MainChange
-		if err = rows.Scan(&m.Repository, &m.PR, &m.SHA, &m.Branch, &m.At); err != nil {
+		if err = rows.Scan(&p, &m.Repository, &m.PR, &m.SHA, &m.Branch, &m.At); err != nil {
 			return err
 		}
-		imports = append(imports, m)
+		imports[p] = append(imports[p], m)
 	}
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	facts, err := q.db.Query(ctx, `SELECT DISTINCT ON (d.github_id,h.body->'Fact'->>'Environment') d.github_id,h.recorded_at,h.body->'Fact'
+	facts, err := q.db.Query(ctx, `SELECT DISTINCT ON (d.project_id,d.github_id,h.body->'Fact'->>'Environment') d.project_id,d.github_id,h.recorded_at,h.body->'Fact'
  FROM delivery_history h JOIN project_deliveries d USING(workspace_id,project_id,id)
- WHERE h.workspace_id=$1 AND h.project_id=$2 AND h.source='fact' AND h.body->'Fact'->>'Kind'='runtime'
- ORDER BY d.github_id,h.body->'Fact'->>'Environment',h.recorded_at DESC,h.request_id DESC`, w, p)
+ WHERE h.workspace_id=$1 AND h.project_id=ANY($2) AND h.source='fact' AND h.body->'Fact'->>'Kind'='runtime'
+ ORDER BY d.project_id,d.github_id,h.body->'Fact'->>'Environment',h.recorded_at DESC,h.request_id DESC`, w, ids)
 	if err != nil {
 		return err
 	}
 	defer facts.Close()
-	var runtime []runtimeFact
+	runtime := map[uuid.UUID][]runtimeFact{}
 	for facts.Next() {
 		var f runtimeFact
-		if err = facts.Scan(&f.Repository, &f.At, &f.Value); err != nil {
+		if err = facts.Scan(&p, &f.Repository, &f.At, &f.Value); err != nil {
 			return err
 		}
-		runtime = append(runtime, f)
+		runtime[p] = append(runtime[p], f)
 	}
 	if err = facts.Err(); err != nil {
 		return err
 	}
-	l.Inventory = l.projectInventory(imports, time.Now(), runtime...)
+	now := time.Now()
+	for id, l := range books {
+		l.Inventory = l.projectInventory(imports[id], now, runtime[id]...)
+	}
 	return nil
 }
 

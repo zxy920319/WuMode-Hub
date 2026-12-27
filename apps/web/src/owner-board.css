@@ -958,6 +958,14 @@
   text-decoration: underline;
 }
 
+.board-page .task-plan > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: .6rem;
+}
+.board-page .task-plan > label {
+  margin-block: .6rem;
+}
 .board-page .edit-ticket,
 .board-page .edit-ticket label {
   display: grid;

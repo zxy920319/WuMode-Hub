@@ -22,7 +22,7 @@ function connectHub() {
     retry = 0,
     handshake = 0,
     delay = 1000,
-    healthy = false;
+    deltas = true, healthy = false;
   const emit = (domain: string) => {
     if (!document.hidden) listeners.forEach((fn) => fn(domain));
   };
@@ -45,6 +45,7 @@ function connectHub() {
         (location.protocol === "https:" ? "wss://" : "ws://") +
           location.host +
           "/app/board/stream",
+        deltas ? ["wumode.due.v1"] : [],
       );
       socket = ws;
       handshake = window.setTimeout(() => ws.close(), 12000);
@@ -57,7 +58,11 @@ function connectHub() {
         }
         if (healthy) emit(e.data);
       };
-      ws.onclose = ()=>{if(socket===ws)retryLater()};
+      ws.onclose = () => {
+        if (socket !== ws) return;
+        if (!healthy) deltas = false; // old servers do not negotiate a protocol
+        retryLater();
+      };
     } catch {
       retryLater();
     }
@@ -96,9 +101,10 @@ function connectHub() {
 // Coalesce bursts. A paused view keeps one pending refresh until interaction ends.
 export function useLive(
   domains: string,
-  refresh: () => void,
+  refresh: (delta?: string) => void,
   paused = false,
   enabled = true,
+  acceptDue = false,
 ) {
   const latest = useRef({ refresh, paused });
   const pending = useRef(false);
@@ -112,14 +118,18 @@ export function useLive(
   useEffect(() => {
     if (!enabled) return;
     let timer = 0;
+    let delta: string | undefined;
     const listen: Listener = (domain) => {
-      if (domain !== "sync" && !domains.split(" ").includes(domain)) return;
+      const due = domain.startsWith("due:");
+      if (domain !== "sync" && !domains.split(" ").includes(due ? "board" : domain)) return;
+      // Only a single, uninterrupted event can advance a local cursor.
+      delta = acceptDue && !timer && due && !latest.current.paused ? domain : undefined;
       if (timer) return;
       timer = window.setTimeout(() => {
         timer = 0;
         if (latest.current.paused) pending.current = true;
-        else latest.current.refresh();
-      }, 150);
+        else latest.current.refresh(delta);
+      }, delta ? 16 : 150);
     };
     listeners.add(listen);
     stop ??= connectHub();
@@ -132,5 +142,5 @@ export function useLive(
         stop = undefined;
       }
     };
-  }, [domains, enabled]);
+  }, [domains, enabled, acceptDue]);
 }

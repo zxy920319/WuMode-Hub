@@ -361,61 +361,39 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			out.Ticket = &in.Ticket
 		}
 	}
-	if action == "manage" && in.Kind == "idea_evidence" {
-		w.Header().Set("Cache-Control", "private, no-store")
-		data, e := q.IdeaEvidence(ctx, workspace, in)
-		if errors.Is(e, db.ErrInvalidCommand) {
-			w.WriteHeader(400)
-			return
-		}
-		if e != nil {
+	// Callers handle operation-specific denials and conflicts before encoding.
+	replyRead := func(err error) {
+		if err != nil {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context = data
 		_ = json.NewEncoder(w).Encode(out)
-		return
 	}
-	if action == "manage" && in.Kind == "idea_sources" {
-		data, e := q.IdeaSources(ctx, workspace, in)
-		if errors.Is(e, db.ErrInvalidCommand) {
+	if action == "manage" && (in.Kind == "idea_evidence" || in.Kind == "idea_sources" || in.Kind == "idea_search") {
+		switch in.Kind {
+		case "idea_evidence":
+			w.Header().Set("Cache-Control", "private, no-store")
+			out.Context, err = q.IdeaEvidence(ctx, workspace, in)
+		case "idea_sources":
+			out.Context, err = q.IdeaSources(ctx, workspace, in)
+		case "idea_search":
+			out.Context, err = q.SearchIdeas(ctx, workspace, in.Task, in.Offset)
+		}
+		if errors.Is(err, db.ErrInvalidCommand) {
 			w.WriteHeader(400)
 			return
 		}
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		out.Context = data
-		_ = json.NewEncoder(w).Encode(out)
-		return
-	}
-	if action == "manage" && in.Kind == "idea_search" {
-		data, e := q.SearchIdeas(ctx, workspace, in.Task, in.Offset)
-		if errors.Is(e, db.ErrInvalidCommand) {
-			w.WriteHeader(400)
-			return
-		}
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		out.Context = data
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "manage" && (in.Kind == "idea_portable" || in.Kind == "idea_export" || in.Kind == "idea_links" || in.Kind == "idea_get" || in.Kind == "idea_version" || in.Kind == "idea_history" || in.Kind == "idea_brief") {
-		data, version, e := q.IdeaDetails(ctx, workspace, in)
-		if errors.Is(e, pgx.ErrNoRows) {
+		out.Context, out.Version, err = q.IdeaDetails(ctx, workspace, in)
+		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(404)
 			return
 		}
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		out.Context, out.Version, out.ContentVersion = data, version, version
-		_ = json.NewEncoder(w).Encode(out)
+		out.ContentVersion = out.Version
+		replyRead(err)
 		return
 	}
 	if action == "manage" && in.Kind == "requirement_view" {
@@ -424,20 +402,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(404)
 			return
 		}
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "manage" && in.Kind == "labels" {
 		out.Context, out.Version, err = q.LabelCatalog(ctx, workspace, in.Project)
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "manage" && in.Kind == "change_log" {
@@ -450,8 +420,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, _ = json.Marshal(page)
-		_ = json.NewEncoder(w).Encode(out)
+		out.Context, err = json.Marshal(page)
+		replyRead(err)
 		return
 	}
 	if action == "manage" && in.Kind == "delivery_gaps" {
@@ -469,11 +439,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(404)
 			return
 		}
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(e)
 		return
 	}
 	if action == "manage" && in.Kind == "delivery_status" {
@@ -482,9 +448,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, _ = json.Marshal(ledger)
+		out.Context, err = json.Marshal(ledger)
 		out.Version = ledger.Revision
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "manage" && (in.Kind == "vault_status" || in.Kind == "vault_history") {
@@ -514,11 +480,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "manage" && scope == authority.CalendarRead {
@@ -535,11 +497,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		} else {
 			out.Context, err = q.ProjectCalendar(ctx, workspace, in.Project, in.Object, s.messengerRunning.Load())
 		}
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "history" {
@@ -552,11 +510,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "resume-check" {
@@ -573,11 +527,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		err = s.store.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM executions e JOIN collaboration_sessions c ON
  (e.workspace_id,e.project_id,e.session_id)=(c.workspace_id,c.project_id,c.id)
  WHERE c.workspace_id=$1 AND c.device_id=$2 AND c.profile_id=$3 AND c.native_id=$4 AND e.state='active')`, workspace, session.DeviceID, session.ProfileID, in.Native).Scan(&out.Busy)
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "overview" {
@@ -587,11 +537,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Context, e = json.Marshal(o)
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		json.NewEncoder(w).Encode(out)
+		replyRead(e)
 		return
 	}
 	if action == "status" {
@@ -743,11 +689,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	payload, err := json.Marshal(in)

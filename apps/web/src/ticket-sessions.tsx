@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useState } from "react";
 import { type Card, url } from "./board-client";
 import { boardRoute } from "./board-route";
@@ -112,14 +113,10 @@ export function TicketSession({
   }
   async function launch() {
     try {
-      const res = await fetch(url + "/launch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          Project: project,
-          Ticket: card.ID,
-          Session: s.ID,
-        }),
+      const res = await postJSON(url + "/launch", csrf, {
+        Project: project,
+        Ticket: card.ID,
+        Session: s.ID,
       });
       if (!res.ok) throw Error();
       const uri = await res.json();

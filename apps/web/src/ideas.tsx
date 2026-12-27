@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useRef, useEffect, useState } from "react";
 import { Lightbulb, Pin, PinOff, Plus } from "lucide-react";
 import { modern } from "./experience";
@@ -31,14 +32,7 @@ export async function ideasApi<T>(
   body: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch("/app/board/ideas", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-    body: JSON.stringify(body),
-    signal,
-    redirect: "error",
-    cache: "no-store",
-  });
+  const res = await postJSON("/app/board/ideas", csrf, body, signal);
   if (!res.ok) throw new Error(String(res.status));
   return res.json();
 }

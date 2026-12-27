@@ -130,7 +130,7 @@ export async function checkDrafts(page, projects, mobile) {
       await page.locator(".next-tabs button").nth(2).click();
       const create=page.locator(".next-reviews .review-new");
       await create.click();
-      await review.locator("input").first().fill("新建草稿");
+      await review.getByRole("textbox",{name:"标题",exact:true}).fill("新建草稿");
       await review.getByRole("textbox",{name:"复盘内容"}).fill(text);
       await button(review,"关闭").click();
       await review.waitFor({state:"hidden"});

@@ -24,15 +24,30 @@ type TemplateRepository struct {
 }
 
 func (q *Queries) templateRepository(ctx context.Context, w, p uuid.UUID) (*TemplateRepository, error) {
-	var repo TemplateRepository
-	err := q.db.QueryRow(ctx, `SELECT b.github_id,b.full_name,e.integration_branch,b.revision
+	l := &DeliveryLedger{}
+	err := q.loadRepositories(ctx, w, ledgers{p: l}, []uuid.UUID{p})
+	return l.Repository, err
+}
+
+func (q *Queries) loadRepositories(ctx context.Context, w uuid.UUID, books ledgers, ids []uuid.UUID) error {
+	rows, err := q.db.Query(ctx, `SELECT e.project_id,b.github_id,b.full_name,e.integration_branch,b.revision
  FROM effective_repositories e JOIN repository_bindings b
  ON (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)
- WHERE e.workspace_id=$1 AND e.project_id=$2`, w, p).Scan(&repo.ID, &repo.FullName, &repo.Target, &repo.Revision)
-	if err == pgx.ErrNoRows {
-		return nil, nil
+ WHERE e.workspace_id=$1 AND e.project_id=ANY($2)`, w, ids)
+	if err != nil {
+		return err
 	}
-	return &repo, err
+	defer rows.Close()
+	var p uuid.UUID
+	for rows.Next() {
+		var repo TemplateRepository
+		if err = rows.Scan(&p, &repo.ID, &repo.FullName, &repo.Target, &repo.Revision); err != nil {
+			return err
+		}
+		books[p].Repository = &repo
+		books[p].PublicPRHint = publicPRHint
+	}
+	return rows.Err()
 }
 
 type DeliveryLedger struct {
@@ -46,27 +61,11 @@ type DeliveryLedger struct {
 }
 
 func (q *Queries) Fulfillment(ctx context.Context, w, p uuid.UUID) (DeliveryLedger, error) {
-	var l DeliveryLedger
-	if err := q.initialStage(ctx, w, p, &l); err != nil {
-		return l, err
-	}
-	rows, err := q.db.Query(ctx, `SELECT revision,actor_id,session_id,recorded_at,change FROM fulfillment_events WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision`, w, p)
+	books, err := q.ledgers(ctx, w, &p)
 	if err != nil {
-		return l, err
+		return DeliveryLedger{}, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var e DeliveryEvent
-		if err = rows.Scan(&l.Revision, &e.Actor, &e.Session, &e.At, &e.Change); err != nil {
-			return l, err
-		}
-		if err = l.Apply(e.Change, e.Session == nil, e.At); err != nil {
-			return l, err
-		}
-		l.observeStage(e.Change)
-		l.History = append(l.History, e)
-	}
-	return l, rows.Err()
+	return *books[p], nil
 }
 func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data json.RawMessage) (Reply, []Message, error) {
 	var c fulfillment.Change
@@ -222,51 +221,72 @@ const publicPRHint = "For another public repo under the same GitHub owner, same 
 // For active work after enablement show missing impact assessments, even when
 // the agent has never submitted a change. Do not materialize guessed history.
 func (q *Queries) DeliveryView(ctx context.Context, w, p uuid.UUID) (DeliveryLedger, error) {
-	l, err := q.Fulfillment(ctx, w, p)
+	books, err := q.deliveryViews(ctx, w, &p, true)
 	if err != nil {
-		return l, err
+		return DeliveryLedger{}, err
 	}
-	l.Repository, err = q.templateRepository(ctx, w, p)
-	if err != nil {
-		return l, err
+	return *books[p], nil
+}
+
+// DeliverySummaries replays the same facts as a single project view.
+// Inventory and pending plans need disjoint enrichment queries.
+func (q *Queries) DeliverySummaries(ctx context.Context, w uuid.UUID, inventory bool) (map[uuid.UUID]*DeliveryLedger, error) {
+	return q.deliveryViews(ctx, w, nil, inventory)
+}
+
+func (q *Queries) deliveryViews(ctx context.Context, w uuid.UUID, project *uuid.UUID, inventory bool) (ledgers, error) {
+	books, err := q.ledgers(ctx, w, project)
+	if err != nil || len(books) == 0 {
+		return books, err
 	}
-	if l.Repository != nil {
-		l.PublicPRHint = publicPRHint
-	}
-	for id, plan := range l.Plans {
-		_, plan.ReleaseStatus = plan.ReviewRelease(l.ProjectStage == InUse)
-		l.Plans[id] = plan
-	}
-	if err = q.inventory(ctx, w, p, &l); err != nil {
-		return l, err
-	}
-	if len(l.Plans) == 0 && len(l.Baseline) == 0 {
-		return l, nil
-	}
-	var first time.Time
-	for _, at := range l.Baseline {
-		if first.IsZero() || at.Before(first) {
-			first = at
+	if inventory {
+		if err = q.inventory(ctx, w, books); err != nil {
+			return nil, err
+		}
+		if project == nil {
+			return books, nil
 		}
 	}
-	rows, err := q.db.Query(ctx, `SELECT DISTINCT ON (e.ticket_id) e.ticket_id::text,e.started_at,t.state,
+	first := map[uuid.UUID]time.Time{}
+	var ids []uuid.UUID
+	for p, l := range books {
+		for id, plan := range l.Plans {
+			_, plan.ReleaseStatus = plan.ReviewRelease(l.ProjectStage == InUse)
+			l.Plans[id] = plan
+		}
+		if len(l.Plans) == 0 && len(l.Baseline) == 0 {
+			continue
+		}
+		ids = append(ids, p)
+		for _, at := range l.Baseline {
+			if first[p].IsZero() || at.Before(first[p]) {
+				first[p] = at
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return books, nil
+	}
+	rows, err := q.db.Query(ctx, `SELECT DISTINCT ON (e.project_id,e.ticket_id) e.project_id,e.ticket_id::text,e.started_at,t.state,
  s.canonical_json::json->'ticket'->>'type' FROM executions e
  JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(e.workspace_id,e.project_id,e.ticket_id)
  JOIN context_snapshots s ON (s.workspace_id,s.project_id,s.id)=(e.workspace_id,e.project_id,e.snapshot_id)
- WHERE e.workspace_id=$1 AND e.project_id=$2 ORDER BY e.ticket_id,e.started_at DESC`, w, p)
+ WHERE e.workspace_id=$1 AND e.project_id=ANY($2) ORDER BY e.project_id,e.ticket_id,e.started_at DESC`, w, ids)
 	if err != nil {
-		return l, err
+		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var p uuid.UUID
 		var id, state, kind string
 		var at time.Time
-		if err = rows.Scan(&id, &at, &state, &kind); err != nil {
-			return l, err
+		if err = rows.Scan(&p, &id, &at, &state, &kind); err != nil {
+			return nil, err
 		}
+		l := books[p]
 		plan, ok := l.Plans[id]
 		if !ok {
-			if kind != "code" || first.IsZero() || at.Before(first) || state == "cancelled" {
+			if kind != "code" || first[p].IsZero() || at.Before(first[p]) || state == "cancelled" {
 				continue
 			}
 			plan = fulfillment.Plan{Git: "unknown", Next: "补充交付影响判断", Since: at}
@@ -279,7 +299,7 @@ func (q *Queries) DeliveryView(ctx context.Context, w, p uuid.UUID) (DeliveryLed
 		_, plan.ReleaseStatus = plan.ReviewRelease(l.ProjectStage == InUse)
 		l.Plans[id] = plan
 	}
-	return l, rows.Err()
+	return books, rows.Err()
 }
 
 func (q *Queries) RecordMain(ctx context.Context, cmd Command, id uuid.UUID, proof *VerifiedDelivery) error {

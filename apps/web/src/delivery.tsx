@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import {BatchEditor,BatchReview,type Pinned} from "./release-preview";
 import {ReleaseInventory, pendingCount, releaseLabel, type ReleaseTarget} from "./release-inventory";
@@ -281,17 +282,12 @@ export function useDelivery(project: string, revision: number, csrf: string) {
   }
   async function archive(c: Card) {
     try {
-      const res = await fetch(url + "/edit", {
-        method: "POST",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          Project: project,
-          Request: crypto.randomUUID(),
-          ID: c.ID,
-          Version: c.Version,
-          Archived: !c.Archived,
-        }),
+      const res = await postJSON(url + "/edit", csrf, {
+        Project: project,
+        Request: crypto.randomUUID(),
+        ID: c.ID,
+        Version: c.Version,
+        Archived: !c.Archived,
       });
       if (res.status === 422) {
         warn("暂不能归档 · " + (await res.json()).delivery);
