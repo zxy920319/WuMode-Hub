@@ -487,6 +487,90 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		traceBody, _ := json.Marshal(map[string]any{"idea_id": id, "session_id": sid, "ticket_id": ticket, "topic": "Scoped", "first_message": "1", "last_message": "2", "speaker": "user", "provider": "fixture", "availability": "unknown", "relation": "cites"})
 		traceReq := remote.Request{Kind: "idea_trace", Object: traceID, Version: 14, Task: traceBody, Key: uuid.New()}
 		send("manage", reader, traceReq, 403)
+		t.Run("context compiler linked revisions", func(t *testing.T) {
+			read := func(offset int) *db.IdeaBackground {
+				raw, err := q.WithTicketIdeas(ctx, w, p, ticket, offset, json.RawMessage(`{"ready":true}`))
+				must(err)
+				var v struct {
+					Ready bool
+					Page  *db.IdeaBackground `json:"idea_background"`
+				}
+				must(json.Unmarshal(raw, &v))
+				if !v.Ready {
+					t.Fatal("formal fields lost")
+				}
+				return v.Page
+			}
+			if read(0) != nil {
+				t.Fatal("unexpected association")
+			}
+			var edited, archived, withdrawn uuid.UUID
+			for i := range 5 {
+				extra, trace := uuid.New(), uuid.New()
+				defer exec("DELETE FROM ideas WHERE id=$1", extra)
+				defer exec("DELETE FROM idea_events WHERE idea_id=$1", extra)
+				defer exec("DELETE FROM idea_provenance WHERE idea_id=$1", extra)
+				raw, _ := json.Marshal(map[string]string{"original": strings.Repeat("原话", 80)})
+				send("manage", key, remote.Request{Kind: "idea_write", Object: extra, Key: uuid.New(), Task: raw}, 200)
+				data := bytes.ReplaceAll(traceBody, []byte(id.String()), []byte(extra.String()))
+				send("manage", key, remote.Request{Kind: "idea_trace", Object: trace, Key: uuid.New(), Version: 1, Task: data}, 200)
+				switch i {
+				case 0:
+					edited, withdrawn = extra, trace
+					send("manage", key, remote.Request{Kind: "idea_write", Object: extra, Key: uuid.New(), Version: 1, Task: json.RawMessage(`{"note":{"section":"resume","kind":"thought","text":"revised-hypothesis","attribution":"AI"}}`)}, 200)
+				case 1:
+					archived = extra
+					send("manage", key, remote.Request{Kind: "idea_write", Object: extra, Key: uuid.New(), Version: 1, Task: json.RawMessage(`{"status":"Archived"}`)}, 200)
+				}
+			}
+			first := read(0)
+			if first == nil || len(first.Items) != 4 || first.Next == nil || *first.Next != len(first.Items) {
+				t.Fatal("first offset")
+			}
+			last := read(*first.Next)
+			if last == nil || len(last.Items) != 1 || last.Next != nil {
+				t.Fatal("final page")
+			}
+			seen := map[uuid.UUID]bool{}
+			for _, ref := range append(first.Items, last.Items...) {
+				if seen[ref.ID] || ref.Linked != 1 {
+					t.Fatal("duplicate or wrong basis")
+				}
+				seen[ref.ID] = true
+				switch ref.ID {
+				case archived:
+					if ref.Status != "Archived" || len(ref.Sections) != 0 {
+						t.Fatal("archived text")
+					}
+				case edited:
+					if ref.Version != 2 || len(ref.Sections["resume"]) == 0 {
+						t.Fatal("missing revised note")
+					}
+				default:
+					if !ref.Truncated {
+						t.Fatal("truncation lost")
+					}
+				}
+			}
+			if !seen[edited] || !seen[archived] {
+				t.Fatal("missing versions")
+			}
+			now := send("manage", reader, remote.Request{Kind: "idea_get", Object: edited}, 200)
+			old := send("manage", reader, remote.Request{Kind: "idea_version", Object: edited, ExactRevision: 1}, 200)
+			needle := []byte("revised-hypothesis")
+			if now.Version != 2 || old.Version != 1 || !bytes.Contains(now.Context, needle) || bytes.Contains(old.Context, needle) {
+				t.Fatal("mixed versions")
+			}
+			send("manage", key, remote.Request{Kind: "idea_untrace", Object: withdrawn, Version: 1, Key: uuid.New()}, 200)
+			page := read(0)
+			raw, _ := json.Marshal(page)
+			if page == nil || page.Next != nil || len(page.Items) != 4 || bytes.Contains(raw, needle) || bytes.Contains(raw, []byte(edited.String())) {
+				t.Fatal("withdrawn association")
+			}
+			if other, err := q.TicketIdeas(ctx, w, b, ticket, 0); err != nil || other != nil {
+				t.Fatal("project boundary")
+			}
+		})
 		send("manage", key, traceReq, 200)
 		func() {
 			for range 5 {
