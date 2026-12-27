@@ -1,5 +1,7 @@
 # 本机 Docker 的 HTTPS 入口
 
+使用 ZIP 时请按[安装包说明](../offline/README.md)操作。下文供手动配置的初装实例使用。恢复副本由启动器设置 WUMODE_LOCAL_WORKSPACE 为独立存储标识，WUMODE_LOCAL_OWNER_WORKSPACE 为业务工作区标识。不要将原实例的 Compose 变量套用到副本。
+
 此配置用于 Windows 上的 Linux 容器。仅在当前主机的 IPv4 回环端口发布 Core。数据库禁用 TCP，应用通过独立 Unix 套接字和受限角色访问。Docker 默认上下文须指向本机。不要改成 host 网络、共享网桥或在所有主机接口发布端口。
 
 ## 准备

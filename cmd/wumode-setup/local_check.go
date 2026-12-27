@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -71,12 +72,21 @@ func (i instance) publication(ctx context.Context) error {
 
 // Probe only the installation's loopback endpoint. No session, device identity,
 // cookies, proxy, redirects, pairing challenge or changes to OS trust.
-func (i instance) checkLocal(ctx context.Context, dir, revision string) error {
+func (i instance) checkLocal(ctx context.Context, dir, revision string, report *diagnosis) error {
+	if report != nil {
+		report.Stage = "volumes"
+	}
 	if err := i.retainedVolumes(ctx); err != nil {
 		return err
 	}
+	if report != nil {
+		report.Stage = "services_or_ports"
+	}
 	if err := i.publication(ctx); err != nil {
 		return err
+	}
+	if report != nil {
+		report.Stage = "certificate"
 	}
 	pub, err := i.publicTLS(ctx)
 	if err != nil {
@@ -95,6 +105,9 @@ func (i instance) checkLocal(ctx context.Context, dir, revision string) error {
 		return errTLS
 	}
 	roots := x509.NewCertPool()
+	if report != nil {
+		report.Stage = "https_or_protocol"
+	}
 	roots.AddCert(cert)
 	origin := "https://127.0.0.1:" + strconv.Itoa(i.Port)
 	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
@@ -126,6 +139,14 @@ func (i instance) checkLocal(ctx context.Context, dir, revision string) error {
 		}
 	}
 	_, trustErr := cert.Verify(x509.VerifyOptions{DNSName: "127.0.0.1"})
+	if report != nil {
+		report.Stage = "ready"
+		trusted := trustErr == nil
+		renew := time.Until(cert.NotAfter) <= 14*24*time.Hour
+		report.SystemTrust = &trusted
+		report.RenewSoon = &renew
+		return nil
+	}
 	digest := sha256.Sum256(cert.Raw)
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
 		"revision": revision, "origin": origin, "docker_loopback_only": true, "database_network": "none",
@@ -133,4 +154,32 @@ func (i instance) checkLocal(ctx context.Context, dir, revision string) error {
 		"certificate_sha256": hex.EncodeToString(digest[:]), "certificate_expires": cert.NotAfter.UTC(),
 		"system_trust": trustErr == nil, "agent_pairing": "not_checked",
 	})
+}
+
+// Keep the shareable report separate from the local inventory. Never serialize
+// provider errors, certificate identities, paths, environment or Docker output.
+type diagnosis struct {
+	Arch        string `json:"arch"`
+	Build       string `json:"build"`
+	Stage       string `json:"stage"`
+	SystemTrust *bool  `json:"system_trust,omitempty"`
+	RenewSoon   *bool  `json:"renew_within_14_days,omitempty"`
+}
+
+func (k kit) diagnose(ctx context.Context, dir string, out io.Writer) error {
+	report := diagnosis{Arch: k.Arch, Build: k.Revision[:12], Stage: "instance"}
+	ready := false
+	i, fresh, err := load(dir)
+	if err == nil && !fresh && i.Core == k.Core && i.Postgres == k.Postgres {
+		if _, err = os.Lstat(filepath.Join(dir, "instance.json")); err == nil {
+			report.Stage = "docker"
+			if localDocker(ctx) == nil {
+				ready = i.checkLocal(ctx, dir, k.Revision, &report) == nil
+			}
+		}
+	}
+	if json.NewEncoder(out).Encode(report) != nil || !ready {
+		return errors.New("local checks incomplete: see the stage in the diagnostic report")
+	}
+	return nil
 }

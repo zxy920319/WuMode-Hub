@@ -115,9 +115,12 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		return k.recovery(ctx, root, args[0], args[1], args[2], input)
 	}
 	if len(args) != 2 {
-		return errors.New("specify --offline, --up, --check-local, --down or --uninstall-keep-data and the instance directory")
+		return errors.New("specify --offline, --up, --check-local, --diagnose, --down or --uninstall-keep-data and the instance directory")
 	}
 	dir := args[1]
+	if args[0] == "--diagnose" {
+		return k.diagnose(ctx, dir, os.Stdout)
+	}
 	if err = localDocker(ctx); err != nil {
 		return err
 	}
@@ -147,7 +150,7 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 			return errors.New("finish offline setup before starting Compose")
 		}
 		if args[0] == "--check-local" {
-			return i.checkLocal(ctx, dir, k.Revision)
+			return i.checkLocal(ctx, dir, k.Revision, nil)
 		}
 		if args[0] == "--uninstall-keep-data" {
 			if err = i.retainedVolumes(ctx); err != nil {
