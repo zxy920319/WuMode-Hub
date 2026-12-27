@@ -142,7 +142,7 @@
 }
 /* The sub-board button is visually part of the parent card. */
 .hub-next .work .card[data-children][data-drop=after] {box-shadow:none}
-.hub-next .work .card-actions:has(.card[data-drop=after]) + .open-children {box-shadow:0 4px var(--accent)}
+.hub-next .work .open-children[data-drop-after] {box-shadow:0 4px var(--accent)}
 .hub-next .work .open-children small {color:var(--muted)}
 .hub-next .project-board[data-dense=true] .work .card {min-height:76px; padding:8px 12px}
 .hub-next .project-board[data-dense=true] .work .card-title {margin:3px 0}

@@ -2425,6 +2425,7 @@ export function OwnerBoard({
                               </button>
                             </div>
                             {kids.length>0 && <button className="open-children" disabled={busy || !!title}
+                              data-drop-after={drop === "after:" + c.ID || undefined}
                               title={breakdown} aria-label={[t("View subtasks","查看子任务"), c.Key, breakdown].join(" · ")} onClick={()=>openSubboard(c)}>
                               {t("Sub-board", "子看板")} {completed}/{kids.length}
                               <HubIcon name="ChevronRight"/>
