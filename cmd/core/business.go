@@ -258,7 +258,7 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 	}
 	if action, isPanel := strings.CutPrefix(t.Operation, "workspace."); isPanel {
 		var c panelCommand
-		if !strictBusiness(t.Input, &c) || c.Version < 0 || c.Project != uuid.Nil || c.Action != "" || utf8.RuneCountInString(c.Name) > 200 || utf8.RuneCountInString(c.Title) > 200 || len(c.Body) > 1<<20 || strings.ContainsRune(c.Title+c.Body+c.Name+c.Note+c.Description, 0) {
+		if !strictBusiness(t.Input, &c) || c.Version < 0 || c.Project != uuid.Nil || c.Action != "" || c.invalidText() {
 			return nil, db.ErrInvalidCommand
 		}
 		if action == "project" && (c.Version == 0 || c.Archived || c.Repository != nil) {
