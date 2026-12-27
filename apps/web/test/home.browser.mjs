@@ -665,6 +665,9 @@ if (process.env.WUMODE_DRAFT_TEST) {
   await meeting.click();
   await page.locator("dialog[open]").waitFor();
   assert.ok(page.url().includes("project=" + projects[1].ID));
+  await page.locator("dialog[open]").getByText("项目讨论",{exact:true}).waitFor();
+  assert.equal(await page.locator("dialog[open] input").count(),0);
+  await page.getByRole("button",{name:"编辑",exact:true}).click();
   assert.equal(await page.locator("dialog input").first().inputValue(), "项目讨论");
   const calendarRead = () => page.waitForRequest(r => r.url().includes("/app/data/") && !r.url().includes("/agenda/"));
   await page.locator("dialog input").first().fill("未保存日程");

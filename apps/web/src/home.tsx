@@ -324,7 +324,7 @@ export function Home({
 
           {modern?<><div className="next-heading">
             <h1>{t("Today","今天")}</h1>
-            <a href="#calendar"><CalendarDays size={16}/>{new Date(today+"T12:00").toLocaleDateString(language(),{month:"long",day:"numeric",weekday:"short"})}</a>
+            <a href={"#calendar?view=0&day="+today}><CalendarDays size={16}/>{new Date(today+"T12:00").toLocaleDateString(language(),{month:"long",day:"numeric",weekday:"short"})}</a>
             <button type="button" className="next-capture" onClick={()=>document.getElementById("quick-task")?.focus()}><Plus size={17}/>{t("Quick task","快速记录")}</button>
           </div>
           <div className="next-highlights">
@@ -468,7 +468,7 @@ export function Home({
             <div>
               <section>
                 <h2>
-                  <a href="#calendar">{t("Today · personal and all projects", "今日 · 个人与全部项目")} <HubIcon name="ArrowUpRight" /></a>
+                  <a href={"#calendar?view=0&day="+today}>{t("Today · personal and all projects", "今日 · 个人与全部项目")} <HubIcon name="ArrowUpRight" /></a>
                 </h2>
                 {status(t("Today","今日"),agendaLoading,agendaFailed)}
                 {events.map((e) => (
@@ -479,7 +479,7 @@ export function Home({
                     <time>
                       {e.AllDay ? t("All day", "全天") : e.Start.slice(11, 16)}
                     </time>
-                    <span><span>{e.Title}</span><small>{e.ProjectName || t("Personal", "个人")}</small></span>
+                    <span><span>{e.Title}</span> <small>{t("View entry","查看日程")}</small><small>{e.ProjectName || t("Personal", "个人")}</small></span>
                   </a>
                 ))}
                 {!events.length && !agendaFailed && !agendaLoading && !offline && (

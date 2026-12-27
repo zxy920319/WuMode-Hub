@@ -132,10 +132,17 @@ export async function checkPriority(page, projects, rows, mobile){
     await editor.getByLabel("类型").selectOption("recurring_task");
     await editor.getByLabel("重复频率").selectOption("FREQ=WEEKLY");
     assert.equal(await editor.getByLabel("重复规则").inputValue(),"FREQ=WEEKLY");
+    page.once("dialog", d=>d.accept());
     await click(editor.getByRole("button",{name:"关闭",exact:true}));
     await click(page.getByRole("button",{name:"月",exact:true}));
     await page.locator('.month button[aria-label*="打开后新建"]').first().waitFor();
     assert.equal(await page.locator(".month button").count(),42);
+    await page.reload();
+    await page.locator(".month button").first().waitFor();
+    await click(page.locator(".month button").nth(12));
+    await page.locator(".agenda").waitFor();
+    await page.goBack();
+    await page.locator(".month button").first().waitFor();
     await page.goto("about:blank");
     console.log(path, "calendar scope, error recovery, dates and rules passed");
   }
