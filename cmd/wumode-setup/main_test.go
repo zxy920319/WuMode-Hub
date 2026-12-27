@@ -144,6 +144,9 @@ func TestDockerSetup(t *testing.T) {
 	if got, fresh, err := load(dir); err != nil || fresh || got != i || keys() != before {
 		t.Fatal("installation changed during retry")
 	}
+	if os.Getenv("WUMODE_TEST_LOCAL_HTTPS") == "1" {
+		t.Run("local-https", func(t *testing.T) { checkLocalHTTPS(t, ctx, i, secret) })
+	}
 	// Deliberately break permissions only on this disposable generation.
 	if _, err := docker(ctx, nil, "run", "--rm", "--network=none", "--pull=never",
 		"-v", i.name("keys")+":/keys", "--entrypoint", "chmod", i.Postgres,

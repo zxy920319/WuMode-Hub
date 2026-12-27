@@ -22,7 +22,7 @@ function check(file) {
 
 test("Hub, PWA and installation defaults exclude personal destinations", () => {
   for (const file of [".env.example", "compose.yaml"]) check(file);
-  for (const dir of ["cmd/core", "apps/web/src", "deploy/pi", "integrations"]) {
+  for (const dir of ["cmd/core", "apps/web/src", "deploy/pi", "deploy/local", "integrations"]) {
     for (const name of readdirSync(join(root, dir), { recursive: true })) {
       if (!/\.(go|tsx?|js|mjs|ya?ml|sh|service|timer|html|sql)$/.test(name)) continue;
       if (/(?:_test\.go|\.(test|browser)\.mjs|^test-)/.test(name)) continue;
