@@ -188,11 +188,22 @@ func TestBusinessSessionCLI(t *testing.T) {
 	defer server.Close()
 	cert := filepath.Join(dir, "fixture.pem")
 	must(os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600))
+	candidate, previous := exe, os.Getenv("WUMODE_TEST_PREVIOUS_EXE")
+	if previous != "" {
+		if !filepath.IsAbs(previous) || previous == candidate {
+			t.Fatal("supply distinct absolute Client paths")
+		}
+		exe = previous
+	}
 	run := func(id uuid.UUID, ok bool, input string, args ...string) []byte {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, exe, args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "APPDATA="+dir, "LOCALAPPDATA="+dir, "XDG_CONFIG_HOME="+dir, "USERPROFILE="+dir, "HOME="+dir, "WUMODE_SESSION_ID="+id.String(), "CODEX_THREAD_ID="+id.String())
+		if previous != "" {
+			// A generic shell session must not inherit Codex identity.
+			cmd.Env = append(cmd.Env, "CODEX_THREAD_ID=", "CODEX_SESSION_ID=", "CODEX_HOME="+dir)
+		}
 		cmd.Stdin = strings.NewReader(input)
 		out, err := cmd.CombinedOutput()
 		if bytes.Contains(out, []byte(token)) || bytes.Contains(out, []byte("wu2_")) {
@@ -203,8 +214,28 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		return out
 	}
+	if previous != "" {
+		// Local desktop credential selection does not need a Hub login.
+		local := uuid.NewString()
+		printed := run(chat, true, "", "desktop", "init", original.String(), local, origin, cert)
+		if got := run(other, true, "", "desktop", "check-binding", original.String(), local, origin); !bytes.Equal(printed, got) || bytes.Contains(got, []byte("wd1_")) {
+			t.Fatal("local binding read failed")
+		}
+		run(chat, false, "{}", "--project", original.String(), "status")
+	}
 	run(chat, true, "", "--project", original.String(), "config", origin, original.String(), cert)
 	run(chat, true, token, "--project", original.String(), "login")
+	if previous != "" {
+		// The original binary configured this disposable profile. Neither
+		// version should need to pair again when switched on PATH.
+		exe = candidate
+		testClientCompatibility(t, run, chat, other, original, ticket, origin, cert, func(old bool) {
+			exe = candidate
+			if old {
+				exe = previous
+			}
+		})
+	}
 	run(chat, true, "", "skill", "list")
 	run(chat, true, "", "skill", "sync", "wumode")
 	guide, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "wumode", "SKILL.md"))
@@ -383,6 +414,11 @@ func TestBusinessSessionCLI(t *testing.T) {
 	count(0)
 	restart()
 	checkRevokedBusiness()
+	if previous != "" {
+		exe = previous
+		run(chat, false, "{}", "--project", original.String(), "status")
+		exe = candidate
+	}
 	if !bytes.Contains(ticketCommand(other, false, "sync"), []byte("conflict")) {
 		t.Fatal("revoked offline write was not stopped")
 	}

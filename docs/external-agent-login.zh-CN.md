@@ -2,6 +2,14 @@
 
 ## Windows Go CLI
 
+当前独立仓库为 [WuMode-Cli](https://github.com/zxy920319/WuMode-Cli)。新版命令使用 `wumode`，下文的 `witchup` 示例保留给旧安装。用 `Get-Command wumode` 检查用户 bin 路径，用 `go version -m` 加可执行文件路径核对构建来源。每次通过 Shell 调用，命令结束后退出。外部 Agent 使用自己的 `--session` 或 `WUMODE_SESSION_ID`，无需设置 CODEX_THREAD_ID。可用 `wumode skill list` 检查随附技能。复用现有设备前先核对项目和操作权限。
+
+- 仅 Hub 时，按项目读取 context，核对身份后进行正式写入。重试保留原始请求和会话。
+- 仅本机时，按 Deck 仓库 desktop/CLIENT.md 使用受控摘要和已有作业查询。Client 的 desktop check-binding 只比较本机绑定指纹，不能证明宿主运行或获得远程权限。
+- 共存时分别核对项目、设备、执行和快照。上报方只有一个。Desktop 原生配对和本人确认保留在本机。
+
+升级前在独立目录验证候选程序，保留原二进制和加密配置。回退时使用原程序复查同一票和会话，撤销后旧程序也必须拒绝。不要将密文或令牌复制到仓库。复测时用临时 PostgreSQL 的 WUMODE_TEST_POSTGRES，设置 WUMODE_TEST_PREVIOUS_EXE 和 WUMODE_TEST_BUSINESS_EXE 为可信旧版及候选版的不同绝对路径，设置 WUMODE_TEST_BUSINESS_PARITY=1。运行 `go test ./cmd/core -count=1 -run TestBusinessSessionCLI`。此测试使用临时 HTTPS Hub、隔离用户目录和独立 CLI 进程，覆盖无 Codex 环境、更新回退、跨项目拒绝与断线对账。原生 Desktop 宿主及摘要管道的验收见 ASSISTANT-054。
+
 先运行 `witchup projects --access`，按来源和项目 UUID 选择有效授权。`use_device_flag` 为真时，所有命令均使用 `witchup --device <设备 UUID> --project <项目 UUID>` 前缀，否则使用 `witchup --project <项目 UUID>`。运行 `status` 核对权限。`witchup projects` 只返回去重的 UUID。离线时列表可能不完整，不能据此要求重新授权。
 
 新版 CLI 可用 `witchup projects --diagnostics` 仅查看已核实的授权路径数和失败分类计数，不打印项目或设备标识。unconfigured 表示当前会话没有可用来探测的本地配置，partial 表示仅部分可用，unavailable 表示均未核实。revoked_or_invalid 包含撤销和凭据无效，access_denied 表示拒绝访问或不可见。timeout、probe_failed 需要先核实网络和服务，invalid_profile 或 device_mismatch 需要检查本机配置。最多同时探测 4 项，每项最多 4 秒，网络探测总预算 10 秒。
