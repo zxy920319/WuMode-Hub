@@ -582,12 +582,12 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await page.locator("#project-menu").getByRole("button",{name:"Memory",exact:true}).click()
     await page.getByText("知识图谱",{exact:true}).click()
     for(const layout of ["force","radial","antv-dagre","circular","combo"]){
-      await page.locator('[aria-label="Layout"]').selectOption(layout)
+      await page.locator('[aria-label="布局"]').selectOption(layout)
       await page.locator(".mem-canvas canvas").first().waitFor()
       await page.waitForTimeout(500)
       assert.equal(await page.getByText("请使用列表视图").count(),0,layout)
     }
-    await page.locator(".mem-map").getByText("Memory 0",{exact:true}).click()
+    await page.locator(".mem-map").getByText("knowledge · Memory 0",{exact:true}).click()
     await page.getByText("Example body").waitFor()
     assert.deepEqual(errors,[])
     console.log("Memory graph browser OK")

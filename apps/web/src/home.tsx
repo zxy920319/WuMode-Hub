@@ -284,6 +284,17 @@ export function Home({
       </em>
     </a>
   );
+  const blocked=needs.filter(({c})=>c.State==="blocked");
+  const [blockedOnly,restrict]=useState(!!window.history.state?.homeList?.blockedOnly);
+  const attentionRows=blockedOnly?blocked:needs;
+  const returnTo=useRef(window.history.state?.homeList);
+  useLayoutEffect(()=>{
+    if(loading || !returnTo.current)return;
+    expand(returnTo.current.all);
+    const y=returnTo.current.scroll;
+    returnTo.current=null;
+    requestAnimationFrame(()=>window.scrollTo(0,y));
+  },[loading]);
   const history = recent.flatMap((v) => {
     const p = projects.find((p) => p.ID === v.project);
     const item = items.find((x) => x.p.ID === v.project && x.c.ID === v.ticket);
@@ -322,7 +333,9 @@ export function Home({
   return (
     <div className="hub-shell">
       {navigation}
-      <div className="wh">
+      <div className="wh" onClickCapture={e=>{
+        if((e.target as Element).closest("a[href]"))window.history.replaceState({...window.history.state,homeList:{all,blockedOnly,scroll:window.scrollY}},"",location.href);
+      }}>
         <div className="wh-body">
 
           {modern?<><div className="next-heading">
@@ -349,9 +362,14 @@ export function Home({
                 ? t("Good afternoon", "下午好")
                 : t("Good evening", "晚上好")}
           </h1></>}
-          {!modern&&!offline&&(pendingNotices>0||needs.some(({c})=>c.State==="blocked"))&&<div className="notice-summary">
-            <span>{t("Needs action","待处理")} {pendingNotices<0?t("Unknown","待核对"):pendingNotices} · {t("Blocked","受阻")} {needs.filter(({c})=>c.State==="blocked").length}</span>
-            <button onClick={()=>{if(pendingNotices)window.dispatchEvent(new Event("witchup-pending"));else {expand(true);document.getElementById("blocked-items")?.scrollIntoView()}}}>{t("View all","查看全部")}</button>
+          {!modern && <div className="notice-summary">
+            <button disabled={offline} onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>
+              {t("Actionable notices","待处理通知")} · {offline || pendingNotices<0?t("Unknown","待核对"):pendingNotices}
+            </button>
+            <button disabled={offline||failed||loading||!blocked.length} onClick={()=>{
+              restrict(true);expand(true);
+              requestAnimationFrame(()=>document.getElementById("blocked-items")?.scrollIntoView());
+            }}>{t("Blocked tasks","受阻任务")} · {offline||failed||loading?"—":blocked.length}</button>
           </div>}
           <form
             onSubmit={(e) => {
@@ -427,14 +445,15 @@ export function Home({
               {!modern&&!!needs.length && (
                 <section id="blocked-items">
                   <h2>
-                    {t(
+                    {blockedOnly?t("Blocked tasks","受阻任务"):t(
                       "Across projects · blocked or due",
                       "跨项目关注 · 受阻及到期",
                     )}{" "}
-                    <small>{needs.length}</small>
+                    <small>{attentionRows.length}</small>
                   </h2>
-                  {needs.slice(0, all ? undefined : 5).map(row)}
-                  {needs.length > 5 && (
+                  {blockedOnly && <button onClick={()=>restrict(false)}>{t("Include due tasks","同时查看到期任务")}</button>}
+                  {attentionRows.slice(0, all ? undefined : 5).map(row)}
+                  {attentionRows.length > 5 && (
                     <button onClick={() => expand(!all)}>
                       {all ? t("Less", "收起") : t("View all", "查看全部")}
                     </button>
