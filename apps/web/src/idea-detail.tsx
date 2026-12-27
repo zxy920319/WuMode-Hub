@@ -162,8 +162,13 @@ export function IdeaDetail({
       ? t("Save unconfirmed. Leave without the retry information?", "保存结果未知，确认放弃重试信息并离开？")
       : t("Discard unsaved changes?", "放弃未保存的修改？")));
   }
-  useDraftGuard(busy || dirty, canLeave);
-  function exit() { if (canLeave()) close(); }
+  const closing=useRef(false);
+  useDraftGuard(busy || dirty, ()=>closing.current || canLeave());
+  function exit() {
+    if(!canLeave()) return;
+    closing.current=true;
+    close();
+  }
   function read<T>(kind: string, extra: object = {}) {
     return ideasApi<T>(csrf, {
       kind,

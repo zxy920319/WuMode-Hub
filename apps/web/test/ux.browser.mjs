@@ -20,7 +20,7 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.locator("dialog[open] input[type=search]").fill(projects[0].Name);
   await page.locator("dialog[open]").getByText(projects[0].Name+" · 概况",{exact:true}).waitFor();
   assert.equal(await page.locator("dialog[open]").getByText(projects[0].Name+" · 看板",{exact:true}).getAttribute("href"),"#board?project="+id);
-  await page.keyboard.press("Escape");
+  await click(page.locator("dialog[open]").getByRole("button",{name:"关闭",exact:true}));
   const picker=page.locator(".wh form select");
   assert.equal(await picker.inputValue(),"");
   await picker.selectOption(id);
@@ -32,6 +32,11 @@ export async function checkUX(page,projects,rows,mobile) {
   assert.equal(await page.locator("#quick-task").inputValue(),"完整新建样例");
   await page.locator("#quick-task").fill("");
   await page.goto("about:blank");
+  const b={...task,ID:crypto.randomUUID(),Key:"WU-80",Title:"第二个任务"};
+  const c={...task,ID:crypto.randomUUID(),Key:"WU-81",Title:"第三个任务"};
+  b.Dependencies=[c.ID];task.Dependencies=[b.ID];
+  rows[0].push(b,c);
+  for(const other of [b,c])await page.route("**/app/board/"+id+"/"+other.ID,r=>r.fulfill({json:[other]}));
   for (const width of mobile?[390,320]:[1440,1060,768]) {
     await page.setViewportSize({width,height:840});
     for(const entry of ["/app/","/app/classic/"]){
@@ -59,6 +64,15 @@ export async function checkUX(page,projects,rows,mobile) {
       await card.evaluate(c=>c.click());
       const detail=page.locator("dialog.detail[open]");
       await detail.waitFor();
+      const heading=detail.locator("#board-detail-title");
+      for(const row of [b,c]){
+        await detail.getByText(new RegExp("依赖.*"+row.Key)).first().evaluate(e=>e.click());
+        await heading.getByText(row.Title,{exact:true}).or(heading.filter({hasText:row.Title})).first().waitFor();
+      }
+      await page.goBack();
+      await heading.filter({hasText:b.Title}).waitFor();
+      await page.goBack();
+      await heading.filter({hasText:task.Title}).waitFor();
       await detail.getByText("移动或排序",{exact:true}).evaluate(e=>e.click());
       const move=page.locator(".move-dialog[open]");
       await move.waitFor();

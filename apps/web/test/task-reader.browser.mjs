@@ -137,7 +137,7 @@ export async function checkTaskReader(page, project, rows, mobile) {
     assert.equal(await search.inputValue(),"设备隔离");
     status=403;
     await page.evaluate(id=>{const c=new BroadcastChannel("witchup-memory-scope");c.postMessage(id);c.close()},project.ID);
-    await dialog.getByText(/当前会话未开启记忆读取/).waitFor();
+    await dialog.getByText(/读取被拒绝，请核对浏览器登录和项目/).waitFor();
     assert.equal(await search.count(),0);
     assert.equal(await pos(),y);
     assert.ok(await dialog.evaluate(el=>[el,...el.querySelectorAll(".modal-bar,.reader-tabs,.reader-pane")].every(node=>node.scrollWidth<=node.clientWidth+1)));

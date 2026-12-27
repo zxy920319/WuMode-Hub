@@ -70,6 +70,8 @@ export async function checkCollections(page, projects, mobile) {
     await page.getByLabel("搜索项目",{exact:true}).fill("历史决定");
     assert.equal(await page.locator(".project-grid article").count(),1);
     await click(button("显示已归档项目"));
+    assert.equal(await page.getByLabel("搜索项目",{exact:true}).inputValue(),"历史决定");
+    await page.getByLabel("搜索项目",{exact:true}).fill("");
     await button("管理与恢复").waitFor();
     await page.goto(base+"#waza");
     const list=page.locator(".waza-index");

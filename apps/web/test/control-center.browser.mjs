@@ -76,7 +76,8 @@ export async function checkControlCenter(page, projects, rows) {
   await page.setViewportSize({ width: 390, height: 820 });
   await page.evaluate(() => localStorage.setItem("witchup-language", "en"));
   await page.reload();
-  await center.getByText("Control Center", { exact: true }).click();
+  await center.locator('.cc-switch[aria-expanded="true"]').waitFor();
+  await center.getByRole("button",{name:"Tickets",exact:true}).click();
   await center.getByText(rows[0][0].Title).click();
   await center.getByText("Open in Terminal").waitFor();
   assert.ok(await center.evaluate((el) => el.scrollWidth <= el.clientWidth));

@@ -198,11 +198,33 @@ try {
       ...parent, ID:crypto.randomUUID(), State, Parent, Title:"状态测试 · "+State,
     });
     rows[0].push(create("cancelled"), create("done"), create("todo",parent.ID),create("cancelled",parent.ID));
-    await page.route("**/app/board/workspace",r=>r.fulfill({json:projects.map((x,i)=>({
+    const at="2026-03-29T04:00:00Z";
+    const sessions=[false,true].map((ended,i)=>({session:"example-"+i,bound:!ended,ended,provider:"test",profile:"local",started:at,tickets:[parent.ID],ticket_keys:{[parent.ID]:parent.Key},path:"/example/"+i,branch:"branch-"+i}));
+    const feeds=[];
+    let writes=0, rejectFact=false;
+    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async()=>{throw Error()}}}));
+    await page.route("**/owner/feeds",r=>{
+      const req=r.request().postDataJSON();
+      writes++;
+      if(req.Revoke) feeds.splice(feeds.findIndex(f=>f.id===req.Revoke),1);
+      else feeds.push({at,id:crypto.randomUUID()});
+      return r.fulfill({json:{token:crypto.randomUUID()}});
+    });
+    const changes=[1,2].map(Number=>({ID:"pr-"+Number,Number,URL:"https://fixture.invalid/"+Number,Merged:at,Status:"merged",Data:{Title:"Merge "+Number},Notes:[],Facts:[]}));
+    await page.route("**/app/board/workspace/changes/*",r=>r.fulfill({json:changes}));
+    await page.route("**/app/board/workspace",r=>{
+      if(r.request().method()==="POST"){
+        const body=r.request().postDataJSON();
+        if(rejectFact) return r.fulfill({status:409});
+        changes[0].Facts.push({ID:body.ID,Fact:JSON.parse(body.Note),At:at});
+        return r.fulfill({json:{}});
+      }
+      return r.fulfill({json:projects.map((x,i)=>({
       id:x.ID, name:x.Name, project_key:"APP"+i, description:"项目目标", row_version:1,
       repository:{ Branch:"main", Strategy:"merge", URL:"", Version:0 },
-    }))}));
-    await page.route("**/app/board/workspace/activity/*",r=>r.fulfill({json:{sessions:[],repos:[],tools:[],reports:[],feeds:[],files:[]}}));
+      }))});
+    });
+    await page.route("**/app/board/workspace/activity/*",r=>r.fulfill({json:{sessions,repos:[],tools:[],reports:[],feeds,files:[]}}));
     await page.route("**/app/board/workspace/overview/*",r=>r.fulfill({json:{Principles:[],Spaces:[],Repository:{}}}));
     await page.route("**/app/board/workspace/records/*",r=>r.fulfill({json:{items:[],tasks:[]}}));
     const button = (root,name) => root.getByRole("button",{name,exact:true});
@@ -247,6 +269,67 @@ try {
           assert.ok(!await name.isVisible());
           await button(nav,"全部").click();
           await name.waitFor();
+        }
+        const section=async name=>{
+          const summary=panel.locator("summary").filter({hasText:name}).first();
+          await summary.click();
+          return summary.locator("..");
+        };
+        const agents=await section("Agent 与工作区");
+        await agents.getByText(/活动状态未知/).first().waitFor();
+        await agents.getByText(/已结束/).first().waitFor();
+        const feed=await section("日历订阅");
+        const issue=button(feed,"生成项目日历订阅密码");
+        const before=writes;
+        page.once("dialog",d=>d.dismiss());
+        await issue.click();
+        assert.equal(writes,before);
+        page.once("dialog",d=>d.accept());
+        await issue.click();
+        await feed.locator('input[type=password]').waitFor();
+        assert.ok(await issue.isDisabled());
+        await button(feed,"复制并隐藏").click();
+        await feed.locator('input[type=text]').waitFor();
+        await button(feed,"完成并隐藏").click();
+        page.once("dialog",d=>d.accept());
+        await button(feed,"撤销").click();
+        await feed.getByText("已撤销订阅").waitFor();
+        assert.equal(writes,before+2);
+        if(!version){
+          const change=await section("#1 · Merge 1");
+          await change.getByText("补充证据或关联票据").click();
+          const form=change.locator("section form");
+          const target=form.locator("[name=Ticket]");
+          const reason=form.locator("[name=Summary]");
+          const record=button(form,"记录");
+          const submit=async(kind,i)=>{
+            await form.locator("select").first().selectOption(kind);
+            if(kind==="rollback") await form.locator("[name=Reverts]").selectOption("pr-2");
+            else {
+              await target.selectOption(rows[0][i].ID);
+              await form.locator("[name=Criterion]").fill("AC-"+i);
+            }
+            if(kind!=="unlink") await form.locator("[name=Evidence]").fill(base);
+            await reason.fill("proof");
+            if(kind==="link" && i===1){
+              rejectFact=true;
+              await record.click();
+              await panel.getByText(/来源有变化/).waitFor();
+              assert.equal(await reason.inputValue(),"proof");
+              rejectFact=false;
+            }
+            await record.click();
+            await form.getByText(/已记录/).waitFor();
+            assert.equal(await target.inputValue(),"");
+            return changes[0].Facts.at(-1);
+          };
+          const first=await submit("link",0);
+          const second=await submit("link",1);
+          assert.equal(second.Fact.Ticket,rows[0][1].ID);
+          assert.equal(second.Fact.Previous,undefined);
+          assert.equal((await submit("unlink",0)).Fact.Previous,first.ID);
+          assert.equal((await submit("rollback",0)).Fact.Reverts,"pr-2");
+          changes[0].Facts=[];
         }
         await page.keyboard.press("Escape");
         await focused();
@@ -549,7 +632,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await dialog.locator("pre").filter({hasText:"Other change"}).waitFor();
     assert.equal(await dialog.locator("textarea").first().inputValue(),"My draft");
     const download=page.waitForEvent("download");
-    await dialog.getByText("↓ Markdown").click();
+    await dialog.getByText("下载 Markdown").click();
     assert.match((await download).suggestedFilename(),/v1\.md$/);
     page.once("dialog", d=>d.dismiss());
     await page.keyboard.press("Escape");
@@ -661,7 +744,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   const tomorrow = page.waitForRequest(r => r.url().endsWith("/app/data/agenda/2026-03-12"));
   await page.clock.fastForward(61000);
   await tomorrow;
-  await page.locator('a[href*="day=2026-03-12"]').waitFor();
+  await page.locator('a.wh-row[href*="day=2026-03-12"]').waitFor();
   await meeting.click();
   await page.locator("dialog[open]").waitFor();
   assert.ok(page.url().includes("project=" + projects[1].ID));
@@ -794,7 +877,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   assert.ok(await add.isDisabled());
   assert.equal(captures,1);
   await title.fill("");
-  await page.waitForFunction(() => document.querySelector(".wh select").value.endsWith("0"));
+  assert.equal(await picker.inputValue(), "", "unavailable project must not default to the first project");
   visibleProjects = projects;
   await page.reload();
   await page.getByText("检查日历同步").click();
