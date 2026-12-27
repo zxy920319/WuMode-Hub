@@ -15,6 +15,7 @@ import "./home.css";
 import { ControlCenter } from "./control-center";
 import { PersonalMemory } from "./personal-memory";
 
+import {useReleases,ReleaseGroups} from "./release-home";
 import { needsAction } from "./pending-action";
 type Summary = Pick<Card,"ID"|"Key"|"Title"|"State"|"Due">;
 type Item = { p: Project; c: Summary };
@@ -330,7 +331,8 @@ export function Home({
   });
   const queue=collect(items,presence,today);
   const actionable=queue.filter(needsAction);
-  const totalQueue=actionable.length+unresolved(presence,queue).length;
+  const releases=useReleases(projects,revision,!offline&&!failed,logout);
+  const totalQueue=releases.needed.length+actionable.length+unresolved(presence,queue).length;
   const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
     links={[...projects.map(p=>({label:p.Name,href:overviewLink(p.ID)})),...items.map(({p,c})=>({label:[p.Name,c.Key,c.Title].join(" · "),href:link(p.ID,c.ID)}))]}/>;
   function status(label:string,waiting:boolean,unavailable:boolean){
@@ -342,7 +344,7 @@ export function Home({
   if(pendingPage)return <div className="hub-shell">
     {navigation}
     {offline?<p role="status">{t("Offline. Reconnect to check requests.","已离线，联网后可核对请求。")}</p>:
-    <Pending items={queue} presence={presence} projects={projects} csrf={csrf} failed={failed} loading={loading}
+    <Pending releases={releases.needed} items={queue} presence={presence} projects={projects} csrf={csrf} failed={failed} loading={loading}
       reload={()=>reload(v=>v+1)} notices={pendingNotices} drafts={drafts.current}/>}
   </div>;
   return (
@@ -450,12 +452,15 @@ export function Home({
           </div>
           <ControlCenter projects={projects} items={items} csrf={csrf} logout={logout}
             available={!offline && !loading && !failed} />
+          {releases.error&&!offline&&<p role="status">{t("Release data unavailable","发布信息暂不可用")} <button onClick={()=>reload(v=>v+1)}>{t("Retry releases","重试读取发布")}</button></p>}
+          <ReleaseGroups groups={releases.groups}/>
           <div className="wh-grid">
             <div>
               {modern&&<section className="next-needs">
                 <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{loading || failed || offline ? "—":totalQueue}</small><ArrowRight size={17}/></a></h2>
                 {status(t("Pending","待处理"),loading,failed)}
                 {!presence&&<small>{t("Assistant status unavailable","暂未取得助手状态")}</small>}
+                {releases.needed.map(({project,attention})=><a className="wh-row" key={project.ID} href={"#board?project="+project.ID+"&release="}>{project.Name} · {attention.join(" · ")}</a>)}
                 {actionable.slice(0,3).map(item=><a key={item.key} className="wh-row" href={item.question?pendingLink(item):link(item.p.ID,item.c.ID)}><Caption item={item}/><ArrowRight size={16}/></a>)}
                 {!totalQueue&&!offline&&!loading&&!failed&&presence&&<small>{t("Nothing needs your attention","暂无需要你处理的事项")}</small>}
                 {pendingNotices!==0&&<button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>{t("Actionable notices","待处理通知")} · {pendingNotices<0?t("Unknown","待核对"):pendingNotices}</button>}

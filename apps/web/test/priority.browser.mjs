@@ -240,12 +240,24 @@ export async function checkPriority(page, projects, rows, mobile){
     if(body.action==="history")return r.fulfill({json:{reviews:[],version:"v1"}});
     queued++;return r.fulfill({json:{}});
   });
+  await page.route("**/app/board/release-summary",r=>r.fulfill({json:{[project]:[{...row,Pending:3,Attention:["pending"]},{...row,Product:"Desktop",Target:{Environment:"Win"},Attention:["failed"]}]}}));
   await page.goto(base+"#pending");
+  const group=page.locator(".release-groups details");
+  await group.locator("summary").waitFor();
+  assert.equal(await group.count(),1);
+  await click(group.locator("summary"));
+  assert.equal(await group.locator("a").count(),2);
+  assert.match(await group.textContent(),/差异 4/);
+  const targetURL=await group.locator("a").first().getAttribute("href");
   const missing=page.locator(".next-missing");
   await missing.first().waitFor();
   assert.equal(await missing.count(),1);
   await page.getByLabel("事项类型").selectOption("1");
   assert.equal(await missing.count(),0);
+  assert.equal(await group.count(),0);
+  await page.goto(base+targetURL);
+  await page.locator(".delivery-summary[open] .release-inventory").waitFor();
+  assert.match(await page.locator(".release-inventory").getByLabel("目标").inputValue(),/RP4/);
   await page.goto("about:blank");
   let memoryFailed=true;
   await page.route("**/app/board/memory",r=>{

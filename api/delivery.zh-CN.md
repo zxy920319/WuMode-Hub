@@ -99,3 +99,5 @@ T10 样例见 cmd/core/code_gate_test.go。主仓 plan 的 RequiredPRs 可明确
 DeliveryView 的 Inventory 按产品、环境、仓库、分支返回 Main 中有证据的合并及 Pending，另列 Build、Artifacts、上次验证时间 VerifiedAt、Running、Evidence 和 Unknown。Main 只覆盖已同步的受信合并与本人记录，不承诺是实时远端 HEAD。仓库不可读时不能将空清单当作已同步。本机 HEAD、计划、CI 和构建都不能证明运行。未配置目标仍列出合并。无 PR 的主线提交可由本人通过 main_commit 记录，传 Product、Targets[Product] 中的 Repository 和 Branch、Version 完整 SHA 及 Evidence。
 
 result 可选传 ValidUntil（RFC3339），过期或恢复后待重新核对。没有期限时展示最近一次有效核验及时间。只在同一目标核对明确包含的票或提交，换版本不沿用旧清单。旧 runtime 记录只在仓库和环境唯一对应时采用，仅证明所列 SHA。项目权限沿用交付台账，归档只读。无数据或未知不表示零差异。
+
+本人 Workspace 通过 GET /app/board/release-summary 按项目读取目标摘要，排除归档项目，不发送提交清单、证据或制品。Attention 来自相同的项目查询，按项目只计一项，包含待发布、待授权、待确认配置、待核验和异常。暂缓与豁免不删除记录，新合并和验证异常独立提示。展开后按目标进入原项目，读取不会触发写入。

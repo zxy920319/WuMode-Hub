@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { t } from "./pwa-language";
 import type { Target } from "./template-options";
 import type { Card } from "./board-client";
@@ -14,6 +14,7 @@ export type MainChange = {
   At: string;
 };
 export type ReleaseTarget = {
+  Attention?: string[];
   Product: string;
   Target: Target;
   Main: MainChange[] | null;
@@ -86,8 +87,22 @@ export function ReleaseInventory({
   open: (c: Card) => void;
   prepare?: (target?: ReleaseTarget) => void;
 }) {
-  const [filter, set] = useState(""),
+  const [filter, set] = useState(
+      () =>
+        new URLSearchParams(location.hash.split("?")[1]).get("release") || "",
+    ),
     [status, choose] = useState("");
+  useEffect(() => {
+    const params = new URLSearchParams(location.hash.split("?")[1]);
+    if (params.get("project") !== project || !params.has("release")) return;
+    const panel = document.querySelector<HTMLDetailsElement>(
+      ".project-board .delivery-summary",
+    );
+    if (panel) {
+      panel.open = true;
+      panel.scrollIntoView({ block: "start" });
+    }
+  }, [project]);
   const states = Array.from(
     new Set(rows.flatMap((r) => (r.Main || []).map((m) => m.Status))),
   );

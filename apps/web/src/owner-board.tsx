@@ -17,6 +17,7 @@ import {ProjectSearch, recent} from "./projects";
 import { TicketSession } from "./ticket-sessions";
 import { HandoffPreview } from "./handoff-preview";
 import { AutomationRuns } from "./automation-runs";
+import {releaseNeeds} from "./release-home";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
 import { OutcomeHistory } from "./outcome-history";
 import {useLive} from "./live";
@@ -679,6 +680,7 @@ export function OwnerBoard({
       window.history.state,
       "",
       boardRoute(project, {
+        release: initial.current.get("project")===project&&initial.current.has("release")?(initial.current.get("release")||"all"):undefined,
         overview: overview&&!focus,
         reviewPanel,
         reviews: window.history.state?.reviewReturn,
@@ -979,7 +981,8 @@ export function OwnerBoard({
       return t("Ready for review", "等待人工验收");
     return "";
   }
-  const queue = cards.filter(reason);
+  const reminders=releaseNeeds(delivery.book?.Inventory);
+  const queue = cards.filter(delivery.book?.ProjectStage?otherReason:reason);
   const [fullQueue, showQueue] = useState(false);
   useEffect(() => showQueue(false), [project]);
   const exact = cards.find((c) => c.Key === query.trim().toUpperCase());
@@ -1321,7 +1324,7 @@ export function OwnerBoard({
   const compareHash=boardRoute(project,{scope,history,all,compact:dense,tree:outline,state,priority,tag,ticket:!draft?focus:undefined,compare:handoff.current});
   const sectionPanel=(area:string)=>{setSection(area);manage(true)};
   const openAssistant=()=>{setAssistantOpen(true);assistantPanel.current?.showModal()};
-  const count = ready ? queue.length : "—";
+  const count = ready ? queue.length+Number(!!reminders.length) : "—";
   const logo = (prefix: string) => (
     <span
       aria-hidden="true"
@@ -1517,6 +1520,10 @@ export function OwnerBoard({
                         {t("Retry", "重试")}
                       </button>
                     )}
+                    {!!reminders.length&&<button type="button" className="queue-row" onClick={()=>{
+                      const panel=document.querySelector<HTMLDetailsElement>(".project-board .delivery-summary");
+                      if(panel){panel.open=true;panel.scrollIntoView({block:"start"});panel.querySelector("summary")?.focus()}
+                    }}>{t("Project release","项目发布")} · {reminders.join(" · ")}</button>}
                     {queue.map((c) => (
                       <button
                         key={c.ID}

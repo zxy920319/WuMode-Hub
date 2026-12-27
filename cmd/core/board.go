@@ -315,7 +315,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		_ = json.NewEncoder(w).Encode(data)
 		return
 	}
-	if r.URL.Path == boardPath+"/delivery-summary" && r.Method == "GET" {
+	if (r.URL.Path == boardPath+"/delivery-summary" || r.URL.Path == boardPath+"/release-summary") && r.Method == "GET" {
 		rows, e := pool.Query(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND NOT archived", workspace)
 		if e != nil {
 			w.WriteHeader(503)
@@ -326,12 +326,25 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			w.WriteHeader(503)
 			return
 		}
+		summary := map[uuid.UUID][]db.ReleaseTarget{}
 		result := map[uuid.UUID][]string{}
 		for _, id := range ids {
 			l, e := db.New(pool).DeliveryView(ctx, workspace, id)
 			if e != nil {
 				w.WriteHeader(503)
 				return
+			}
+			if r.URL.Path == boardPath+"/release-summary" {
+				if l.ProjectStage != db.Archived && len(l.Inventory) > 0 {
+					for j := range l.Inventory {
+						row := &l.Inventory[j]
+						row.Main = nil
+						row.Artifacts = nil
+						row.Evidence = ""
+					}
+					summary[id] = l.Inventory
+				}
+				continue
 			}
 			if l.ProjectStage != db.InUse {
 				continue
@@ -341,6 +354,10 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 					result[id] = append(result[id], ticket)
 				}
 			}
+		}
+		if r.URL.Path == boardPath+"/release-summary" {
+			_ = json.NewEncoder(w).Encode(summary)
+			return
 		}
 		_ = json.NewEncoder(w).Encode(result)
 		return

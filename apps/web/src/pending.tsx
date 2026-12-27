@@ -53,7 +53,9 @@ export function Caption({ item }: { item: Item }) {
     </>
   );
 }
+import {ReleaseGroups,type ReleaseGroup} from "./release-home";
 export function Pending({
+ releases,
   items,
   projects,
   presence,
@@ -64,6 +66,7 @@ export function Pending({
   notices,
   drafts,
 }: {
+  releases: ReleaseGroup[];
   items: Item[];
   projects: Project[];
   presence: Row[] | null;
@@ -109,6 +112,7 @@ export function Pending({
     : undefined;
   const missing=unresolved(presence,items).filter(({r})=>
     (!scope || scope===r.project) && (!kind || kind==="0"));
+  const batches=kind?[]:releases.filter(g=>!scope||g.project.ID===scope);
   const names=new Map(projects.map(p=>[p.ID,p.Name]));
   presence?.forEach(r=>names.set(r.project,r.name));
   function focusItem() {
@@ -163,8 +167,8 @@ export function Pending({
       </div>
       <div className="next-context">
         <span>
-          {t("Needs my attention", "需要我处理")} · {filtered.filter(needsAction).length+missing.length}
-          {" / "}{t("All matching","符合筛选")} · {filtered.length+missing.length}
+          {t("Needs my attention", "需要我处理")} · {filtered.filter(needsAction).length+missing.length+batches.length}
+          {" / "}{t("All matching","符合筛选")} · {filtered.length+missing.length+batches.length}
         </span>
         <button
           onClick={() => window.dispatchEvent(new Event("witchup-pending"))}
@@ -173,6 +177,7 @@ export function Pending({
           {t("Actionable notices", "待处理通知")} · {notices<0?t("Unknown","待核对"):notices}
         </button>
       </div>
+      <ReleaseGroups groups={batches}/>
       {scope && <a href={boardRoute(scope,{})}>{t("Project requests, connections and acceptance","项目待决定、连接与验收提醒")}</a>}
       {!presence && (
         <p role="status">
@@ -262,7 +267,7 @@ export function Pending({
           </article>
         </div>
       ) : (
-        !failed && presence && !missing.length && <p>{t("No matching tasks", "当前范围没有匹配的任务")}</p>
+        !failed && presence && !missing.length && !batches.length && <p>{t("No matching tasks", "当前范围没有匹配的任务")}</p>
       )}
     </main>
   );
