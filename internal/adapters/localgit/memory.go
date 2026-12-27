@@ -135,6 +135,20 @@ func (t *Tree) Read(ctx context.Context, name string, limit int64) ([]byte, erro
 // Prepare creates objects only. Persist the returned hash with the command
 // receipt before promoting the single managed ref by compare-and-swap.
 func (r *Repo) Prepare(ctx context.Context, parent, name string, data []byte, key uuid.UUID) (string, error) {
+	return r.prepare(ctx, parent, name, data, key, "save")
+}
+
+// Retire either keeps the blob under archive/ outside the live corpus or
+// removes it from the new tree. Historical commits remain immutable.
+func (r *Repo) Retire(ctx context.Context, parent, name string, key uuid.UUID, archive bool) (string, error) {
+	mode := "delete"
+	if archive {
+		mode = "archive"
+	}
+	return r.prepare(ctx, parent, name, nil, key, mode)
+}
+
+func (r *Repo) prepare(ctx context.Context, parent, name string, data []byte, key uuid.UUID, mode string) (string, error) {
 	if !sha.MatchString(parent) || !allowed.MatchString(name) || key == uuid.Nil {
 		return "", ErrSource
 	}
@@ -147,12 +161,32 @@ func (r *Repo) Prepare(ctx context.Context, parent, name string, data []byte, ke
 	if _, err = r.run(ctx, index, nil, "read-tree", parent); err != nil {
 		return "", err
 	}
-	hash, err := r.hash(ctx, index, data, "hash-object", "-w", "--stdin")
-	if err != nil {
-		return "", err
-	}
-	if _, err = r.run(ctx, index, nil, "update-index", "--add", "--cacheinfo", "100644,"+hash+","+name); err != nil {
-		return "", err
+	if mode == "save" {
+		hash, err := r.hash(ctx, index, data, "hash-object", "-w", "--stdin")
+		if err != nil {
+			return "", err
+		}
+		if _, err = r.run(ctx, index, nil, "update-index", "--add", "--cacheinfo", "100644,"+hash+","+name); err != nil {
+			return "", err
+		}
+	} else {
+		blob, e := r.hash(ctx, index, nil, "rev-parse", "--verify", parent+":"+name)
+		if e != nil {
+			return "", e
+		}
+		if mode == "archive" {
+			dest := "archive/" + name
+			found, e := r.run(ctx, index, nil, "ls-files", "--", dest)
+			if e != nil || len(found) > 0 {
+				return "", ErrSource
+			}
+			if _, e = r.run(ctx, index, nil, "update-index", "--add", "--cacheinfo", "100644,"+blob+","+dest); e != nil {
+				return "", e
+			}
+		}
+		if _, e = r.run(ctx, index, []byte("0 "+strings.Repeat("0", len(blob))+"\t"+name+"\n"), "update-index", "--index-info"); e != nil {
+			return "", e
+		}
 	}
 	tree, err := r.hash(ctx, index, nil, "write-tree")
 	if err != nil {

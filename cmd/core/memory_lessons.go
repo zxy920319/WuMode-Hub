@@ -17,9 +17,9 @@ type lessonVersion struct {
 	Title, Body, Context, Scope, Space, Evidence, Commit string
 }
 type lessonRef struct {
-	ID           uuid.UUID
-	Revision     int64
-	Path, Commit string
+	ID                      uuid.UUID
+	Revision                int64
+	Path, Commit, Operation string
 }
 
 func (m *workSession) lessons(in memoryCommand) (any, error) {
@@ -71,11 +71,39 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 			}
 		}
 		history := in.Action == "history" || in.Action == "diff" || in.Action == "changes"
-		if history && (!visible || in.ID == uuid.Nil) {
+		if history && !visible && in.ID != uuid.Nil {
+			// A retired document has no current index entry. Only its origin
+			// project may recover history, under today's registry membership.
+			var path string
+			e := tx.QueryRow(ctx, `SELECT path FROM (
+				SELECT w.path,a.result->>'Operation' AS op
+				FROM memory_writes w JOIN memory_actions a ON a.workspace_id=w.workspace_id
+				  AND a.scope_id=w.project_id AND a.actor=w.actor AND a.request_id=w.request_id
+				WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.lesson=$3 AND w.state='indexed'
+				ORDER BY w.revision DESC LIMIT 1
+			) latest WHERE op IN ('delete','archive')`, w, p, in.ID).Scan(&path)
+			if e != nil {
+				return nil, e
+			}
+			suffix := "/lessons/" + in.ID.String() + ".md"
+			ok := path == "data/projects/"+v.Project.Slug+suffix
+			if in.Shared {
+				ok = ok || path == "data/global"+suffix
+				for _, space := range v.Project.Spaces {
+					ok = ok || path == "data/spaces/"+space+suffix
+				}
+			}
+			if !ok {
+				return nil, pgx.ErrNoRows
+			}
+			d.Path = path
+			paths = append(paths, path)
+		}
+		if history && in.ID == uuid.Nil {
 			return nil, pgx.ErrNoRows
 		}
 		rows, e := tx.Query(ctx, `WITH versions AS (SELECT *,row_number() OVER(PARTITION BY lesson ORDER BY revision DESC) n FROM memory_writes WHERE workspace_id=$1 AND path=ANY($2) AND state='indexed')
-   SELECT lesson,revision,path,commit_sha FROM versions v WHERE ($3 OR n=1) AND ($4='' OR EXISTS(SELECT FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$5 AND path=v.path AND strpos(lower(markdown),lower($4))>0)) ORDER BY created_at DESC,lesson LIMIT 26 OFFSET $6`, w, paths, history, in.Query, v.Snapshot, in.Offset)
+   SELECT lesson,revision,path,commit_sha,coalesce((SELECT a.result->>'Operation' FROM memory_actions a WHERE a.workspace_id=v.workspace_id AND a.scope_id=v.project_id AND a.actor=v.actor AND a.request_id=v.request_id),'') FROM versions v WHERE ($3 OR n=1) AND ($4='' OR EXISTS(SELECT FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$5 AND path=v.path AND strpos(lower(markdown),lower($4))>0)) ORDER BY created_at DESC,lesson LIMIT 26 OFFSET $6`, w, paths, history, in.Query, v.Snapshot, in.Offset)
 		if e != nil {
 			return nil, e
 		}
@@ -85,6 +113,10 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 		}
 		items := []lessonVersion{}
 		for _, ref := range refs[:min(25, len(refs))] {
+			if history && (ref.Operation == "delete" || ref.Operation == "archive") {
+				items = append(items, lessonVersion{ID: ref.ID, Revision: ref.Revision, Title: ref.Operation, Scope: "retired", Commit: ref.Commit})
+				continue
+			}
 			var raw string
 			if history {
 				tree, e := m.localMemory.Tree(ctx, ref.Commit)
@@ -162,6 +194,13 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 			return nil, conflictMemory
 		}
 		return m.event(in)
+	case "archive", "delete":
+		if !m.owner && (!m.business || in.Decision != "explicit") {
+			return nil, deniedMemory
+		}
+		if in.ID == uuid.Nil || in.Revision < 1 {
+			return nil, badMemory
+		}
 	case "save":
 	default:
 		return nil, badMemory
@@ -169,7 +208,8 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if !m.owner && !manual && (m.settings.Mode != "auto" || in.Revision != 0) {
 		return nil, deniedMemory
 	}
-	if !validEntry(in.personalRequest) || in.Category != "lesson" || in.Disabled || strings.TrimSpace(in.Evidence) == "" || strings.TrimSpace(in.Title) != in.Title {
+	retire := in.Action == "archive" || in.Action == "delete"
+	if !retire && (!validEntry(in.personalRequest) || in.Category != "lesson" || in.Disabled || strings.TrimSpace(in.Evidence) == "" || strings.TrimSpace(in.Title) != in.Title) {
 		return nil, badMemory
 	}
 	var writable bool
@@ -214,6 +254,13 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if rev != in.Revision || rev > 0 && (!visible || oldPath != path || d.Path != path) || rev == 0 && visible {
 		return nil, conflictMemory
 	}
+	if retire {
+		commit, e := m.localMemory.Retire(ctx, v.Commit, path, in.RequestID, in.Action == "archive")
+		if e != nil {
+			return nil, e
+		}
+		return m.recordLesson(in, path, commit, v.Commit, digest([]string{in.Action, commit}))
+	}
 	fingerprint := digest([]string{folder, strings.TrimSpace(in.Body), in.Context})
 	var same uuid.UUID
 	err = tx.QueryRow(ctx, `SELECT lesson FROM (SELECT DISTINCT ON(lesson) lesson,fingerprint FROM memory_writes WHERE workspace_id=$1 ORDER BY lesson,revision DESC) latest WHERE fingerprint=$2 LIMIT 1`, w, fingerprint).Scan(&same)
@@ -239,10 +286,15 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = m.validateCommit(commit); err != nil {
+	return m.recordLesson(in, path, commit, v.Commit, fingerprint)
+}
+
+func (m *workSession) recordLesson(in memoryCommand, path, commit, parent, fingerprint string) (any, error) {
+	ctx, tx, w, p := m.ctx, m.tx, m.ws, m.scope
+	if err := m.validateCommit(commit); err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO memory_writes(workspace_id,project_id,request_id,actor,lesson,revision,parent,commit_sha,path,state,fingerprint) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10)`, w, p, in.RequestID, m.actor, in.ID, rev+1, v.Commit, commit, path, fingerprint)
+	_, err := tx.Exec(ctx, `INSERT INTO memory_writes(workspace_id,project_id,request_id,actor,lesson,revision,parent,commit_sha,path,state,fingerprint) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending',$10)`, w, p, in.RequestID, m.actor, in.ID, in.Revision+1, parent, commit, path, fingerprint)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +305,7 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if _, err = m.event(in); err != nil {
 		return nil, err
 	}
-	return map[string]any{"ID": in.ID, "Revision": rev + 1, "Commit": commit, "Status": "saved_pending_index"}, nil
+	return map[string]any{"ID": in.ID, "Revision": in.Revision, "Operation": in.Action, "Commit": commit, "Status": "saved_pending_index"}, nil
 }
 func (m *workSession) event(in memoryCommand) (any, error) {
 	if strings.TrimSpace(in.Event) == "" {

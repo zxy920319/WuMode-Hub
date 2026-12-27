@@ -197,6 +197,18 @@ func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID
 	must(json.Unmarshal(run(peer, second, "search", query, "retained project revision", true), &search))
 	expand["snapshot"] = search.Snapshot
 	run(peer, second, "document", expand, "fixture-463", true)
+	remove := fields{"Action": "delete", "Decision": "explicit", "Revision": 2, "ID": lesson["ID"], "RequestID": uuid.New()}
+	run(peer, first, "work", remove, "409", false)
+	remove["Revision"] = 3
+	run(peer, first, "work", remove, "searchable", true)
+	run(peer, second, "work", fields{"Action": "lessons", "ID": lesson["ID"]}, `"Items":[]`, true)
+	if bytes.Contains(run(peer, second, "search", query, "snapshot", true), []byte("retained project revision")) {
+		t.Fatal("deleted content in search")
+	}
+	history := fields{"Action": "history", "ID": lesson["ID"]}
+	run(peer, second, "work", history, "first session draft", true)
+	run(peer, second, "work", history, remove["RequestID"].(uuid.UUID).String(), true)
+	run(project, first, "work", history, "404", false)
 	settings, err := grants.Settings(ctx)
 	must(err)
 	var sid uuid.UUID
@@ -211,5 +223,6 @@ func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID
 	run(project, second, "work", read, "401", false)
 	run(project, first, "work", save, "401", false)
 	run(peer, second, "work", lesson, "401", false)
+	run(peer, first, "work", remove, "401", false)
 	t.Log("Windows CLI + isolated Hub: 2 projects, 2 chats, explicit personal/project revisions, approved shared candidate, stale link, index lag and recovery, revoked reads and retries")
 }

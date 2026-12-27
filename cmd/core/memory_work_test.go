@@ -291,6 +291,28 @@ func TestMemoryWork(t *testing.T) {
 	}
 	publicRead.Shared = false
 	run(c, publicRead, nil, "\"Items\":[]")
+	public.Action = "archive"
+	public.Revision = 1
+	public.RequestID = uuid.New()
+	run(owner, public, nil, "searchable")
+	public.Action = "history"
+	run(owner, public, nil, "archive")
+	git("--git-dir="+bare, "cat-file", "-e", "HEAD:archive/data/global/lessons/"+public.ID.String()+".md")
+	remove := public
+	remove.Action = "save"
+	remove.ID = uuid.New()
+	remove.RequestID = uuid.New()
+	remove.Revision = 0
+	run(owner, remove, nil, "searchable")
+	remove.Action = "delete"
+	remove.RequestID = uuid.New()
+	remove.Revision = 1
+	run(owner, remove, nil, "searchable")
+	remove.Action = "history"
+	run(owner, remove, nil, "delete")
+	run(owner, remove, nil, public.Body)
+	publicRead.Shared = true
+	run(c, publicRead, nil, "\"Items\":[]")
 	// Concurrent editors both start at v2. One must retain the old version and receive a conflict.
 	result := make(chan error, 2)
 	for _, body := range []string{"deadline 1", "deadline 2"} {

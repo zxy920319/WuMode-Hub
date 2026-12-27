@@ -52,3 +52,9 @@ Agent 在原设备和项目参数下先运行 `memory status`，再向 `memory w
 已绑定本地 Git 时，Hub 启动会按当前分支对账已提交但未发布的写入。无需重发原始编辑。重复启动不产生新提交，也不会启用未绑定或已冻结的来源。启动对账超时或失败时保留其他 Hub 功能，检查 `/core memory-status`。
 
 Local.GitHead 是磁盘上的实际提交，Local.Head 是 Hub 已确认的提交，Index.Active 是已发布的索引版本。Local.Pending 和 PendingSeconds 表示尚待对账的提交与等待秒数。查看 Index.Reason 判断失败阶段。若外部修改导致分叉，先查明原因，不能以外部 HEAD 覆盖已确认版本。补索引用 `/core memory-sync`，清空派生索引后用 `/core memory-rebuild`。这些操作只处理 Git 知识，Idea 按 Hub 当前版本与授权单独查询。
+
+## 归档、删除和历史
+
+网页在经验列表中选择归档或删除。两者都会移出当前搜索。归档把该文件保留在 Git 的 archive/data 下，删除从新树移除文件。历史提交仍可追溯，不能用于彻底擦除秘密。原项目可将经验 ID 粘贴到搜索框，点「按 ID 查历史」。跨项目不开放已移除条目的历史。
+
+CLI 用 memory work 提交 Action 为 archive 或 delete、Decision 为 explicit、ID、当前 Revision 和新的 RequestID。项目客户端只能维护已授权的项目经验。Space 和全局操作由本人确认。旧版本返回 409，先用 lessons 重读。saved_pending_index 表示仍待索引，searchable 表示变更已生效。history 按 ID 返回移除记录、以前的正文和提交。归档及删除都不允许用旧更新请求直接复活。
