@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {previewFixture} from "./handoff-preview.browser.mjs";
 
 export async function checkControlCenter(page, projects, rows) {
   const home = "https://fixture.invalid/app/#home";
@@ -53,6 +54,8 @@ export async function checkControlCenter(page, projects, rows) {
   await center.getByText("已完成同步测试，等待确认。").waitFor();
   assert.equal(await center.getByText("在终端打开").count(), 1);
   assert.equal(await center.getByText("复制交接说明").count(), 2);
+  const preview=await previewFixture(page,center,projects,rows,currentID);
+  await preview.sessions();
   await center.locator("select").selectOption(projects[2].ID);
   assert.equal(await center.locator(".cc-entry").count(), 1);
   assert.equal(await center.getByText("在终端打开").count(), 0);
@@ -60,6 +63,7 @@ export async function checkControlCenter(page, projects, rows) {
   await center.getByText(rows[2][0].Title).click();
   await center.getByText("暂无关联会话。").waitFor();
   await center.getByText("暂无进度汇报。").waitFor();
+  await preview.noSession();
 
   // A slow detail must never follow the user to another project.
   await center.locator("select").selectOption("");
@@ -80,6 +84,7 @@ export async function checkControlCenter(page, projects, rows) {
   await center.getByRole("button",{name:"Tickets",exact:true}).click();
   await center.getByText(rows[0][0].Title).click();
   await center.getByText("Open in Terminal").waitFor();
+  await preview.english();
   assert.ok(await center.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await page.context().setOffline(true);
   await center.waitFor({ state: "detached" });

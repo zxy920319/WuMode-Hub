@@ -80,6 +80,10 @@ type boardCard struct {
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, workspace := r.Context(), s.store.Pool, s.store.Workspace
 	w.Header().Set("Content-Type", "application/json")
+	if r.Method == "POST" && r.URL.Path == boardPath+"/context-preview" {
+		s.contextPreview(w, r, owner)
+		return
+	}
 	if r.Method == "GET" && r.URL.Path == boardPath+"/home-health" {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if r.URL.RawQuery != "" {

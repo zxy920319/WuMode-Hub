@@ -148,6 +148,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_PREVIEW_TEST) {
+    await checkControlCenter(page,projects,rows);
+    assert.deepEqual(errors,[]);
+    console.log("Control center and handoff preview journeys passed");
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_PANEL_TEST) {
     const {checkPanel} = await import("./workspace-panel.browser.mjs");
     await checkPanel(page, projects, rows, process.env.WUMODE_PANEL_TEST === "mobile");

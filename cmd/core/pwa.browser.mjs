@@ -841,7 +841,10 @@ export async function testApp(browser, origin, password,access,ticket) {
     await commands.nth(i).click();
     assert.ok((await page.evaluate(()=>window.note)).endsWith("/"+linked[i].ID+"/"+linked[i].Native));
   }
-  await page.getByRole("button",{name:"Copy Handoff Note"}).last().click();
+  await page.getByText("Manual handoff",{exact:true}).last().click();
+  await page.getByRole("button",{name:"Copy Handoff Note"}).click();
+  // The legacy copy now checks the current ticket and selected session first.
+  await page.waitForFunction(id => window.note?.includes(id), linked[2].ID);
   const note=await page.evaluate(()=>window.note);
   assert.ok(note.includes(linked[2].ID)&&note.includes("Child item")&&note.includes("decision recorded")&&!note.includes("test-placeholder"));
   await page.evaluate(()=>window.restoreSessionTest());

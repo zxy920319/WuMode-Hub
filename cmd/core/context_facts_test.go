@@ -219,6 +219,9 @@ func TestContextFactsPostgres(t *testing.T) {
 	observe(p, snap, evidence.AgentReport, evidence.Acceptance, evidence.Pass)
 	observe(p, snap, evidence.OwnerConfirmation, evidence.Acceptance, evidence.Fail)
 	f := read()
+	t.Run("owner preview and CLI facts parity", func(t *testing.T) {
+		testOwnerPreview(t, h, p, ticket, cookie, f)
+	})
 	if f.Revision == first.Revision || f.Acceptance["AC-1"] != "unknown" || len(f.Records) != 3 ||
 		!hasFact(f, "acceptance", "owner_confirmation", "pass", true) ||
 		!hasFact(f, "acceptance", "agent_report", "pass", false) ||

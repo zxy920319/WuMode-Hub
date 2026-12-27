@@ -44,12 +44,16 @@ var baseSHA = regexp.MustCompile("^[0-9a-f]{40}$")
 var unsafeFact = regexp.MustCompile(`(?i)(?:[a-z]:[\\/]|\\\\|(?:^|\s)[/~]|https?://|[^\s]+@|bearer\s+|(?:password|token|secret|api[_-]?key|native[_-]?id|session[_-]?id|device[_-]?id|account|credential|cookie|username)["' ]*[:=]|PRIVATE KEY|gh[pousr]_|sk-)`)
 
 func digestFact(value string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(value))) }
+
+// SensitiveFact applies the same exclusion policy to preview text and reports.
+func SensitiveFact(text string) bool { return unsafeFact.MatchString(text) }
+
 func reported(id, kind, text string, at *time.Time, old, expand bool) *cp.Fact {
 	if id == "" || at == nil {
 		return nil
 	}
 	f := &cp.Fact{ID: id, Kind: kind, Source: "agent_report", Outcome: "unknown", Version: digestFact(text), Historical: old, At: at.UTC().Format(time.RFC3339Nano)}
-	if unsafeFact.MatchString(text) || len(text) > 1024 && !expand {
+	if SensitiveFact(text) || len(text) > 1024 && !expand {
 		f.Omitted = true
 	} else {
 		f.Summary = text
@@ -78,7 +82,13 @@ func (q *Queries) ContextFacts(ctx context.Context, t RemoteContextParams, snap 
 	if r.SnapshotID != snap || r.RowVersion != version {
 		return f, ErrFactsChanged
 	}
-	f = cp.Facts{Schema: cp.FactsSchema, TicketID: t.ID.String(), SnapshotID: snap.String(), RowVersion: version, State: r.State, Stop: "unknown", Next: "unknown", Acceptance: map[string]string{}, Records: []cp.Fact{}}
+	return q.factsForRow(ctx, t, r, expand)
+}
+
+func (q *Queries) factsForRow(ctx context.Context, t RemoteContextParams, r RemoteContextRow, expand uuid.UUID) (cp.Facts, error) {
+	snap, version := r.SnapshotID, r.RowVersion
+	var err error
+	f := cp.Facts{Schema: cp.FactsSchema, TicketID: t.ID.String(), SnapshotID: snap.String(), RowVersion: version, State: r.State, Stop: "unknown", Next: "unknown", Acceptance: map[string]string{}, Records: []cp.Fact{}}
 	var req Requirements
 	if err = json.Unmarshal([]byte(r.CanonicalJson), &req); err != nil {
 		return f, err

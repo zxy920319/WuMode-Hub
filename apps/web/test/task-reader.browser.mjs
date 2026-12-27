@@ -7,6 +7,10 @@ export async function checkTaskReader(page, project, rows, mobile) {
   const dialog=page.locator("dialog.task-reader[open]");
   const tab=id=>dialog.locator("#tab-"+id);
   const press=locator=>mobile?locator.tap():locator.click();
+  await page.route("**/app/board/context-preview",r=>{
+    assert.deepEqual(r.request().postDataJSON(),{Project:project.ID,Ticket:task.ID,Purpose:"handoff"});
+    return r.fulfill({status:404});
+  });
   const memory=tab("memory"), pos=async()=>Math.round((await memory.boundingBox()).y);
   const snapshot=async name=>{
     if(process.env.DETAIL_SCREENSHOTS)
@@ -106,6 +110,10 @@ export async function checkTaskReader(page, project, rows, mobile) {
     await dialog.locator(".delivery-detail").waitFor();
     await dialog.getByText("附件",{exact:true}).first().waitFor();
     await press(tab("activity"));
+    await press(dialog.getByRole("button",{name:"交接预览"}));
+    await dialog.getByText(/此 Hub 暂无预览/).waitFor();
+    assert.equal(await dialog.getByText("仅复制票号指引").count(),0);
+    await press(dialog.getByRole("button",{name:"关闭预览"}));
     const first=dialog.locator(".reader-log details").first();
     await press(first.locator("summary"));
     assert.ok(await first.evaluate(el=>el.open));
