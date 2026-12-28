@@ -167,8 +167,8 @@ export function Pending({
       </div>
       <div className="next-context">
         <span>
-          {t("Needs my attention", "需要我处理")} · {filtered.filter(needsAction).length+missing.length+batches.length}
-          {" / "}{t("All matching","符合筛选")} · {filtered.length+missing.length+batches.length}
+          {t("Needs my attention", "需要我处理")} · {failed || loading ? "—" : filtered.filter(needsAction).length+missing.length+batches.length}
+          {" / "}{t("All matching","符合筛选")} · {failed || loading ? "—" : filtered.length+missing.length+batches.length}
         </span>
         <button
           onClick={() => window.dispatchEvent(new Event("witchup-pending"))}
@@ -205,7 +205,7 @@ export function Pending({
         </p>
       )}
       {loading ? (
-        <p>{t("Loading…", "加载中…")}</p>
+        <p role="status">{t("Loading…", "加载中…")}</p>
       ) : current ? (
         <div className="queue-body" data-list={listOnly && filtered.length > 0}>
           <div className="queue-index">
@@ -244,9 +244,9 @@ export function Pending({
             {current.kind === 3 && <p>{t("Waiting for your decision. Open Delivery on the task to review the release scope.","等你决定是否发布。打开完整任务的「交付」核对范围并处理。")}</p>}
             {current.kind === 4 && <p>{t("Waiting for","等待")} {current.c.WaitingFor?.join(", ")} · {t("Check the linked tasks for progress.","可在完整任务中查看依赖进度。")}</p>}
             {current.kind === 5 && <p>{t("Waiting for the assistant to resume from its checkpoint. No reply needed.","等待助手从检查点自动接续，暂时无需回复。")}</p>}
-            {current.kind === 1 && <p>{current.c.Reason || t("Reason not confirmed.","受阻原因待核实。")}{" "}
+            {current.kind === 1 && <p>{current.c.Reason || t("No reason recorded.","未记录受阻原因。")}{" "}
               {current.c.WaitingFor?.length ? t("Dependencies","依赖")+" · "+current.c.WaitingFor.join(", ")+" · " : ""}
-              {current.offline ? t("Assigned device offline.","执行设备离线。") : t("Check who is needed in the full task.","等待对象待核实，请查看完整任务。")}
+              {current.offline ? t("Assigned device offline.","执行设备离线。") : t("Open the full task to check recent progress.","打开完整任务查看最近进展。")}
             </p>}
             {(current.kind === 1 || current.kind === 5) && <a href={boardRoute(current.p.ID,{devices:true})} target="_blank" rel="noopener">{t("Check assistant devices","核对助手设备状态")}</a>}
             {current.question ? (
@@ -267,7 +267,12 @@ export function Pending({
           </article>
         </div>
       ) : (
-        !failed && presence && !missing.length && !batches.length && <p>{t("No matching tasks", "当前范围没有匹配的任务")}</p>
+        !failed && presence && !missing.length && !batches.length && <div className="queue-empty" role="status">
+          {scope || kind ? <>
+            <p>{t("No matching tasks", "当前范围没有匹配的任务")}</p>
+            <button onClick={()=>{filter("");pick("");choose();}}>{t("Clear filters","清除筛选")}</button>
+          </> : <p>{t("Nothing needs your attention","暂无需要你处理的事项")}</p>}
+        </div>
       )}
     </main>
   );

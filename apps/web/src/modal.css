@@ -85,3 +85,29 @@ dialog.hub-modal button.modal-icon:hover {
     from { opacity: 0; transform: translateY(6px); }
   }
 }
+
+/* Non-modal popovers keep their own focus model. The backdrop belongs to the top dialog. */
+dialog[open]:modal { overscroll-behavior: contain; scroll-padding-block: 70px 28px }
+dialog:modal::backdrop { background-color: rgb(25 17 45 / 38%) }
+dialog:modal[data-nested]::backdrop { background-color: transparent }
+dialog[open] :where(input,textarea,select,button,a,summary) { scroll-margin-block: 8px }
+dialog[open] :where(h1,h2,h3,p,label,pre,code,summary,a,button) { overflow-wrap: anywhere }
+dialog[open] :where(pre) { max-width: 100%; overflow: auto }
+dialog[open] :where(textarea,input,select,img) { max-inline-size: 100% }
+dialog[open] :where(button[aria-label]) {
+  min-inline-size: 44px; min-block-size: 44px; justify-content: center;
+}
+:where(.hub-next) :is(p,div)[role="alert"]:not(:empty) {
+  color: #842a27; background: #fff1ee; border-radius: 8px; padding: 10px 14px;
+  line-height: 1.5; overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box;
+}
+:where(.hub-next) [role="status"] { overflow-wrap: anywhere }
+:where(.hub-next) [aria-invalid="true"] { border-color: #9c3430 }
+@media(max-width:640px) {
+  dialog.hub-modal { max-block-size: 100dvh; box-sizing: border-box }
+  .hub-modal .modal-content { padding-inline: 16px }
+  dialog[open] :is(input:not([type=checkbox],[type=radio]), select, textarea) { font-size: 16px }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog[open], dialog[open]::backdrop { animation: none; transition: none }
+}

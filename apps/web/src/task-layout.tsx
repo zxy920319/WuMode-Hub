@@ -2,7 +2,6 @@ import { OutcomeSummary } from "./outcome-history";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, CircleDot, Clock3, Database, Ellipsis, History, LayoutList, ListChecks, Package, TriangleAlert } from "lucide-react";
 import { type Card, labels } from "./board-client";
-import { modern } from "./experience";
 import { t } from "./pwa-language";
 import "./task-layout.css";
 
@@ -17,7 +16,6 @@ type Props = Slots & {
   record: Card | null;
   projectName: string;
   editing: boolean;
-  activityOpen: boolean;
   offline: boolean;
   failed: boolean;
   attention: string;
@@ -25,23 +23,17 @@ type Props = Slots & {
   deliveryError: string;
 };
 
-// Keep one implementation of each operation, including the classic view and edit form.
 export function TaskLayout(p: Props) {
-  if (modern && !p.editing) return <Reader {...p} />;
+  if (!p.editing) return <Reader {...p} />;
   return (
-    <div className={p.editing ? "task-form" : "task-layout"} data-activity={p.activityOpen}>
+    <div className="task-form">
       <div className="task-main">
         {p.parents}
         <h1 id="board-detail-title">{p.card.Title}</h1>
         {p.properties}{p.childrenLink}
-        {p.editing ? p.editor : <>
-          {p.notice}{p.card.State==="blocked" && p.warnings}{p.fields}{p.goal}{p.description}{p.memory}{p.review}
-          {p.criteria}{p.files}{p.background}
-          <div className="task-actions">{p.move}{p.actions}{p.sibling}</div>
-        </>}
+        {p.editor}
         {p.delivery}{p.card.State!=="blocked" && p.warnings}{p.references}{p.contributions}{p.outcomes}
       </div>
-      {p.activity}
     </div>
   );
 }
@@ -225,14 +217,6 @@ function Excerpt({text}:{text:string}) {
 }
 
 export function ActivityLog({lines}:{lines:string[]}) {
-  if (!modern) return <details className="detail-review" open>
-    <summary>{t("Activity & agent updates","活动与 Agent 进度")} · {lines.length}</summary>
-    <ol className="activity-log">{lines.map((line,i)=><li key={i}>{line}</li>)}</ol>
-  </details>;
-  return <ReaderLog lines={lines}/>;
-}
-
-function ReaderLog({lines}:{lines:string[]}) {
   // Keep the list under the pointer while reading. Discard old text if the source is replaced.
   const [snapshot,replace]=useState(lines);
   const newest=lines.indexOf(snapshot[0]);

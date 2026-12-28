@@ -7,6 +7,7 @@ import { testBusinessDecision } from './business_decision.browser.mjs';
 const {password,access,ticket}=JSON.parse(readFileSync(0,'utf8'));
 const url = process.env.OWNER_TEST_ORIGIN + '/owner/';
 const browsers = [];
+const shots = (process.env.WUMODE_TEST_SETTINGS_SHOTS || process.env.WITCHUP_TEST_SETTINGS_SHOTS);
 try {
   for (const width of [1440,390]) {
     const browser = await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome',headless:true,args:['--ignore-certificate-errors-spki-list='+process.env.OWNER_TEST_SPKI]});
@@ -14,13 +15,20 @@ try {
     const page = await browser.newPage({locale:width===390?"zh-CN":"en-GB",ignoreHTTPSErrors:true,viewport:{width,height:820},hasTouch:width<600});
     page.setDefaultTimeout(6000);
     await page.goto(url);
+    await page.locator('#password').waitFor();
+    if (shots) await page.screenshot({path:shots+'/login-'+width+'.png'});
+    await page.route(url+'login',route=>route.fulfill({status:401}),{times:1});
+    await page.locator('#password').fill('rejected-fixture');
+    await page.locator('#password').press('Enter');
+    await page.locator('#login-error:not(:empty)').waitFor();
+    assert.equal(await page.locator('#password').getAttribute('aria-invalid'),'true');
+    assert.equal(await page.locator('#password').evaluate(node=>node===document.activeElement),true);
     await page.getByLabel(width===390?'所有者口令':'Owner password').fill(password);
     await page.getByRole('button',{name:width===390?'登录':'Sign in'}).click();
     await page.getByText(width===390?'当前浏览器':'This browser',{exact:false}).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   const [a,b]=browsers.map(browser=>browser.contexts()[0].pages()[0]);
-  const shots = (process.env.WUMODE_TEST_SETTINGS_SHOTS || process.env.WITCHUP_TEST_SETTINGS_SHOTS);
   for (const page of [a,b]) await testBusinessDecision(page,url,shots);
   const nonce=randomBytes(32);
   const cancelled=createHash('sha256').update(randomBytes(32)).digest('hex');
@@ -227,10 +235,13 @@ try {
   } finally {await cli.dispose()}
   await b.locator('[aria-controls="browsers"]').click();
   assert.ok(await b.locator('#other-sessions').evaluate(el => el.open));
-  b.once("dialog", d=>d.dismiss());
   await b.locator('#session-list').getByRole('button',{name:'撤销'}).click();
-  b.once("dialog", d=>d.accept());
+  const end = b.locator('#session-confirm');
+  await end.waitFor();
+  assert.match(await end.innerText(),/其他浏览器会话与 Agent 授权不受影响/);
+  await end.locator('[data-cancel]').click();
   await b.locator('#session-list').getByRole('button',{name:'撤销'}).click();
+  await end.locator('[data-revoke]').click();
   await b.locator('#session-list').getByRole('button',{name:'撤销'}).waitFor({state:'hidden'});
   await a.reload();
   await a.getByLabel('Owner password').waitFor();

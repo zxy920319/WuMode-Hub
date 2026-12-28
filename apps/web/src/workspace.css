@@ -1,24 +1,3 @@
-/* Only the comparison link is shared with the classic layout. */
-.view-swap {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-  font-size: 13px;
-  min-height: 36px;
-  color: inherit;
-  text-decoration: none;
-}
-.view-swap:hover {
-  text-decoration: underline;
-}
-.task-path .view-swap {
-  color: var(--accent);
-  flex: none;
-}
-.rail > .view-swap {
-  margin: 8px 14px;
-}
 .hub-next {
   --border: #e6e3ed;
   --side: 224px;
@@ -250,23 +229,40 @@
   margin-bottom: 8px;
   color: var(--muted);
 }
-.next-finder [data-enter]::after {
-  content: "Enter";
-  visibility: hidden;
-  flex: none;
-  margin-left: auto;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: white;
-  padding: 2px 6px;
-  font-size: 12px;
+.hub-next dialog.next-finder[open] {
+  width: min(94vw, 600px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 18px 20px;
 }
-.next-finder input:focus ~ [data-enter] {
+#finder-results {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 5px;
+  margin: 0 -5px;
+}
+#finder-results h3 {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 14px 10px 6px;
+}
+#finder-results > div:first-child h3 { margin-top: 0 }
+#finder-results span { flex: 1; min-width: 0; padding-block: 8px }
+#finder-results small { display: block; color: var(--muted); margin-top: 2px }
+#finder-results .lucide { color: var(--muted) }
+.next-finder .directory-link { color: var(--accent); font-weight: 600 }
+.next-finder input:focus ~ section [data-enter] {
   background: var(--accent-pale);
   color: var(--accent-dark);
 }
-.next-finder input:focus ~ [data-enter]::after {
-  visibility: visible;
+.next-finder input:not(:focus) ~ section [data-enter] svg:last-child { visibility: hidden }
+.next-dialog > div > button { width: 44px; justify-content: center }
+.next-finder > :not(section) { flex-shrink: 0 }
+@media (max-width: 640px) {
+  .hub-next dialog.next-finder[open] { width: 100%; max-width: 100%; padding: 12px 16px; }
 }
 .next-dialog input {
   margin: 12px 0;
@@ -473,9 +469,6 @@
   color: white;
   background: var(--accent);
 }
-.hub-next .wh .notice-summary {
-  margin-bottom: 16px;
-}
 .hub-next .next-projects .wh-row a:last-child,
 .next-board-link {
   font-size: 14px;
@@ -671,10 +664,6 @@
 }
 .hub-next .project-board .columns {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.hub-next .project-board .review-column,
-.hub-next .project-board .stages button:last-child {
-  display: none;
 }
 .hub-next .project-board .stages {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -926,9 +915,6 @@
     font-size: 12px !important;
     padding: 0 5px !important;
   }
-  .hub-next .task-path .view-swap {
-    font-size: 12px;
-  }
   .hub-next .task-path > strong {
     max-width: calc(100% - 115px);
   }
@@ -1064,9 +1050,7 @@
   box-shadow:inset 0 -3px var(--accent); font-weight:650;
 }
 .hub-next .next-dialog[open] {max-height:88dvh;overflow:auto}
-html:not(.hub-next) .hub-rail {position:sticky;top:0;z-index:5;background:var(--paper, white)}
 @media(max-width:760px) {
-  html:not(.hub-next) :is(.mobile-hub,.hub-rail) {flex-wrap:wrap; height:auto;max-height:35dvh;overflow:auto}
   .hub-next .project-board .next-tabs {flex-wrap:wrap;overflow:visible}
 }
 
@@ -1076,12 +1060,12 @@ html:not(.hub-next) .hub-rail {position:sticky;top:0;z-index:5;background:var(--
 }
 
 @media(max-width:660px) {
-  html body :is(.next-bar,.next-mobile-links,.mobile-hub,.project-tools,.next-dialog,.hub-rail,.wh,.pocket,.library,.mem-tools,.stages,.filters,.calendar-editor,.schedule-tools,.notice-drawer,.board-filters,.workspace-panel,.file-library)
+  html body :is(.next-bar,.next-mobile-links,.project-tools,.next-dialog,.hub-rail,.wh,.pocket,.library,.mem-tools,.stages,.filters,.calendar-editor,.schedule-tools,.notice-drawer,.board-filters,.workspace-panel,.file-library)
   :is(button,select,summary,a, input:not([type=checkbox],[type=radio],[type=range],[type=hidden])),
   html body button.notice-bell, html body button.modal-icon {
     min-block-size:44px; min-inline-size:min(44px,100%); box-sizing:border-box;
   }
-  :is(.mobile-hub,.next-mobile-links,.project-tools,.filters,.pocket footer,.wh) a {display:inline-flex;align-items:center}
+  :is(.next-mobile-links,.project-tools,.filters,.pocket footer,.wh) a {display:inline-flex;align-items:center}
   .hub-next .next-bar .notice-bell b {right: 0}
   .hub-next .next-bar .next-mobile-links a:not(dialog *) {padding-inline: 3px; gap: 4px}
   .hub-next .next-mobile-links a {justify-content:center}
@@ -1112,3 +1096,47 @@ html:not(.hub-next) .hub-rail {position:sticky;top:0;z-index:5;background:var(--
 .release-groups details {border-bottom:1px solid #dcd0ef}
 .release-groups a {display:flex; gap:12px; justify-content:space-between; padding-block:10px}
 .release-groups small {display:block; line-height:1.55}
+
+.hub-next { accent-color: var(--accent); scrollbar-color: #b7accb transparent }
+.hub-next ::selection { background: #dfd2fc; color: var(--ink) }
+.hub-next :where(input, textarea) { caret-color: var(--accent) }
+.hub-next :where(input, textarea)::placeholder { color: var(--muted); opacity: 1 }
+.hub-next .next-bar button.next-find:focus-visible { background: var(--paper); border-color: var(--accent) }
+.hub-next .next-bar :is(button.next-find, button.notice-bell) { min-width: 44px; min-height: 44px }
+.hub-next .next-bar .notice-bell { gap: 2px }
+.hub-next .next-rail a[aria-current=page] { box-shadow: none }
+.hub-next .next-bar .next-mobile-links a { min-height: 44px }
+.hub-next .next-rail .hub-brand { min-height: 76px; margin-bottom: 12px }
+.hub-next .next-rail .recent-boards { flex: none }
+.hub-next .next-dialog.next-finder[open] { overflow: hidden }
+.hub-next .next-dialog.next-finder input { flex: none }
+.hub-next .next-finder .directory-link { color: var(--accent-dark) }
+.hub-next .wh .home-capture:focus-within { border-color: var(--accent) }
+.hub-next .wh .home-capture :is(button,input,select) { min-height: 44px }
+.hub-next .wh .home-capture input { font-size: 16px }
+.hub-next .wh .capture-options { margin-block: 4px 12px }
+.hub-next .wh .capture-options button { background: none; color: var(--accent-dark); font-size: 14px }
+.hub-next .wh .capture-options button:disabled { color: var(--muted); opacity: 1 }
+.hub-next .wh :is(a.wh-row,.next-projects .wh-row) { width:100%; display:flex; text-align:left }
+.hub-next .wh .next-projects .wh-row a:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.hub-next .wh .next-projects .wh-row a:last-child { display: inline-flex; gap: 5px; align-items: center }
+.hub-next .wh .next-needs .queue-caption { flex: 1; min-width: 0 }
+.hub-next .wh .next-needs .wh-row > svg:first-child { color: var(--amber) }
+.hub-next .wh .wh-row time { font-variant-numeric: tabular-nums; color: var(--accent-dark); font-weight: 600 }
+.hub-next .wh .next-highlights { margin-top: 20px }
+.hub-next .wh .next-highlights a { min-height: 44px; overflow-wrap: anywhere }
+.hub-next .wh .next-highlights a:hover { color: var(--accent-dark) }
+.hub-next .queue-empty { padding-block: 20px; color: var(--muted) }
+.hub-next .queue-empty button { color: var(--accent-dark); background: var(--accent-pale) }
+.hub-next .queue-detail > p { line-height: 1.65; max-width: 68ch }
+.hub-next .queue-detail > .next-context small { font-variant-numeric: tabular-nums; overflow-wrap:anywhere }
+@media(max-width: 760px) {
+  .hub-next .next-queue { padding-bottom: calc(88px + env(safe-area-inset-bottom)) }
+  .hub-next .next-queue .next-heading { gap: 8px }
+  .hub-next .next-queue .next-context { flex-wrap: wrap }
+  .hub-next .next-queue .queue-detail { padding: 16px }
+  .hub-next .queue-detail > .next-context small { flex: 1; min-width: 80px }
+  .hub-next .wh .next-highlights { margin-top: 14px }
+  .hub-next .wh .wh-row { gap: 12px }
+  .hub-next .wh .wh-grid section { padding: 16px }
+}

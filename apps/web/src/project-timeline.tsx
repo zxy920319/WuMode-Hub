@@ -34,7 +34,7 @@ export function ProjectTimeline({project, close, locate, label}: {
     (!date || new Date(e.at).toLocaleDateString("sv-SE") === date) &&
     (!actor || author(e) === actor) && (!action || e.action === action) &&
     (!query || [e.key,label(e.ticket)].join(" ").toLowerCase().includes(query.trim().toLowerCase())));
-  return <dialog className="settings-dialog" ref={ref} onClose={close} aria-labelledby="project-events">
+  return <dialog closedby="any" className="settings-dialog" ref={ref} onClose={close} aria-labelledby="project-events">
     <header><h2 id="project-events">{t("Project activity","项目动态")}</h2>
       <button onClick={close}>{t("Close","关闭")}</button></header>
     <small>{t("Latest 500 events · local time","最近 500 条动态 · 本地时间")}</small>

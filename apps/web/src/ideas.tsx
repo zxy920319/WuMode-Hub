@@ -1,7 +1,6 @@
 import { postJSON } from "./post-json";
 import { useRef, useEffect, useState } from "react";
 import { Lightbulb, Pin, PinOff, Plus } from "lucide-react";
-import { modern } from "./experience";
 import { HubRail } from "./hub-rail";
 import { t } from "./pwa-language";
 import type { Project } from "./board-client";
@@ -76,7 +75,7 @@ export function Ideas({
   const composer = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const input = composer.current;
-    if (!modern || !input) return;
+    if (!input) return;
     const viewport = window.visualViewport;
     function fitComposer() {
       if (!input?.form || document.activeElement !== input || (viewport && viewport.scale !== 1)) return;
@@ -237,13 +236,13 @@ export function Ideas({
             );
           }}
         >
-          {modern && <div className="idea-destination" id="idea-destination">
+          <div className="idea-destination" id="idea-destination">
             <strong>{attach && project ? t("Project idea", "项目想法") : t("Independent idea", "独立想法")}</strong>
             {!!draft.trim() && <span>{pending ? t("Unconfirmed", "待核对") : t("Draft", "草稿")}</span>}
-          </div>}
+          </div>
           <textarea
             ref={composer}
-            aria-describedby={modern ? "idea-destination" : undefined}
+            aria-describedby="idea-destination"
             aria-label={t("New idea", "新想法")}
             placeholder={t(
               "What would you like to pick up later?",
@@ -365,9 +364,9 @@ export function Ideas({
         </div>
         {!offline &&
           (error ? (
-            <button onClick={() => reload((v) => v + 1)}>{error}</button>
+            <p role="alert">{error} <button onClick={() => reload((v) => v + 1)}>{t("Retry","重试")}</button></p>
           ) : !data ? (
-            <p>{t("Loading…", "加载中…")}</p>
+            <p role="status">{t("Loading…", "加载中…")}</p>
           ) : (
             <>
               {created && <p role="status">{data.items.some(i=>i.id===created)

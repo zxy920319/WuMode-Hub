@@ -403,7 +403,7 @@ export function PropertiesPanel({
   const search = query.toLowerCase();
   const visible = name ? cards.filter(c => (c.Key + " " + c.Title).toLowerCase().includes(search)) : [];
   return (
-    <dialog
+    <dialog closedby={busy ? "closerequest" : "any"} aria-busy={busy}
       ref={dialog}
       className="settings-dialog properties-dialog" onChange={e=>{if((e.target as HTMLElement).closest("form"))mark(true)}}
       aria-labelledby="property-title"

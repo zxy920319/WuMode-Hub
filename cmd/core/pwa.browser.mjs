@@ -19,6 +19,10 @@ export async function testApp(browser, origin, password,access,ticket) {
   );
   assert.equal(await page.evaluate(async () =>
     (await fetch("/app/data/agenda/2026-03-12")).status), 401);
+  await page.evaluate(async () => {
+    const cache = await caches.open("witchup-shell-v1");
+    await cache.put("/app/classic/",new Response("obsolete"));
+  });
   await page.getByLabel("Owner password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByText("Open board").click();
@@ -42,7 +46,14 @@ export async function testApp(browser, origin, password,access,ticket) {
   }
   const pocket = await context.newPage();
   pocket.setDefaultTimeout(9000);
-  await pocket.goto(app+"#home");
+  const bookmarkProject=new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("project");
+  const deepLink="#board?project="+bookmarkProject+"&ticket="+ticket;
+  await pocket.goto(app+"classic/"+deepLink);
+  await pocket.locator(".task-reader[open]").waitFor();
+  assert.equal(pocket.url(),app+deepLink);
+  const bookmark="#home";
+  await pocket.goto(app+"classic/"+bookmark);
+  assert.equal(pocket.url(),app+bookmark);
   await pocket.getByRole("button",{name:"My memories"}).click();
   const memories = pocket.getByRole("dialog",{name:"My memories"});
   const memoryAction = name => memories.getByRole("button",{name,exact:true}).click();
@@ -83,6 +94,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await memories.getByText("Text only").waitFor();
   await memories.getByLabel("Add",{exact:true}).check();
   await memories.getByText("Apply selected · 1").click();
+  await memories.getByText(/Import preview/).waitFor({state:"hidden"});
   await memories.getByText("Text only").waitFor();
   await memoryAction("Review duplicates");
   await memories.getByText("Disable exact duplicates · 0").waitFor();
@@ -182,8 +194,9 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.setViewportSize({width:390,height:844});
   await sourceCard.getByRole("link",{name:"Home",exact:true}).click();
-  await page.locator(".next-overview").waitFor();
-  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
+  await page.locator(".work:visible .columns").waitFor();
+  assert.equal(await page.locator(".next-overview").count(),0);
+  assert.equal(await page.locator(".next-tabs").getByText("Board",{exact:true}).getAttribute("aria-pressed"),"true");
   await page.getByText("Parent item",{exact:true}).waitFor();
   // One owner-authorized exception, with a stale revision replay.
   const deliveryProject = await page.evaluate(async () => {
@@ -1163,7 +1176,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   async function accountLink() {
     await page.locator(".next-bottom").getByRole("button", { name: "More" }).click();
     const more = page.locator(".next-dialog[open]");
-    await more.getByRole("link", { name: "Classic view" }).waitFor();
+    await more.waitFor();
+    assert.equal(await more.locator("a[href*='/classic/']").count(),0);
     return more.getByRole("link", { name: "Access management" });
   }
   await (await accountLink()).click();
@@ -1203,7 +1217,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(JSON.parse(manifest.data).start_url, "/app/#home");
   assert.deepEqual(
     await page.evaluate(async () => {
-      const cache = await caches.open("witchup-shell-v1");
+      if (await caches.has("witchup-shell-v1")) throw new Error("Old workspace cache survived activation");
+      const cache = await caches.open("wumode-shell-v2");
       return (await cache.keys())
         .map((req) => new URL(req.url).pathname)
         .sort();
@@ -1214,7 +1229,6 @@ export async function testApp(browser, origin, password,access,ticket) {
       "/app/512.png",
       "/app/calendar.css",
       "/app/calendar.js",
-      "/app/classic/",
       "/app/manifest.webmanifest",
       "/app/runtime.js",
     ],
@@ -1326,13 +1340,11 @@ export async function testApp(browser, origin, password,access,ticket) {
   }));
   await page.locator('.access-tabs [aria-controls="browsers"]').click();
   const signOut = async accept => {
-    const dialog = page.waitForEvent("dialog");
-    const click = button("Sign out").click();
-    const prompt = await dialog;
-    assert.match(prompt.message(), /pending retries/);
-    if (accept) await prompt.accept();
-    else await prompt.dismiss();
-    await click;
+    await button("Sign out").click();
+    const prompt = page.locator("#session-confirm[open]");
+    await prompt.waitFor();
+    assert.match(await prompt.innerText(), /pending retries/);
+    await prompt.locator(accept ? "[data-revoke]" : "[data-cancel]").click();
   };
   await signOut(false);
   assert.equal(await page.evaluate(id => sessionStorage.getItem("witchup-draft::" + id + ":project:edit:1"),id),"pending");
@@ -1359,7 +1371,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     null,
   );
   assert.equal(
-    await page.evaluate(() => caches.has("witchup-shell-v1")),
+    await page.evaluate(() => caches.has("wumode-shell-v2")),
     false,
   );
   await context.close();

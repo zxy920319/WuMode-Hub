@@ -23,7 +23,9 @@ export function ProjectOverview({
   activity: () => void;
   logout: () => void;
 }) {
-  const active = cards.filter((c) => !c.Archived && c.State === "in_progress");
+  const active = cards.filter((c) => !c.Archived && (c.State === "in_progress" || c.State === "blocked"));
+  const blocked = active.filter(c => c.State === "blocked");
+  const preview = [...blocked, ...active.filter(c => c.State !== "blocked")].slice(0,4);
   return (
     <section className="next-overview">
       <NextWork {...{project,csrf,code,cards,show,recorded,capture,logout}} />
@@ -43,9 +45,11 @@ export function ProjectOverview({
         <h2>
           {t("In progress", "进行中")} · {active.length}
         </h2>
-        {active.slice(0, 4).map((c) => (
+        {!active.length && <p>{t("No tasks in progress.", "暂无进行中的任务。")}</p>}
+        {!!blocked.length && <p className="overview-blocked">{t("Blocked","受阻")} · {blocked.length}</p>}
+        {preview.map((c) => (
           <button className="next-progress" key={c.ID} onClick={() => show(c)}>
-            <small>{c.Key}</small> {c.Title}
+            <small>{c.Key}</small><span>{c.Title}{c.State==="blocked" && <span className="overview-blocked">{t("Blocked","受阻")}{c.Reason && " · "+c.Reason}</span>}</span>
           </button>
         ))}
         <button onClick={activity}>

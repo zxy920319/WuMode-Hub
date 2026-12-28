@@ -18,17 +18,26 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.getByText("项目讨论").first().waitFor();
   await click(button("搜索或跳转"));
   const search = page.locator("dialog[open] input[type=search]");
+  assert.ok(await search.evaluate(el=>el===document.activeElement));
+  await search.fill("访问管理");
+  assert.equal(await page.locator("[data-enter]").getAttribute("href"),"/owner/");
+  await search.fill(task.Key.toLowerCase());
+  assert.ok((await page.locator("[data-enter]").getAttribute("href")).includes(task.ID));
   await search.fill("no-result-fixture");
   assert.equal(await page.locator("dialog[open] [data-enter]").count(), 0);
   await search.fill(projects[0].Name);
   await page.locator("dialog[open]").getByText(projects[0].Name+" · 概况",{exact:true}).waitFor();
-  assert.equal(await page.locator("dialog[open]").getByText(projects[0].Name+" · 看板",{exact:true}).getAttribute("href"),"#board?project="+id);
+  assert.equal(await page.locator("dialog[open]").getByText(projects[0].Name+" · 看板",{exact:true}).locator("..").getAttribute("href"),"#board?project="+id);
   const first = page.locator("dialog[open] a").first();
-  const enterHint = () => first.evaluate(el => getComputedStyle(el, "::after").visibility);
-  assert.equal(await first.innerText(), projects[0].Name+" · 概况");
+  const enterHint = () => first.evaluate(el => getComputedStyle(el.lastElementChild).visibility);
+  assert.equal(await first.innerText(), projects[0].Name+" · 看板");
   assert.equal(await enterHint(), "visible");
   await search.dispatchEvent("keydown", {key:"Enter", isComposing:true});
   assert.ok(await search.isVisible());
+  await search.press("ArrowDown");
+  assert.equal(await page.locator("[data-enter]").getAttribute("href"),"#board?project="+id+"&overview=1");
+  await search.press("ArrowUp");
+  assert.equal(await search.getAttribute("aria-activedescendant"),"jump-0");
   await page.keyboard.press("Tab");
   assert.ok(await first.evaluate(el => el === document.activeElement));
   assert.equal(await enterHint(), "hidden");
@@ -109,7 +118,8 @@ export async function checkUX(page,projects,rows,mobile) {
   for(const other of [b,c])await page.route("**/app/board/"+id+"/"+other.ID,r=>r.fulfill({json:[other]}));
   for (const width of mobile?[390,320]:[1440,1060,768]) {
     await page.setViewportSize({width,height:840});
-    for(const entry of ["/app/","/app/classic/"]){
+    {
+      const entry="/app/";
       const base="https://fixture.invalid"+entry;
       await page.goto(base+"#board?project="+id);
       const menu=page.locator('.project-board button[aria-label="菜单"]');

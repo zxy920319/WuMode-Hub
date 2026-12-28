@@ -33,7 +33,7 @@ export function Modal({
         if (!busy) onDismiss();
       }}
       onClose={onClose}
-      closedby="any"
+      closedby={busy ? "closerequest" : "any"}
     >
       <div className="modal-bar">
         <div className="modal-heading">{heading}</div>

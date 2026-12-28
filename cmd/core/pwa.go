@@ -66,12 +66,18 @@ func (s *ownerServer) requestProject(w http.ResponseWriter, r *http.Request, req
 
 var shellFiles = map[string]string{
 	"/app/runtime.js": "assets/runtime.js", "/app/g6.js": "assets/g6.js",
-	"/app/": "index.html", "/app/classic/": "index.html", "/app/calendar.js": "assets/calendar.js",
+	"/app/": "index.html", "/app/calendar.js": "assets/calendar.js",
 	"/app/calendar.css": "calendar.css", "/app/manifest.webmanifest": "manifest.webmanifest",
 	"/app/192.png": "192.png", "/app/512.png": "512.png", "/app/sw.js": "sw.js",
 }
 
 func (s *ownerServer) shell(w http.ResponseWriter, r *http.Request) bool {
+	// Redirect bookmarks without a fragment in Location so the browser retains
+	// any project and ticket hash. Never alias data endpoints under this path.
+	if s.app != nil && r.Method == http.MethodGet && (r.URL.Path == "/app/classic/" || r.URL.Path == "/app/classic") {
+		http.Redirect(w, r, "/app/", http.StatusPermanentRedirect)
+		return true
+	}
 	file, ok := shellFiles[r.URL.Path]
 	if !ok || s.app == nil || r.Method != "GET" {
 		return false
@@ -124,5 +130,6 @@ func (s *ownerServer) appData(w http.ResponseWriter, r *http.Request, owner uuid
 		}
 		v.project = id
 	}
+	w.Header().Set("X-WuMode-Project", v.project.String())
 	v.authorized(w, r, strings.TrimPrefix(r.URL.Path, "/app/data/"))
 }

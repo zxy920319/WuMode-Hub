@@ -1,7 +1,6 @@
 import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
-import {modern} from "./experience";
 import {Memory} from "./memory";
 import { Modal } from "./modal";
 import { FileLibrary } from "./file-library";
@@ -238,7 +237,7 @@ export function WorkspacePanel({
       wait(false);
     }
   }
-  const [area, selectArea] = useState(modern ? section || "overview" : "overview");
+  const [area, selectArea] = useState(section || "overview");
   const areas = [
     ["overview", t("All","全部")],
     ["about", t("About","关于")],
@@ -250,10 +249,8 @@ export function WorkspacePanel({
     const target = ref.current?.querySelector<HTMLElement>('[data-area="'+area+'"]');
     if (!target) return;
     if (target instanceof HTMLDetailsElement) target.open = true;
-    if (modern) {
-      target.tabIndex = -1;
-      target.focus({preventScroll:true});
-    }
+    target.tabIndex = -1;
+    target.focus({preventScroll:true});
     if (area==="overview") ref.current?.querySelector(".modal-content")?.scrollTo(0,0);
     else target.scrollIntoView({block:"start"});
   }
@@ -265,7 +262,7 @@ export function WorkspacePanel({
   }, []);
   // Target the committed project, even when loading finishes before React paints.
   useEffect(() => {
-    if (p?.row_version && !d && (modern || section)) jumpTo(modern ? area : section!);
+    if (p?.row_version && !d) jumpTo(area);
   }, [area, p?.id, d?.id, section]);
   useEffect(() => {
     const origin=location.href, entry=window.history.state;
@@ -402,11 +399,11 @@ export function WorkspacePanel({
       dialog={ref}
       className="detail workspace-panel"
       label={t("Projects & documents", "项目与文档")}
-      heading={<strong data-area="overview">{t("Projects & documents", "项目与文档")}{modern && p?.row_version ? " · "+p.name : ""}</strong>}
+      heading={<strong data-area="overview">{t("Projects & documents", "项目与文档")}{p?.row_version ? " · "+p.name : ""}</strong>}
       busy={busy}
       onDismiss={exit}
     >
-      {modern && !!p?.row_version && !d && <nav className="workspace-jumps" aria-label={t("Project navigation","项目导航")}>
+      {!!p?.row_version && !d && <nav className="workspace-jumps" aria-label={t("Project navigation","项目导航")}>
         {areas.map(([id,label])=><button type="button" key={id} aria-pressed={id===area}
           onClick={()=>{
             if (area === id) jumpTo(id);
@@ -415,7 +412,7 @@ export function WorkspacePanel({
       </nav>}
       {error && <p role="alert">{error}</p>}
       {uncertain && <button disabled={busy} onClick={()=>verifyProject(uncertain)}>{t("Check project ID","核对原项目编号")} · {uncertain}</button>}
-      <fieldset disabled={busy || !!uncertain} data-panel={modern && p?.row_version && !d ? area : undefined}>
+      <fieldset disabled={busy || !!uncertain} data-panel={p?.row_version && !d ? area : undefined}>
         <select
           aria-label={t("Manage project", "管理项目")}
           value={p?.id || ""}
@@ -567,7 +564,7 @@ export function WorkspacePanel({
                 </details>
               )}
               <div className="project-fields">
-              {modern && !!p.row_version && <h3 data-area="settings"><HubIcon name="SlidersHorizontal" />{t("Project settings","项目设置")}</h3>}
+              {!!p.row_version && <h3 data-area="settings"><HubIcon name="SlidersHorizontal" />{t("Project settings","项目设置")}</h3>}
               <label className="full-field">
                 {t("Project key", "项目编号")}
                 <input
@@ -588,7 +585,7 @@ export function WorkspacePanel({
                   : t("This key is the ticket prefix.", "项目编号将用作任务编号前缀。"))}
               </small>
               <label>
-                <span data-area={modern?undefined:"settings"}>{t("Project name", "项目名称")}</span>
+                <span>{t("Project name", "项目名称")}</span>
                 <input
                   maxLength={200}
                   value={p.name}
@@ -609,7 +606,7 @@ export function WorkspacePanel({
                   }}
                 />
               </label>
-              {modern && <h4>{t("Appearance","外观")}</h4>}
+              <h4>{t("Appearance","外观")}</h4>
               <label>
                 {t("Board background", "看板背景")}
                 <select
@@ -673,8 +670,8 @@ export function WorkspacePanel({
                   }}
                 />
               </label>
-              {modern && !p.row_version && !p.repository.URL && <p className="full-field">{t("No repository needed. Save now to record work in Hub. You can connect tools later.","只记录工作？直接保存即可。仓库、电脑和 Agent 授权都可以稍后设置。")}</p>}
-              {modern && <h4>{t("Repository (optional)","代码仓库（可选）")}</h4>}
+              {!p.row_version && !p.repository.URL && <p className="full-field">{t("No repository needed. Save now to record work in Hub. You can connect tools later.","只记录工作？直接保存即可。仓库、电脑和 Agent 授权都可以稍后设置。")}</p>}
+              <h4>{t("Repository (optional)","代码仓库（可选）")}</h4>
               <label className="full-field">
                 {t("Primary repository URL", "主仓库地址")}
                 <input

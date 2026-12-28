@@ -1,4 +1,4 @@
-// Shared by the classic owner script and the bundled PWA.
+// Shared by the server-rendered owner page and the bundled PWA.
 if (typeof window !== "undefined") window.witchupDrafts = (() => {
   const marker = "witchup-active-session";
   const calendar = id => "witchup-calendar:" + id;

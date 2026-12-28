@@ -2,7 +2,7 @@ import {useConnection} from "./live";
 import { FileLibrary } from "./file-library";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bell, X, Settings } from "lucide-react";
+import { Bell, X, Settings, Inbox as InboxIcon, CircleAlert } from "lucide-react";
 import { language, t } from "./pwa-language";
 import { boardRoute } from "./board-route";
 import { Preferences, type Pref } from "./notice-settings";
@@ -324,13 +324,14 @@ export function Inbox({
         onClick={() => open()}
         title={stale?status:undefined} data-stale={stale}
         aria-label={t("Notifications", "通知") + (count ? " · " + count : "")}
+        aria-haspopup="dialog"
       >
         <Bell size={19} aria-hidden="true" />
         {count > 0 && <b>{count}</b>}
-        {stale && <small aria-hidden="true">!</small>}
+        {stale && <CircleAlert className="notice-warning" size={14} aria-hidden />}
       </button>
       {createPortal(
-        <dialog closedby="any"
+        <dialog closedby={busy ? "closerequest" : "any"} aria-busy={busy}
           className="notice-drawer"
           onCancel={(event) => { if (!canDismiss()) event.preventDefault(); }}
           ref={dialog}
@@ -373,7 +374,7 @@ export function Inbox({
               <X size={20} />
             </button>
           </header>
-          {stale && <p role="status">{status}</p>}
+          {stale && !error && <p role="status">{status}</p>}
           {batch && <p role="status">{batch}</p>}
           {failed && loaded && !!retryRows.length && <button disabled={busy} onClick={()=>{
             if(failed.action==="respond"&&!confirm(retryRows[0].title+" · "+retryRows[0].message+" · "+failed.choice+" · "+t("Resubmit this decision?","再次提交决定？")))return;
@@ -415,7 +416,11 @@ export function Inbox({
                 </button>
               )}
               {loaded && !items.length && !error && (
-                <p>{t("No notifications here", "暂无通知")}</p>
+                <div className="notice-empty" role="status">
+                  <InboxIcon size={28} aria-hidden />
+                  <p>{t("No notifications here", "暂无通知")}</p>
+                  {tab !== 0 && <button onClick={()=>view(0)}>{t("View all notifications","查看全部通知")}</button>}
+                </div>
               )}
               {items.map((n, i) => {
                 const link = n.project

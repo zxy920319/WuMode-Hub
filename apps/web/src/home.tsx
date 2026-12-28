@@ -1,7 +1,7 @@
 import { postJSON } from "./post-json";
 import { savedCapture } from "./capture";
 import { ArrowRight, CalendarDays, Lightbulb, Plus, ScrollText, WandSparkles } from "lucide-react";
-import { modern, overviewLink } from "./experience";
+import { overviewLink } from "./board-route";
 import { collect, unresolved, Pending, Caption, pendingLink } from "./pending";
 import type { Row } from "./assistant-presence";
 import {useLive} from "./live";
@@ -98,8 +98,7 @@ export function Home({
     [operation, setOperation] = useState<"save" | "check" | null>(null),
     [notice, say] = useState("");
   const busy = operation !== null;
-  const [pending, hold] = useState<string>(saved?.pending || ""),
-    [all, expand] = useState(false);
+  const [pending, hold] = useState<string>(saved?.pending || "");
   const [runningAll, showRunning] = useState(false);
   const recent = visits(session);
   function persist(project: string, title: string, pending: string) {
@@ -179,8 +178,8 @@ export function Home({
     if(title && readSession(storageKey,session)?.title!==title){
       say(t("Draft storage unavailable. Copy the title first.","无法暂存，请先复制标题。"));return;
     }
-    if (modern) window.history.replaceState({
-      ...window.history.state, homeList: {all, blockedOnly, scroll: window.scrollY, capture: true}
+    window.history.replaceState({
+      ...window.history.state, homeList: {runningAll, scroll: window.scrollY, capture: true}
     }, "", location.href);
     window.history.pushState({fromCapture:{project,session,id:crypto.randomUUID()}},"",link(project));
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -242,19 +241,9 @@ export function Home({
       setOperation(null);
     }
   }
-  const needs = modern || pendingPage ? [] : items
-    .filter(({ c }) => c.State === "blocked" ||
-      (c.Due && c.Due <= today && c.State !== "done" && c.State !== "cancelled"))
-    .sort(
-      (a, b) =>
-        Number(b.c.State === "blocked") - Number(a.c.State === "blocked") ||
-        (a.c.Due || "").localeCompare(b.c.Due || "") ||
-        a.c.Title.localeCompare(b.c.Title),
-    );
   const running = pendingPage ? [] : items.filter(
     (x) => x.c.State === "in_progress" && (!x.c.Due || x.c.Due > today),
   );
-  const hour = new Date().getHours();
   const row = ({ c, p }: Item) => (
     <a className="wh-row" key={p.ID + c.ID} href={link(p.ID, c.ID)}>
       <span>
@@ -276,17 +265,14 @@ export function Home({
       </em>
     </a>
   );
-  const blocked=needs.filter(({c})=>c.State==="blocked");
-  const [blockedOnly,restrict]=useState(!!window.history.state?.homeList?.blockedOnly);
-  const attentionRows=blockedOnly?blocked:needs;
   const returnTo=useRef(window.history.state?.homeList);
   useLayoutEffect(()=>{
     if(loading || !returnTo.current)return;
-    const {scroll, capture, all: expanded} = returnTo.current;
-    expand(expanded);
+    const {scroll, capture, runningAll: expanded} = returnTo.current;
+    showRunning(!!expanded);
     returnTo.current=null;
     if (capture) {
-      window.history.replaceState({...window.history.state, homeList: {all: expanded, blockedOnly, scroll}}, "", location.href);
+      window.history.replaceState({...window.history.state, homeList: {runningAll: expanded, scroll}}, "", location.href);
       if (document.activeElement === document.body) {
         const trigger = fullEditor.current;
         if (trigger && !trigger.disabled) trigger.focus({preventScroll: true});
@@ -295,10 +281,10 @@ export function Home({
     }
     requestAnimationFrame(()=>window.scrollTo(0,scroll));
   },[loading]);
-  const queue=modern || pendingPage ? collect(items,presence,today) : [];
+  const queue=collect(items,presence,today);
   const releases=useReleases(projects,revision,!offline&&!failed,logout);
   const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
-    links={[...projects.map(p=>({label:p.Name,href:overviewLink(p.ID)})),...items.map(({p,c})=>({label:[p.Name,c.Key,c.Title].join(" · "),href:link(p.ID,c.ID)}))]}/>;
+    links={[...projects.map(p=>({label:p.Name,href:link(p.ID)})),...items.map(({p,c})=>({label:[c.Key,c.Title].filter(Boolean).join(" · "),context:p.Name,ticketKey:c.Key,href:link(p.ID,c.ID)}))]}/>;
   if(pendingPage)return <div className="hub-shell">
     {navigation}
     {offline?<p role="status">{t("Offline. Reconnect to check requests.","已离线，联网后可核对请求。")}</p>:
@@ -313,7 +299,7 @@ export function Home({
           <a
             className="wh-row"
             key={link(v.project, v.ticket)}
-            href={modern&&!v.ticket ? overviewLink(v.project) : link(v.project, v.ticket)}
+            href={link(v.project, v.ticket)}
           >
             <span>
               {item ? [item.c.Key, item.c.Title].filter(Boolean).join(" · ") : p.Name}
@@ -325,7 +311,7 @@ export function Home({
       : [];
   });
   const actionable=queue.filter(needsAction);
-  const totalQueue=modern ? releases.needed.length+actionable.length+unresolved(presence,queue).length : 0;
+  const totalQueue=releases.needed.length+actionable.length+unresolved(presence,queue).length;
   function status(label:string,waiting:boolean,unavailable:boolean){
     if(offline) return <small>{t("Offline · last results","离线 · 仅显示上次结果")}</small>;
     if(waiting) return <small role="status">{label} · {t("Loading…","正在读取…")}</small>;
@@ -335,45 +321,17 @@ export function Home({
   return (
     <div className="hub-shell">
       {navigation}
-      <div className="wh" onClickCapture={e=>{
-        if((e.target as Element).closest("a[href]"))window.history.replaceState({...window.history.state,homeList:{all,blockedOnly,scroll:window.scrollY}},"",location.href);
+      <main className="wh" onClickCapture={e=>{
+        if((e.target as Element).closest("a[href]"))window.history.replaceState({...window.history.state,homeList:{runningAll,scroll:window.scrollY}},"",location.href);
       }}>
         <div className="wh-body">
 
-          {modern?<><div className="next-heading">
+          <div className="next-heading">
             <h1>{t("Today","今天")}</h1>
             <a href={"#calendar?view=0&day="+today}><CalendarDays size={16}/>{new Date(today+"T12:00").toLocaleDateString(language(),{month:"long",day:"numeric",weekday:"short"})}</a>
             <button type="button" className="next-capture" onClick={()=>document.getElementById("quick-task")?.focus()}><Plus size={17}/>{t("Quick task","快速记待办")}</button>
           </div>
-          <div className="next-highlights">
-            <a href="#ideas"><Lightbulb/><span><b>{t("Ideas","想法")}</b><small>{t("Capture or continue","记录灵感，继续思考")}</small></span><ArrowRight/></a>
-            <a href="#board?reviews=1"><ScrollText/><span><b>{t("Reviews","复盘")}</b><small>{t("Revisit work and evidence","回顾成果与证据")}</small></span><ArrowRight/></a>
-            <a href="#waza"><WandSparkles/><span><b>{t("Waza","招式")}</b><small>{t("Prompts and combos","提示词与组合技")}</small></span><ArrowRight/></a>
-          </div></>:<>
-          <time>
-            {new Date(today + "T12:00").toLocaleDateString(language(), {
-              month: "long",
-              day: "numeric",
-              weekday: "long",
-            })}
-          </time>
-          <h1>
-            {hour < 12
-              ? t("Good morning", "早上好")
-              : hour < 18
-                ? t("Good afternoon", "下午好")
-                : t("Good evening", "晚上好")}
-          </h1></>}
-          {!modern && <div className="notice-summary">
-            <button disabled={offline} onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>
-              {t("Actionable notices","待处理通知")} · {offline || pendingNotices<0?t("Unknown","待核对"):pendingNotices}
-            </button>
-            <button disabled={offline||failed||loading||!blocked.length} onClick={()=>{
-              restrict(true);expand(true);
-              requestAnimationFrame(()=>document.getElementById("blocked-items")?.scrollIntoView());
-            }}>{t("Blocked tasks","受阻任务")} · {offline||failed||loading?"—":blocked.length}</button>
-          </div>}
-          <form
+          <form className="home-capture"
             onSubmit={(e) => {
               e.preventDefault();
               void save();
@@ -441,7 +399,7 @@ export function Home({
           <ReleaseGroups groups={releases.groups}/>
           <div className="wh-grid">
             <div>
-              {modern&&<section className="next-needs">
+              <section className="next-needs">
                 <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{loading || failed || offline ? "—":totalQueue}</small><ArrowRight size={17}/></a></h2>
                 {status(t("Pending","待处理"),loading,failed)}
                 {!presence&&<small>{t("Assistant status unavailable","暂未取得助手状态")}</small>}
@@ -449,33 +407,11 @@ export function Home({
                 {actionable.slice(0,3).map(item=><a key={item.key} className="wh-row" href={item.question?pendingLink(item):link(item.p.ID,item.c.ID)}><Caption item={item}/><ArrowRight size={16}/></a>)}
                 {!totalQueue&&!offline&&!loading&&!failed&&presence&&<small>{t("Nothing needs your attention","暂无需要你处理的事项")}</small>}
                 {pendingNotices!==0&&<button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>{t("Actionable notices","待处理通知")} · {pendingNotices<0?t("Unknown","待核对"):pendingNotices}</button>}
-              </section>}
-              {!modern&&!!needs.length && (
-                <section id="blocked-items">
-                  <h2>
-                    {blockedOnly?t("Blocked tasks","受阻任务"):t(
-                      "Across projects · blocked or due",
-                      "跨项目关注 · 受阻及到期",
-                    )}{" "}
-                    <small>{attentionRows.length}</small>
-                  </h2>
-                  {blockedOnly && <button onClick={()=>restrict(false)}>{t("Include due tasks","同时查看到期任务")}</button>}
-                  {attentionRows.slice(0, all ? undefined : 5).map(row)}
-                  {attentionRows.length > 5 && (
-                    <button onClick={() => expand(!all)}>
-                      {all ? t("Less", "收起") : t("View all", "查看全部")}
-                    </button>
-                  )}
-                </section>
-              )}
+              </section>
               <section className="next-projects">
                 <h2>{t("Projects", "项目")}</h2>
                 {status(t("Projects","项目"),loading,failed)}
-                {projects.map((p) => modern?<div className="wh-row" key={p.ID}><a href={overviewLink(p.ID)}><b>{p.Name}</b></a><a href={link(p.ID)}>{t("Board","看板")} ↗</a></div>:(
-                  <a className="wh-row" key={p.ID} href={link(p.ID)}>
-                    <b>{p.Name}</b><HubIcon name="ArrowUpRight" />
-                  </a>
-                ))}
+                {projects.map((p) => <div className="wh-row" key={p.ID}><a href={link(p.ID)}><b>{p.Name}</b></a><a href={overviewLink(p.ID)}>{t("Overview","概况")} <HubIcon name="ArrowUpRight" /></a></div>)}
                 {!projects.length && !loading && !offline && !failed && (
                   <a href="#board">
                     {t("Open board to get started", "打开看板开始使用")} <HubIcon name="ArrowRight" />
@@ -485,7 +421,7 @@ export function Home({
               {!!running.length && (
                 <section>
                   <h2>
-                    {modern?t("Continue working","继续工作"):t("Other work in progress", "其他进行中")} ·{" "}
+                    {t("Continue working","继续工作")} ·{" "}
                     {running.length}
                   </h2>
                   {running.slice(0, runningAll ? undefined : 5).map(row)}
@@ -534,8 +470,13 @@ export function Home({
               )}
             </div>
           </div>
+          <nav className="next-highlights" aria-label={t("Shortcuts","快捷入口")}>
+            <a href="#ideas"><Lightbulb/><span><b>{t("Ideas","想法")}</b><small>{t("Capture or continue","记录灵感，继续思考")}</small></span><ArrowRight/></a>
+            <a href="#board?reviews=1"><ScrollText/><span><b>{t("Reviews","复盘")}</b><small>{t("Revisit work and evidence","回顾成果与证据")}</small></span><ArrowRight/></a>
+            <a href="#waza"><WandSparkles/><span><b>{t("Waza","招式")}</b><small>{t("Prompts and combos","提示词与组合技")}</small></span><ArrowRight/></a>
+          </nav>
         </div>
-      </div>
+      </main>
       {personal && !offline && <PersonalMemory csrf={csrf} close={() => showPersonal(false)} logout={logout} />}
     </div>
   );

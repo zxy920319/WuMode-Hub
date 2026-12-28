@@ -36,12 +36,13 @@ export async function checkPriority(page, projects, rows, mobile){
     task.Version++;
     return r.fulfill({status:204});
   });
-  for (const path of ["/app/","/app/classic/"]){
+  {
+    const path="/app/";
     const base="https://fixture.invalid"+path+"#board?project="+project;
     Object.assign(task,{State:"done",Version:1,Editable:true,CanStop:false,Preview:{ID:task.ID,FileCount:0}});
     history=[];writes=[];moves=[];stops=[];
     await page.goto(base);
-    if(path==="/app/"){
+    {
       await click(page.locator(".delivery-summary").getByRole("button",{name:"重试",exact:true}));
       await page.locator(".release-inventory").waitFor({state:"attached"});
       await click(page.locator(".next-tabs").getByText("交付",{exact:true}));
@@ -70,9 +71,6 @@ export async function checkPriority(page, projects, rows, mobile){
       await click(form.getByText("取消准备"));
       await page.getByText("Hub · vTest · RP4").waitFor();
       await click(page.locator(".delivery-summary button").filter({hasText:task.Key}).first());
-    } else {
-      await page.locator("[data-card]").first().waitFor({state:"attached"});
-      await page.locator("[data-card]").first().evaluate(c=>c.click());
     }
     const modal=page.locator("dialog[open]").last();
     await modal.getByText("相关记忆",{exact:true}).first().waitFor();
@@ -86,17 +84,9 @@ export async function checkPriority(page, projects, rows, mobile){
     await page.goto("about:blank");
     Object.assign(task,{State:"todo",CanStop:true,Scope:{items:[{id:"one",text:"尚需验证"}]}});
     await page.goto(base);
-    if(path==="/app/")await click(page.locator(".next-tabs").getByText("看板",{exact:true}));
+    await click(page.locator(".next-tabs").getByText("看板",{exact:true}));
     const card=page.locator("[data-card]").first();
     await card.waitFor();
-    if(path!=="/app/"){
-      const menu=page.locator('.project-board button[aria-label="菜单"]');
-      await click(menu);
-      await click(page.getByRole("checkbox",{name:"任务树"}));
-      if(await page.locator(".pop").isVisible())await click(menu);
-      await click(page.locator(".outline summary").first());
-      await card.waitFor();
-    }
     const search=page.locator(".project-board .search input");
     await search.fill("同步");
     await page.getByText("搜索中…").waitFor({state:"hidden"});
@@ -146,7 +136,8 @@ export async function checkPriority(page, projects, rows, mobile){
     if(fail)return r.fulfill({status:503});
     return r.fallback();
   });
-  for (const path of ["/app/","/app/classic/"]){
+  {
+    const path="/app/";
     const base="https://fixture.invalid"+path;
     await page.goto(base+"#calendar");
     const scope=page.getByLabel("日历项目");
