@@ -132,3 +132,32 @@
     white-space:nowrap;
   }
 }
+
+/* Keep the opening action and the date editor distinct, even in a narrow week. */
+.calendar-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto }
+.calendar-content .calendar-overdue { color: var(--amber); font-weight: 650 }
+.calendar-content :is(a.summary, .calendar-link) { color: var(--accent-dark); text-decoration: none }
+.calendar-content a.summary:is(:hover, :focus-visible) strong { text-decoration: underline }
+.calendar-content article .summary { display: block; min-height: 44px; align-content: center }
+.calendar-content .summary small { color: var(--muted); line-height: 1.45 }
+.calendar-content .change-due {
+  display: grid; place-items: center; padding: 0; width: 44px; flex: none; min-height: 44px;
+  color: var(--accent-dark);
+}
+.hub-next .calendar-content .week article { padding: 8px; align-items: flex-start }
+.hub-next .calendar-content .week article .summary strong { font-size: 14px }
+.hub-next .calendar-content .week .change-due { margin-left: auto }
+.hub-next .calendar-content .week h3 button { width:100%; justify-content:space-between }
+.hub-next .calendar-content .week .summary small { font-size: 12px }
+.hub-next .calendar-content .month span { padding: 1px 5px; border: 0; border-radius: 4px; background: color-mix(in srgb,var(--color) 10%,white) }
+.hub-next .calendar-content .month button:hover { border-color: var(--accent) }
+.hub-next .calendar-content .agenda article { row-gap: 6px }
+.hub-next .calendar-content .agenda article[data-actions] .summary { flex-basis: 45% }
+.hub-next .calendar-content article:focus-within { border-color: var(--accent) }
+@media (max-width: 760px) {
+  .hub-next .calendar-content .agenda .calendar-actions { justify-content: flex-end; width: 100% }
+  .hub-next .calendar-content .agenda article.ticket .summary { flex-basis: 40% }
+  .hub-next .calendar-content .week h3 button { width: auto }
+  .hub-next .hub-shell .calendar-content { padding-bottom: calc(90px + env(safe-area-inset-bottom)) }
+  .hub-next .calendar-content .schedule-tools nav { flex-wrap:wrap }
+}

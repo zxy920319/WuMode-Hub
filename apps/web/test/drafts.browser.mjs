@@ -69,14 +69,14 @@ export async function checkDrafts(page, projects, mobile) {
     }
     return r.fulfill({json:prefsData});
   });
-  for (const classic of [false,true]) {
-    const base="https://fixture.invalid/app/"+(classic?"classic/":"");
+  {
+    const base="https://fixture.invalid/app/";
     const go=async path=>{await page.goto("about:blank");await page.goto(base+path)};
     idea={id:crypto.randomUUID(),title:"构思",summary:"",status:"Inbox",version:1,projects:[],tags:[],original:"原文",
       context:[{section:"resume",version:1,kind:"thought",attribution:"user",text:"续谈一次"}]};
     reports=[{id:crypto.randomUUID(),project,title:"复盘测试",revision:1,body:"原始内容",at:new Date().toISOString()}];
     saved=null;writes=0;failRead=false;ideaRequests=[];prefsData={channels:["phone"]};
-    console.log("drafts", width, classic?"classic":"new");
+    console.log("drafts", width);
     await go("#home");
     await page.locator(".notice-bell:visible").first().waitFor();
     await page.evaluate(()=>location.hash="#ideas");
@@ -125,7 +125,7 @@ export async function checkDrafts(page, projects, mobile) {
     assert.equal(reports[0].revision,3);
     assert.equal(reports[0].body,text);
     assert.equal(reports[1].body,"远端修改");
-    if(!classic) {
+    {
       await go(board);
       await page.locator(".next-tabs button").nth(2).click();
       const create=page.locator(".next-reviews .review-new");

@@ -72,7 +72,6 @@ export async function checkTaskReader(page, project, rows, mobile) {
     const y=await pos();
     assert.equal(await dialog.getByRole("tab").count(),5);
     assert.equal(await dialog.locator(".reader-review").count(),1);
-    assert.ok((await dialog.locator(".view-swap").getAttribute("href")).includes("/app/classic/"+hash));
     await tab("overview").focus();
     await page.keyboard.press("End");
     assert.ok(await memory.evaluate(el=>document.activeElement===el));
@@ -176,11 +175,7 @@ export async function checkTaskReader(page, project, rows, mobile) {
     assert.equal(await search.count(),0);
     assert.equal(await pos(),y);
     assert.ok(await dialog.evaluate(el=>[el,...el.querySelectorAll(".modal-bar,.reader-tabs,.reader-pane")].every(node=>node.scrollWidth<=node.clientWidth+1)));
-    const oldLink=await dialog.locator(".view-swap").evaluate(el=>{
-      const r=el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-    });
-    assert.ok(oldLink);
+    assert.equal(await dialog.locator("a[href*='/classic/']").count(),0);
     const count=requests;
     await press(dialog.locator(".modal-close"));
     await dialog.waitFor({state:"hidden"});
@@ -190,10 +185,6 @@ export async function checkTaskReader(page, project, rows, mobile) {
     assert.equal(await tab("overview").getAttribute("aria-selected"),"true");
     assert.equal(await dialog.locator(".mem").count(),0);
     assert.equal(requests,count);
-    await page.goto(base+"classic/"+hash);
-    await page.locator("dialog.detail[open] .task-activity").waitFor();
-    assert.equal(await page.locator("dialog.detail[open] summary").filter({hasText:"相关记忆"}).count(),1);
-    assert.ok((await page.locator("dialog.detail[open] .view-swap").getAttribute("href")).includes("/app/"+hash));
     const reason = "设备尚未完成配对。\n下一步：连接设备后恢复任务。";
     for (const card of [task,full]) Object.assign(card,{State:"blocked",Reason:reason});
     await page.goto("about:blank");
@@ -205,14 +196,11 @@ export async function checkTaskReader(page, project, rows, mobile) {
     assert.equal(await blocker.textContent(),reason);
     assert.ok(await blocker.evaluate(el=>el.getBoundingClientRect().top < innerHeight));
     assert.equal(await dialog.locator(".reader-attention").count(),1);
-    await page.goto(base+"classic/"+hash);
-    const classic=page.locator("dialog.detail[open] .task-main > .detail-review").filter({hasText:"设备尚未完成配对"});
-    await classic.waitFor();
-    assert.equal(await classic.count(),1);
     for (const card of [task,full]) Object.assign(card,{State:"in_progress",Reason:""});
+    await page.goto("about:blank");
     await page.goto(base+hash);
     await dialog.locator(".reader-latest").waitFor();
     assert.equal(await blocker.count(),0);
-    console.log("Task reader",width,"memory y",y,"stable, loading, retry, revoke, tabs, live activity and classic passed");
+    console.log("Task reader",width,"memory y",y,"stable, loading, retry, revoke, tabs, live activity passed");
   }
 }

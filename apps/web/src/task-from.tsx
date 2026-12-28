@@ -157,7 +157,7 @@ export function TaskFrom({
       {open &&
         createPortal(
           <div className="board-page">
-            <dialog
+            <dialog closedby={busy ? "closerequest" : "any"} aria-busy={busy}
               ref={dialog}
               className="next-compose"
               aria-label={label}

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useDraftGuard } from "./use-draft-guard";
 import { TaskFrom } from "./task-from";
-import { modern } from "./experience";
 import Markdown from "react-markdown";
 import { Artifacts } from "./artifact-panel";
 import { ideasApi, label, problem, states, type Idea } from "./ideas";
@@ -341,13 +340,13 @@ export function IdeaDetail({
       ) : (
         <>
           <h2>{v.title}</h2>
-          {modern&&<TaskFrom csrf={csrf} label={t("Create task","转为任务")} disabled={busy||!!retry||!!fresh}
+          <TaskFrom csrf={csrf} label={t("Create task","转为任务")} disabled={busy||!!retry||!!fresh}
             title={v.title} project={scope} description={async()=>[v.original,v.summary,t("Idea","想法")+" · "+id+" · v"+v.version].filter(Boolean).join("\n\n")}
             origin={id} link={async(card,dest)=>{
                 const current=await read<Link[]>("idea_links",{project_id:dest});
                 if(current.some(l=>l.kind==="ticket"&&l.target===card.ID))return true;
                 return !!await save({link:{kind:"ticket",target:card.ID,label:card.Key+" · "+card.Title,address:""}},dest);
-              }}/>}
+              }}/>
 
           <Artifacts csrf={csrf} project={scope} idea={id} />
           <small>

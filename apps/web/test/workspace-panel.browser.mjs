@@ -43,19 +43,19 @@ export async function checkPanel(page, projects, rows, mobile) {
     localStorage.setItem("witchup-language", location.search.includes("en") ? "en" : "zh");
   });
   for (const width of mobile ? [320,390] : [768,1060,1440]) {
-    for (const edition of ["","classic/"]) {
+    {
       for (const en of [false,true]) {
         feeds.length = 0;
         const t = (a,b) => en ? a : b;
         await page.setViewportSize({width,height:820});
         await page.goto("about:blank");
-        await page.goto("https://fixture.invalid/app/"+edition+"?"+t("en","zh")+"#board?project="+id);
+        await page.goto("https://fixture.invalid/app/"+"?"+t("en","zh")+"#board?project="+id);
         await page.locator(".card").first().waitFor({state:"attached"});
         await button(page,t("Menu","菜单")).click();
         await button(page.locator("#project-menu"),t("About this project","关于此项目")).click();
         const panel = page.locator("dialog.workspace-panel[open]");
         await panel.locator("[data-area=about][open]").waitFor();
-        if (!edition) await button(panel.locator(".workspace-jumps"),t("All","全部")).click();
+        await button(panel.locator(".workspace-jumps"),t("All","全部")).click();
         async function section(name) {
           const label = panel.locator("summary").filter({hasText:name}).first();
           const details = label.locator("..");
@@ -116,7 +116,7 @@ export async function checkPanel(page, projects, rows, mobile) {
           await panel.getByText(label,{exact:true}).waitFor({state:"attached"});
         }
         assert.equal(writes,before+3);
-        console.log(width,edition || "modern",t("en","zh"),"panel OK");
+        console.log(width,t("en","zh"),"panel OK");
       }
     }
   }

@@ -601,9 +601,14 @@ export function OwnerBoard({
   // Index rows omit Criteria and may omit Tags. Never edit from that stub.
   const current = draft || loaded || (editing && record?.ID === focus ? record : null) || indexed;
   const trail = useMemo(() => cardTrail(byID, scope), [byID, scope]);
-  function switchProject(id:string){
+  function openColumns() {
     viewReviews(false);
-    overviewMode(true);
+    overviewMode(false);
+    tree(false);
+  }
+  function switchProject(id:string){
+    openColumns();
+    if (id === project) return;
     reset();
     display(cache.current.get(sessionID+"/"+id) ?? []);
     wait(!cache.current.has(sessionID+"/"+id));
@@ -793,6 +798,10 @@ export function OwnerBoard({
         }
         location.reload();
         return;
+      }
+      if (!id && !detail.current?.open && params.has("project")) {
+        overviewMode(params.has("overview"));
+        if (params.has("overview")) viewReviews(false);
       }
       const source = window.history.state?.source;
       const subboard = window.history.state?.subboard;
@@ -1664,12 +1673,15 @@ export function OwnerBoard({
             <small>{t("Recent projects","最近项目")}</small>
             {recentProjects.map(p=><button key={p.ID} title={p.Name}
               disabled={loading||busy||retry||!!title||offline}
-              onClick={()=>{if(p.ID===project){viewReviews(false);overviewMode(true)}else switchProject(p.ID)}}>
+              onClick={()=>switchProject(p.ID)}>
               <span>{p.Name}</span>
             </button>)}
           </div>}}
-        board={()=>{viewReviews(false);overviewMode(false)}} project={project} review={()=>reviews.browse()}
-        links={cards.map(c=>({label:c.Key+" · "+c.Title,context:projectName,ticketKey:c.Key,href:boardRoute(project,{ticket:c.ID})}))}>
+        board={openColumns} project={project} review={()=>reviews.browse()}
+        links={[
+          ...projects.map(p=>({label:p.Name,href:boardRoute(p.ID,{})})),
+          ...cards.map(c=>({label:c.Key+" · "+c.Title,context:projectName,ticketKey:c.Key,href:boardRoute(project,{ticket:c.ID})})),
+        ]}>
         <AssistantStatus csrf={offline?undefined:csrf} project={project} manage={openAssistant}/>
         {!offline&&<Inbox csrf={csrf}/>}
       </Navigation>
@@ -1691,8 +1703,8 @@ export function OwnerBoard({
             </button>
           </div>
           {project&&<nav className="next-tabs" aria-label={t("Project sections","项目分区")}>
+            <button aria-pressed={!overview&&!reviewPanel} onClick={openColumns}>{t("Board","看板")}</button>
             <button aria-pressed={overview&&!reviewPanel} disabled={!!title||busy} onClick={()=>{viewReviews(false);overviewMode(true)}}>{t("Overview","概况")}</button>
-            <button aria-pressed={!overview&&!reviewPanel} onClick={()=>{viewReviews(false);overviewMode(false)}}>{t("Board","看板")}</button>
             <button aria-pressed={reviewPanel} disabled={!ready||!!title} onClick={()=>viewReviews(true)}>{t("Reviews","复盘")}</button>
             <button disabled={!ready} onClick={()=>setTimeline(true)}>{t("Activity","活动")}</button>
             <button disabled={!ready||!!title||busy} onClick={e=>{
@@ -1725,7 +1737,7 @@ export function OwnerBoard({
                   placeholder={t("What do you want to get done?","写下这次想完成的事")} onChange={e=>{warn("");edit(e.target.value)}}/>
                 <button disabled={busy||!title.trim()}>{retry?t("Verify and retry","核对并重试"):t("Record goal","记录目标")}</button>
               </form>}
-            board={()=>overviewMode(false)} about={()=>sectionPanel("about")} activity={()=>setTimeline(true)} show={show} logout={logout}/>}
+            board={openColumns} about={()=>sectionPanel("about")} activity={()=>setTimeline(true)} show={show} logout={logout}/>}
           {offline && (
             <p role="status">
               {t(
@@ -2378,6 +2390,8 @@ export function OwnerBoard({
         busy={busy}
         onDismiss={dismissDetail}
         onClose={() => {
+          // A fast Back from a sub-board can reopen the reader before the old close event runs.
+          if (detail.current?.open) return;
           if (window.history.state?.boardDetail) window.history.go(-(window.history.state.taskDepth || 1));
           setLaterEdit("");
           setEditing(false);

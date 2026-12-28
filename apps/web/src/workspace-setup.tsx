@@ -117,7 +117,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
   return <section className="workspace-setup" aria-label={title}>
     {!show && !!setup?.move_candidates?.length && <button onClick={()=>toggle(true)}>{t("Review new Hub addresses","查看新 Hub 地址")}</button>}
     <div className="setup-bar">
-      <strong>{saved?.name || title}</strong>
+      <strong>{saved?.name || (show ? title : t("Workspace", "工作区"))}</strong>
       <button type="button" aria-expanded={show} disabled={busy || (storageError && show)}
         onClick={() => toggle(!show)}>{show ? t("Close for now", "暂时关闭") : title}</button>
     </div>

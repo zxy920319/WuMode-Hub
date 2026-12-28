@@ -233,3 +233,20 @@
     max-height: 98dvh;
   }
 }
+
+.hub-next .pocket:not(.waza-library) { padding-top: 32px }
+.hub-next .pocket nav button { min-height: 44px; font-size: 14px }
+.hub-next .pocket nav button[aria-pressed=true] { font-weight: 650 }
+.hub-next .pocket textarea { line-height: 1.65 }
+.hub-next .pocket .filters { align-items: center }
+.hub-next .pocket .filters input[type=search] { min-height: 44px }
+.hub-next .pocket .waza-help { display: block; color: var(--muted); margin-block: 12px }
+.hub-next .pocket .waza-body { width: 100%; max-width: 76ch; font-size:15px; line-height:1.75 }
+@media(max-width: 640px) {
+  .hub-next .pocket:not(.waza-library) { padding-top: 20px }
+  .hub-next .pocket h1 { font-size: 26px }
+  .hub-next .pocket nav { gap: 4px }
+  .hub-next .pocket nav button { padding-inline: 8px }
+  .hub-next .pocket .filters { gap: 8px }
+  .hub-next .pocket .filters :is(select,input) { font-size: 16px }
+}

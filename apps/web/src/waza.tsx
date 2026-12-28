@@ -1,9 +1,8 @@
 import { postJSON } from "./post-json";
 import { CopyButton } from "./copy-button";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlignLeft, Plus, ArrowLeft, GripVertical, ArrowUp, ArrowDown, Layers, FileText } from "lucide-react";
+import { Plus, ArrowLeft, GripVertical, ArrowUp, ArrowDown, Layers, FileText } from "lucide-react";
 import { TaskFrom } from "./task-from";
-import { modern } from "./experience";
 import { HubRail } from "./hub-rail";
 import { problem } from "./ideas";
 import { t } from "./pwa-language";
@@ -145,14 +144,13 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
     return steps.join("\n\n");
   }
   const current = items?.find(item => item.id === selected) ?? items?.[0];
-  const visible = modern ? items?.filter(item => item === current) : items;
+  const visible = current ? [current] : [];
   const retry = t("Retry", "重试");
   return (
     <div className="hub-shell collection-shell">
       <HubRail page="waza" csrf={offline ? undefined : csrf} />
-      <main className={modern ? "pocket waza-library" : "pocket"}>
+      <main className="pocket waza-library">
         <header>
-          {!modern && <AlignLeft aria-hidden size={29} />}
           <h1>{t("Waza","招式")}</h1>
         </header>
         <nav>
@@ -176,7 +174,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
             </button>
           ))}
         </nav>
-        <small>{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","将常用提示词存为招式，例如“整理会议决定”。")}</small>
+        <small className="waza-help">{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","将常用提示词存为招式，例如“整理会议决定”。")}</small>
         {offline ? (
           <p role="status">
             {t("Reconnect to access prompts.", "恢复连接后可管理提示词。")}
@@ -316,15 +314,15 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                 {items?.length === 0 && (
                   <p>
                     {query || offset
-                      ? t("No results", "没有匹配的提示词")
+                      ? t("No matches. Try a shorter search.", "未找到匹配项，请缩短关键词后再试。")
                       : combo
                         ? t("Create a prompt, then add a combo.","先保存一条招式，再新增组合技。")
                         : t("Choose New prompt to start.","选择“新增提示词”开始记录。")}
                   </p>
                 )}
-                <div className={modern && items?.length ? "waza-browser" : undefined}
+                <div className={items?.length ? "waza-browser" : undefined}
                   data-reading={reading} data-single={items?.length === 1}>
-                  {modern && (items?.length || 0) > 1 && (
+                  {(items?.length || 0) > 1 && (
                     <div ref={directory} className="waza-index" aria-label={combo ? t("Combos","组合技目录") : t("Prompts","招式目录")} role="group">
                       {items?.map(item => (
                         <button key={item.id} aria-current={current === item ? "true" : undefined}
@@ -349,21 +347,20 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                   )}
                   {visible?.map(item => (
                     <article key={item.id}>
-                      {modern && (items?.length || 0) > 1 && (
+                      {(items?.length || 0) > 1 && (
                         <button className="waza-back" onClick={() => {
                           setReading(false);
                           requestAnimationFrame(() => directory.current?.querySelector<HTMLButtonElement>("[aria-current]")?.focus());
                         }}><ArrowLeft size={16} aria-hidden/>{t("Back to list","返回列表")}</button>
                       )}
                       <div className="waza-title">
-                        <strong ref={modern ? titleRef : undefined} tabIndex={modern ? -1 : undefined}>{item.title}</strong>
-                        {!modern && !combo && <p style={{whiteSpace:"pre-wrap"}}>{item.body}</p>}
+                        <strong ref={titleRef} tabIndex={-1}>{item.title}</strong>
                       </div>
                       {!combo && <CopyButton className="waza-copy" read={() => item.body} />}
-                      {modern && combo && <CopyButton className="waza-copy" read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
-                      {modern && <div className="next-waza-actions">
+                      {combo && <CopyButton className="waza-copy" read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
+                      <div className="next-waza-actions">
                         <TaskFrom csrf={csrf} disabled={!!pending} label={t("Use for a task","用于任务")} title={item.title} description={()=>bodyFor(item)}/>
-                      </div>}
+                      </div>
                       <button disabled={!!pending} onClick={() => edit(item)}>
                         {t("Edit", "编辑")}
                       </button>
@@ -389,7 +386,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                       >
                         {t("Delete", "删除")}
                       </button>
-                      {modern && !combo && <p className="waza-body">{item.body}</p>}
+                      {!combo && <p className="waza-body">{item.body}</p>}
                       {combo && (
                         <ol
                           style={{

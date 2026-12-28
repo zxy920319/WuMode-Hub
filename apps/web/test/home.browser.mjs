@@ -83,7 +83,6 @@ try {
       return r.fulfill({ json: { projects: [], devices: [], grants: [] } });
     const asset = {
       "/app/": "index.html",
-      "/app/classic/": "index.html",
       "/app/calendar.js": "assets/calendar.js",
       "/app/runtime.js":"assets/runtime.js","/app/g6.js":"assets/g6.js",
       "/app/calendar.css": "calendar.css",
@@ -150,6 +149,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_SCREENSHOTS) {
+    const {screenSweep}=await import("./screen-sweep.browser.mjs");
+    await screenSweep(page,projects,rows);
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_DELTA_TEST) {
     const {ID: project} = projects[1], card = rows[1][0];
     card.Version = 1;
@@ -298,13 +304,13 @@ try {
     const fits = () => page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth);
     for(const width of (process.env.WUMODE_PROJECT_TEST==="mobile"?[320,390]:[768,1060,1440])){
       await page.setViewportSize({width,height:844});
-      for (const version of ["", "classic/"]) {
+      {
         await page.goto("about:blank");
-        await page.goto(base+version+"#board?project="+id+"&history=1");
+        await page.goto(base+"#board?project="+id+"&history=1");
         await page.locator(".card .late").first().waitFor({state:"attached"});
         assert.equal(await page.locator(".card time").count(),3);
         assert.equal(await page.locator(".card .late").count(),1);
-        assert.ok(await fits(),version+width);
+        assert.ok(await fits(),String(width));
         await menu.click();
         assert.equal(await menu.getAttribute("aria-controls"),"project-menu");
         assert.equal(await menu.getAttribute("aria-expanded"),"true");
@@ -323,7 +329,7 @@ try {
         await button(pop,"关于此项目").click();
         const panel = page.locator("dialog.workspace-panel[open]");
         await panel.locator('[data-area=about][open]').waitFor();
-        if (!version) {
+        {
           const nav = panel.locator(".workspace-jumps");
           await button(nav,"项目设置").click();
           const name=panel.getByLabel("项目名称");
@@ -392,7 +398,7 @@ try {
           await button(feed,"撤销").click();
           await button(feed,"撤销").waitFor({state:"detached"});
         }
-        if(!version){
+        {
           const change=await section("#1 · Merge 1");
           await change.getByText("补充证据或关联票据").click();
           const form=change.locator("section form");
@@ -430,7 +436,7 @@ try {
         }
         await page.keyboard.press("Escape");
         await focused();
-        if(!version) {
+        {
           const enter=page.locator(".open-children");
           assert.match(await enter.innerText(),/0\/2/);
           await enter.click();
@@ -447,7 +453,7 @@ try {
           await search.press("Escape");
           assert.ok(await picker.evaluate(el=>document.activeElement===el));
         }
-        console.log("Project menu, dates and board",version||"modern",width);
+        console.log("Project menu, dates and board",width);
       }
     }
     if(process.env.WUMODE_PROJECT_TEST==="desktop") {
@@ -513,7 +519,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await browser.close();
     process.exit(0);
   }
-  if(process.env.WUMODE_COMPARE_TEST==="1"){
+  if(process.env.WUMODE_QUEUE_TEST==="1"){
     const base="https://fixture.invalid/app/";
     const project=projects[0].ID;
     const task=rows[0][0];
@@ -561,6 +567,10 @@ if (process.env.WUMODE_DRAFT_TEST) {
       assert.equal(answers,1);
       await page.goto(base+"#home");
       await page.locator(".next-projects a").first().click();
+      await page.locator(".work:visible .columns").waitFor();
+      assert.equal(await page.locator(".next-overview").count(),0);
+      assert.equal(await page.getByRole("button",{name:"三列",exact:true}).getAttribute("aria-pressed"),"true");
+      await page.locator(".next-tabs").getByText("概况",{exact:true}).click();
       await page.locator(".next-overview").waitFor();
       await checkSize("overview",width);
       await page.locator(".next-tabs").getByText("复盘",{exact:true}).click();
@@ -572,22 +582,17 @@ if (process.env.WUMODE_DRAFT_TEST) {
       assert.ok((await page.locator(".project-board > section").first().boundingBox()).width>width*0.65);
       await page.locator("#queue .queue-row").first().click();
       const detail=page.locator("dialog.detail[open]");
-      const compare=detail.locator(".view-swap");
-      await compare.waitFor();
-      const href=await compare.getAttribute("href");
-      assert.ok(href.startsWith("/app/classic/#board?project="+project));
-      assert.ok(href.includes("ticket="+task.ID));
-      assert.equal(await compare.getAttribute("target"),"_blank");
-      await checkSize("task",width);
-      await page.goto("https://fixture.invalid"+href);
       await detail.waitFor();
-      assert.equal(await page.locator(".next-bottom").count(),0);
-      assert.ok((await compare.getAttribute("href")).startsWith("/app/#board?project="+project));
-      await checkSize("classic",width);
+      assert.equal(await page.locator("a[href*='/classic/']").count(),0);
+      assert.ok(page.url().includes("ticket="+task.ID));
+      await checkSize("task",width);
+      await page.reload();
+      await detail.waitFor();
+      assert.ok(await detail.getByText(task.Title,{exact:true}).count());
       await page.goto("about:blank");
     }
     assert.deepEqual(errors,[]);
-    console.log("Compare, overview, task, queue OK");
+    console.log("Deep links, overview, task, queue OK");
     await browser.close();
     process.exit(0);
   }

@@ -74,3 +74,21 @@
   .automation-center nav .primary {margin-left:0}
   .automation-center nav button:not([aria-label]) svg {display:none}
 }
+
+.automation-center nav button { min-height: 44px }
+.automation-center nav button[aria-label] { min-width: 44px }
+.automation-center nav button[aria-pressed] { background: transparent; border-color: transparent; color: var(--muted) }
+.automation-center nav button[aria-pressed=true] { background: var(--accent-pale); color: var(--accent-dark); font-weight: 650 }
+.automation-center .auto-list[data-alone="true"] { grid-column: 1 / -1; max-height: none }
+.automation-center .auto-empty { color: var(--muted); margin: 0; padding-block: 20px; line-height: 1.65 }
+.automation-center .revision-state {
+  background: var(--accent-pale); border: none; padding: 10px 12px; border-radius: 8px; color: var(--accent-dark);
+}
+.automation-center textarea { font: 14px/1.6 var(--mono); tab-size: 2; caret-color: var(--accent) }
+@media (max-width:760px) {
+  .automation-center { padding-bottom: calc(90px + env(safe-area-inset-bottom)) }
+  .automation-center header { margin-bottom: 12px }
+  .automation-center nav { gap: 4px; padding-bottom: 10px }
+  .automation-center nav button { padding: 8px 9px }
+  .automation-center .auto-tools button { min-height: 44px }
+}

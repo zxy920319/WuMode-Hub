@@ -2,7 +2,6 @@ import { postJSON } from "./post-json";
 import { useEffect, useId, useRef, useState } from "react";
 import { useDraftGuard } from "./use-draft-guard";
 import { TaskFrom } from "./task-from";
-import { modern } from "./experience";
 import { ReviewExcerpt } from "./review-excerpt";
 import { PromptFromReview } from "./review-prompt";
 import type { Card, Project } from "./board-client";
@@ -368,7 +367,7 @@ export function useReviews(
             {draft.revision>0 && !changed && !old && !conflict &&
               <ReviewExcerpt key={"excerpt-"+draft.project+draft.id+draft.revision} project={draft.project} id={draft.id} revision={draft.revision} csrf={csrf} ready={active}/>}
             {draft.revision>0&&<ReviewActions key={draft.project+draft.id+draft.revision} report={draft}/>}
-            {modern&&draft.revision>0&&<div className="next-review-actions">
+            {draft.revision>0&&<div className="next-review-actions">
               <small>{changed||old||conflict?t("Save or reconcile edits before using this revision.","请先保存或核对冲突再引用此复盘。"):t("Use saved revision","引用已保存版本")+" v"+draft.revision}</small>
               {!changed && !old && !conflict && <>
               <TaskFrom csrf={csrf} label={t("Follow-up task","跟进任务")} title={draft.title}
@@ -522,7 +521,7 @@ export function useReviews(
         ) : (
           global && (
             <>
-              {modern&&active&&<button type="button" className="review-new" onClick={()=>start()}>
+              {active&&<button type="button" className="review-new" onClick={()=>start()}>
                 ＋ {t("Write review","写复盘")} · {name(project)}
               </button>}
               <input

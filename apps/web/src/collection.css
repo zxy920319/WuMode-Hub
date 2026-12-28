@@ -1,4 +1,4 @@
-/* Shared rhythm for the project and Waza collections. Keep the classic view intact. */
+/* Shared rhythm for the project and Waza collections. */
 .hub-next :is(.library, .waza-library) {
   box-sizing: border-box;
   width: 100%;

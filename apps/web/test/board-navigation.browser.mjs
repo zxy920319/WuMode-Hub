@@ -31,6 +31,7 @@ try {
       ...cards[0], State, Key:"SUB-"+i, Title:"子任务 "+i, ID:crypto.randomUUID(), Parent:parent.ID,
     })));
     const root = "/app/board/" + project.ID;
+    await page.routeWebSocket("**/app/board/stream", ws=>ws.send("sync"));
     await page.route("**/*",route=>{
       const {pathname,searchParams} = new URL(route.request().url());
       const file = {
@@ -75,8 +76,18 @@ try {
     await sub.waitFor();
     await page.keyboard.press("Escape");
     await page.locator("dialog[open]").waitFor({state:"detached"});
+    await page.waitForFunction(()=>!history.state?.boardDetail && !location.hash.includes("ticket="));
+    await capture("return");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1),width+" page overflow");
     if(!mobile) assert.ok(Math.abs((await lane.evaluate(el=>el.scrollTop))-previous)<2,width+" lane scroll was lost");
+    await page.keyboard.press("Control+k");
+    const jump=page.locator(".next-finder input");
+    await jump.fill(second.Name);
+    assert.equal(await page.locator("[data-enter]").getAttribute("href"),"#board?project="+second.ID);
+    await jump.press("Enter");
+    await page.locator(".work:visible .columns").waitFor();
+    await picker.filter({hasText:second.Name}).waitFor();
+    assert.ok(!page.url().includes("overview"));
     assert.deepEqual(errors,[]);
     await page.close();
     console.log("Board navigation",width,"passed");

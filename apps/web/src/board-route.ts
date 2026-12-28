@@ -7,3 +7,7 @@ export function boardRoute(
     if (value) params.set(key, value === true ? "1" : value);
   return "#board?" + params;
 }
+
+export function overviewLink(id: string) {
+  return boardRoute(id, { overview: true });
+}

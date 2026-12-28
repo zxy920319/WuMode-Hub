@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Copy } from "lucide-react";
-import { modern } from "./experience";
 import { t } from "./pwa-language";
 
 export function CopyButton({
@@ -32,7 +31,7 @@ export function CopyButton({
 
   return (
     <button type="button" className={className} onClick={copy}>
-      {modern && <Copy size={15} aria-hidden />}
+      <Copy size={15} aria-hidden />
       <span aria-live="polite">{message || label}</span>
     </button>
   );

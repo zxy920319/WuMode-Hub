@@ -159,3 +159,20 @@ dialog.hub-modal.task-reader[open] { animation:none }
   .reader .reader-now h2{font-size:16px;gap:4px}
   .reader .reader-now .reader-line button {padding:0;gap:2px}
 }
+
+.reader .reader-line h2 { min-width: 0; overflow-wrap: anywhere }
+.reader .reader-now .reader-attention { line-height: 1.65; color: #753c14 }
+.reader .reader-meta > p { overflow-wrap: anywhere; font-weight: 550; color: var(--ink) }
+.reader .reader-meta > button:hover { color: var(--accent-dark); background: var(--accent-pale) }
+.reader .reader-copy p { overflow-wrap: anywhere; max-width: 72ch }
+.reader .reader-pane :is(pre,code) { tab-size: 2 }
+@media(min-width:1000px) {
+  .reader .reader-meta { position: sticky; top: 0; align-self: start; max-height: calc(90dvh - 236px); overflow: auto; padding-right: 6px }
+}
+@media(max-width:760px) {
+  .reader .reader-meta { padding-top: 14px }
+  .reader .reader-overview { gap: 14px }
+  .reader .reader-line { flex-wrap: wrap }
+  .reader .reader-title .reader-more { flex: none }
+  .board-page .task-reader .reader-tabs { overflow-x: auto; scroll-padding-inline: 6px }
+}

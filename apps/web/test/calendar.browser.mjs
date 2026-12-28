@@ -127,7 +127,7 @@ try {
       .toISOString()
       .slice(0, 10);
   });
-  await phone.getByLabel("Due date").fill(today);
+  await phone.getByLabel("Due date", {exact:true}).fill(today);
   await save(phone);
   await phone.locator(".agenda .ticket").waitFor();
   assert.equal(await phone.locator(".ticket.done").count(), 0);

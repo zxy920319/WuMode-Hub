@@ -179,3 +179,19 @@ dialog.notice-drawer {
     min-height: 44px;
   }
 }
+
+.notice-bell .notice-warning { color: var(--amber); flex:none }
+.notice-drawer > header { padding-block: calc(12px + env(safe-area-inset-top)) 12px }
+.notice-drawer > header button { min-width: 44px; min-height: 44px; justify-content: center }
+.notice-drawer > nav { gap: 4px; margin-block: 6px }
+.notice-drawer > nav button {
+  min-height: 44px; justify-content: center; padding-inline: 10px; font-size: 14px;
+  background: transparent; color: var(--muted); border: none;
+}
+.notice-drawer > nav button[aria-pressed=true] { color: var(--accent-dark); background: var(--accent-pale); font-weight: 650 }
+.notice-empty { display:grid; justify-items:center; gap:12px; padding-block:48px; color:var(--muted) }
+.notice-empty p { margin: 0 }
+@media (max-width: 370px) {
+  dialog.notice-drawer { padding-inline: 14px }
+  .notice-drawer > nav button { padding-inline: 7px }
+}

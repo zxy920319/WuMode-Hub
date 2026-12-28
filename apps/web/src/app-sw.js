@@ -4,7 +4,6 @@ import { NetworkFirst } from "workbox-strategies";
 // Only public, build-time assets. Session, feed and calendar requests never match.
 const shell = [
   "/app/",
-  "/app/classic/",
   "/app/calendar.js",
   "/app/runtime.js",
   "/app/calendar.css",
@@ -45,17 +44,17 @@ self.addEventListener("notificationclick", event => {
   event.notification.close();
   event.waitUntil((async()=>{
     const tabs=await self.clients.matchAll({type:"window"});
-    const tab=tabs.find(c=>["/app/","/app/classic/"].includes(new URL(c.url).pathname));
+    const tab=tabs.find(c=>new URL(c.url).pathname === "/app/");
     if(tab){await tab.focus();tab.postMessage("witchup-inbox");return}
     await self.clients.openWindow("/app/#notifications");
   })());
 });
-const cacheName = "witchup-shell-v1";
+const cacheName = "wumode-shell-v2";
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(shell)));
 });
 self.addEventListener("activate", (event) =>
-  event.waitUntil(self.clients.claim()),
+  event.waitUntil(Promise.all([caches.delete("witchup-shell-v1"), self.clients.claim()])),
 );
 registerRoute(
   ({ url, sameOrigin }) =>
