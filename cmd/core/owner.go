@@ -68,6 +68,8 @@ type ownerServer struct {
 	keys             db.DeviceKeys
 	store            db.Owners
 	origin, host     string
+	moveNotice       *moveNotice
+	mobileLinks      recoveryLinks
 	proxy            netip.Addr
 	loginMu          sync.Mutex
 	attempts         int
@@ -115,21 +117,29 @@ func bootstrapOwner(ctx context.Context) error {
 	return nil
 }
 
-func ownerHandler(store db.Owners, origin, proxy string) (*ownerServer, error) {
+func validHubOrigin(origin string) error {
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host || strings.ContainsAny(u.Host, "%, \t") {
-		return nil, errors.New("explicit HTTPS owner origin required")
+		return errors.New("explicit HTTPS owner origin required")
 	}
 	if strings.HasSuffix(u.Host, ":") || strings.Contains(u.Host, "*") {
-		return nil, errors.New("invalid owner origin")
+		return errors.New("invalid owner origin")
 	}
 	if port := u.Port(); port != "" {
 		n, err := strconv.ParseUint(port, 10, 16)
 		if err != nil || n == 0 || n == 443 || port != strconv.Itoa(int(n)) {
-			return nil, errors.New("use a canonical HTTPS origin")
+			return errors.New("use a canonical HTTPS origin")
 		}
 	}
-	s := &ownerServer{store: store, origin: origin, host: u.Host}
+	return nil
+}
+
+func ownerHandler(store db.Owners, origin, proxy string) (*ownerServer, error) {
+	if err := validHubOrigin(origin); err != nil {
+		return nil, err
+	}
+	var err error
+	s := &ownerServer{store: store, origin: origin, host: strings.TrimPrefix(origin, "https://")}
 	s.homeHealth = db.NewHomeReader(compat.Getenv("WUMODE_HA_ORIGIN"), compat.Getenv("WUMODE_HA_TOKEN_FILE"))
 	if proxy != "" {
 		s.proxy, err = netip.ParseAddr(proxy)
@@ -146,7 +156,7 @@ func single(r *http.Request, name, want string) bool {
 }
 
 func (s *ownerServer) trusted(r *http.Request) bool {
-	allowQuery := r.Method == "GET" && (boardIndexQuery(r) || r.URL.Path == boardPath+"/activity" || reviewQuery(r) || strings.HasPrefix(r.URL.Path, memoryPrefix+"documents/") || strings.HasPrefix(r.URL.Path, memoryPrefix+"chunks/"))
+	allowQuery := r.Method == "GET" && (timelineQuery(r) || boardIndexQuery(r) || r.URL.Path == boardPath+"/activity" || reviewQuery(r) || strings.HasPrefix(r.URL.Path, memoryPrefix+"documents/") || strings.HasPrefix(r.URL.Path, memoryPrefix+"chunks/"))
 	if r.Host != s.host || r.URL.IsAbs() || (r.URL.RawQuery != "" && !allowQuery) {
 		return false
 	}
@@ -284,7 +294,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	boardRead := s.app != nil && r.Method == "GET" && (r.URL.Path == boardPath || strings.HasPrefix(r.URL.Path, boardPath+"/"))
-	boardWrite := s.app != nil && r.Method == "POST" && (r.URL.Path == boardPath+"/memory" || r.URL.Path == boardPath || r.URL.Path == boardPath+"/files" || r.URL.Path == boardPath+"/properties" || r.URL.Path == boardPath+"/ideas" || r.URL.Path == boardPath+"/automation" || r.URL.Path == boardPath+"/waza" || r.URL.Path == boardPath+"/launch" || r.URL.Path == boardPath+"/delivery" || r.URL.Path == boardPath+"/edit" || r.URL.Path == boardPath+"/workspace" || r.URL.Path == boardPath+"/vault" || r.URL.Path == boardPath+"/vault/dispatch" || r.URL.Path == boardPath+"/vault/control")
+	boardWrite := s.app != nil && r.Method == "POST" && (r.URL.Path == boardPath+"/context-preview" || r.URL.Path == boardPath+"/memory" || r.URL.Path == boardPath || r.URL.Path == boardPath+"/files" || r.URL.Path == boardPath+"/properties" || r.URL.Path == boardPath+"/ideas" || r.URL.Path == boardPath+"/automation" || r.URL.Path == boardPath+"/waza" || r.URL.Path == boardPath+"/launch" || r.URL.Path == boardPath+"/delivery" || r.URL.Path == boardPath+"/edit" || r.URL.Path == boardPath+"/workspace" || r.URL.Path == boardPath+"/vault" || r.URL.Path == boardPath+"/vault/dispatch" || r.URL.Path == boardPath+"/vault/control")
 	appRead := s.app != nil && r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/app/data/")
 	appWrite := s.app != nil && r.Method == "POST" && r.URL.Path == "/app/data"
 	route := r.Method + " " + r.URL.Path
@@ -314,6 +324,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.login(w, r)
 		return
 	case "GET /owner/setup", "POST /owner/setup":
+	case "POST /owner/mobile-recovery":
 	case "POST /owner/personal-memory":
 	case "POST /owner/assistant", "POST /owner/consent", "POST /owner/consent/status", "POST /owner/desktop/pair", "POST /owner/desktop/revoke":
 	case "POST /owner/business-decision", "POST /owner/agent-access", "POST /owner/access", "POST /owner/feeds", "POST /owner/evidence", "GET /owner/devices", "POST /owner/devices", "GET /owner/sessions", "POST /owner/revoke", "POST /owner/grants", "POST /owner/grants/revoke", "POST /owner/devices/revoke":
@@ -402,6 +413,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(r.Header.Values("X-CSRF-Token")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(csrf(token))) != 1 {
 		w.WriteHeader(403)
+		return
+	}
+	if r.URL.Path == "/owner/mobile-recovery" {
+		s.mobileRecovery(w, r)
 		return
 	}
 	if r.URL.Path == "/owner/setup" {

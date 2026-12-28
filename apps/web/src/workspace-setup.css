@@ -1,3 +1,9 @@
+.mobile-recovery {overflow-wrap:anywhere; margin:16px 0; max-width:100%}
+.mobile-recovery summary {cursor:pointer;font-weight:600}
+.mobile-recovery img {display:block;max-width:100%;height:auto;margin:12px auto}
+.mobile-recovery>div {padding:14px;border:1px solid var(--line,#dedbe7);border-radius:10px;margin-bottom:12px}
+.mobile-recovery input, .mobile-recovery select,.mobile-recovery label {max-width:100%;min-width:0;display:block}
+.mobile-recovery>button {white-space:normal;overflow-wrap:anywhere}
 .workspace-setup {
   padding: 16px 0;
   border-block: 1px solid var(--line, #dedbe7);

@@ -1,7 +1,9 @@
+import { postJSON } from "./post-json";
 import { useState } from "react";
 import { type Card, url } from "./board-client";
 import { boardRoute } from "./board-route";
 import { t } from "./pwa-language";
+import { HandoffPreview } from "./handoff-preview";
 
 export type Session = {
   ID: string;
@@ -111,14 +113,10 @@ export function TicketSession({
   }
   async function launch() {
     try {
-      const res = await fetch(url + "/launch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          Project: project,
-          Ticket: card.ID,
-          Session: s.ID,
-        }),
+      const res = await postJSON(url + "/launch", csrf, {
+        Project: project,
+        Ticket: card.ID,
+        Session: s.ID,
       });
       if (!res.ok) throw Error();
       const uri = await res.json();
@@ -171,10 +169,12 @@ export function TicketSession({
             </button>
           </>
         )}
-        <button type="button" onClick={() => copy(handoff(card, s, project))}>
-          {t("Copy Handoff Note", "复制交接说明")}
-        </button>
       </div>
+      <HandoffPreview project={project} ticket={card.ID} ticketKey={card.Key} version={card.Version}
+        csrf={csrf} session={s.ID} manual={fresh=>{
+          const current=fresh.Sessions?.find(x=>x.ID===s.ID && x.Device===s.Device && x.Provider===s.Provider);
+          return current && handoff(fresh,current,project);
+        }}/>
       {!reason && (
         <small>
           {t(

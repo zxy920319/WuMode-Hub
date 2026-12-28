@@ -1,16 +1,17 @@
+import { getJSON } from "./get-json";
+import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
 import { t, zh } from "./pwa-language";
 import { suggestProject } from "./project-setup";
 import "./workspace-setup.css";
+import { MobileRecovery } from "./mobile-recovery";
 
 type Preferences = { name: string; language: string; zone: string; version: number };
-type Setup = { preferences: Preferences; authentication: string; has_projects: boolean };
+type Setup = { move_candidates?: string[]; preferences: Preferences; authentication: string; has_projects: boolean };
 type Draft = { preferences?: Preferences; project?: { id: string; name: string; key: string } };
 
-export async function readSetup(signal: AbortSignal): Promise<Setup> {
-  const response = await fetch("/owner/setup", { cache: "no-store", redirect: "error", signal });
-  if (!response.ok) throw Error();
-  return response.json();
+export function readSetup(signal: AbortSignal) {
+  return getJSON<Setup>("/owner/setup", signal);
 }
 
 function restore(key: string): Draft {
@@ -18,7 +19,8 @@ function restore(key: string): Draft {
   catch { return {}; }
 }
 
-export function WorkspaceSetup({ session, csrf, empty, changed }: {
+export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
+  projects:{id:string;name:string}[];
   session: string; csrf: string; empty: boolean; changed: () => void;
 }) {
   const key = "witchup-draft::" + session + ":setup";
@@ -70,11 +72,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed }: {
       Version: 0, Kind: "general",
     } : { ...prefs, name: prefs.name.trim() };
     try {
-      const res = await fetch(create ? "/app/board/workspace" : "/owner/setup", {
-        method: "POST", cache: "no-store", redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(payload),
-      });
+      const res = await postJSON(create ? "/app/board/workspace" : "/owner/setup", csrf, payload);
       if (res.status === 401 || res.status === 403) {
         report(t("Access denied. Check your owner session.", "访问被拒绝，请检查所有者登录状态。"));
         return;
@@ -117,6 +115,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed }: {
   }
 
   return <section className="workspace-setup" aria-label={title}>
+    {!show && !!setup?.move_candidates?.length && <button onClick={()=>toggle(true)}>{t("Review new Hub addresses","查看新 Hub 地址")}</button>}
     <div className="setup-bar">
       <strong>{saved?.name || title}</strong>
       <button type="button" aria-expanded={show} disabled={busy || (storageError && show)}
@@ -130,6 +129,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed }: {
           t("Signed in with the owner password.", "已用所有者密码登录。")}{" "}
           <a href="/owner/">{t("Manage access and optional devices", "管理访问权限和可选设备")}</a>
         </p>
+        <MobileRecovery csrf={csrf} projects={projects} candidates={setup.move_candidates||[]}/>
         <form onSubmit={e => { e.preventDefault(); void submit(false); }}>
           <fieldset disabled={busy}>
             <legend>{t("Workspace defaults", "工作区默认设置")}</legend>

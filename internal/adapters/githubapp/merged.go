@@ -52,7 +52,9 @@ func (a *App) VerifyAncestor(ctx context.Context, remote repository.Remote, resu
 		Base   struct{ SHA string } `json:"base_commit"`
 		Behind int                  `json:"behind_by"`
 	}
-	path := "repos/" + remote.FullName + "/compare/" + result + "..." + tip
+	// GitHub includes file patches on page one. For distant ancestors
+	// that exceeds the response cap. Only compare metadata is needed.
+	path := "repos/" + remote.FullName + "/compare/" + result + "..." + tip + "?page=2&per_page=1"
 	var err error
 	if a.Selected(remote.ID) {
 		err = a.get(ctx, remote.ID, path, &cmp)

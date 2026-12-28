@@ -111,6 +111,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			ops[kind+"."+action] = op
 		}
 	}
+	web("board", "project", "context-preview", true)
 	web("workspace", "project", "charter review stop", true)
 	web("workspace", "workspace", "setup", true)
 	web("assistant", "project", "savePolicy summaryAccess pair disconnect revoke", true)
@@ -155,7 +156,9 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	for _, name := range strings.Fields("status overview history evidence context resume-check claim start report block resume ack handoff retarget complete") {
 		add("board."+name, name, "", name, name != "status" && name != "overview" && name != "history")
 	}
+	add("board.move_candidates", "status", "move_candidates", "status move_candidates", false)
 	add("board.publication", "context", "publication", "context publication", true)
+	add("board.context-facts", "context-facts", "", "context-facts", true)
 	add("board.close_parent", "complete", "close_parent", "complete close_parent", true)
 	for _, kind := range []string{"continue_active", "continue_blocked"} {
 		key := "board." + kind
@@ -170,7 +173,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	}
 	for area, kinds := range map[string]string{
 		"access":   "capabilities request_access",
-		"board":    "activity_observe activity_snapshot force_close_preview force_close continue_work_preview continue_work labels set_labels delivery delivery_status task discussion_task reference message receipt offer_tickets accept_tickets",
+		"board":    "activity_observe activity_snapshot force_close_preview force_close continue_work_preview continue_work labels set_labels change_log delivery delivery_status delivery_gaps requirement_view requirement_link requirement_withdraw requirement_retire requirement_restore task discussion_task reference message receipt offer_tickets accept_tickets",
 		"projects": "create_project edit_project archive_project restore_project",
 		"spec":     "spec publish_spec instruction publish_instruction",
 		"ideas":    "idea_portable idea_evidence idea_sources idea_export idea_search idea_get idea_version idea_links idea_history idea_brief idea_excerpt idea_trace idea_untrace idea_write",

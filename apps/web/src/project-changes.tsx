@@ -1,28 +1,14 @@
+import { getJSON } from "./get-json";
+import { postJSON } from "./post-json";
+import { CopyButton } from "./copy-button";
+import { Timeline } from "./change-timeline";
 import { HubIcon } from "./hub-icon";
 import { useEffect, useState, useRef } from "react";
 import { mergeDate } from "./merge-date";
 import { zh, t } from "./pwa-language";
 import "./project-changes.css";
 
-import { DeliveryFacts, type Revision } from "./delivery-facts";
-type Change = {
-  Facts: Revision[];
-  ID: string;
-  Repo: number;
-  Number: number;
-  Status: string;
-  URL: string;
-  SHA: string;
-  Merged: string | null;
-  Data: {
-    Sections?: Record<string, string>;
-    Title: string;
-    Body: string;
-    Base: string;
-    Head: string;
-  };
-  Notes: { At: string; Actor: string; Body: string }[];
-};
+import { DeliveryFacts, type Change, type Source } from "./delivery-facts";
 const base = "/app/board/workspace";
 export function ProjectChanges({
   project,
@@ -44,23 +30,46 @@ export function ProjectChanges({
   disabled: boolean;
 }) {
   const url = base + "/changes/" + encodeURIComponent(project);
-  const [items, setItems] = useState<Change[]>([]);
+  const [items, setItems] = useState<(Change & { date: string })[]>([]);
   const [repo, setRepo] = useState(repository);
   const [value, setValue] = useState("");
-  const [busy, wait] = useState(true);
+  const [busy, wait] = useState(false);
+  const [detail, inspect] = useState(
+    () => new URLSearchParams(location.hash.split("?")[1]).get("change") || "",
+  );
+  const [admin, manage] = useState(!!detail);
+  const [offset, go] = useState(0);
+  const [more, setMore] = useState(false);
+  const [refs, reference] = useState<Source[]>([]);
+  const [updates, updated] = useState(0);
   const [error, warn] = useState("");
   const request = useRef({ key: "", id: "" });
-  async function reload() {
-    const response = await fetch(url, { redirect: "error", cache: "no-store" });
-    if (!response.ok) throw Error();
-    setItems(await response.json());
+  async function reload(signal?: AbortSignal) {
+    const path = url + "?view=manage&offset=" + offset +
+      (detail ? "&id=" + encodeURIComponent(detail) : "");
+    const [page, links] = await Promise.all([
+      getJSON<Change[] | null>(path, signal),
+      getJSON<Source[] | null>(url + "?view=sources", signal),
+    ]);
+    if (!signal?.aborted) {
+      const rows = page || [];
+      reference(links || []);
+      setMore(rows.length > 20);
+      setItems(rows.slice(0, 20).map(row => ({ ...row, date: mergeDate(row.Merged, zh) })));
+    }
   }
   useEffect(() => setRepo(repository), [repository]);
   useEffect(() => {
-    reload()
-      .catch(() => warn(t("Read failed", "读取失败")))
-      .finally(() => wait(false));
-  }, []);
+    if (!admin) return;
+    const c = new AbortController();
+    wait(true);
+    warn("");
+    setItems([]);
+    reload(c.signal)
+      .catch(() => !c.signal.aborted && warn(t("Read failed", "读取失败")))
+      .finally(() => !c.signal.aborted && wait(false));
+    return () => c.abort();
+  }, [admin, offset, detail]);
   async function save(action: string, body: string, note = "") {
     if (busy) return;
     wait(true);
@@ -69,19 +78,13 @@ export function ProjectChanges({
     if (key !== request.current.key)
       request.current = { key, id: crypto.randomUUID() };
     try {
-      const result = await fetch(base, {
-        method: "POST",
-        redirect: "error",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          Action: action,
-          Project: project,
-          ID: request.current.id,
-          Name: action === "bind" ? body : "",
-          Body: body,
-          Note: note,
-        }),
+      const result = await postJSON(base, csrf, {
+        Action: action,
+        Project: project,
+        ID: request.current.id,
+        Name: action === "bind" ? body : "",
+        Body: body,
+        Note: note,
       });
       if (!result.ok) {
         warn(
@@ -103,6 +106,7 @@ export function ProjectChanges({
         onBound();
       }
       await reload();
+      updated((n) => n + 1);
       request.current.key = "";
       setValue("");
       return true;
@@ -119,238 +123,273 @@ export function ProjectChanges({
     }
   }
   const [query, search] = useState("");
-  const selected = new URLSearchParams(location.hash.split("?")[1]).get(
-    "change",
+  const needle = query.trim().toLowerCase();
+  const matches = !needle ? items : items.filter((x) =>
+    [
+      x.URL,
+      "#" + x.Number,
+      x.Merged,
+      x.date,
+      x.Data.Title,
+      x.Data.Body,
+      x.SHA,
+      ...x.Notes.map((n) => n.Body),
+      ...x.Facts.map((r) =>
+        [r.Fact.Subject, r.Fact.Summary, r.Fact.Criterion].join(" "),
+      ),
+    ]
+      .join(" ")
+      .toLowerCase()
+      .includes(needle),
   );
-  const matches=items
-        .filter((x) =>
-          [
-            x.URL,
-            "#" + x.Number,
-            x.Merged,
-            mergeDate(x.Merged,zh),
-            x.Data.Title,
-            x.Data.Body,
-            x.SHA,
-            ...x.Notes.map((n) => n.Body),
-            ...x.Facts.map((r) =>
-              [r.Fact.Subject, r.Fact.Summary, r.Fact.Criterion].join(" "),
-            ),
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(query.trim().toLowerCase()),
-        );
-  const merged = items.filter((x) => x.Status === "merged");
   return (
     <section className="project-changes" data-area="changes" aria-busy={busy}>
       <header>
-        <strong>
-          {t("Change log", "交付记录")} · {merged.length} {t("merged PRs","个已合并 PR")}
-        </strong>
+        <strong>{t("Change log", "变更记录")}</strong>
         <a href={url + "/CHANGELOG.md"} download="CHANGELOG.md">
           {t("Export Markdown", "导出 Markdown")}
         </a>
       </header>
-      {repo && (
-        <small>
-          GitHub · {repo} ·{" "}
-          {lastSync
-            ? t("Last successful sync", "最近同步成功") +
-              " " +
-              new Date(lastSync).toLocaleString()
-            : t("No successful sync recorded", "尚无成功同步记录")}
-        </small>
-      )}
-      {repo && !archived && (
-        <button
-          disabled={disabled || busy}
-          onClick={() => void save("sync", "")}
-        >
-          {t("Reconcile recent merges", "核对最近合并")}
-        </button>
-      )}
-      {!archived && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (disabled) return;
-            void save(repo ? "import" : "bind", value.trim());
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          manage(!admin);
+          inspect("");
+          go(0);
+          search("");
+        }}
+      >
+        {admin
+          ? t("Back to timeline", "返回变更记录")
+          : t("Manage sources and import PRs", "管理来源与导入 PR")}
+      </button>
+      <div hidden={admin}>
+        <Timeline
+          project={project}
+          url={url}
+          inspect={(id) => {
+            inspect(id);
+            manage(true);
+            go(0);
+            search("");
           }}
-        >
-          <label>
-            {repo
-              ? t("GitHub pull request", "GitHub PR 链接")
-              : t(
-                  "GitHub owner/repository or authorized App id:123",
-                  "GitHub 仓库 owner/repo 或已授权的 App 仓库 id:123",
-                )}
-            <input
-              value={value}
-              required
-              placeholder={
-                repo ? "https://github.com/…/pull/72" : "owner/repository"
-              }
-              onChange={(e) => setValue(e.target.value)}
-            />
-          </label>
-          <button disabled={disabled || busy || !value.trim()}>
-            {repo ? t("Import", "导入") : t("Connect", "连接")}
-          </button>
-        </form>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {!busy && !error && !merged.length && (
-        <p>
-          {t(
-            "Import a merged PR to save your first delivery. No ticket needed.",
-            "导入已合并的 PR 即可保存首条成果，无需建票。",
-          )}
-        </p>
-      )}
-      {items.length > 0 && (
-        <label>
-          {t("Search changes", "搜索交付记录")}
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => search(e.target.value)}
-            placeholder={t(
-              "Date, PR, repository or text",
-              "日期、PR、仓库或关键词",
-            )}
-          />
-        </label>
-      )}
-      {!!items.length && query.trim() && <>
-        {!matches.length && <p role="status">{t("No matching changes","没有匹配的交付记录")}</p>}
-        <button type="button" onClick={()=>search("")}>{t("Clear search","清除搜索")}</button>
-      </>}
-      {matches.map((x) => (
-          <details open={selected === x.ID} key={x.ID} id={"change-" + x.ID}>
-            <summary>
-              #{x.Number} · {x.Data.Title || x.URL} ·{" "}
-              {x.Merged
-                ? mergeDate(x.Merged,zh)
-                : x.Status === "pending"
-                  ? t("Pending verification", "待核对")
-                  : x.Status === "closed"
-                    ? t("Closed without merge", "关闭未合并")
-                    : t("Open", "尚未合并")}
-            </summary>
-            {x.Status === "merged" && !archived && (
-              <button
-                disabled={disabled || busy}
-                onClick={() =>
-                  onSpec(x.Data.Title || "PR #" + x.Number, x.URL, x.ID)
-                }
-              >
-                {t("Draft spec from delivery", "从成果起草规格")}
-              </button>
-            )}
-            <button
-              onClick={() =>
-                void navigator.clipboard
-                  .writeText(
-                    location.href.split("#")[0] +
-                      "#board?project=" +
-                      project +
-                      "&change=" +
-                      x.ID,
-                  )
-                  .catch(() => warn(t("Copy failed", "复制失败")))
-              }
-            >
-              {t("Copy link", "复制链接")}
-            </button>
-            <a href={x.URL} target="_blank" rel="noreferrer">
-              GitHub <HubIcon name="ArrowUpRight" />
-            </a>
-            {!archived && (
-              <button
-                disabled={busy}
-                onClick={() => void save("import", x.URL)}
-              >
-                {t("Recheck", "重新核对")}
-              </button>
-            )}
-            {x.Merged && (
-              <p>
-                {x.Data.Head} → {x.Data.Base}
-                <br />
-                {x.Merged} · {x.SHA}
-              </p>
-            )}
+          key={String(lastSync) + updates}
+        />
+      </div>
+      {admin && (
+        <>
+          {repo && (
             <small>
-              {t(
-                "Author notes. Checks, release and deployment unverified.",
-                "以下为作者记录。检查、发布、部署和运行状态未独立核实。",
-              )}
+              GitHub · {repo} ·{" "}
+              {lastSync
+                ? t("Last successful sync", "最近同步成功") +
+                  " " +
+                  new Date(lastSync).toLocaleString()
+                : t("No successful sync recorded", "尚无成功同步记录")}
             </small>
-            {x.Data.Sections ? (
-              <>
-                {Object.entries({
-                  Problem: t("Problem", "问题"),
-                  Outcome: t("Outcome", "最终行为"),
-                  Decisions: t("Decisions", "取舍"),
-                  Verification: t("Verification", "验证"),
-                  Next: t("Next", "后续想法"),
-                }).map(([key, title]) => (
-                  <div key={key}>
-                    <strong>{title}</strong>
-                    <pre>
-                      {x.Data.Sections?.[key] || t("Not recorded", "未记录")}
-                    </pre>
-                  </div>
-                ))}
-                <details>
-                  <summary>{t("Original PR description", "PR 原文")}</summary>
-                  <pre>{x.Data.Body}</pre>
-                </details>
-              </>
-            ) : (
-              <pre>{x.Data.Body || t("Not recorded", "未记录")}</pre>
-            )}
-            {x.Merged && (
-              <DeliveryFacts
-                row={x}
-                rows={items}
-                project={project}
-                save={save}
-                disabled={busy}
-                archived={archived}
+          )}
+          {repo && !archived && (
+            <button
+              disabled={disabled || busy}
+              onClick={() => void save("sync", "")}
+            >
+              {t("Reconcile recent merges", "核对最近合并")}
+            </button>
+          )}
+          {!archived && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (disabled) return;
+                void save(repo ? "import" : "bind", value.trim());
+              }}
+            >
+              <label>
+                {repo
+                  ? t("GitHub pull request", "GitHub PR 链接")
+                  : t(
+                      "GitHub owner/repository or authorized App id:123",
+                      "GitHub 仓库 owner/repo 或已授权的 App 仓库 id:123",
+                    )}
+                <input
+                  value={value}
+                  required
+                  placeholder={
+                    repo ? "https://github.com/…/pull/72" : "owner/repository"
+                  }
+                  onChange={(e) => setValue(e.target.value)}
+                />
+              </label>
+              <button disabled={disabled || busy || !value.trim()}>
+                {repo ? t("Import", "导入") : t("Connect", "连接")}
+              </button>
+            </form>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {!busy && !error && !items.some(x => x.Status === "merged") && (
+            <p>
+              {t(
+                "Import a merged PR to save your first delivery. No ticket needed.",
+                "导入已合并的 PR 即可保存首条成果，无需建票。",
+              )}
+            </p>
+          )}
+          {items.length > 0 && (
+            <label>
+              {t("Search this page", "搜索本页记录")}
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+                placeholder={t(
+                  "Date, PR, repository or text",
+                  "日期、PR、仓库或关键词",
+                )}
               />
-            )}
-            {x.Notes.map((n, i) => (
-              <div key={i}>
-                <small>
-                  {n.At} · {n.Actor}
-                </small>
-                <pre>{n.Body}</pre>
-              </div>
-            ))}
-            {x.Merged && !archived && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const note = String(new FormData(form).get("note") || "");
-                  if (note.trim() && (await save("annotate", x.ID, note)))
-                    form.reset();
-                }}
+            </label>
+          )}
+          {!!items.length && needle && (
+            <>
+              {!matches.length && (
+                <p role="status">
+                  {t("No matching changes", "没有匹配的交付记录")}
+                </p>
+              )}
+              <button type="button" onClick={() => search("")}>
+                {t("Clear search", "清除搜索")}
+              </button>
+            </>
+          )}
+          {matches.map((x) => (
+            <details open={detail === x.ID} key={x.ID} id={"change-" + x.ID}>
+              <summary>
+                #{x.Number} · {x.Data.Title || x.URL} ·{" "}
+                {x.Merged
+                  ? x.date
+                  : x.Status === "pending"
+                    ? t("Pending verification", "待核对")
+                    : x.Status === "closed"
+                      ? t("Closed without merge", "关闭未合并")
+                      : t("Open", "尚未合并")}
+              </summary>
+              {x.Status === "merged" && !archived && (
+                <button
+                  disabled={disabled || busy}
+                  onClick={() =>
+                    onSpec(x.Data.Title || "PR #" + x.Number, x.URL, x.ID)
+                  }
+                >
+                  {t("Draft spec from delivery", "从成果起草规格")}
+                </button>
+              )}
+              <CopyButton
+                label={t("Copy link", "复制链接")}
+                read={() => location.href.split("#")[0] + "#board?project=" + project + "&change=" + x.ID}
+              />
+              <a href={x.URL} target="_blank" rel="noreferrer">
+                GitHub <HubIcon name="ArrowUpRight" />
+              </a>
+              {!archived && (
+                <button
+                  disabled={busy}
+                  onClick={() => void save("import", x.URL)}
+                >
+                  {t("Recheck", "重新核对")}
+                </button>
+              )}
+              {x.Merged && (
+                <p>
+                  {x.Data.Head} → {x.Data.Base}
+                  <br />
+                  {x.Merged} · {x.SHA}
+                </p>
+              )}
+              <small>
+                {t(
+                  "Author notes. Checks, release and deployment unverified.",
+                  "以下为作者记录。检查、发布、部署和运行状态未独立核实。",
+                )}
+              </small>
+              {x.Data.Sections ? (
+                <>
+                  {Object.entries({
+                    Problem: t("Problem", "问题"),
+                    Outcome: t("Outcome", "最终行为"),
+                    Decisions: t("Decisions", "取舍"),
+                    Verification: t("Verification", "验证"),
+                    Next: t("Next", "后续想法"),
+                  }).map(([key, title]) => (
+                    <div key={key}>
+                      <strong>{title}</strong>
+                      <pre>
+                        {x.Data.Sections?.[key] || t("Not recorded", "未记录")}
+                      </pre>
+                    </div>
+                  ))}
+                  <details>
+                    <summary>{t("Original PR description", "PR 原文")}</summary>
+                    <pre>{x.Data.Body}</pre>
+                  </details>
+                </>
+              ) : (
+                <pre>{x.Data.Body || t("Not recorded", "未记录")}</pre>
+              )}
+              {x.Merged && (
+                <DeliveryFacts
+                  row={x}
+                  rows={refs}
+                  project={project}
+                  save={save}
+                  disabled={busy}
+                  archived={archived}
+                />
+              )}
+              {x.Notes.map((n, i) => (
+                <div key={i}>
+                  <small>
+                    {n.At} · {n.Actor}
+                  </small>
+                  <pre>{n.Body}</pre>
+                </div>
+              ))}
+              {x.Merged && !archived && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    const note = String(new FormData(form).get("note") || "");
+                    if (note.trim() && (await save("annotate", x.ID, note)))
+                      form.reset();
+                  }}
+                >
+                  <label>
+                    {t(
+                      "Context, verification or follow-up",
+                      "补充背景、验证或后续想法",
+                    )}
+                    <textarea name="note" required maxLength={5000} />
+                  </label>
+                  <button disabled={busy}>{t("Append", "追加说明")}</button>
+                </form>
+              )}
+            </details>
+          ))}
+          {!detail && (offset > 0 || more) && (
+            <header>
+              <button
+                disabled={busy || !offset}
+                onClick={() => go(offset - 20)}
               >
-                <label>
-                  {t(
-                    "Context, verification or follow-up",
-                    "补充背景、验证或后续想法",
-                  )}
-                  <textarea name="note" required maxLength={5000} />
-                </label>
-                <button disabled={busy}>{t("Append", "追加说明")}</button>
-              </form>
-            )}
-          </details>
-        ))}
+                {t("Previous", "上一页")}
+              </button>
+              <button disabled={busy || !more} onClick={() => go(offset + 20)}>
+                {t("Next", "下一页")}
+              </button>
+            </header>
+          )}
+        </>
+      )}
     </section>
   );
 }

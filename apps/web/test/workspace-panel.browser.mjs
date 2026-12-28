@@ -92,7 +92,6 @@ export async function checkPanel(page, projects, rows, mobile) {
         const issue = button(feed,t("Issue project calendar password","生成项目日历订阅密码"));
         await feed.getByText(/calendar.ics/).waitFor();
         const before = writes;
-        page.once("dialog", d=>d.accept());
         await issue.click();
         await button(feed,t("Copy and hide","复制并隐藏")).click();
         await feed.getByText(t("Copied and hidden","已复制并隐藏")).waitFor();
@@ -104,7 +103,6 @@ export async function checkPanel(page, projects, rows, mobile) {
         page.once("dialog", d=>d.accept());
         await revoke.click();
         await revoke.waitFor({state:"detached"});
-        page.once("dialog", d=>d.accept());
         await issue.click();
         await button(feed,t("Show for manual copy","显示以手动复制")).click();
         await feed.locator("input[type=text]").waitFor();

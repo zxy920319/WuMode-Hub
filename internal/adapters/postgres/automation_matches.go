@@ -42,15 +42,11 @@ type ruleMatch struct {
 // No delivery worker, model, or timeline scan is needed to recover an event.
 func (q *Queries) matchLabels(ctx context.Context, cmd Command, receipt uuid.UUID, d labelChange, parent uuid.UUID) error {
 	w, p := cmd.WorkspaceID, cmd.ProjectID
-	rows, err := q.db.Query(ctx, `SELECT d.id,d.active,v.snapshot FROM automation_definitions d JOIN automation_revisions v
+	matches, err := QueryRows(ctx, q.db, pgx.RowToStructByPos[ruleMatch], `SELECT d.id,d.active,v.snapshot FROM automation_definitions d JOIN automation_revisions v
  ON (v.workspace_id,v.definition_id,v.id)=(d.workspace_id,d.id,d.active)
  WHERE d.workspace_id=$1 AND v.snapshot->'projects'->($2::uuid::text)->>'on_label'=ANY($3::text[])
  AND (NOT $4 OR coalesce((v.snapshot->'projects'->($2::uuid::text)->>'on_create')::boolean,false))
  ORDER BY d.id FOR UPDATE OF d`, w, p, d.added, d.initial)
-	if err != nil {
-		return err
-	}
-	matches, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ruleMatch])
 	if err != nil || len(matches) == 0 {
 		return err
 	}

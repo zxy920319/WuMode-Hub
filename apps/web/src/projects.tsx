@@ -294,7 +294,7 @@ export function Projects({
         ) : null}
         {rows && !offline && (
           <>
-            <WorkspaceSetup session={session} csrf={csrf} empty={!all.length} changed={() => reload(v => v + 1)} />
+            <WorkspaceSetup projects={all.filter(p=>!p.archived)} session={session} csrf={csrf} empty={!all.length} changed={() => reload(v => v + 1)} />
             <div className="project-tools catalog-filters">
               {modern && <Search aria-hidden size={17} />}
               <input
@@ -419,7 +419,7 @@ export function Projects({
                     </div>
                     <div className="project-info">
                       <h3>
-                        {archive ? p.name : <a href={open(p)}>{p.name}</a>}
+                        {archive ? p.name : <a href={open(p)} title={modern ? p.name + t(" · Overview", " · 概况") : undefined}>{p.name}</a>}
                       </h3>
                       <p>{p.description || p.category || (modern ? "" : "—")}</p>
                       <div className="project-stats">

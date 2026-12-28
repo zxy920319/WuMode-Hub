@@ -34,30 +34,23 @@ type Trace struct {
 }
 
 func (q *Queries) TraceTickets(ctx context.Context, w, p uuid.UUID) ([]TraceTicket, error) {
-	rows, err := q.db.Query(ctx, `SELECT n.ticket_key,t.id,concat_ws(' · ',n.ticket_key,nullif(left(coalesce(c.title,o.title),150),''))
+	return QueryRows(ctx, q.db, pgx.RowToStructByPos[TraceTicket], `SELECT n.ticket_key,t.id,concat_ws(' · ',n.ticket_key,nullif(left(coalesce(c.title,o.title),150),''))
  FROM ticket_work t JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(t.workspace_id,t.project_id,t.id)
  LEFT JOIN owner_captures o ON (o.workspace_id,o.project_id,o.id)=(t.workspace_id,t.project_id,t.id)
  LEFT JOIN LATERAL (
  SELECT replace(canonical_json,E'\\u0000',E'\\u0001')::json #>> '{ticket,title}' AS title
  FROM context_snapshots WHERE workspace_id=t.workspace_id AND project_id=t.project_id AND ticket_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1
  ) c ON true WHERE t.workspace_id=$1 AND t.project_id=$2 ORDER BY 3,t.id`, w, p)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[TraceTicket])
 }
 func (q *Queries) Trace(ctx context.Context, w, p, t uuid.UUID) (Trace, error) {
 	var trace Trace
 	if err := q.db.QueryRow(ctx, "SELECT t.id,n.ticket_key FROM ticket_work t JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(t.workspace_id,t.project_id,t.id) WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3", w, p, t).Scan(&trace.Ticket, &trace.TicketKey); err != nil {
 		return Trace{}, err
 	}
-	rows, err := q.db.Query(ctx, `SELECT c.id::text,coalesce(x.id::text,''),c.digest FROM context_snapshots c
+	var err error
+	trace.Steps, err = QueryRows(ctx, q.db, pgx.RowToStructByPos[TraceStep], `SELECT c.id::text,coalesce(x.id::text,''),c.digest FROM context_snapshots c
  LEFT JOIN executions x ON x.workspace_id=c.workspace_id AND x.project_id=c.project_id AND x.ticket_id=c.ticket_id AND x.snapshot_id=c.id
  WHERE c.workspace_id=$1 AND c.project_id=$2 AND c.ticket_id=$3 ORDER BY c.created_at DESC,x.started_at DESC,c.id`, w, p, t)
-	if err != nil {
-		return Trace{}, err
-	}
-	trace.Steps, err = pgx.CollectRows(rows, pgx.RowToStructByPos[TraceStep])
 	if err != nil {
 		return Trace{}, err
 	}
@@ -73,7 +66,7 @@ func (q *Queries) Trace(ctx context.Context, w, p, t uuid.UUID) (Trace, error) {
 		return Trace{}, err
 	}
 	// Project only hashes and references, never raw imported records.
-	rows, err = q.db.Query(ctx, `SELECT collection,ordinal,coalesce(source_id,''),sha256 FROM legacy_records
+	rows, err := q.db.Query(ctx, `SELECT collection,ordinal,coalesce(source_id,''),sha256 FROM legacy_records
  WHERE workspace_id=$1 AND record->>'project_id'=$2 AND record->>'ticket_id'=$3
  ORDER BY collection,ordinal`, w, p.String(), t.String())
 	if err != nil {
@@ -88,7 +81,8 @@ func (q *Queries) Trace(ctx context.Context, w, p, t uuid.UUID) (Trace, error) {
 
 // Keep completion proofs separate from the append-only observation ledger.
 func (q *Queries) traceDeliveries(ctx context.Context, w, p, t uuid.UUID, trace *Trace) error {
-	rows, err := q.db.Query(ctx, `WITH ticket AS (
+	var err error
+	trace.Deliveries, err = QueryRows(ctx, q.db, pgx.RowToStructByPos[TraceDelivery], `WITH ticket AS (
  SELECT tw.*, (SELECT c.id::text FROM context_snapshots c WHERE c.workspace_id=$1 AND c.project_id=$2 AND c.ticket_id=$3 ORDER BY created_at DESC,id DESC LIMIT 1) snap
  FROM ticket_work tw WHERE workspace_id=$1 AND project_id=$2 AND id=$3
  ), proofs AS (
@@ -106,10 +100,6 @@ func (q *Queries) traceDeliveries(ctx context.Context, w, p, t uuid.UUID, trace 
  LEFT JOIN context_snapshots c ON c.workspace_id=$1 AND c.project_id=$2 AND c.ticket_id=$3 AND c.id::text=d.git->>'Snapshot'
  LEFT JOIN repository_bindings b ON b.workspace_id=$1 AND b.project_id=$2 AND b.github_id::text=d.git->>'Repository' AND b.revision::text=d.git->>'BindingRevision'
  WHERE jsonb_typeof(d.git)='object' ORDER BY 5 DESC,1`, w, p, t)
-	if err != nil {
-		return err
-	}
-	trace.Deliveries, err = pgx.CollectRows(rows, pgx.RowToStructByPos[TraceDelivery])
 	if err != nil {
 		return err
 	}
@@ -149,22 +139,31 @@ func (trace *Trace) classify(p uuid.UUID) {
 
 // RecordedOutcome is a historical receipt, never inferred from the board lane.
 type RecordedOutcome struct {
-	ID       string
-	At       time.Time
-	Summary  string
-	Evidence json.RawMessage
-	Merges   json.RawMessage
+	Snapshot        string `json:"-"`
+	ID              string
+	At              time.Time
+	Summary         string
+	Evidence        json.RawMessage
+	Merges          json.RawMessage
+	CurrentCriteria json.RawMessage `json:",omitempty"`
 }
 
 func (q *Queries) RecordedOutcomes(ctx context.Context, w, p, t uuid.UUID) ([]RecordedOutcome, error) {
-	rows, err := q.db.Query(ctx, `SELECT r.id::text, r.recorded_at, coalesce(r.payload->>'summary',''), r.payload->'evidence', r.payload#>'{git,Merges}'
- FROM executions e JOIN execution_results r USING(workspace_id,project_id)
+	return QueryRows(ctx, q.db, pgx.RowToStructByPos[RecordedOutcome], `WITH latest AS (
+ SELECT tw.state,tw.assignment_epoch,tw.row_version,c.id::text snap,
+ c.canonical_json::json#>'{ticket,definition,acceptance}' criteria
+ FROM ticket_work tw LEFT JOIN LATERAL (
+ SELECT id,canonical_json FROM context_snapshots WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3
+ ORDER BY created_at DESC,id DESC LIMIT 1
+ ) c ON true WHERE tw.workspace_id=$1 AND tw.project_id=$2 AND tw.id=$3
+ )
+ SELECT coalesce(r.payload->>'snapshot_id',''), r.id::text, r.recorded_at, coalesce(r.payload->>'summary',''), r.payload->'evidence', r.payload#>'{git,Merges}',
+ CASE WHEN l.state='done' AND e.assignment_epoch=l.assignment_epoch AND e.state='completed'
+ AND r.payload->>'snapshot_id'=l.snap THEN l.criteria END
+ FROM executions e JOIN execution_results r USING(workspace_id,project_id) CROSS JOIN latest l
  WHERE (e.workspace_id,e.project_id,e.ticket_id)=($1,$2,$3) AND r.execution_id=e.id
- UNION ALL SELECT g.id::text,g.recorded_at,g.summary,g.evidence::json,(g.git->'Merges')::json
- FROM group_decisions g WHERE (g.workspace_id,g.project_id,g.ticket_id)=($1,$2,$3)
- ORDER BY 2 DESC,1`, w, p, t)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[RecordedOutcome])
+ UNION ALL SELECT coalesce(g.git->>'Snapshot',''),g.id::text,g.recorded_at,g.summary,g.evidence::json,(g.git->'Merges')::json,
+ CASE WHEN l.state='done' AND g.version=l.row_version AND g.git->>'Snapshot'=l.snap THEN l.criteria END
+ FROM group_decisions g CROSS JOIN latest l WHERE (g.workspace_id,g.project_id,g.ticket_id)=($1,$2,$3)
+ ORDER BY 3 DESC,2`, w, p, t)
 }

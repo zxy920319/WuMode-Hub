@@ -29,6 +29,13 @@ func AppendRetro(ctx context.Context, tx pgx.Tx, ws, project, owner uuid.UUID, r
 	if err := tx.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR UPDATE", ws, project).Scan(&lock); err != nil {
 		return err
 	}
+	var latest int64
+	if err := tx.QueryRow(ctx, "SELECT coalesce(max(revision),0) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id=$3", ws, project, r.ID).Scan(&latest); err != nil {
+		return err
+	}
+	if latest != r.Version {
+		return pgx.ErrNoRows
+	}
 	var ticket uuid.UUID
 	var kind string
 	if r.Version > 0 {

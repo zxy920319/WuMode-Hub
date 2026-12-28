@@ -1,12 +1,21 @@
+import { getResponse } from "./get-json";
+import { postJSON } from "./post-json";
 import { goalAncestors } from "./goal-reference";
 import { groupSnapshot } from "./board-model";
-import { useImperativeHandle, type Ref, useMemo, useEffect, useRef, useState } from "react";
+import { useImperativeHandle, type ChangeEvent, type Ref, useMemo, useEffect, useRef, useState } from "react";
 import { t } from "./pwa-language";
-import { draftKey, readSession } from "./board-drafts";
+import { draftKey, readSession, ticketFields, restoreTicket, ticketChanges, type TicketFields } from "./board-drafts";
 import { confirmReopen, type Card, url, labels } from "./board-client";
+const lines = (text: string) => text.split("\n").map(v => v.trim()).filter(Boolean);
+
+const noLabels: string[] = [];
+type TextField = {
+  [K in keyof TicketFields]: TicketFields[K] extends string ? K : never
+}[keyof TicketFields];
+
 export function EditTicket({
   ref,
-  labelNames = [],
+  labelNames = noLabels,
   cards,
   creating,
   sessionID,
@@ -30,29 +39,10 @@ export function EditTicket({
   saved: (c: Card, changedAgain: boolean) => void;
 }) {
   const [labelQuery, searchLabel]=useState("");
-  const [kind, setKind] = useState(card.Type || "general"),
-    [branch, setBranch] = useState(card.WorkBranch || ""),
-    [target, setTarget] = useState(card.TargetBranch || "");
-  const initialLimits = [
-    card.TaskScope,
-    card.OutOfScope,
-    card.ResourceScopes,
-  ].map((x) => (x || []).join("\n"));
-  const [limits, setLimits] = useState(initialLimits);
-  const [resources, setResources] = useState(card.Resources || ""),
-    [tools, setTools] = useState(card.Tools || "");
-  const [criteria, requireText] = useState((card.Criteria || []).join("\n")),
-    [prepared, prepare] = useState(!!card.Prepared),
-    [refs, link] = useState(card.Specs || []),
-    [deps, depend] = useState(card.Dependencies || []),
-    [specs, listSpecs] = useState<{ id: string; title: string }[]>([]);
+  const [specs, listSpecs] = useState<{ id: string; title: string }[]>([]);
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch(url + "/workspace/specs/" + project, {
-      cache: "no-store",
-      redirect: "error",
-      signal: ctrl.signal,
-    })
+    getResponse(url + "/workspace/specs/" + project, ctrl.signal)
       .then((r) => r.json())
       .then((rows) =>
         listSpecs(
@@ -65,72 +55,61 @@ export function EditTicket({
       .catch(() => {});
     return () => ctrl.abort();
   }, [project]);
-  const descendants = useMemo(() => groupSnapshot(cards, card.ID).versions, [cards, card.ID]);
-  const structural = creating || (card.Structural ?? card.Editable);
-  const [archived, archive] = useState(card.Archived);
-  const [parent, reparent] = useState(card.Parent || ""),
-    [due, deadline] = useState(card.Due || ""),
-    [state, transition] = useState(card.State),
-    [rank, order] = useState(card.Rank || 0);
-  const [title, setTitle] = useState(card.Title),
-    [goal, setGoal] = useState(card.Goal ?? ""),
-    [description, setDescription] = useState(card.Description),
-    [priority, setPriority] = useState(card.Priority),
-    [tags, setTags] = useState((card.Tags || []).join("\n"));
-  const [busy, setBusy] = useState(false),
-    [message, notify] = useState(""),
-    [pending, keep] = useState("");
-  const [source, setSource] = useState(card.GoalSource ?? "");
-  const sources = useMemo(() => goalAncestors(cards, parent), [cards, parent]);
-  const locked = busy || !!pending;
-  const editorKey = draftKey(
-    sessionID,
-    project,
-    creating ? "create" : "edit",
-    card.ID,
-  );
-  const restored = useRef(false);
-  useEffect(() => {
-    if (restored.current) return;
-    restored.current = true;
-    const saved = readSession(editorKey, sessionID);
-    if (saved?.project !== project || saved.id !== card.ID) return;
-    if (saved.version !== card.Version && !saved.pending) {
-      notify(
-        t(
-          "A newer version exists. Your draft is available below.",
-          "已有更新版本，可在下方查看旧草稿。",
-        ),
-      );
-      return;
+  const { descendants, parents, parentIDs, dependencies } = useMemo(() => {
+    const descendants = groupSnapshot(cards, card.ID).versions;
+    const parents = [], dependencies = [];
+    const parentIDs = new Set<string>();
+    for (const c of cards) {
+      if (c.ID === card.ID || c.Archived) continue;
+      const option = <option key={c.ID} value={c.ID}>{c.Key} · {c.Title}</option>;
+      if (c.State !== "cancelled") dependencies.push(option);
+      if (!Object.hasOwn(descendants, c.ID) &&
+          (["todo", "backlog", "in_progress", "done"].includes(c.State) || c.ID === card.Parent)) {
+        parents.push(option);
+        parentIDs.add(c.ID);
+      }
     }
-    setKind(saved.kind ?? card.Type ?? "general");
-    setBranch(saved.branch ?? card.WorkBranch ?? "");
-    setTarget(saved.target ?? card.TargetBranch ?? "");
-    setSource(saved.source ?? card.GoalSource ?? "");
-    setTitle(saved.title);
-    setGoal(saved.goal ?? card.Goal ?? "");
-    setDescription(saved.description);
-    setTags(saved.tags);
-    archive(saved.archived ?? card.Archived);
-    setPriority(saved.priority);
-    deadline(saved.due);
-    order(saved.rank);
-    reparent(saved.parent);
-    transition(saved.state);
-    requireText(saved.criteria);
-    if (saved.limits) setLimits(saved.limits);
-    setResources(saved.resources || "");
-    setTools(saved.tools || "");
-    prepare(saved.prepared);
-    link(saved.refs);
-    depend(saved.deps);
-    keep(saved.pending);
-    notify(
-      t("Draft restored. Check before saving.", "已恢复草稿，请核对后保存。"),
-    );
-  }, []);
-  const [prior, showPrior] = useState(() => readSession(editorKey, sessionID));
+    return { descendants, parents, parentIDs, dependencies };
+  }, [cards, card.ID, card.Parent]);
+  const structural = creating || (card.Structural ?? card.Editable);
+  const editorKey = draftKey(sessionID, project, creating ? "create" : "edit", card.ID);
+  const initial = useMemo(() => ticketFields(card), [card]);
+  const [prior, showPrior] = useState(() => {
+    const saved = readSession(editorKey, sessionID);
+    return saved?.project === project && saved.id === card.ID ? saved : null;
+  });
+  const stale = prior && prior.version !== card.Version;
+  const conflict = stale && !prior.pending;
+  const [draft, setDraft] = useState(() => prior && !conflict ? restoreTicket(initial, prior) : initial);
+  const [pending, keep] = useState<string>(() => prior?.pending || "");
+  const [busy, setBusy] = useState(false);
+  const [message, notify] = useState(() => !prior ? "" : conflict
+    ? t("A newer version exists. Your draft is available below.", "已有更新版本，可在下方查看旧草稿。")
+    : t("Draft restored. Check before saving.", "已恢复草稿，请核对后保存。"));
+  const locked = busy || !!pending;
+  const {
+    kind, branch, target, source, archived, title, goal, description, priority, tags,
+    parent, state, due, rank, criteria, limits, resources, tools, prepared, refs, deps,
+  } = draft;
+  const sources = useMemo(() => goalAncestors(cards, parent), [cards, parent]);
+
+  function update(patch: Partial<TicketFields>) {
+    setDraft(current => ({ ...current, ...patch }));
+  }
+  function text(key: TextField) {
+    return {
+      value: draft[key],
+      onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+        update({ [key]: e.target.value }),
+    };
+  }
+  function multiple(key: "refs" | "deps") {
+    return {
+      multiple: true, disabled: locked, value: draft[key],
+      onChange: (e: ChangeEvent<HTMLSelectElement>) =>
+        update({ [key]: Array.from(e.target.selectedOptions, x => x.value) }),
+    };
+  }
   function stash(request = pending) {
     try {
       sessionStorage.setItem(
@@ -140,27 +119,7 @@ export function EditTicket({
           project,
           id: card.ID,
           version: card.Version,
-          kind,
-          branch,
-          target,
-          source,
-          archived,
-          title,
-          goal,
-          description,
-          priority,
-          tags,
-          parent,
-          state,
-          due,
-          rank,
-          criteria,
-          limits,
-          resources,
-          tools,
-          prepared,
-          refs,
-          deps,
+          ...draft,
           pending: request,
         }),
       );
@@ -172,36 +131,41 @@ export function EditTicket({
       return false;
     }
   }
-  const otherChanges = Boolean(
-      kind !== (card.Type || "general") ||
-      branch !== (card.WorkBranch || "") ||
-      target !== (card.TargetBranch || "") ||
-      title !== card.Title ||
-      goal !== (card.Goal ?? "") ||
-      description !== card.Description ||
-      priority !== card.Priority ||
-      tags !== (card.Tags || []).join("\n") ||
-      pending ||
-      source !== (card.GoalSource ?? "") ||
-      parent !== (card.Parent || "") ||
-      state !== card.State ||
-      due !== card.Due ||
-      rank !== card.Rank ||
-      criteria !== (card.Criteria || []).join("\n") ||
-      JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
-      resources !== (card.Resources || "") ||
-      tools !== (card.Tools || "") ||
-      prepared !== !!card.Prepared ||
-      refs.join() !== (card.Specs || []).join() ||
-      deps.join() !== (card.Dependencies || []).join()
-  );
-  const parents=cards.filter(c=>c.ID!==card.ID && !Object.hasOwn(descendants,c.ID) &&
-    !c.Archived && (["todo","backlog","in_progress","done"].includes(c.State) || c.ID===card.Parent));
+  const { planEdited, contentChanged } = ticketChanges(initial, draft);
+  const otherChanges = contentChanged || pending || parent !== initial.parent;
+  const tagValues = useMemo(() => lines(tags), [tags]);
+  const availableLabels = useMemo(() =>
+    [...new Set([...labelNames, ...cards.flatMap(c => c.Tags || [])])], [cards, labelNames]);
+  const labelButtons = useMemo(() => {
+    const query = labelQuery.trim(), search = query.toLowerCase();
+    const matches = availableLabels.filter(x => x && x !== query && x.toLowerCase().includes(search));
+    if (query) matches.unshift(query);
+    const selectedTags = new Set(tagValues);
+    return matches.map(x => {
+      const selected = selectedTags.has(x);
+      const toggle = () => update({
+        tags: (selected ? tagValues.filter(y => y !== x) : [...tagValues, x]).join("\n"),
+      });
+      return <button type="button" disabled={locked} key={x} aria-pressed={selected}
+        onClick={toggle}>{selected ? "✓ " : ""}{x}</button>;
+    });
+  }, [labelQuery, availableLabels, tagValues, locked]);
   const states=creating ? ["todo","backlog"] : card.Restorable ? ["cancelled","todo"]
     : structural ? [...new Set(["todo","backlog","cancelled",card.State])] : [card.State];
-  const missingParent=!!parent && !parents.some(c=>c.ID===parent);
+  const missingParent=!!parent && !parentIDs.has(parent);
+  // Keep the large selects intact while typing in unrelated fields.
+  const parentSelect = useMemo(() => (
+    <select disabled={locked || card.Archived} {...text("parent")}>
+      <option value="">{t("Project root", "项目顶层")}</option>
+      {missingParent && <option value={parent} disabled>{t("Parent unavailable","原父卡不可选")} · {parent}</option>}
+      {parents}
+    </select>
+  ), [parents, parent, missingParent, locked, card.Archived]);
+  const dependencySelect = useMemo(() => (
+    <select {...multiple("deps")}>{dependencies}</select>
+  ), [dependencies, deps, locked]);
   const illegalState=!states.includes(state);
-  const issue=!pending && ((parent!==(card.Parent||"") && (missingParent || !structural)) || illegalState);
+  const issue=!pending && ((parent!==initial.parent && (missingParent || !structural)) || illegalState);
   const errorRef=useRef<HTMLParagraphElement>(null);
   useEffect(()=>{ if(message || issue) errorRef.current?.focus(); },[message,issue]);
   const dirty = otherChanges || archived !== card.Archived;
@@ -213,40 +177,14 @@ export function EditTicket({
     canDismiss() {
       if (busy) return false;
       if (!dirty) return true;
-      if (prior?.id === card.ID && prior.version !== card.Version) return confirmDiscard();
+      if (stale) return confirmDiscard();
       if (stash()) { stashed?.(); return true; }
       return confirmDiscard();
     },
   }));
   useEffect(() => {
-    if (!restored.current) return;
-    if (prior?.id === card.ID && prior.version !== card.Version) return;
-    if (dirty) stash();
-  }, [
-    kind,
-    branch,
-    target,
-    source,
-    archived,
-    title,
-    goal,
-    description,
-    priority,
-    tags,
-    parent,
-    state,
-    due,
-    rank,
-    criteria,
-    limits,
-    resources,
-    tools,
-    prepared,
-    refs,
-    deps,
-    pending,
-    prior,
-  ]);
+    if (!stale && dirty) stash();
+  }, [draft, pending, prior]);
   function clearDraft() {
     if (readSession(editorKey, sessionID)?.id === card.ID)
       sessionStorage.removeItem(editorKey);
@@ -262,12 +200,6 @@ export function EditTicket({
   }, [dirty,pending,busy]);
   async function submit() {
     if (busy || issue) return;
-    const planChanged = creating || kind !== (card.Type || "general") ||
-      branch !== (card.WorkBranch || "") || target !== (card.TargetBranch || "") ||
-      criteria !== (card.Criteria || []).join("\n") || JSON.stringify(limits) !== JSON.stringify(initialLimits) ||
-      resources !== (card.Resources || "") || tools !== (card.Tools || "") ||
-      prepared !== !!card.Prepared || refs.join() !== (card.Specs || []).join() ||
-      deps.join() !== (card.Dependencies || []).join();
     const archiveOnly = closed && archived !== card.Archived;
     if (!pending && archiveOnly && otherChanges) {
       notify(t("Save other changes separately from archiving.", "请将归档操作与其他修改分开保存。"));
@@ -277,11 +209,8 @@ export function EditTicket({
       notify(t("Complete this code task or select Cancelled before archiving.", "代码任务需先完成，或将状态选为「已取消」后再归档。"));
       return;
     }
-    const moving = !creating && parent !== (card.Parent || "");
-    const moveOnly = moving && source === (card.GoalSource ?? "") && !planChanged && title === card.Title &&
-      goal === (card.Goal ?? "") && description === card.Description && priority === card.Priority &&
-      tags === (card.Tags || []).join("\n") && due === card.Due && state === card.State &&
-      rank === card.Rank && archived === card.Archived;
+    const moving = !creating && parent !== initial.parent;
+    const moveOnly = moving && !contentChanged && archived === card.Archived;
     if (!pending && moving && !moveOnly && (!structural || Object.keys(descendants).length)) {
       notify(t("Save other edits separately from the move.", "请将父任务调整与其他修改分开保存。"));
       return;
@@ -301,26 +230,14 @@ export function EditTicket({
       } : {
         ID: card.ID,
 
-        Plan: !planChanged ? undefined : {
+        Plan: !creating && !planEdited ? undefined : {
           Type: kind,
           WorkBranch: kind === "code" ? branch.trim() : "",
           TargetBranch: kind === "code" ? target.trim() : "",
-          Criteria: criteria
-            .split("\n")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          Scope: limits[0]
-            .split("\n")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          OutOfScope: limits[1]
-            .split("\n")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          ResourceScopes: limits[2]
-            .split("\n")
-            .map((v) => v.trim())
-            .filter(Boolean),
+          Criteria: lines(criteria),
+          Scope: lines(limits[0]),
+          OutOfScope: lines(limits[1]),
+          ResourceScopes: lines(limits[2]),
           Resources: resources,
           Tools: tools,
           Prepared: prepared,
@@ -333,7 +250,7 @@ export function EditTicket({
         Due: due,
         ...(rank !== card.Rank ? { Rank: rank } : {}),
         ...(creating || state !== card.State ? { State: state } : {}),
-        ...(creating || parent !== (card.Parent || "")
+        ...(creating || parent !== initial.parent
           ? { Move: true, Parent: parent || null }
           : {}),
         Project: project,
@@ -341,26 +258,17 @@ export function EditTicket({
         Version: card.Version,
         Title: title.trim(),
         Description: description,
-        ...(source !== (card.GoalSource ?? "") ? {GoalSource: source} : {}),
+        ...(source !== initial.source ? {GoalSource: source} : {}),
         Goal: goal.trim(),
         Priority: priority,
-        Tags: tags
-          .split("\n")
-          .map((v) => v.trim())
-          .filter(Boolean),
+        Tags: tagValues,
       });
     stash(body);
     keep(body);
     setBusy(true);
     notify("");
     try {
-      const response = await fetch(url + "/edit", {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body,
-      });
+      const response = await postJSON(url + "/edit", csrf, body);
       if (response.status === 422) {
         const { delivery } = await response.json();
         keep("");
@@ -400,10 +308,7 @@ export function EditTicket({
         return;
       }
       if (response.status !== 204) throw Error();
-      const read = await fetch(url + "/" + project + "/" + card.ID, {
-        cache: "no-store",
-        redirect: "error",
-      });
+      const read = await getResponse(url + "/" + project + "/" + card.ID);
       if (read.status === 401 && await window.witchupDrafts.expired()) return window.witchupDrafts.expire(sessionID);
       if (!read.ok) throw Error();
       const [next]: Card[] = await read.json();
@@ -441,29 +346,22 @@ export function EditTicket({
           autoFocus
           required
           maxLength={200}
-          value={title}
+          {...text("title")}
           readOnly={locked}
-          onChange={(e) => setTitle(e.target.value)}
         />
       </label>
       <label>
         {t("Goal (optional)", "目标（可选）")}
-        <textarea rows={3} value={goal} readOnly={locked}
-          placeholder={t("What will users be able to do, or what result can they verify?", "完成后，使用者能做什么，或将产生什么可以确认的结果？")}
-          onChange={(e) => setGoal(e.target.value)} />
+        <textarea rows={3} {...text("goal")} readOnly={locked}
+          placeholder={t("What will users be able to do, or what result can they verify?", "完成后，使用者能做什么，或将产生什么可以确认的结果？")} />
       </label>
       <label>
         {t("Description", "说明")}
-        <textarea
-          rows={5}
-          value={description}
-          readOnly={locked}
-          onChange={(e) => setDescription(e.target.value)}
-        />
+        <textarea rows={5} {...text("description")} readOnly={locked} />
       </label>
       {(sources.length > 0 || source) && <label>
         {t("Reference an ancestor goal (optional)", "引用上级目标（可选）")}
-        <select value={source} disabled={locked} onChange={e => setSource(e.target.value)}>
+        <select {...text("source")} disabled={locked}>
           <option value="">{t("No reference", "不引用")}</option>
           {source && !sources.some(c => c.ID === source) &&
             <option value={source} disabled>{t("No longer applicable", "引用已失效")}</option>}
@@ -474,11 +372,7 @@ export function EditTicket({
       </label>}
       <label>
         {t("Priority", "优先级")}
-        <select
-          value={priority}
-          disabled={locked}
-          onChange={(e) => setPriority(e.target.value)}
-        >
+        <select {...text("priority")} disabled={locked}>
           <option value="">{t("No priority", "无优先级")}</option>
           {["P0", "P1", "P2", "P3"].map((x) => (
             <option key={x}>{x}</option>
@@ -490,30 +384,21 @@ export function EditTicket({
         <input readOnly={locked} value={labelQuery} onChange={e=>searchLabel(e.target.value)}/>
       </label>
       <div className="property-list">
-        {[...new Set([labelQuery.trim(),...labelNames,...cards.flatMap(c=>c.Tags||[])])].filter(x=>x&&x.toLowerCase().includes(labelQuery.trim().toLowerCase())).map(x=>{
-          const values=tags.split("\n").map(v=>v.trim()).filter(Boolean);
-          return <button type="button" disabled={locked} key={x} aria-pressed={values.includes(x)}
-            onClick={()=>setTags((values.includes(x)?values.filter(y=>y!==x):[...values,x]).join("\n"))}>{values.includes(x)?"✓ ":""}{x}</button>
-        })}
+        {labelButtons}
       </div>
       <label>
         {t("Tags (one per line)", "标签（每行一个）")}
-        <textarea
-          rows={2}
-          value={tags}
-          readOnly={locked}
-          onChange={(e) => setTags(e.target.value)}
-        />
+        <textarea rows={2} {...text("tags")} readOnly={locked} />
       </label>
-      {
-        <>
+      <details className="task-plan">
+          <summary>{t("Requirements and AI handoff", "验收条件与 AI 交接")}
+            {prepared && t(" · Prepared", " · 已准备")}
+            {kind === "code" && t(" · Code", " · 代码")}
+            {planEdited && t(" · Edited", " · 有修改")}
+          </summary>
           <label>
             {t("Task type", "任务类型")}
-            <select
-              disabled={locked || !structural}
-              value={kind}
-              onChange={(e) => setKind(e.target.value)}
-            >
+            <select disabled={locked || !structural} {...text("kind")}>
               <option value="general">{t("General", "普通")}</option>
               <option value="code">{t("Code", "代码")}</option>
             </select>
@@ -524,8 +409,7 @@ export function EditTicket({
                 {t("Work branch", "工作分支")}
                 <input
                   disabled={locked || !structural}
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
+                  {...text("branch")}
                   placeholder="feature/…"
                 />
               </label>
@@ -533,8 +417,7 @@ export function EditTicket({
                 {t("Target branch", "目标分支")}
                 <input
                   disabled={locked || !structural}
-                  value={target}
-                  onChange={(e) => setTarget(e.target.value)}
+                  {...text("target")}
                   placeholder={t(
                     "Project integration branch",
                     "默认项目整合分支",
@@ -554,51 +437,25 @@ export function EditTicket({
                 disabled={locked}
                 rows={2}
                 value={limits[i]}
-                onChange={(e) =>
-                  setLimits(
-                    limits.map((x, j) => (i === j ? e.target.value : x)),
-                  )
-                }
+                onChange={e => update({ limits: limits.map((x, j) => i === j ? e.target.value : x) })}
               />
             </label>
           ))}
           <label>
             {t("Requirements (one per line)", "验收条件（每行一条）")}
-            <textarea
-              disabled={locked}
-              rows={3}
-              value={criteria}
-              onChange={(e) => requireText(e.target.value)}
-            />
+            <textarea disabled={locked} rows={3} {...text("criteria")} />
           </label>
           <label>
             {t("References · URLs or file paths", "参考资料 · 链接或文件路径")}
-            <textarea
-              rows={2}
-              disabled={locked}
-              value={resources}
-              onChange={(e) => setResources(e.target.value)}
-            />
+            <textarea rows={2} disabled={locked} {...text("resources")} />
           </label>
           <label>
             {t("Skills and MCP requirements", "Skills 和 MCP 要求")}
-            <textarea
-              rows={2}
-              disabled={locked}
-              value={tools}
-              onChange={(e) => setTools(e.target.value)}
-            />
+            <textarea rows={2} disabled={locked} {...text("tools")} />
           </label>
           <label>
             {t("Linked specs", "关联规格")}
-            <select
-              multiple
-              disabled={locked}
-              value={refs}
-              onChange={(e) =>
-                link(Array.from(e.target.selectedOptions, (x) => x.value))
-              }
-            >
+            <select {...multiple("refs")}>
               {specs.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.title}
@@ -608,64 +465,28 @@ export function EditTicket({
           </label>
           <label>
             {t("Dependencies", "前置任务")}
-            <select
-              multiple
-              disabled={locked}
-              value={deps}
-              onChange={(e) =>
-                depend(Array.from(e.target.selectedOptions, (x) => x.value))
-              }
-            >
-              {cards
-                .filter(
-                  (x) =>
-                    x.ID !== card.ID && x.State !== "cancelled" && !x.Archived,
-                )
-                .map((x) => (
-                  <option key={x.ID} value={x.ID}>
-                    {x.Key} · {x.Title}
-                  </option>
-                ))}
-            </select>
+            {dependencySelect}
           </label>
           <label className="ticket-choice">
             <input
               type="checkbox"
               disabled={locked}
               checked={prepared}
-              onChange={(e) => prepare(e.target.checked)}
+              onChange={(e) => update({ prepared: e.target.checked })}
             />
             {t(
               "Prepare task for agents · requires published instructions, description and requirements. Code also requires a GitHub binding and work branch. Dependencies must finish before claim.",
               "准备任务供 Agent 认领。需发布项目要求、填写描述与验收条件。代码任务还需绑定 GitHub 并填写工作分支。依赖完成后才能认领。",
             )}
           </label>
-        </>
-      }
+      </details>
       <label>
         {t("Parent", "父任务")}
-        <select
-          disabled={locked || card.Archived}
-          value={parent}
-          onChange={(e) => reparent(e.target.value)}
-        >
-          <option value="">{t("Project root", "项目顶层")}</option>
-          {missingParent && <option value={parent} disabled>{t("Parent unavailable","原父卡不可选")} · {parent}</option>}
-          {parents.map((c) => (
-              <option key={c.ID} value={c.ID}>
-                {c.Key} · {c.Title}
-              </option>
-            ))}
-        </select>
+        {parentSelect}
       </label>
       <label>
         {t("Due date", "截止日期")}
-        <input
-          type="date"
-          disabled={locked}
-          value={due}
-          onChange={(e) => deadline(e.target.value)}
-        />
+        <input type="date" disabled={locked} {...text("due")} />
       </label>
       {!creating && (
         <label className="ticket-choice">
@@ -673,7 +494,7 @@ export function EditTicket({
             type="checkbox"
             checked={archived}
             disabled={locked || (!structural && !closed)}
-            onChange={(e) => archive(e.target.checked)}
+            onChange={(e) => update({ archived: e.target.checked })}
           />
           {t("Archived", "已归档")}
         </label>
@@ -686,16 +507,12 @@ export function EditTicket({
           max="999999"
           disabled={locked || !structural}
           value={rank}
-          onChange={(e) => order(Number(e.target.value))}
+          onChange={(e) => update({ rank: Number(e.target.value) })}
         />
       </label>
       <label>
         {t("Status", "状态")}
-        <select
-          disabled={locked || (!structural && !card.Restorable)}
-          value={state}
-          onChange={(e) => transition(e.target.value)}
-        >
+        <select disabled={locked || (!structural && !card.Restorable)} {...text("state")}>
           {illegalState && <option disabled value={state}>{labels[state] || state} · {t("Unavailable","不可选")}</option>}
           {states.map((v) => (
             <option key={v} value={v}>
@@ -704,7 +521,7 @@ export function EditTicket({
           ))}
         </select>
       </label>
-      {prior?.id === card.ID && prior.version !== card.Version && (
+      {stale && (
         <details>
           <summary>{t("Previous local draft", "旧版草稿")}</summary>
           <pre>
@@ -731,7 +548,7 @@ export function EditTicket({
       )}
       {(issue || message) && <p role="alert" ref={errorRef} tabIndex={-1}>{issue ?
         t("Draft parent or status no longer available. Reselect or restore current task values.","草稿中的父卡或状态已不可选，请重新选择或恢复任务当前值。") : message}
-        {issue && <button type="button" onClick={()=>{reparent(card.Parent||"");transition(card.State)}}>{t("Restore parent and status","恢复原父卡和状态")}</button>}</p>}
+        {issue && <button type="button" onClick={() => update({ parent: initial.parent, state: initial.state })}>{t("Restore parent and status","恢复原父卡和状态")}</button>}</p>}
       <div>
         <button className="primary" disabled={busy || issue || !title.trim()}>
           {pending

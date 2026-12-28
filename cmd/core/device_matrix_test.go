@@ -53,15 +53,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		must(err)
 	}
 	native := uuid.New()
-	connect := func(extra ...authority.Scope) db.DeviceBundle {
+	connectWithMemory := func(memory bool, extra ...authority.Scope) db.DeviceBundle {
 		var raw [32]byte
 		rand.Read(raw[:])
 		hash := sha256.Sum256(raw[:])
-		must(grants.ApproveDevice(ctx, owner, db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "Same label", Projects: []uuid.UUID{p, q}, Scopes: append([]authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, extra...)}))
+		must(grants.ApproveDevice(ctx, owner, db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "Same label", MemoryRead: memory, Projects: []uuid.UUID{p, q}, Scopes: append([]authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, extra...)}))
 		bundle, err := grants.Connect(ctx, hex.EncodeToString(raw[:]), native, "/work", "main")
 		must(err)
 		return bundle
 	}
+	connect := func(extra ...authority.Scope) db.DeviceBundle { return connectWithMemory(false, extra...) }
 	a, b := connect(), connect()
 	// No testing.T calls in request: concurrent attempts report back to the test goroutine.
 	request := func(action, key string, in remote.Request) *httptest.ResponseRecorder {
@@ -126,6 +127,23 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		return startWithChecks(t, device, project, nil, goals...)
 	}
 
+	if root := os.Getenv("WUMODE_RELOCATION_CLI"); root != "" {
+		t.Run("relocate CLI", func(t *testing.T) {
+			d := connectWithMemory(true, authority.VaultManage)
+			in := start(t, d, p)
+			testRelocationCLI(t, store, root, d, in)
+		})
+	}
+	if root := os.Getenv("WUMODE_DOCTOR_CLI"); root != "" {
+		t.Run("doctor CLI", func(t *testing.T) {
+			device := connect()
+			testDoctorCLI(t, store, root, device, start(t, device, p), q, func() {
+				if err := grants.RevokeDevice(ctx, owner, device.Device); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
 	t.Run("device_project_and_native_identity", func(t *testing.T) {
 		sessions := map[uuid.UUID]bool{}
 		for _, d := range []db.DeviceBundle{a, b} {
@@ -231,6 +249,140 @@ func TestDeviceTicketMatrix(t *testing.T) {
 				t.Fatal("unarchive must preserve cancellation")
 			}
 		}
+	})
+	t.Run("requirement history", func(t *testing.T) {
+		manage := func(id uuid.UUID, kind string, v int64, data any, want int) remote.Response {
+			t.Helper()
+			body, _ := json.Marshal(data)
+			in := remote.Request{Kind: kind, Object: id, Native: native.String(), Project: p, Version: v, Task: body, Summary: "owner confirmed test decision", Source: "fixture@1", Key: uuid.New()}
+			out := send(t, "manage", a.Hub[p], in, want)
+			if want == 200 && kind != "requirement_view" {
+				replay := send(t, "manage", a.Hub[p], in, 200)
+				if !bytes.Equal(out.Context, replay.Context) {
+					t.Fatal("unstable replay")
+				}
+			}
+			return out
+		}
+		create := func(title string) uuid.UUID {
+			id := uuid.New()
+			manage(id, "task", 0, map[string]any{"Title": title, "Tags": []string{"sample"}, "Description": "keep", "State": "todo"}, 200)
+			return id
+		}
+		view := func(id uuid.UUID) remote.Response { return manage(id, "requirement_view", 0, nil, 200) }
+		link := func(id, to uuid.UUID, rel, coverage string, want int) uuid.UUID {
+			t.Helper()
+			args := map[string]any{"successor": to, "successor_version": view(to).Version, "relation": rel, "coverage": coverage, "scope": "all tests"}
+			out := manage(id, "requirement_link", view(id).Version, args, want)
+			var event struct {
+				ID, Actor uuid.UUID
+				At        time.Time
+			}
+			if want == 200 && (json.Unmarshal(out.Context, &event) != nil || event.ID == uuid.Nil || event.Actor == uuid.Nil || event.At.IsZero()) {
+				t.Fatal("missing audit")
+			}
+			return event.ID
+		}
+		x, y, z, dup := create("first"), create("second"), create("third"), create("first")
+		if !bytes.Contains(view(x).Context, []byte("similar_title")) {
+			t.Fatal("missing candidate")
+		}
+		one := link(x, y, "supersedes", "full", 200)
+		link(y, z, "supersedes", "full", 200)
+		link(z, x, "duplicates", "full", 409)
+		partial := link(dup, z, "duplicates", "partial", 200)
+		manage(dup, "requirement_retire", view(dup).Version, map[string]any{"link": partial, "confirm": true}, 409)
+		if !bytes.Contains(view(dup).Context, []byte(partial.String())) {
+			t.Fatal("missing partial decision")
+		}
+		effective := func(id, want uuid.UUID) {
+			var v struct{ Effective []uuid.UUID }
+			if json.Unmarshal(view(id).Context, &v) != nil || len(v.Effective) != 1 || v.Effective[0] != want {
+				t.Fatal("effective requirement")
+			}
+		}
+		effective(x, z)
+		effective(dup, dup)
+		action := map[string]any{"link": one, "confirm": true}
+		manage(x, "requirement_retire", view(x).Version, map[string]any{"link": one}, 400)
+		manage(x, "requirement_retire", view(x).Version, action, 200)
+		read := func() remote.Response {
+			return send(t, "context", a.Hub[p], remote.Request{Native: native.String(), Project: p, Ticket: x}, 200)
+		}
+		if read().State != "cancelled" {
+			t.Fatal("retirement")
+		}
+		effective(x, z)
+		manage(x, "requirement_withdraw", view(x).Version, map[string]any{"link": one}, 200)
+		manage(x, "requirement_restore", view(x).Version, action, 200)
+		if restored := read(); restored.State != "todo" || !bytes.Contains(restored.Context, []byte("keep")) || !bytes.Contains(restored.Context, []byte("sample")) {
+			t.Fatal("restore")
+		}
+		effective(x, x)
+		if !bytes.Contains(view(x).Context, []byte("requirement_withdraw")) {
+			t.Fatal("lost history")
+		}
+		manage(x, "requirement_link", view(x).Version, map[string]any{"successor": uuid.New(), "successor_version": 1, "relation": "duplicates", "coverage": "full", "scope": "all"}, 409)
+		send(t, "manage", a.Hub[q], remote.Request{Native: native.String(), Project: q, Kind: "requirement_view", Object: x}, 404)
+		stale := create("stale")
+		staleLink := link(stale, z, "duplicates", "full", 200)
+		manage(stale, "task", view(stale).Version, map[string]any{"Title": "revised", "Tags": []string{}}, 200)
+		effective(stale, stale)
+		manage(stale, "requirement_retire", view(stale).Version, map[string]any{"link": staleLink, "confirm": true}, 409)
+		spec := uuid.New()
+		_, specErr := pool.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$3,'spec','Shared','v1')", w, p, spec)
+		if specErr != nil {
+			t.Fatal(specErr)
+		}
+		publish := func(v int64) {
+			_, e := db.New(pool).Publish(ctx, db.PublishParams{WorkspaceID: w, ProjectID: p, ID: spec, RowVersion: v, ActorID: actor, ChangeNote: "review"})
+			if e != nil {
+				t.Fatal(e)
+			}
+		}
+		publish(1)
+		left, right := uuid.New(), uuid.New()
+		for _, id := range []uuid.UUID{left, right} {
+			manage(id, "task", 0, map[string]any{"Title": id.String(), "State": "todo", "Tags": []string{}, "Plan": map[string]any{"Type": "general", "Specs": []uuid.UUID{spec}}}, 200)
+		}
+		if !bytes.Contains(view(left).Context, []byte("shared_spec")) {
+			t.Fatal("missing spec match")
+		}
+		link(left, right, "duplicates", "full", 200)
+		effective(left, right)
+		_, specErr = pool.Exec(ctx, "UPDATE documents SET body='v2',row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, p, spec)
+		if specErr != nil {
+			t.Fatal(specErr)
+		}
+		publish(3)
+		effective(left, left)
+		base := create("still referenced")
+		dep := link(base, z, "duplicates", "full", 200)
+		manage(uuid.New(), "task", 0, map[string]any{"Title": "dependent", "Tags": []string{}, "Plan": map[string]any{"Type": "general", "Dependencies": []uuid.UUID{base}}}, 200)
+		if !bytes.Contains(view(base).Context, []byte("dependent:")) {
+			t.Fatal("missing dependency")
+		}
+		manage(base, "requirement_retire", view(base).Version, map[string]any{"link": dep, "confirm": true}, 409)
+		prior := create("with delivery")
+		plan := link(prior, z, "duplicates", "full", 200)
+		_, err := pool.Exec(ctx, "INSERT INTO pull_ticket_links(workspace_id,project_id,request_id,github_id,binding_revision,policy_revision,target,pr,pull_id,head,ticket_id,actor_id,reason) VALUES($1,$2,$3,1,1,1,'main',42,1,'head',$4,$5,'fixture')", w, p, uuid.New(), prior, actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manage(prior, "requirement_retire", view(prior).Version, map[string]any{"link": plan, "confirm": true}, 409)
+		busy := start(t, a, p).Ticket
+		active := link(busy, z, "duplicates", "full", 200)
+		manage(busy, "requirement_retire", view(busy).Version, map[string]any{"link": active, "confirm": true}, 409)
+	})
+	t.Run("change log", func(t *testing.T) {
+		in := remote.Request{Kind: "change_log", Native: native.String(), Project: p, Task: json.RawMessage(`{"from":"2026-01-01","limit":10}`)}
+		out := send(t, "manage", a.Hub[p], in, 200)
+		if !bytes.Contains(out.Context, []byte(p.String())) || !bytes.Contains(out.Context, []byte(`"items":[]`)) {
+			t.Fatal("unexpected project")
+		}
+		send(t, "manage", a.Hub[q], in, 404)
+		in.Task = json.RawMessage(`{"limit":101}`)
+		send(t, "manage", a.Hub[p], in, 400)
 	})
 	t.Run("goal_lineage", func(t *testing.T) {
 		root, mid, leaf := uuid.New(), uuid.New(), uuid.New()

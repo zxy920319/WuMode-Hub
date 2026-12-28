@@ -210,7 +210,7 @@ func (q *Queries) LockTicketProject(ctx context.Context, workspace, project uuid
 // RecheckRemoteWrite runs after any wait for a request receipt. Keep the
 // grant, device and actor locked through the mutation. Check the resolved
 // session as well: a shared credential can outlive individual conversations.
-func (g Grants) RecheckRemoteWrite(ctx context.Context, q *Queries, token string, op authority.Operation, expected uuid.UUID, project, session uuid.UUID) error {
+func (g Grants) RecheckRemoteWrite(ctx context.Context, q *Queries, token string, op authority.Operation, expected, project, session uuid.UUID, extra ...authority.Scope) error {
 	identity, grant, err := g.lookup(ctx, q.db, token)
 	if err != nil {
 		return err
@@ -218,8 +218,20 @@ func (g Grants) RecheckRemoteWrite(ctx context.Context, q *Queries, token string
 	if grant != expected || identity.BoundProjectID != project.String() || authority.Decide(identity, op, time.Now()) != authority.Allowed {
 		return pgx.ErrNoRows
 	}
-	_, err = q.lockLiveSession(ctx, lockLiveSessionParams{WorkspaceID: g.Workspace, ProjectID: project, ID: session})
-	return err
+	if _, err := q.lockLiveSession(ctx, lockLiveSessionParams{WorkspaceID: g.Workspace, ProjectID: project, ID: session}); err != nil {
+		return err
+	}
+	// The rows are locked, but time can advance while waiting on the session.
+	if !time.Now().Before(identity.ExpiresAt) {
+		return pgx.ErrNoRows
+	}
+	for _, scope := range extra {
+		op.Scope = scope
+		if authority.Decide(identity, op, time.Now()) != authority.Allowed {
+			return pgx.ErrNoRows
+		}
+	}
+	return nil
 }
 
 func (g Grants) lookup(ctx context.Context, tx DBTX, token string) (authority.Identity, uuid.UUID, error) {

@@ -342,15 +342,16 @@ export function Preferences({
         <div>
           {p.quiet.zone}{" "}
           {(["start", "end"] as const).map((k) => (
-            <input
-              key={k}
-              type="time"
-              aria-label={k === "start" ? t("Start", "开始") : t("End", "结束")}
-              value={p.quiet![k]}
-              onChange={(e) =>
-                update({ quiet: { ...p.quiet!, [k]: e.target.value } })
-              }
-            />
+            <label key={k}>
+              {k === "start" ? t("Start", "开始") : t("End", "结束")}
+              <input
+                type="time"
+                value={p.quiet![k]}
+                onChange={(e) =>
+                  update({ quiet: { ...p.quiet!, [k]: e.target.value } })
+                }
+              />
+            </label>
           ))}
         </div>
       )}

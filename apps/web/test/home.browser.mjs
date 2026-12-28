@@ -122,8 +122,10 @@ try {
     if (path.startsWith("/app/board/home/")) {
       return r.fulfill({json:visibleProjects.map(p=>({...p,Cards:rows[projects.indexOf(p)]}))});
     }
-    if (path === "/app/board/" + projects[0].ID + "/" + rows[0][0].ID)
-      return r.fulfill({ json: [rows[0][0]] });
+    for (const [i, p] of projects.entries()) {
+      const prefix = "/app/board/" + p.ID + "/";
+      if (path.startsWith(prefix)) return r.fulfill({ json: rows[i].filter(c=>c.ID===path.slice(prefix.length)) });
+    }
     if(path==="/app/board/memory")return r.fulfill({status:403})
     if (path === "/app/board") {
       if (req.method() === "POST") {
@@ -148,6 +150,43 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_DELTA_TEST) {
+    const {ID: project} = projects[1], card = rows[1][0];
+    card.Version = 1;
+    let socket;
+    const reads = [];
+    page.on("request", r => {
+      if (r.url().includes("/app/board")) reads.push(r.url());
+    });
+    await page.routeWebSocket("**/app/board/stream", ws => { socket = ws; ws.send("sync"); });
+    await page.goto("https://fixture.invalid/app/#board?project=" + project);
+    const tile = page.locator('[data-card="' + card.ID + '"]').first();
+    await tile.getByText(/2026-01-08/).waitFor();
+    await page.waitForTimeout(450);
+    reads.length = 0;
+    socket.send("due:" + project + ":" + card.ID + ":2:2026-12-30");
+    await tile.getByText(/2026-12-30/).waitFor();
+    socket.send("due:" + projects[0].ID + ":" + card.ID + ":3:2026-12-31");
+    await page.waitForTimeout(350);
+    assert.deepEqual(reads, []);
+    assert.match(await tile.innerText(), /2026-12-30/);
+    card.Version = 4;
+    card.Due = "2027-01-01";
+    socket.send("due:" + project + ":" + card.ID + ":4:2027-01-01");
+    await tile.getByText(/2027-01-01/).waitFor();
+    assert.ok(reads.some(url => url.endsWith(project + "?index=1")));
+    assert.deepEqual(errors, []);
+    console.log("Calendar delta, unrelated project and version gap passed");
+    await browser.close();
+    process.exit(0);
+  }
+  if (process.env.WUMODE_PREVIEW_TEST) {
+    await checkControlCenter(page,projects,rows);
+    assert.deepEqual(errors,[]);
+    console.log("Control center and handoff preview journeys passed");
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_PANEL_TEST) {
     const {checkPanel} = await import("./workspace-panel.browser.mjs");
     await checkPanel(page, projects, rows, process.env.WUMODE_PANEL_TEST === "mobile");
@@ -208,17 +247,35 @@ try {
     const at="2026-03-29T04:00:00Z";
     const sessions=[false,true].map((ended,i)=>({session:"example-"+i,bound:!ended,ended:ended?at:null,provider:"test",profile:"local",started:at,tickets:[parent.ID],ticket_keys:{[parent.ID]:parent.Key},path:"/example/"+i,branch:"branch-"+i}));
     const feeds=[];
-    let writes=0, rejectFact=false;
-    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async()=>{throw Error()}}}));
+    let writes=0, rejectFact=false, loseFeedResponse=false;
+    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
+      if(!text.endsWith("&change=pr-1")) throw Error();
+      window.copied=text;
+    }}}));
     await page.route("**/owner/feeds",r=>{
       const req=r.request().postDataJSON();
       writes++;
       if(req.Revoke) feeds.splice(feeds.findIndex(f=>f.id===req.Revoke),1);
       else feeds.push({at,id:crypto.randomUUID()});
+      if (loseFeedResponse) { loseFeedResponse=false; return r.abort(); }
       return r.fulfill({json:{token:crypto.randomUUID()}});
     });
     const changes=[1,2].map(Number=>({ID:"pr-"+Number,Number,URL:"https://fixture.invalid/"+Number,Merged:at,Status:"merged",Data:{Title:"Merge "+Number},Notes:[],Facts:[]}));
-    await page.route("**/app/board/workspace/changes/*",r=>r.fulfill({json:changes}));
+    let unavailable=true;
+    await page.route("**/app/board/workspace/changes/*",r=>{
+      const q=new URL(r.request().url()).searchParams;
+      switch(q.get("view")){
+        case "merges":
+          if(q.get("query")==="missing"||q.get("offset")==="20")return r.fulfill({json:{items:[]}});
+          return r.fulfill({json:{items:[{id:"pr-1",linked:["WU-01"],merge:{summary:"调整照明",merged_at:at,sha:"a".repeat(40),pr:1,url:changes[0].URL,target:"main"}}],next_offset:20}});
+        case "requirements":
+          return r.fulfill({json:{History:[{Original:"a",Successor:"b",At:at,Reason:"减少误报",Relation:"replace"}],Tickets:{a:{Key:"WU-01",Title:"原照明"},b:{Key:"WU-02",Title:"新照明"}},Effective:["b"],Review:[]}});
+        case "evidence":
+          if(unavailable){unavailable=false;return r.fulfill({status:503})}
+          return r.fulfill({json:{records:[{At:at,Revision:8,Product:"Lamp",Action:"rollback",Evidence:"回退凭据"}]}});
+        default:return r.fulfill({json:changes});
+      }
+    });
     await page.route("**/app/board/workspace",r=>{
       if(r.request().method()==="POST"){
         const body=r.request().postDataJSON();
@@ -273,6 +330,26 @@ try {
           await name.waitFor();
           await button(nav,"交付记录").click();
           await panel.locator(".project-changes").waitFor();
+          const log=panel.locator(".change-timeline");
+          await log.getByText("部署情况未知").waitFor();
+          await log.getByText(/需求沿革/).click();
+          await log.getByText(/减少误报/).waitFor();
+          await button(log,"下一页").click();
+          await log.getByText("没有匹配的记录").waitFor();
+          await button(log,"上一页").click();
+          await button(log,"交付与回滚证据").click();
+          if(await button(log,"重试").isVisible()||width===320||width===768)await button(log,"重试").click();
+          await log.getByText("回退凭据").waitFor();
+          assert.ok(await fits());
+          await button(panel,"管理来源与导入 PR").click();
+          for(const n of [1,2]){
+            const entry=panel.locator("#change-pr-"+n);
+            await entry.locator(":scope > summary").click();
+            await button(entry,"复制链接").click();
+            await entry.getByText(n===1?"已复制":"复制失败，重试",{exact:true}).waitFor();
+            assert.equal(await page.evaluate(()=>window.copied),base+"#board?project="+id+"&change=pr-1");
+            await entry.locator(":scope > summary").click();
+          }
           assert.ok(!await name.isVisible());
           await button(nav,"全部").click();
           await name.waitFor();
@@ -288,20 +365,33 @@ try {
         const feed=await section("日历订阅");
         const issue=button(feed,"生成项目日历订阅密码");
         const before=writes;
-        page.once("dialog",d=>d.dismiss());
-        await issue.click();
-        assert.equal(writes,before);
-        page.once("dialog",d=>d.accept());
         await issue.click();
         await feed.locator('input[type=password]').waitFor();
         assert.ok(await issue.isDisabled());
         await button(feed,"复制并隐藏").click();
         await feed.locator('input[type=text]').waitFor();
         await button(feed,"完成并隐藏").click();
+        await button(feed,"撤销").waitFor();
+        page.once("dialog",d=>d.dismiss());
+        await issue.click();
+        assert.equal(writes,before+1);
         page.once("dialog",d=>d.accept());
         await button(feed,"撤销").click();
         await feed.getByText("已撤销订阅").waitFor();
         assert.equal(writes,before+2);
+        await button(feed,"撤销").waitFor({state:"detached"});
+        if (before===0) {
+          loseFeedResponse=true;
+          await issue.click();
+          await button(feed,"撤销").waitFor();
+          assert.equal(await feed.locator("input").count(),0);
+          page.once("dialog",d=>d.dismiss());
+          await issue.click();
+          assert.equal(writes,before+3);
+          page.once("dialog",d=>d.accept());
+          await button(feed,"撤销").click();
+          await button(feed,"撤销").waitFor({state:"detached"});
+        }
         if(!version){
           const change=await section("#1 · Merge 1");
           await change.getByText("补充证据或关联票据").click();
@@ -362,11 +452,15 @@ try {
     }
     if(process.env.WUMODE_PROJECT_TEST==="desktop") {
       const tasks = Array.from({length:9},(_,i)=>({...create("todo"),Title:"任务 "+i,Key:"WI-"+i}));
-      rows[0] = tasks;
+      const blocked = {...create("blocked"),Key:"WI-10",Reason:"设备未连接"};
+      rows[0] = [...tasks,blocked];
       await page.goto("about:blank");
       await page.setViewportSize({width:1280,height:900});
       await page.goto(base+"#board?project="+id);
-      const source = page.locator(".card").last();
+      const blockedCard = page.locator('[data-card="'+blocked.ID+'"]');
+      assert.equal(await blockedCard.locator(".card-reason").innerText(),blocked.Reason);
+      const todo = page.locator('.column[data-lane="0"] .card');
+      const source = todo.last();
       await source.focus();
       const writes=[];
       await page.route("**/app/board/edit",route=>{
@@ -374,6 +468,29 @@ try {
         return route.fulfill({status:204});
       });
       const target = page.locator(".column").nth(2);
+      const neighbor = todo.nth(-2);
+      await page.emulateMedia({reducedMotion:"reduce"});
+      await source.hover();
+      const surface = () => source.evaluate(el => {
+        const style = getComputedStyle(el);
+        return {color:style.backgroundColor, height:el.offsetHeight, duration:style.transitionDuration};
+      });
+      const hover = await surface();
+      await page.mouse.down();
+      const pressed = await surface();
+      assert.notEqual(pressed.color,hover.color);
+      assert.equal(pressed.height,hover.height);
+      assert.equal(pressed.duration,"0s");
+      const box = await neighbor.boundingBox();
+      await page.mouse.move(box.x+20,box.y+12,{steps:10});
+      await page.mouse.move(box.x+22,box.y+12);
+      await page.locator('[data-drop="before"]').waitFor();
+      await page.mouse.move(10,10,{steps:8});
+      await page.locator("[data-drop],[data-end]").first().waitFor({state:"detached"});
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      assert.deepEqual(writes,[]);
+      await page.emulateMedia({reducedMotion:"no-preference"});
       await Promise.all([page.waitForResponse("**/app/board/edit"),source.dragTo(target,{targetPosition:{x:12,y:12}})]);
       assert.deepEqual(writes,[tasks.at(-1).ID]);
       console.log("Long column drag submitted the pressed task");
@@ -485,6 +602,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       const params = new URL(r.request().url()).searchParams;
       if(params.has("q")){
         searches.push(params.get("q"));
+        if (params.get("q")==="unavailable") return r.fulfill({status:503});
         return r.fulfill({json:[done[0].ID]});
       }
       if(params.has("page")){
@@ -508,6 +626,15 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
     assert.equal(await lane.count(),1);
     assert.deepEqual(searches,["description-only"]);
+    const searchTop = (await search.boundingBox()).y;
+    await search.fill("unavailable");
+    await page.locator(".search-retry").waitFor();
+    assert.equal((await search.boundingBox()).y, searchTop);
+    assert.equal(await page.locator(".search-context").innerText(), "上次搜索结果");
+    assert.equal(await lane.count(),1);
+    assert.equal(await page.locator(".column .empty").count(),0);
+    await search.fill("description-only");
+    await page.locator(".search-state").waitFor({state:"hidden"});
     assert.ok(!page.url().includes("description-only"));
     await page.reload();
     await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
@@ -542,7 +669,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       rows = input.kind === "delete" ? [] : [{id: input.id, title: input.title, body: input.body, version: input.version+1}];
       return route.fulfill({ json: {ok:true} });
     });
-    for (const width of [1280,390]) {
+    for (const width of [1280,390,320]) {
       await page.setViewportSize({width,height:820});
       await page.goto("https://fixture.invalid/app/#home");
       await page.locator('a[data-dest="waza"]:visible').click();
@@ -580,8 +707,20 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await main.locator("select").selectOption("2");
       await main.locator("select").selectOption("1");
       const steps=main.locator("fieldset section");
-      if(width>500) await steps.last().dragTo(steps.first());
-      else await steps.last().locator("button").first().click();
+      const up=steps.last().getByRole("button",{name:"上移"});
+      assert.ok(await steps.last().evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      const rect=await up.boundingBox();
+      assert.ok(rect.width>=44 && rect.height>=44);
+      if(width>500) {
+        await steps.last().dragTo(steps.first());
+        assert.equal(await main.locator("[data-drop]").count(),0);
+      } else {
+        await up.press("Enter");
+        const down=steps.first().getByRole("button",{name:"下移"});
+        assert.ok(await down.evaluate(el=>el===document.activeElement));
+        await down.press("Enter");
+        await up.click();
+      }
       await main.locator(".primary").click();
       await main.locator("summary").first().waitFor();
       assert.deepEqual(combos[0].steps,["1","2"]);
@@ -623,6 +762,28 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await page.locator(".pocket p").first().waitFor();
     const input=page.locator(".pocket textarea");
     await input.fill("Keep thinking");
+    const destination = page.locator(".idea-destination");
+    assert.match(await destination.innerText(), /项目想法/);
+    const attach = page.locator('.pocket form input[type="checkbox"]');
+    page.once("dialog", d=>d.dismiss());
+    await attach.click();
+    assert.equal(await input.inputValue(),"Keep thinking");
+    page.once("dialog", d=>d.accept());
+    await attach.click();
+    assert.match(await destination.innerText(), /独立想法/);
+    assert.equal(await input.inputValue(),"");
+    if (width === 390) {
+      await input.focus();
+      await page.setViewportSize({width,height:430});
+      await page.waitForFunction(() => {
+        const save = document.querySelector(".pocket form .primary").getBoundingClientRect();
+        const nav = document.querySelector(".next-bottom").getBoundingClientRect();
+        return save.bottom <= nav.top && document.querySelector(".pocket textarea").getBoundingClientRect().top >= 56;
+      });
+      await page.setViewportSize({width,height:820});
+    }
+    await attach.click();
+    assert.equal(await input.inputValue(),"Keep thinking");
     await input.press("Control+Enter");
     await page.locator(".pocket [role=status]").filter({hasText:/无权|denied/}).waitFor();
     assert.equal(await input.inputValue(),"Keep thinking");
@@ -846,8 +1007,21 @@ if (process.env.WUMODE_DRAFT_TEST) {
   await page.reload();
   await picker.selectOption(projects[1].ID);
   await page.getByRole("textbox", { name: "新待办" }).fill("整理资料");
-  await page.getByRole("button", {name:"添加", exact:true}).click();
+  const beforeSave = await add.boundingBox();
+  let release;
+  const slow = new Promise(resolve => { release = resolve; });
+  await page.route("**/app/board", async route => {
+    await slow;
+    return route.fallback();
+  }, {times:1});
+  await add.click();
+  const saving = page.locator('.wh form button[aria-busy="true"]');
+  assert.equal(await saving.innerText(), "保存中…");
+  assert.equal((await saving.boundingBox()).width, beforeSave.width);
+  assert.ok(await saving.isDisabled());
+  release();
   await page.getByText(/保存结果未知/).waitFor();
+  assert.equal((await page.locator(".wh form button").boundingBox()).width, beforeSave.width);
   assert.equal(rows[1][1]?.Project, projects[1].ID);
   const pendingID = rows[1][1].ID;
   assert.ok(pendingID);

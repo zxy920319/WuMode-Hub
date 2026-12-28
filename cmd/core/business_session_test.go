@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -149,6 +150,9 @@ func TestBusinessSessionCLI(t *testing.T) {
 		must(err)
 		h.keys = testKeys{}
 		h.app = &installedCalendar{project: original}
+		if os.Getenv("WUMODE_TEST_EXECUTION_REVIEW") == "1" || os.Getenv("WUMODE_TEST_RELEASE_JOURNEY") == "1" {
+			must(h.installApp("../../apps/web/calendar-dist", ""))
+		}
 		handler.Store(h)
 	}
 	restart()
@@ -167,13 +171,13 @@ func TestBusinessSessionCLI(t *testing.T) {
 	post("", map[string]any{"ID": ticket, "Project": original, "Title": "Shared work"})
 	post("/edit", db.BoardEdit{ID: ticket, Project: original, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
 	var syncCalls atomic.Int32
-	var loseCreate, loseResponse, loseReport, offlineReport atomic.Bool
+	var loseCreate, loseResponse, loseReport, offlineReport, loseComplete atomic.Bool
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == remote.Prefix+"report" && offlineReport.Load() {
 			panic(http.ErrAbortHandler)
 		}
 		dropACK := r.URL.Path == remote.Prefix+"sync-access" && syncCalls.Add(1) == 2
-		if dropACK || r.URL.Path == remote.Prefix+"manage" && loseCreate.Swap(false) || r.URL.Path == remote.Prefix+"sync-access" && loseResponse.Swap(false) || r.URL.Path == remote.Prefix+"report" && loseReport.Swap(false) {
+		if r.URL.Path == remote.Prefix+"complete" && loseComplete.Swap(false) || dropACK || r.URL.Path == remote.Prefix+"manage" && loseCreate.Swap(false) || r.URL.Path == remote.Prefix+"sync-access" && loseResponse.Swap(false) || r.URL.Path == remote.Prefix+"report" && loseReport.Swap(false) {
 			rec := httptest.NewRecorder()
 			handler.Load().ServeHTTP(rec, r)
 			if rec.Code != 200 {
@@ -188,11 +192,22 @@ func TestBusinessSessionCLI(t *testing.T) {
 	defer server.Close()
 	cert := filepath.Join(dir, "fixture.pem")
 	must(os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600))
+	candidate, previous := exe, os.Getenv("WUMODE_TEST_PREVIOUS_EXE")
+	if previous != "" {
+		if !filepath.IsAbs(previous) || previous == candidate {
+			t.Fatal("supply distinct absolute Client paths")
+		}
+		exe = previous
+	}
 	run := func(id uuid.UUID, ok bool, input string, args ...string) []byte {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, exe, args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "APPDATA="+dir, "LOCALAPPDATA="+dir, "XDG_CONFIG_HOME="+dir, "USERPROFILE="+dir, "HOME="+dir, "WUMODE_SESSION_ID="+id.String(), "CODEX_THREAD_ID="+id.String())
+		if previous != "" {
+			// A generic shell session must not inherit Codex identity.
+			cmd.Env = append(cmd.Env, "CODEX_THREAD_ID=", "CODEX_SESSION_ID=", "CODEX_HOME="+dir)
+		}
 		cmd.Stdin = strings.NewReader(input)
 		out, err := cmd.CombinedOutput()
 		if bytes.Contains(out, []byte(token)) || bytes.Contains(out, []byte("wu2_")) {
@@ -203,8 +218,28 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		return out
 	}
-	run(chat, true, "", "config", origin, original.String(), cert)
-	run(chat, true, token, "login")
+	if previous != "" {
+		// Local desktop credential selection does not need a Hub login.
+		local := uuid.NewString()
+		printed := run(chat, true, "", "desktop", "init", original.String(), local, origin, cert)
+		if got := run(other, true, "", "desktop", "check-binding", original.String(), local, origin); !bytes.Equal(printed, got) || bytes.Contains(got, []byte("wd1_")) {
+			t.Fatal("local binding read failed")
+		}
+		run(chat, false, "{}", "--project", original.String(), "status")
+	}
+	run(chat, true, "", "--project", original.String(), "config", origin, original.String(), cert)
+	run(chat, true, token, "--project", original.String(), "login")
+	if previous != "" {
+		// The original binary configured this disposable profile. Neither
+		// version should need to pair again when switched on PATH.
+		exe = candidate
+		testClientCompatibility(t, run, chat, other, original, ticket, origin, cert, func(old bool) {
+			exe = candidate
+			if old {
+				exe = previous
+			}
+		})
+	}
 	run(chat, true, "", "skill", "list")
 	run(chat, true, "", "skill", "sync", "wumode")
 	guide, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "wumode", "SKILL.md"))
@@ -228,6 +263,56 @@ func TestBusinessSessionCLI(t *testing.T) {
 			t.Fatal("wrong session")
 		}
 		return response
+	}
+	if os.Getenv("WUMODE_TEST_TICKET_HOOK") == "1" {
+		entry := uuid.New()
+		post("", map[string]any{"ID": entry, "Project": original, "Title": "Round trip"})
+		post("/edit", db.BoardEdit{ID: entry, Project: original, Version: 1, Request: uuid.New(), Title: "Round trip", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
+		current := func() remote.Response { return read(chat, original, "context", remote.Request{Ticket: entry}) }
+		first := current()
+		hook := func(action string, ok bool, input any, flags ...string) []byte {
+			t.Helper()
+			body, err := json.Marshal(input)
+			must(err)
+			return run(chat, ok, string(body), append([]string{"--project", original.String(), "ticket-hook", action, first.TicketKey}, flags...)...)
+		}
+		hook("start", true, nil)
+		if current().Assigned {
+			t.Fatal("preview claimed work")
+		}
+		hook("start", true, nil, "--apply")
+		active := current()
+		if active.Execution == nil {
+			t.Fatal("no execution")
+		}
+		hook("start", true, nil, "--apply")
+		if *current().Execution != *active.Execution {
+			t.Fatal("duplicate start")
+		}
+		if !bytes.Contains(hook("stop", true, map[string]any{}), []byte("AC-1")) {
+			t.Fatal("stop must list missing acceptance")
+		}
+		input := map[string]any{"request_id": uuid.New(), "row_version": active.Version, "execution_id": active.Execution, "snapshot_id": active.Snapshot, "summary": "Review complete"}
+		hook("report", true, input)
+		active = current()
+		input["row_version"], input["request_id"] = active.Version, uuid.New()
+		hook("complete", false, input)
+		input["evidence"] = map[string]string{"AC-1": "verified from fixture"}
+		input["execution_id"] = uuid.New()
+		hook("complete", false, input)
+		input["execution_id"] = active.Execution
+		loseComplete.Store(true)
+		hook("complete", false, input)
+		if current().State != "done" || loseComplete.Load() {
+			t.Fatal("expected committed completion before loss")
+		}
+		restart()
+		if !bytes.Contains(hook("complete", true, input), []byte("reconciled")) {
+			t.Fatal("reconciled result missing")
+		}
+		input["summary"] = "different"
+		hook("complete", false, input)
+		t.Log("ticket-hook preview, authorized start, repeat, report, stop, stale execution, lost completion and restart verified")
 	}
 	labels := remote.Request{Kind: "labels"}
 	write := func(id, p uuid.UUID, name string) {
@@ -267,6 +352,31 @@ func TestBusinessSessionCLI(t *testing.T) {
 	req.Version = read(chat, original, "claim", req).Version
 	req.Key, req.Workspace = uuid.New(), json.RawMessage(`{"checkout":"isolated"}`)
 	started := read(chat, original, "start", req)
+	if os.Getenv("WUMODE_TEST_EXECUTION_REVIEW") == "1" {
+		deviceID := enrolled.Device.String()
+		run(chat, true, "", "--device", deviceID, "--project", original.String(), "config", origin, original.String(), cert)
+		run(chat, true, token, "--device", deviceID, "--project", original.String(), "login")
+		turn := uuid.NewString()
+		for _, kind := range []string{"PreModelRequest", "PreToolUse", "PostToolUse", "Stop"} {
+			payload, _ := json.Marshal(map[string]string{"hook_event_name": kind, "session_id": chat.String(), "turn_id": turn, "tool_use_id": "example"})
+			run(chat, true, string(payload), "--device", deviceID, "--project", original.String(), "activity", "codex")
+		}
+		run(chat, true, "", "--device", deviceID, "--project", original.String(), "activity", "sync")
+		filter, _ := json.Marshal(map[string]uuid.UUID{"ticket_id": ticket})
+		result := read(chat, original, "manage", remote.Request{Kind: "activity_snapshot", Task: filter})
+		var view struct{ Executions []executionReview }
+		must(json.Unmarshal(result.Context, &view))
+		if len(view.Executions) != 1 || view.Executions[0].Execution != *started.Execution || view.Executions[0].Review.Calls != 1 {
+			t.Fatal("missing attributed call")
+		}
+		digest := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+		input, _ := json.Marshal(map[string]any{"cookie": ownerCookie, "value": browser, "origin": origin, "project": original, "ticket": ticket, "spki": base64.StdEncoding.EncodeToString(digest[:]), "record": view.Executions[0]})
+		probe := exec.CommandContext(ctx, "node", "execution_review.browser.mjs")
+		probe.Stdin = bytes.NewReader(input)
+		probe.Stderr = os.Stderr
+		must(probe.Run())
+		t.Log("execution review CLI/Edge matched the same authorized execution and call")
+	}
 	offered := read(other, original, "context", remote.Request{Ticket: ticket})
 	if started.Execution == nil || offered.Continuable == nil || *offered.Continuable != *started.Execution {
 		t.Fatal("missing eligible continuation")
@@ -363,6 +473,22 @@ func TestBusinessSessionCLI(t *testing.T) {
 	}
 	count(0)
 	t.Log("recovered an interrupted post-commit response and acknowledged it after readback")
+	if os.Getenv("WUMODE_TEST_RELEASE_JOURNEY") == "1" {
+		running := runJourney(t, pool, w, recovered, actor)
+		snapshot := read(chat, recovered, "manage", remote.Request{Kind: "delivery_status"})
+		var status db.DeliveryLedger
+		must(json.Unmarshal(snapshot.Context, &status))
+		if len(status.Inventory) != 1 || status.Inventory[0].Running != running || status.Inventory[0].Pending != 1 || status.Releases["rollback"].Phase != "rollback" {
+			t.Fatal("CLI inventory differs")
+		}
+		digest := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+		input, _ := json.Marshal(map[string]any{"cookie": ownerCookie, "value": browser, "origin": origin, "project": recovered, "spki": base64.StdEncoding.EncodeToString(digest[:]), "running": running})
+		probe := exec.CommandContext(ctx, "node", "release_journey.browser.mjs")
+		probe.Stdin = bytes.NewReader(input)
+		probe.Stderr = os.Stderr
+		must(probe.Run())
+		t.Log("CLI/Edge matched live release, pending delta, rollback and workspace")
+	}
 	var sessions int
 	must(pool.QueryRow(ctx, "SELECT count(DISTINCT resolved_session_id) FROM agent_grant_audit WHERE workspace_id=$1 AND resolved_session_id IN ($2,$3)", w, a.Session, b.Session).Scan(&sessions))
 	if sessions != 2 {
@@ -383,6 +509,11 @@ func TestBusinessSessionCLI(t *testing.T) {
 	count(0)
 	restart()
 	checkRevokedBusiness()
+	if previous != "" {
+		exe = previous
+		run(chat, false, "{}", "--project", original.String(), "status")
+		exe = candidate
+	}
 	if !bytes.Contains(ticketCommand(other, false, "sync"), []byte("conflict")) {
 		t.Fatal("revoked offline write was not stopped")
 	}

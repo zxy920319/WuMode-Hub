@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"strings"
 )
@@ -52,36 +53,22 @@ func parseArchive(doc string) (ideaArchive, error) {
 // session identifiers are intentionally absent.
 func (q *Queries) portableIdea(ctx context.Context, w, p uuid.UUID, v IdeaView) (json.RawMessage, int64, error) {
 	a := ideaArchive{ID: v.ID}
-	rows, err := q.db.Query(ctx, "SELECT snapshot FROM idea_events WHERE workspace_id=$1 AND idea_id=$2 AND version<=$3 ORDER BY version", w, v.ID, v.Version)
+	var err error
+	a.Versions, err = QueryRows(ctx, q.db, pgx.RowTo[IdeaView], "SELECT snapshot FROM idea_events WHERE workspace_id=$1 AND idea_id=$2 AND version<=$3 ORDER BY version", w, v.ID, v.Version)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var rev IdeaView
-		if err = rows.Scan(&rev); err != nil {
-			return nil, 0, err
-		}
-		a.Versions = append(a.Versions, rev)
-	}
-	if rows.Err() != nil {
-		return nil, 0, rows.Err()
-	}
-	rows, err = q.db.Query(ctx, `SELECT kind,target,since_version,CASE WHEN until_version<=$4 THEN until_version END FROM idea_links WHERE workspace_id=$1 AND project_id=$2 AND src=$3 AND since_version<=$4
+	a.References, err = QueryRows(ctx, q.db, pgx.RowToStructByPos[archiveRef], `SELECT kind,target,since_version,CASE WHEN until_version<=$4 THEN until_version END FROM idea_links WHERE workspace_id=$1 AND project_id=$2 AND src=$3 AND since_version<=$4
  UNION ALL SELECT 'trace',id,idea_version,NULL FROM idea_provenance WHERE workspace_id=$1 AND project_id=$2 AND idea_id=$3 AND idea_version<=$4 AND removed_at IS NULL ORDER BY 3,1,2`, w, p, v.ID, v.Version)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var ref archiveRef
-		if err = rows.Scan(&ref.Kind, &ref.Target, &ref.Version, &ref.Until); err != nil {
-			return nil, 0, err
-		}
-		a.References = append(a.References, ref)
+	// Preserve the v1 archive's JSON null for an absent list.
+	if len(a.Versions) == 0 {
+		a.Versions = nil
 	}
-	if rows.Err() != nil {
-		return nil, 0, rows.Err()
+	if len(a.References) == 0 {
+		a.References = nil
 	}
 	filter, _ := json.Marshal(map[string]any{"idea_id": v.ID, "history": true})
 	for offset := 0; ; offset += 25 {

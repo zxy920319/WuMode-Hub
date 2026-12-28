@@ -255,6 +255,16 @@
   background: var(--accent-pale);
   color: var(--accent-dark);
 }
+.release-inventory {margin-block:12px; min-width:0; overflow-wrap:anywhere}
+.release-toolbar,.release-line {display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.release-toolbar label {min-width:0;max-width:100%}
+.release-inventory article {padding-block:14px;border-top:1px solid #dcd0ef}
+.release-inventory dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:10px;margin:12px 0}
+.release-inventory dt {font-size:.82rem;color:#615575}
+.release-inventory dd {margin:3px 0;font-weight:600;font-variant-numeric:tabular-nums}
+.release-line {border-top:1px solid #e6deef;padding:10px 0}
+.release-line code,.release-line small {font-size:.86rem;min-width:0}
+.release-line small {flex-basis:100%}
 .board-page .delivery-summary {
   border: 1px solid #dcd0ef;
   background: #faf8fe;
@@ -276,6 +286,11 @@
   padding: 6px 10px;
   border-radius: 8px;
 }
+.board-page .template-editor { margin-block: 12px; scroll-margin-top: 70px; }
+.board-page .template-editor form { display:grid; gap:8px; max-width:42rem; }
+.board-page .template-editor label { display:block; font-size: 0.9rem; }
+.board-page .template-editor :is(input:not([type=checkbox]),select) { display:block; width:100%; box-sizing:border-box; }
+.board-page .template-editor button[type=submit], .board-page .template-editor form > button { justify-self:start; }
 .board-page .delivery-summary button[aria-pressed=true] {
   background: #513383;
   color: white;
@@ -943,6 +958,14 @@
   text-decoration: underline;
 }
 
+.board-page .task-plan > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: .6rem;
+}
+.board-page .task-plan > label {
+  margin-block: .6rem;
+}
 .board-page .edit-ticket,
 .board-page .edit-ticket label {
   display: grid;
@@ -1595,3 +1618,10 @@
 .board-filters {display:flex;flex-wrap:wrap;gap:6px;margin-block:8px}
 .board-filters button {max-width:100%; overflow-wrap:anywhere;white-space:normal}
 .board-filters svg {width:14px;height:14px;vertical-align:middle}
+
+.batch-editor {display:grid;gap:8px;max-width:48rem;padding:14px 0}
+.batch-editor label {display:grid;min-width:0}
+.batch-editor :is(input,textarea,select){min-width:0;width:100%;box-sizing:border-box}
+.batch-editor textarea {min-height:6rem;resize:vertical}
+.batch-editor small {color:#82410d}
+.batch-review {padding:8px 0;overflow-wrap:anywhere}

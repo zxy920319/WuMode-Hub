@@ -1,6 +1,22 @@
+# 项目阶段
+
+项目交付模板和 delivery_status 返回 ProjectStage。新项目为 developing，不要求先写环境、版本或逐票部署计划。代码票仍核验 PR 并保存合并证明。准备首次发布时再配置模板。一次确实包含成果的 verify 通过并完成目标步骤后为 in_use。既有合格运行事实也纳入判断。导入来源缺失时 ReviewStage 提示核对。
+
+阶段从归档列、已保存的运行事实和交付事件按序推导，升级只需读取现有数据，无需批量写历史。归档时为 archived，保留记录并停止常规提醒。恢复后按同一组事实重算。撤回版本、重写计划或删除目标不会把已投入使用的项目降级。没有 Agent 可写阶段字段。
+
+## 开发完成与集中发布
+
+普通票通过 Goal、验收及 Git 门禁后可完成，运行验收、人工验收及本人指定的 require_delivery 仍单独核对。delivery_gaps 通过 pending_delivery、plan.ReleaseStatus 和 next 区分等待发布（await_batch）与待本人确认目标（confirm_target）。合并证明与发布证明分开，开发中无目标无需申请豁免。Agent 不得删除或改写投入使用项目已经登记的运行目标。空 Targets、仅 Git、说明文字不产生豁免。
+
+本人在票据交付详情核对合并版本后，可对尚无运行目标的单票提交 no_release，携带 Tickets、Version（MergeVersion）和 Reason。已有目标复用 waive、defer。记录的执行者、事件时间和作用范围可追查，换版本或重新规划后重评。普通会话只能建议，不接受自行声明本人授权。例外不等于已上线。旧服务不能重放 no_release，回退前保留相应读取能力。
+
 # 交付物、发布与完成门禁
 
-迁移 49 新增项目交付事件。先备份并验证恢复，停止写入后升级数据库与 Hub。已有事件时禁止降级删除历史。新服务对代码票要求先声明交付影响，旧客户端的普通完成命令可能被拒绝。发布新版 CLI 和会话技能后再恢复执行。
+迁移 49 新增项目交付事件。先备份并验证恢复，停止写入后升级数据库与 Hub。已有事件时禁止降级删除历史。开发中项目可在未配置发布目标时直接核对代码合并。已配置的明确交付要求继续有效。发布新版 CLI 和会话技能后再恢复执行。
+
+## 待处理列表
+
+首页按项目读取未决定的发布请求、当前阻塞原因、未完成依赖和等待恢复的助手设备。发布审批优先。助手提问仍可回复，只有已确认在线并等待自动接续、或仅等待依赖的事项从需要处理的计数排除。数据不足时打开原任务或设备状态核对。列表只读，不触发重试或授予发布权限。
 
 ## Agent 与 CLI
 
@@ -25,8 +41,8 @@
 }
 ```
 
-- plan 由在执行的归属会话提交。无执行的分组票可以声明自身目标。Targets 是完整清单，空对象加 Reason 表示无需额外交付。产品值使用空对象沿用项目模板，或指定单票目标。Versions 按产品覆盖 Version。记录本票 Commits 和 PRs，删除目标须说明理由。变更产品、版本、环境、阶段或提交后核对旧证据是否仍匹配。
-- 模板支持 none、git、service、desktop、install、package、site、custom。desktop 为本地构建并验证 EXE，正式发布用 custom 的 Steps 数组依次指定 build、verify、publish 和指定位置。install 验证目标环境实际调用，不持续跟踪设备。涉及其他仓库时先由用户在模板配置 Repository 数字 ID、FullName 和 Branch，每个涉及的仓库都要列出。
+- plan 由在执行的归属会话提交。无执行的分组票可以声明自身目标。Targets 是完整清单，空对象加 Reason 只说明影响待核对，不能自行免部署。产品值使用空对象沿用项目模板，或指定单票目标。Versions 按产品覆盖 Version。记录本票 Commits 和 PRs，删除目标须说明理由。变更产品、版本、环境、阶段或提交后核对旧证据是否仍匹配。
+- 模板支持 none、git、service、desktop、install、package、site、custom。desktop 为本地构建并验证 EXE，正式发布用 custom 的 Steps 数组依次指定 build、verify、publish 和指定位置。install 验证目标环境实际调用，不持续跟踪设备。每个涉及的仓库都要列出。下文的单票公开 PR 可直接核验，其他跨仓交付由用户在模板配置 Repository 数字 ID、FullName 和 Branch。
 - progress 记录 Stage（developing、pr、merge、parent、main、blocked、unknown）、Branch、Reason、Next、Handler。子票合入父分支且测试通过，记录 parent 及证据，父分支即可继续集成。完成前先核对实际进入 main 的合并链。
 - request 为一个 Product 建立一个不可复用的 Release 标识，提交 Version、Previous、Tickets、Scope 和可用的 Commits、PreviousCommits、PRs、Artifacts。各票须匹配同一目标版本和环境。展示改动范围、实际版本、目标、涉及票和误带风险。用户在详情一次授权或暂缓，已有匹配授权继续使用同一 Release。没有批准不得执行发布。扩围另行申请。
 - result 由获授权的会话接续，提供 Release、Stage、Evidence。通过某一步使用 passed 和 Scope 指明该步，如 deploy 后 verify。running、failed、unknown 需 Reason 与 Next。缺失或冲突上报 unknown。验证结果包括实际运行版本和探测结果，不能以 CI 代替。每次传入经核对的 Included 票 ID 列表，或完整 Commits 和 Reverted 清单。后者按各票声明的提交集合匹配，挑选、替代及部分发布用 Included 校正并留证据。不确定不计成功。失败可在原授权范围内重试。只有所有要求满足后另行 complete。
@@ -41,3 +57,73 @@
 ## 授权范围内自行批准
 
 在原设备与项目下执行 witchup approve-delivery。标准输入为 request_id、row_version 和 task。task 逐项复制 delivery_status 批次的 Release（键）、Product、Version、Scope、Tickets（原顺序）、Target 中的 Environment，另填 Evidence 记录授权依据。CLI 生成独立的 agent_approve 事件，保留真实会话及审计。必须同时具备 project:manage、execution:report、execution:complete，且全部票在该会话执行中。只允许 pending，拒绝暂停、重复、版本冲突及批次不匹配。成功后回读 approved 再报告实际结果。设备授权、豁免和延期规则保持不变。
+
+## 只核对一次公开 PR
+
+只合并代码或本机试用时，可跳过项目模板。主仓仍按项目绑定核验。先从 delivery_status 确认 PublicPRHint。其他仓库与主仓属于同一 GitHub 账号或组织、用本票同名工作分支直接合入 main 时，执行会话在单票 plan 的 Targets 中为每个额外仓库给出一个公开 PR。示例使用虚构的仓库和提交。
+
+```json
+{"Cli":{"Kind":"git","PublicPR":"https://github.com/team/tool/pull/31"}}
+```
+
+用 delivery_status 回读对应工单的 Units.Cli.Target.PublicPR。旧服务可能忽略新字段。链接未原样保存时停止提交，核对服务版本。完成时保留主仓合并记录，在最后一个 merge 的 additional 中按同名交付物补充证据。
+
+```json
+{"Cli":[{"PR":31,"Target":"main","Head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","Result":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}
+```
+
+每票最多五个额外公开仓库，不重复，不覆盖同名模板。只接受 GitHub HTTPS PR 地址。服务在完成时匿名核对仓库身份、PR 编号、来源分支、提交、合并目标和 main 可达性。无法核实则保留未完成状态，恢复后重试。保存计划不会标记合并、改项目设置或触发部署。私有仓库、跨账号、不同工作分支、多级合并及实际安装发布继续使用原模板和对应证据。回退旧版前先核对未完成计划，保留公开 PR 证据，改用受支持的模板后再验收。
+
+## 可选的项目交付模板
+
+项目概览的「配置交付去向」和待交付面板打开同一个编辑器。无仓库可跳过。可从现有模板或历史已交付目标选择，历史建议不开启自动发布。使用当前项目仓库时不填其他仓库字段。其他仓库需要一起提供 Repository、FullName 和 Branch。
+
+网页 GET /app/board/{project}/delivery 与无界面 manage delivery_status 共用 Repository（ID、FullName、Target、Revision）及 Templates。无有效绑定时省略 Repository。本人经原有 POST /app/board/delivery 保存 template 时，Change 可传 BindingRevision（无绑定为 0）防止绑定变化。冲突后保留输入并核对最新绑定和台账，送达未知时先回读，复用原 Request。保存后按交付物名称逐字段比对，后续 plan 中对应 Targets 值传空对象复用模板。合并、部署和运行验证分别核对。Agent 不获得本人写入权。
+
+## 逐票核对和会话接入
+
+在 capabilities 中核对 board.delivery_gaps 后，用 read 权限发送 `manage`。输入示例为 `{"kind":"delivery_gaps","ticket_id":"<UUID>","evidence":{"AC-1":"已核对文件"},"merges":[{"pr":7,"head":"<head SHA>","result":"<merge SHA>"}]}`。不提供候选材料也可读。返回的 missing 列出本次试交仍缺的 Goal、人工要求、验收、产品和 PR 证明。pending_delivery 与 state 独立。plan.Units 按产品保留版本、失败、回滚、未验证、下一步及证据。非仓库票的 git 为 not_required，可用 custom 目标记录资源版本与运行回读。
+
+T10 样例见 cmd/core/code_gate_test.go。主仓 plan 的 RequiredPRs 可明确列出 1 至 10 个不重复的正整数。未指定沿用原行为。PRs 仍为引用。指定 [7,8] 而只提供 7 时返回 missing_pr:8，正式 complete 拒绝。补齐 7、8、后续到 main 及额外仓证明后，服务按原规则逐项核实。回读 verified_main 及 verified.Merges。仅有本项目当前绑定的已合并记录时，merged_to_target 按 PR 号提供提交，git 为 observed_merge。无法证明时为 unknown。试交无缺项不代表合并已核实。Agent 不能通过重写 plan 删掉必需 PR。
+
+本人通过原有看板 delivery 接口提交 after_completion 或 require_delivery，精确指定 Tickets、Product、Environment、Version 与 Reason。前者仅将指定待交付环节移至开发完成后，归档仍检查。已有票不自动改变。运行验收、人工门禁、Goal 和 Git 核验保持有效。supersede 还须给出后继票 UUID（Successor）和 Evidence，两张票均已完成，要求同项目同产品与环境、不同版本。仅退出原产品的待交付提醒，保留原版本和历史，不计为上线。上述操作不授权部署。
+
+无表结构变化。先升级 Hub，再启用 Client 显式 ticket-hook。回退 Client 可继续用原流程。使用新增台账动作后旧版服务无法重放，回退服务时保留新事件读取逻辑或前向修复，不能删除交付历史。查询原完成回执时，把原始 complete 的 request_id 改名为 object_id，保留相同执行、版本、材料和会话，传 kind=delivery_gaps。只在已完成且原请求内容与本会话回执吻合时返回 matching_completion_receipt=true。查询不会重提写入。
+
+自动化验证使用 TestOwnerSessions、TestNineTicketsIndependentDelivery、TestOwnerSuperseded。临时库配合 WUMODE_TEST_BUSINESS_EXE、WUMODE_TEST_BUSINESS_PARITY=1 和 WUMODE_TEST_TICKET_HOOK=1 运行 TestBusinessSessionCLI，可验证真实 CLI 进程与临时 Hub。GitHub 多 PR、九票发布及回滚使用测试数据。无外部模型、无实际发布。
+
+项目交付栏按授权范围内的目标与状态筛选，计数以完整清单为准。同一成果在两个环境待验证时分别计入。Main 显示最近登记项，展开可查看完整提交和工单。准备部署入口沿用项目模板，查看与配置不执行部署。
+
+### 项目版本差异
+
+DeliveryView 的 Inventory 按产品、环境、仓库、分支返回 Main 中有证据的合并及 Pending，另列 Build、Artifacts、上次验证时间 VerifiedAt、Running、Evidence 和 Unknown。Main 只覆盖已同步的受信合并与本人记录，不承诺是实时远端 HEAD。仓库不可读时不能将空清单当作已同步。本机 HEAD、计划、CI 和构建都不能证明运行。未配置目标仍列出合并。无 PR 的主线提交可由本人通过 main_commit 记录，传 Product、Targets[Product] 中的 Repository 和 Branch、Version 完整 SHA 及 Evidence。
+
+result 可选传 ValidUntil（RFC3339），过期或恢复后待重新核对。没有期限时展示最近一次有效核验及时间。只在同一目标核对明确包含的票或提交，换版本不沿用旧清单。旧 runtime 记录只在仓库和环境唯一对应时采用，仅证明所列 SHA。项目权限沿用交付台账，归档只读。无数据或未知不表示零差异。
+
+本人 Workspace 通过 GET /app/board/release-summary 按项目读取目标摘要，排除归档项目，不发送提交清单、证据或制品。Attention 来自相同的项目查询，按项目只计一项，包含待发布、待授权、待确认配置、待核验和异常。暂缓与豁免不删除记录，新合并和验证异常独立提示。展开后按目标进入原项目，读取不会触发写入。
+
+### 集中发布预览
+
+本人从项目交付栏或工作区进入「准备部署」，首次可直接填写产品和环境。服务目标绑定当前项目仓库。按当前运行 SHA 到目标 SHA 提供 git rev-list --first-parent 的完整输出，首次列出全部主线。界面展示清单中无票提交。已同步的未发布项不可删除，暂缓和例外须说明本批带入理由，否则取消并隔离变更。未知基线需先核验。请勿在说明中写入凭据。
+
+草稿限当前浏览器会话。提交 request 只创建待决定的 Release，附 Preview.Changes、CI、Migration、Downtime、Backup、Rollback、Carry 和不可变的目标、版本、制品、提交顺序。decision 由本人指定同一批次、产品、环境、版本和范围，选择 approved、paused 或 cancelled。批准前重读范围和台账，版本冲突后需重新核对。取消后重新发起，新提交另批处理。普通指令及旧式 agent_approve 无法授权这种批次。审批与执行分开，实际执行还需核验 Git 范围和运行环境。
+
+### 已批准批次的一次性执行
+
+Core 的 release-once 由受控执行机显式调用，不是后台任务。只接受已批准的 Preview。专用数据库连接 WUMODE_RELEASE_DATABASE 不传入驱动。标准输入指定 Workspace、Project、Worker UUID 及 Release、Product、Environment、Version、RepositoryID、Repository、Branch、Checkout 和 Driver，路径为执行机受保护的绝对路径。驱动在检出目录之外，必须独立校验环境及实际运行版本。
+
+按项目串行，目标不一致、Git 不是完整干净的 origin 主线、制品或基线不符时不激活。内部 runner 回执禁止从 Web 或 Agent 伪造。已记录意图的中断执行只查探针，不重做部署。需核对的 unknown 继续以同一批次查询，failed 或 rollback 查明原因再重新授权。仅完整的 SHA、摘要、健康、资源、持久配置核验可建立运行基线。不会代关票。
+
+### 上线前迁移与回退
+
+1. 先备份数据库、部署配置、当前镜像 ID 和应用数据，并在副本上验证可恢复。新版本复用 fulfillment_events，不重写历史验收或批量补造运行证据。先在副本升级所有读写该账本的 Core 实例，核对既有项目、仓库绑定、授权和运行记录，再开放新操作。没有有效运行证据的旧项目需人工核对。
+2. 仅本人可决定新批次。执行机使用独立账户、受限的项目数据库访问、固定工作目录和单一环境驱动。限制账户读取范围并只允许必要的项目加锁与事件追加，隔离执行机与日常会话。限制配置文件、归档包、SSH 主机和私钥访问。用受保护的连接配置，勿把密钥放进 JSON、草稿或日志。切勿将用户提交的路径或脚本直接交给执行机。
+3. 同步可信远端，按授权 SHA 建立独立完整检出。核对当前服务版本、备份时效、空闲空间、CI、迁移兼容性及回退条件。首次建立环境时独立验证为空，不能以网络错误代替空环境。Pi 驱动只更新已初始化且有已核实基线的栈，需先按 deploy/pi/README.md 准备目标。用 core release-once 从标准输入读取审批对应配置。无执行机时保留待执行，普通合并不启动本命令。
+4. 在项目交付中回查运行 SHA、摘要、验证时间、实际包含项和剩余差异。unknown 时先恢复只读探针并对同批次重新核对。若目标仍在旧版本，核对持久配置和数据兼容性，再决定下一批。需要实际回退时，按授权使用保留的兼容制品及配置，复验健康、关键资源和真实版本。不要只回退页面状态。
+5. 回退 Hub 本身前停止新批次并保全账本。没有新事件时可恢复旧镜像。已有 Preview 或 runner 等事件时旧 Core 可能无法回放，优先使用兼容修复版本。恢复旧库必须先评估并另行授权处理备份后新增数据，保留原始审计记录，不删除事件以规避兼容问题。
+
+### 隔离验收记录（2026-12-27）
+
+- TestIsolatedReleasePostgres 运行真实本地 Git、独立编译的驱动、临时 PostgreSQL 与回环 HTTP 文件服务。它生成、复制、激活并读取实际制品，保存旧内容并实测恢复。第一次包含直接提交、无票 PR 和两张空计划票。第二次只包含当次批准的三张票，新增项留在下一批。断开核验得到 unknown，恢复后只重查。后一次失败恢复上一版，归档隐藏提醒，恢复后再次呈现差异。
+- 完整联验需先构建 Web，配置 WUMODE_TEST_POSTGRES 指向可丢弃的 PostgreSQL URL，并设置 WUMODE_TEST_BUSINESS_EXE 为安装版 CLI 的绝对路径、WUMODE_TEST_TICKET_HOOK=1、WUMODE_TEST_RELEASE_JOURNEY=1。执行 go test -count=1 -v -run '^TestBusinessSessionCLI$' ./cmd/core。测试使用临时 HTTPS Hub、临时设备授权、独立 Core release-once 进程与浏览器。CLI、工作区和项目筛选对照同一运行 SHA、一项剩余差异与回滚状态。新分支只用临时库，不修改实际设备授权。
+- 仓库绑定、提供方合并证明、本人决定及故障信号是测试夹具。bash deploy/pi/test-release.sh 以模拟 Docker 核对真实脚本。未验证实体 RP4、生产 SSH、真实 ARM 镜像传输、生产数据迁移或线上回退。生产发布需要另行明确授权。

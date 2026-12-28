@@ -133,7 +133,7 @@ func (in promptRequest) change(ctx context.Context, q *db.Queries, ws uuid.UUID)
 func (in promptRequest) promptError(w http.ResponseWriter, err error) {
 	var pgErr *pgconn.PgError
 	switch {
-	case errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "waza_steps_workspace_id_prompt_id_fkey":
+	case errors.As(err, &pgErr) && (pgErr.Code == "23503" || pgErr.Code == "23001") && pgErr.ConstraintName == "waza_steps_workspace_id_prompt_id_fkey":
 		if in.Combo {
 			w.WriteHeader(409)
 		} else {

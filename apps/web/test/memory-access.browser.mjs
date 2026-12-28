@@ -35,6 +35,8 @@ export async function checkMemoryAccess(page, project) {
   await enable.click();
   await panel.getByRole("button",{name:"设置",exact:true}).click();
   await visible(/偏好控制自动记录/);
+  await panel.getByRole("searchbox",{name:"搜索知识与原文"}).waitFor();
+  await panel.getByRole("combobox",{name:"知识分类"}).waitFor();
   await panel.getByText("Protected lesson").first().click();
   await visible("Private document");
   assert.equal(await panel.locator("aside a").getAttribute("href"),sourceURL);
@@ -70,6 +72,15 @@ export async function checkMemoryAccess(page, project) {
   }
   await visible("Protected lesson");
   assert.equal(enabled,1);
+  await panel.getByRole("button",{name:"知识图谱",exact:true}).click();
+  const layout=panel.getByRole("combobox",{name:"布局"});
+  assert.equal(await layout.getByRole("option",{name:"层级布局"}).getAttribute("value"),"antv-dagre");
+  for(const name of ["返回上一中心","放大","缩小"]){
+    const button=panel.getByRole("button",{name,exact:true});
+    const rect=await button.boundingBox();
+    assert.ok(rect.width>=44 && rect.height>=44);
+  }
+  await panel.getByRole("button",{name:"全部知识",exact:true}).click();
   await panel.getByRole("button",{name:/关闭本次浏览器会话读取/}).click();
   await enable.waitFor();
   assert.equal(await panel.getByText("Protected lesson").count(),0);

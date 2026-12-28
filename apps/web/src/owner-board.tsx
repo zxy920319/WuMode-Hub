@@ -1,4 +1,8 @@
 /// <reference types="vite/client" />
+import { postJSON } from "./post-json";
+import { loadJSON } from "./get-json";
+import { applyDue } from "./board-delta";
+import { savedCapture } from "./capture";
 import {SessionObservations} from "./activity-panel";
 import {blankCard} from "./task-from";
 import {classic,modern} from "./experience";
@@ -15,7 +19,9 @@ import { FileLibrary, FileCover } from "./file-library";
 import {Inbox} from "./inbox";
 import {ProjectSearch, recent} from "./projects";
 import { TicketSession } from "./ticket-sessions";
+import { HandoffPreview } from "./handoff-preview";
 import { AutomationRuns } from "./automation-runs";
+import {releaseNeeds} from "./release-home";
 import { useDelivery, DeliverySummary, DeliveryDetail } from "./delivery";
 import { OutcomeHistory } from "./outcome-history";
 import {useLive} from "./live";
@@ -26,6 +32,7 @@ import "./project-surface.css";
 import { TaskLayout, ActivityLog } from "./task-layout";
 import { Archive, Bot, BookOpen, CircleCheck, Download, Ellipsis, FileText, FolderCog, History, Info, ListTree, Settings2, Tags, TextCursorInput, Database } from "lucide-react";
 import { ResultReviews } from "./result-reviews";
+import { ExecutionReview } from "./execution-review";
 import { TicketContributions } from "./delivery-facts";
 import { PullLinks } from "./pull-links";
 import { WorkspacePanel } from "./workspace-panel";
@@ -35,8 +42,7 @@ import {AssistantStatus} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
 import { WorkEstimate } from "./work-estimate";
 import mark from "./assets/wumode.svg?raw";
-import { childIndex, groupSnapshot, stages, unfinishedParents } from "./board-model";
-import { boardScope } from "./board-scope.js";
+import { cardTrail, childIndex, groupSnapshot, scopedCards, stages, unfinishedParents } from "./board-model";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";
 
 import { t, language } from "./pwa-language";
@@ -49,7 +55,7 @@ import {
   readBoard,
 } from "./board-client";
 import { GoalReference } from "./goal-reference";
-import { useProperties, PropertiesPanel, CardFields, FieldFilter } from "./board-properties";
+import { useProperties, useSelection, PropertiesPanel, CardFields, FieldFilter } from "./board-properties";
 import { EditTicket } from "./ticket-editor";
 import { boardRoute } from "./board-route";
 type Prompt = Event & { prompt(): Promise<void> };
@@ -170,7 +176,7 @@ export function OwnerBoard({
   const [panel, manage] = useState(initial.current.has("change"));
   const [outline, tree] = useState(initial.current.has("tree"));
   const [dense, compact] = useState(initial.current.has("compact"));
-  const [fold, collapse] = useState<string[]>([]);
+  const [fold, collapse] = useSelection();
   function create(parent: string | null, id = crypto.randomUUID() as string) {
     toggle(false);
     const next=blankCard(id,parent,projects.find(p=>p.ID===project)?.DefaultType||"general");
@@ -201,6 +207,7 @@ export function OwnerBoard({
   const [readError, readWarn] = useState("");
   const [error, warn] = useState("");
   const [dragActive, drag] = useState(false);
+  const readingIndex = useRef(false);
   const [updates, background] = useState(0);
   const props = useProperties(project,offline?"":csrf,updates);
   const [revision, reload] = useState(0);
@@ -254,6 +261,7 @@ export function OwnerBoard({
     const controller = new AbortController();
     const read = (path: string) =>
       readBoard(path, controller.signal, logout);
+    readingIndex.current = true;
     const candidate = requested || project;
     const cacheKey = sessionID + "/" + candidate;
     const cached = cache.current.get(cacheKey);
@@ -268,8 +276,7 @@ export function OwnerBoard({
         read(""), candidate ? load(candidate).then(items=>({items}),error=>({error})) : Promise.resolve({}),
       ]);
       if (controller.signal.aborted) return;
-      const previous = requested || project;
-      const missing = !!previous && !rows.some((p) => p.ID === previous);
+      const missing = !!candidate && !rows.some((p) => p.ID === candidate);
       if (missing) {
         cache.current.delete(cacheKey);
         display([]);
@@ -292,7 +299,7 @@ export function OwnerBoard({
           return;
         }
       }
-      const id = missing ? rows[0]?.ID || "" : previous || rows[0]?.ID || "";
+      const id = (!missing && candidate) || rows[0]?.ID || "";
       if (missing) {
         select(id);
         if (requested && requested !== id) {
@@ -347,10 +354,17 @@ export function OwnerBoard({
           );
       })
       .finally(() => {
-        if (!controller.signal.aborted) wait(false);
+        if (!controller.signal.aborted) { readingIndex.current = false; wait(false); }
       });
     return () => controller.abort();
   }, [requested, offline, revision, updates, csrf, sessionID]);
+  function finishCapture() {
+    pending.current = null;
+    uncertain(false);
+    setCapturing(false);
+    edit("");
+    reload((n) => n + 1);
+  }
   function abandon() {
     if (
       !window.confirm(
@@ -363,12 +377,8 @@ export function OwnerBoard({
       )
     )
       return;
-    pending.current = null;
-    uncertain(false);
-    setCapturing(false);
-    edit("");
+    finishCapture();
     warn("");
-    reload((n) => n + 1);
   }
   const [recorded, setRecorded] = useState("");
   useEffect(()=>{if(!overview)setRecorded("")},[overview,project]);
@@ -396,38 +406,16 @@ export function OwnerBoard({
     lock(true);
     warn("");
     try {
-      async function reconcile() {
-        const response = await fetch(url + "/" + data.Project, {
-          cache: "no-store",
-          redirect: "error",
-        });
-        if (response.status === 401) {
-          logout();
-          throw Error("denied");
-        }
-        if (response.status === 403) throw Error("denied");
-        if (!response.ok) throw Error();
-        const rows: Card[] = await response.json();
-        const saved = rows.find((c) => c.ID === data.ID && c.Title === data.Title);
+      async function reconcile(response?: Response) {
+        const saved = await savedCapture(data, logout, response);
         if (!saved) return false;
-        display(rows);
-        reload(v=>v+1);
-        pending.current = null;
-        uncertain(false);
-        edit("");
-        setCapturing(false);
+        finishCapture();
         notify(t("Task added", "已添加任务") + " · " + saved.Key);
         if (overview) setRecorded(saved.ID);
         return true;
       }
       if (retry && (await reconcile())) return;
-      const res = await fetch(data.Create ? url + "/edit" : url, {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(data),
-      });
+      const res = await postJSON(data.Create ? url + "/edit" : url, csrf, data);
       if (res.status === 401) logout();
       if (res.status === 401 || res.status === 403) {
         if (!retry) pending.current = null;
@@ -450,9 +438,11 @@ export function OwnerBoard({
         );
         return;
       }
-      if (res.status !== 204 || !(await reconcile())) throw Error();
+      if (res.status !== 204 || !(await reconcile(res))) throw Error();
     } catch (e) {
       uncertain(true);
+      if (e instanceof Error && e.message === "changed")
+        return warn(t("Title changed. Check the original task.", "标题已变化，请核对原任务。"));
       if (e instanceof Error && e.message === "denied") {
         warn(
           t(
@@ -627,12 +617,7 @@ export function OwnerBoard({
   const loaded = record && record.ID === focus && record.Version === indexed?.Version ? record : null;
   // Index rows omit Criteria and may omit Tags. Never edit from that stub.
   const current = draft || loaded || (editing && record?.ID === focus ? record : null) || indexed;
-  const trail:Card[]=[];
-  const seen=new Set<string>();
-  for(let node=byID.get(scope);node&&!seen.has(node.ID);node=byID.get(node.Parent||"")){
-    seen.add(node.ID);
-    trail.unshift(node);
-  }
+  const trail = useMemo(() => cardTrail(byID, scope), [byID, scope]);
   function switchProject(id:string){
     viewReviews(false);
     overviewMode(modern);
@@ -677,6 +662,7 @@ export function OwnerBoard({
       window.history.state,
       "",
       boardRoute(project, {
+        release: initial.current.get("project")===project&&initial.current.has("release")?(initial.current.get("release")||"all"):undefined,
         overview: overview&&!focus,
         reviewPanel,
         reviews: window.history.state?.reviewReturn,
@@ -712,8 +698,20 @@ export function OwnerBoard({
     priority,
     tag,
   ]);
-  useLive("board projects", () => background(v => v + 1),
-    !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline);
+  // Two notifications can arrive before React commits the first card.
+  const liveCards = useRef(cards);
+  useLayoutEffect(() => { liveCards.current = cards; }, [cards]);
+  useLive("board projects", delta => {
+    const next = delta && !readingIndex.current && !readError && project
+      ? applyDue(liveCards.current, project, delta) : undefined;
+    if (!next) return background(v => v + 1);
+    cache.current.delete(sessionID + "/" + delta!.split(":")[1]);
+    if (next !== liveCards.current) {
+      liveCards.current = next;
+      display(next);
+    }
+  },
+    !!(editing || draft || title || busy || loading || menu || moving || panel || dragActive), !offline, true);
 
 
   const [ideaPage, setIdeaPage] = useState({ticket:"",offset:0});
@@ -721,23 +719,13 @@ export function OwnerBoard({
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (draft || !focus || !project || offline) { setRecord(null); return; }
-    const controller = new AbortController();
     setFailed(false);
     setRecord(old => old?.ID === focus ? old : null);
-    async function readEvidence() {
-      const res = await fetch(
-        url + "/" + project + "/" + encodeURIComponent(focus) + (ideaOffset ? "/ideas/"+ideaOffset : ""),
-        { cache: "no-store", redirect: "error", signal: controller.signal },
-      );
-      if (!res.ok) throw Error();
-      const rows: Card[] = await res.json();
+    const path = url + "/" + project + "/" + encodeURIComponent(focus) + (ideaOffset ? "/ideas/"+ideaOffset : "");
+    return loadJSON<Card[]>(path, rows => {
       if (rows.length !== 1 || rows[0].ID !== focus) throw Error();
-      if (!controller.signal.aborted) setRecord(rows[0]);
-    }
-    readEvidence().catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
-    });
-    return () => controller.abort();
+      setRecord(rows[0]);
+    }, () => setFailed(true));
   }, [project, focus, offline, revision, updates, ideaOffset, indexed?.Version]);
   useEffect(() => {
     if (!title) return;
@@ -800,12 +788,7 @@ export function OwnerBoard({
     restore?.();
   }, [focus]);
 
-  const chain: Card[] = [];
-  for (let c = current; c?.Parent && byID.has(c.Parent); ) {
-    c = byID.get(c.Parent);
-    if (!c || chain.includes(c)) break;
-    chain.unshift(c);
-  }
+  const chain = useMemo(() => cardTrail(byID, current?.Parent), [byID, current?.Parent]);
   useEffect(() => {
     const origin=location.href;
     const entry=window.history.state;
@@ -829,7 +812,7 @@ export function OwnerBoard({
       }
       const source = window.history.state?.source;
       const subboard = window.history.state?.subboard;
-      if (!id && !detail.current?.open && source?.project === project && source.ticket === scope) {
+      function restoreSource() {
         setScope(source.scope);
         restoreView(source);
         setOwner(source.owner);
@@ -841,15 +824,21 @@ export function OwnerBoard({
         tree(source.outline);
         compact(source.dense);
         setStage(source.stage);
+      }
+      function restoreSubboard() {
+        reset();
+        setScope(subboard);
+        setHistory(params.has("history"));
+        setStage(Math.max(0, columns.findIndex(group => children(subboard).some(c => group.includes(c.State)))));
+      }
+      if (!id && !detail.current?.open && source?.project === project && source.ticket === scope) {
+        restoreSource();
         requestAnimationFrame(() => {
           document.querySelector<HTMLButtonElement>('.card[data-card="'+CSS.escape(source.ticket)+'"]')?.focus({preventScroll:true});
           window.scrollTo(0,source.scroll);
         });
       } else if (!id && !detail.current?.open && subboard && params.get("scope") === subboard) {
-        reset();
-        setScope(subboard);
-        setHistory(params.has("history"));
-        setStage(Math.max(0, columns.findIndex(group => children(subboard).some(c => group.includes(c.State)))));
+        restoreSubboard();
       } else if (!id && detail.current?.open) {
         if (!dismissDetail()) {
           window.history.pushState(
@@ -859,11 +848,7 @@ export function OwnerBoard({
         }
         // Browser Forward from a restored parent to its subboard.
         if (subboard && subboard === focus && params.get("scope") === subboard) {
-          reset();
-          setScope(subboard);
-          setHistory(params.has("history"));
-          const first = columns.findIndex(group => children(subboard).some(c => group.includes(c.State)));
-          setStage(Math.max(first, 0));
+          restoreSubboard();
         }
       } else if (id && (!detail.current?.open || id!==focus)) {
         if(editing && !editor.current?.canDismiss()){
@@ -882,17 +867,7 @@ export function OwnerBoard({
           detail.current?.querySelectorAll(".modal-content,.task-main,.task-activity,.reader-body").forEach((el,i)=>el.scrollTop=panes[i]||0);
         };
         if (source?.project === project && source.ticket === card.ID) {
-          setScope(source.scope);
-          restoreView(source);
-          setOwner(source.owner);
-          setTag(source.tag);
-          setPriority(source.priority);
-          setState(source.state);
-          setHistory(source.history);
-          setAll(source.all);
-          tree(source.outline);
-          compact(source.dense);
-          setStage(source.stage);
+          restoreSource();
           setActivityOpen(source.activityOpen);
           restorePanes.current = () => {
             if (!detail.current?.open) return;
@@ -977,29 +952,18 @@ export function OwnerBoard({
       return t("Ready for review", "等待人工验收");
     return "";
   }
-  const queue = cards.filter(reason);
+  const reminders=releaseNeeds(delivery.book?.Inventory);
+  const queue = cards.filter(delivery.book?.ProjectStage?otherReason:reason);
   const [fullQueue, showQueue] = useState(false);
   useEffect(() => showQueue(false), [project]);
-  const exact = cards.find((c) => c.Key === query.trim().toUpperCase());
+  const keyQuery = query.trim().toUpperCase();
+  const exact = useMemo(() => cards.find(c => c.Key === keyQuery), [cards, keyQuery]);
   const results = useBoardSearch(project,exact ? "" : query,synced,logout,offline);
   const searched=!!exact || !!results.ids;
-  const scoped = boardScope(
-    cards.map((c) => ({
-      ...c,
-      id: c.ID,
-      parent_ticket_id: c.Parent,
-      state: c.State,
-      archived: c.Archived,
-    })),
-    [],
-    {
-      parentId: scope || null,
-      history,
-      view:
-        outline || state || all || searched || owner || priority || tag || props.tags.length || props.match
-          ? "aggregate"
-          : "level",
-    },
+  const aggregate = !!(outline || state || all || searched || owner || priority || tag || props.tags.length || props.match);
+  const scoped = useMemo(
+    () => exact ? [] : scopedCards(cards, byID, childrenByParent, scope, trail, history, aggregate),
+    [exact, cards, byID, childrenByParent, scope, trail, history, aggregate],
   );
   // Exact ticket keys are already indexed, including unloaded history.
   const visible = exact ? [exact] : scoped.filter(
@@ -1060,9 +1024,11 @@ export function OwnerBoard({
   const [pairing,setPairing]=useState("");
   useEffect(()=>{
     const request=initial.current.get("assistant");
-    if(!request || !projectName || project!==initial.current.get("project") || !csrf || offline)return;
+    const devices=initial.current.get("devices")==="1";
+    if((!request && !devices) || !projectName || project!==initial.current.get("project") || !csrf || offline)return;
     initial.current.delete("assistant");
-    setPairing(request);
+    initial.current.delete("devices");
+    setPairing(request || "");
     setAssistantOpen(true);
     assistantPanel.current?.showModal();
   },[project,projectName,csrf,offline]);
@@ -1140,13 +1106,7 @@ export function OwnerBoard({
     try {
       const submit = (ConfirmedWarnings?: string[]) => {
       body=original && !ConfirmedWarnings ? original : JSON.stringify({ID:source.ID, Project:project, Request:crypto.randomUUID(), Version:source.Version, Placement:{...placement,ConfirmedWarnings}});
-      return fetch(url + "/edit", {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body,
-      });
+      return postJSON(url + "/edit", csrf, body);
       };
       let response = await submit();
       if(response.status < 500) retryMove(undefined);
@@ -1251,23 +1211,16 @@ export function OwnerBoard({
   }
   const hierarchy: Card[] = [];
   if (outline) {
-    const groups = new Map<string, Card[]>(),
-      seen = new Set<string>();
-    for (const c of cards) {
-      const key = c.Parent || "";
-      const list = groups.get(key) || [];
-      list.push(c);
-      groups.set(key, list);
-    }
+    const seen = new Set<string>();
     const selected = new Set(visible.map((c) => c.ID));
-    const stack = [...(groups.get(scope) || [])].reverse();
+    const stack = [...children(scope)].reverse();
     while (stack.length) {
       const c = stack.pop()!;
       if (seen.has(c.ID)) continue;
       seen.add(c.ID);
       if (selected.has(c.ID)) hierarchy.push(c);
-      if (!fold.includes(c.ID) || !selected.has(c.ID))
-        stack.push(...[...(groups.get(c.ID) || [])].reverse());
+      if (!fold.has(c.ID) || !selected.has(c.ID))
+        stack.push(...[...children(c.ID)].reverse());
     }
   }
   const lanes = columns.map((group) =>
@@ -1317,7 +1270,7 @@ export function OwnerBoard({
   const compareHash=boardRoute(project,{scope,history,all,compact:dense,tree:outline,state,priority,tag,ticket:!draft?focus:undefined,compare:handoff.current});
   const sectionPanel=(area:string)=>{setSection(area);manage(true)};
   const openAssistant=()=>{setAssistantOpen(true);assistantPanel.current?.showModal()};
-  const count = ready ? queue.length : "—";
+  const count = ready ? queue.length+Number(!!reminders.length) : "—";
   const logo = (prefix: string) => (
     <span
       aria-hidden="true"
@@ -1409,7 +1362,7 @@ export function OwnerBoard({
         {blockedParents.has(c.ID) && (
           <span className="badge blocked">{t("Blocked subtask", "子任务受阻")}</span>
         )}
-        {(!modern || list || editing) && delivery.badge(c) && <span className="badge">{delivery.badge(c)}</span>}
+        {(!modern || list || editing || delivery.changes.has(c.ID)) && delivery.badge(c) && <span className="badge">{delivery.badge(c)}</span>}
         {c.Tags?.map((tag) => (
           <span key={tag} className="badge" title={props.data.Labels.find(x=>x.Name===tag)?.Description}
             style={{borderLeft:"5px solid "+(props.data.Labels.find(x=>x.Name===tag)?.Color||"#64748b")}}>
@@ -1444,6 +1397,32 @@ export function OwnerBoard({
       </span>
     );
   }
+  const activeFilters = (filterCount > 0 || props.field) && (
+    <div className="board-filters" role="group" aria-label={t("Active filters and order","当前筛选和排序")}>
+      {modern && !offline && (results.pending || results.failed) && (
+        <span className="search-context" role="status">
+          {results.ids ? t("Previous results", "上次搜索结果") : t("Search not applied", "尚未应用搜索")}
+        </span>
+      )}
+      {modern && !offline && results.failed &&
+        <button className="search-retry" onClick={()=>reload(v=>v+1)}>{t("Retry search", "重试搜索")}</button>}
+      {([
+        [labels[state],()=>setState("")],
+        [priority && priorityLabel(priority),()=>setPriority("")],
+        [tag && "#"+tag,()=>setTag("")],
+        [owner,()=>setOwner("")],
+        [query.trim(),()=>search("")],
+        [history && t("History","历史"),()=>setHistory(false)],
+        [all && t("Descendants","含下级"),()=>setAll(false)],
+        [props.field && t("Order by ","排序 · ")+props.field,()=>{props.sort("");props.filter("")}],
+        [props.match && props.field+" ∋ "+props.match,()=>props.filter("")],
+        ...props.tags.map(x=>["#"+x,()=>props.filterTags(props.tags.filter(y=>y!==x))]),
+      ] as [string | false,()=>void][]).map(([label,remove],i)=>label && (
+        <button key={i} aria-label={t("Remove ","移除 ")+label} onClick={remove}>{label} <HubIcon name="X"/></button>
+      ))}
+      {filterCount>0 && <button onClick={clearFilters}>{t("Clear filters","清除筛选")} ({filterCount})</button>}
+    </div>
+  );
   const projectUpdates = <>
               <DeliverySummary key={project} d={delivery} cards={cards} open={show} />
               <section className="attention" id="queue">
@@ -1487,6 +1466,10 @@ export function OwnerBoard({
                         {t("Retry", "重试")}
                       </button>
                     )}
+                    {!!reminders.length&&<button type="button" className="queue-row" onClick={()=>{
+                      const panel=document.querySelector<HTMLDetailsElement>(".project-board .delivery-summary");
+                      if(panel){panel.open=true;panel.scrollIntoView({block:"start"});panel.querySelector("summary")?.focus()}
+                    }}>{t("Project release","项目发布")} · {reminders.join(" · ")}</button>}
                     {queue.map((c) => (
                       <button
                         key={c.ID}
@@ -1934,7 +1917,7 @@ export function OwnerBoard({
           </nav>}
           {reviewPanel&&ready&&<section className="next-reviews"><button className="review-all" onClick={()=>reviews.browse(project)}>{t("Search project reviews","搜索项目复盘")}</button>{reviews.column}</section>}
           {modern&&overview&&!reviewPanel&&ready&&<ProjectOverview key={project} project={project} cards={cards}
-            csrf={csrf} recorded={recorded} code={projects.find(p=>p.ID===project)?.DefaultType==="code"}
+            csrf={csrf} recorded={recorded} description={projects.find(p=>p.ID===project)?.Description} code={projects.find(p=>p.ID===project)?.DefaultType==="code"}
             capture={scope ? <button onClick={()=>create(null)}>{t("Record a goal","记录目标")}</button> :
               <form className="goal-entry" onSubmit={e=>{e.preventDefault();void save()}}>
                 <input aria-label={t("Work goal","工作目标")} maxLength={200} value={title} readOnly={busy||retry}
@@ -1955,8 +1938,8 @@ export function OwnerBoard({
               <span/><span/><span/>
             </div>
           )}
-          {results.pending && <p role="status">{t("Searching…","搜索中…")}</p>}
-          {(results.failed || donePage.failed) && <button onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button>}
+          {!modern && results.pending && <p role="status">{t("Searching…","搜索中…")}</p>}
+          {((!modern && results.failed) || donePage.failed) && <button onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button>}
           {notice && !moving && !readError && !offline && <p role="status">{notice}</p>}
           {pendingMove?.project===project && <div role="alert">
             {pendingMove.source.Key} · {t("Verify the refreshed order before retrying.", "请核对刷新后的顺序。")}
@@ -1970,7 +1953,13 @@ export function OwnerBoard({
           {project && (
             <>
               {!modern && projectUpdates}
-              <section className="work" id="work" hidden={overview||reviewPanel}>
+              <section className="work" id="work" hidden={overview||reviewPanel}
+                data-dragging={dragActive || undefined}
+                onDragLeave={e => {
+                  if (!modern || !dragging.current) return;
+                  const lane = (e.target as Element).closest("[data-lane]");
+                  if (lane && !(e.relatedTarget instanceof Node && lane.contains(e.relatedTarget))) setDrop("");
+                }}>
                 {scope && <nav className="project-path" aria-label={t("Project path","项目路径")}>
                   {!modern && <><span>{t("Personal workspace","个人工作区")}</span> / <a href="#projects">{t("Projects","项目")}</a> / </>}
                   <button aria-current={!scope?"page":undefined} onClick={()=>setScope("")}>{projects.find(p=>p.ID===project)?.Name}</button>
@@ -1985,25 +1974,7 @@ export function OwnerBoard({
                     {!modern && byID.get(scope)?.Title}
                   </button>
                 )}
-                {(filterCount > 0 || props.field) && (
-                  <div className="board-filters" role="group" aria-label={t("Active filters and order","当前筛选和排序")}>
-                    {([
-                      [labels[state],()=>setState("")],
-                      [priority && priorityLabel(priority),()=>setPriority("")],
-                      [tag && "#"+tag,()=>setTag("")],
-                      [owner,()=>setOwner("")],
-                      [query.trim(),()=>search("")],
-                      [history && t("History","历史"),()=>setHistory(false)],
-                      [all && t("Descendants","含下级"),()=>setAll(false)],
-                      [props.field && t("Order by ","排序 · ")+props.field,()=>{props.sort("");props.filter("")}],
-                      [props.match && props.field+" ∋ "+props.match,()=>props.filter("")],
-                      ...props.tags.map(x=>["#"+x,()=>props.filterTags(props.tags.filter(y=>y!==x))]),
-                    ] as [string | false,()=>void][]).map(([label,remove],i)=>label && (
-                      <button key={i} aria-label={t("Remove ","移除 ")+label} onClick={remove}>{label} <HubIcon name="X"/></button>
-                    ))}
-                    {filterCount>0 && <button onClick={clearFilters}>{t("Clear filters","清除筛选")} ({filterCount})</button>}
-                  </div>
-                )}
+                {!modern && activeFilters}
                 <div className="board-toolbar">
                   <div className="board-label">
                     {modern?<div className="next-view">
@@ -2032,7 +2003,11 @@ export function OwnerBoard({
                           search(e.target.value);
                         }}
                       />
-                      <kbd>/</kbd>
+                      {modern && !offline && (results.pending || results.failed)
+                        ? <span className="search-state" role="status" data-failed={results.failed}>
+                            {results.failed ? t("Search failed", "搜索失败") : t("Searching…","搜索中…")}
+                          </span>
+                        : <kbd>/</kbd>}
                     </label>
                     <div className="filter">
                       <span>
@@ -2047,17 +2022,18 @@ export function OwnerBoard({
                     </div>
                   </div>
                 </div>
+                {modern && activeFilters}
                 {outline && (
                   <details className="outline" open onToggle={e=>{if(modern&&!e.currentTarget.open)tree(false)}}>
                     <summary>{t("Task tree navigation", "任务树导航")}</summary>
-                    {!hierarchy.length && (
+                    {!hierarchy.length && !results.pending && !results.failed && !offline && (
                       <p>{t("No matching tasks", "没有符合条件的任务")}</p>
                     )}
                     {hierarchy.map((c) => {
                       let p = c.Parent,
                         depth = 0;
                       const seen = new Set<string>();
-                      while (p && byID.has(p) && !seen.has(p)) {
+                      while (p && depth < 6 && byID.has(p) && !seen.has(p)) {
                         seen.add(p);
                         depth++;
                         p = byID.get(p)?.Parent || null;
@@ -2066,22 +2042,16 @@ export function OwnerBoard({
                         <div
                           key={c.ID}
                           style={{
-                            paddingInlineStart: Math.min(depth, 6) * 12,
+                            paddingInlineStart: depth * 12,
                           }}
                         >
                           {children(c.ID).length > 0 && (
                             <button
                               aria-label={t("Toggle subtasks", "展开或折叠子任务") + " " + c.Title}
-                              aria-expanded={!fold.includes(c.ID)}
-                              onClick={() =>
-                                collapse(
-                                  fold.includes(c.ID)
-                                    ? fold.filter((id) => id !== c.ID)
-                                    : [...fold, c.ID],
-                                )
-                              }
+                              aria-expanded={!fold.has(c.ID)}
+                              onClick={() => collapse(c.ID, !fold.has(c.ID))}
                             >
-                              {fold.includes(c.ID) ? <HubIcon name="Plus" /> : <HubIcon name="Minus" />}
+                              {fold.has(c.ID) ? <HubIcon name="Plus" /> : <HubIcon name="Minus" />}
                             </button>
                           )}
                           <button onClick={() => show(c)}>
@@ -2350,6 +2320,9 @@ export function OwnerBoard({
                               )}
                               {c.Cover && <FileCover csrf={csrf} project={project} cover={c.Cover} />}
                               <strong className="card-title">{c.Title}</strong>
+                              {modern && c.State === "blocked" && c.Reason?.trim() && (
+                                <span className="card-reason">{c.Reason}</span>
+                              )}
                               {!!c.FileCount && <small>{t("Attachments","附件")} · {c.FileCount}</small>}
                               {meta(c)}
                             </button>
@@ -2414,6 +2387,7 @@ export function OwnerBoard({
                               </button>
                             </div>
                             {kids.length>0 && <button className="open-children" disabled={busy || !!title}
+                              data-drop-after={drop === "after:" + c.ID || undefined}
                               title={breakdown} aria-label={[t("View subtasks","查看子任务"), c.Key, breakdown].join(" · ")} onClick={()=>openSubboard(c)}>
                               {t("Sub-board", "子看板")} {completed}/{kids.length}
                               <HubIcon name="ChevronRight"/>
@@ -2669,9 +2643,7 @@ export function OwnerBoard({
               </button>
             )}
             </>}
-            editor={<>
-            {editing ? (
-              draft || loaded || record?.ID === current.ID ? (
+            editor={editing && (draft || record?.ID === current.ID ? (
               <EditTicket
                 stashed={()=>notify(t("Draft saved in this session","草稿已暂存于当前会话"))}
                 labelNames={props.data.Labels.map(x=>x.Name)}
@@ -2712,7 +2684,7 @@ export function OwnerBoard({
                     }
                     detail.current?.close();
                     reset();
-                    if (update) notify(update);
+                    notify(update);
                     setScope(next.Parent || "");
                     setHistory(next.Archived || next.State === "cancelled");
                     setStage(next.State === "cancelled" ? 2 : 0);
@@ -2727,14 +2699,10 @@ export function OwnerBoard({
                   setEditing(false);
                 }}
               />
-              ) : (
-                <p role="status">{t("Loading task…", "正在加载任务…")}</p>
-              )
-            ) : null}
-            </>}
-            notice={<>
-                {laterEdit && <p role="status">{laterEdit}</p>}
-            </>}
+            ) : (
+              <p role="status">{t("Loading task…", "正在加载任务…")}</p>
+            ))}
+            notice={laterEdit && <p role="status">{laterEdit}</p>}
             fields={<>
                 {!offline&&<CardFields key={current.ID} model={props} id={current.ID}/>}
             </>}
@@ -2969,7 +2937,7 @@ export function OwnerBoard({
                 </ul>
               </section>
             )}
-            {!offline && !failed && record?.ID === current.ID && record.Outcomes?.length ? (
+            {!offline && !failed && record?.ID === current.ID && record.Version === current.Version && (record.Outcomes?.length || record.Scope?.closed || (current.State==="done" && current.Criteria?.length)) ? (
               <OutcomeHistory card={record} />
             ) : null}
             {(current.Summary || current.Commit) && (
@@ -2983,6 +2951,7 @@ export function OwnerBoard({
             activity={<>
           {!editing && <aside id="task-activity" className="task-activity">
             <h2><HubIcon name="Activity" />{t("Activity & execution", "活动与执行")}</h2>
+            {!offline && !draft && !failed && <ExecutionReview key={"review-"+project+current.ID} project={project} ticket={current.ID} logout={logout}/>}
             {!offline && !draft && !failed && <AutomationRuns key={project+current.ID} csrf={csrf} project={project} ticket={current.ID}/>}
             {!offline && !failed && record?.ID === current.ID && !current.Progress && !record.Activity?.length && (
               <p className="activity-empty">{t("No activity yet", "暂无活动记录")}</p>
@@ -2993,7 +2962,9 @@ export function OwnerBoard({
                 <p>{current.Progress}</p>
               </>
             )}
-            {record?.ID === current.ID && !!record.Sessions?.length && (
+            {!offline && !failed && !draft && record?.ID === current.ID && record.Version === current.Version &&
+              <HandoffPreview project={project} ticket={record.ID} ticketKey={record.Key} version={record.Version} csrf={csrf}/>}
+            {!offline && !failed && record?.ID === current.ID && !!record.Sessions?.length && (
               <details className="detail-review session-list">
                 <summary>{t("Linked sessions", "关联会话")} · {record.Sessions.length}</summary>
                 <SessionObservations project={project}>{label=>record.Sessions!.map(session => (
@@ -3026,10 +2997,7 @@ function CloseAsIs({ticket,csrf,project,closed}:{ticket:Card;csrf:string;project
     if (busy || version!==ticket.Version) return;
     wait(true);warn("");
     try {
-      const result=await fetch("/app/board/workspace",{
-        method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},
-        body:JSON.stringify({Action:"stop",Project:project,ID:ticket.ID,Version:version,Note:note})
-      }).catch(()=>null);
+      const result=await postJSON("/app/board/workspace", csrf, {Action:"stop",Project:project,ID:ticket.ID,Version:version,Note:note}).catch(()=>null);
       const response=await fetch(url+"/"+project+"/"+ticket.ID,{cache:"no-store",redirect:"error"});
       if(!response.ok) throw Error();
       const [next]:Card[]=await response.json();

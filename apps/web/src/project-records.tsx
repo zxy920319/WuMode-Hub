@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { FileLibrary } from "./file-library";
 import { useLive } from "./live";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
@@ -92,22 +93,18 @@ export function ProjectRecords({
     warn(false);
     try {
       if (!unconfirmed) {
-        const res = await fetch(base, {
-          method: "POST",
-          headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            Project: project,
-            Action: "record",
-            ID: d.id,
-            Kind: d.kind,
-            Title: d.title,
-            Body: d.body,
-            Note: d.source,
-            Version: d.version,
-            AppliesTo: d.scope,
-            TargetKind: d.target,
-            TargetRef: d.ref,
-          }),
+        const res = await postJSON(base, csrf, {
+          Project: project,
+          Action: "record",
+          ID: d.id,
+          Kind: d.kind,
+          Title: d.title,
+          Body: d.body,
+          Note: d.source,
+          Version: d.version,
+          AppliesTo: d.scope,
+          TargetKind: d.target,
+          TargetRef: d.ref,
         });
         if (!res.ok) throw Error();
         check(true);

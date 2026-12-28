@@ -191,11 +191,7 @@ func (m *workSession) validateCommit(sha string) error {
 	if err != nil {
 		return err
 	}
-	rows, err := m.tx.Query(m.ctx, "SELECT id::text FROM projects WHERE workspace_id=$1", m.ws)
-	if err != nil {
-		return err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	ids, err := db.QueryRows(m.ctx, m.tx, pgx.RowTo[string], "SELECT id::text FROM projects WHERE workspace_id=$1", m.ws)
 	if err != nil {
 		return err
 	}

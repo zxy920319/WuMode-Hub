@@ -7,6 +7,16 @@ export async function checkTaskReader(page, project, rows, mobile) {
   const dialog=page.locator("dialog.task-reader[open]");
   const tab=id=>dialog.locator("#tab-"+id);
   const press=locator=>mobile?locator.tap():locator.click();
+  let calls=3, denied=false;
+  await page.route("**/app/board/activity?*",r=>{
+   if(!new URL(r.request().url()).searchParams.has("ticket_id"))return r.fallback();
+   if(denied)return r.fulfill({status:403});
+   return r.fulfill({json:{executions:[{Execution:"fixture-run",Session:"fixture-session",State:"completed",Started:new Date().toISOString(),Review:{Calls:calls,Failures:1,Retries:1,Incomplete:1,ActiveMS:8000,WaitMS:5000,ObservedMS:11000,OverlapMS:2000,Turns:1,Spans:[]}}]}})
+  });
+  await page.route("**/app/board/context-preview",r=>{
+    assert.deepEqual(r.request().postDataJSON(),{Project:project.ID,Ticket:task.ID,Purpose:"handoff"});
+    return r.fulfill({status:404});
+  });
   const memory=tab("memory"), pos=async()=>Math.round((await memory.boundingBox()).y);
   const snapshot=async name=>{
     if(process.env.DETAIL_SCREENSHOTS)
@@ -19,7 +29,9 @@ export async function checkTaskReader(page, project, rows, mobile) {
     Goal:"在多台电脑使用同一份备份计划时，可以分辨各自的进度，找到需要重新同步的文件。",
   });
   const progress="已按设备分开显示备份记录。取消后保留上次成功的时间，并显示跳过的文件和原因。";
-  let release,gate,requests,ws,status,reads;
+  let release,gate,requests,ws,status,reads,contributionReads;
+  const contributions=r=>r.url().endsWith("/workspace/changes/"+project.ID);
+  page.on("request",r=>{if(contributions(r)) contributionReads++});
   const full={...task, Progress:progress, Description:"设置中可按已连接的设备查看执行情况。".repeat(36),
     Activity:[task.Key+" · 2026-12-26 00:43:18.446894+00 · "+progress,"核对设备清单"],
     Criteria:["不同设备独立显示。","区分未连接与未收到事件。","撤权后不再显示明细。"],
@@ -53,7 +65,7 @@ export async function checkTaskReader(page, project, rows, mobile) {
     await page.goto("about:blank");
     await page.setViewportSize({width,height:width===320?690:mobile?844:900});
     for (const card of [task,full]) Object.assign(card,{State:"in_progress",Reason:""});
-    requests=0;reads=0;status=503;
+    requests=0;reads=0;status=503;contributionReads=0;
     gate=new Promise(resolve=>{release=resolve});
     await page.goto(base+hash,{waitUntil:"domcontentloaded"});
     await memory.waitFor();
@@ -102,10 +114,33 @@ export async function checkTaskReader(page, project, rows, mobile) {
     await vault.getByText(/本机停止未确认/).waitFor();
     assert.equal(await vault.getByText(/已停止/).count(),0);
     await press(vault.locator("summary").first());
+    assert.equal(contributionReads,0);
+    const history=page.waitForResponse(contributions);
     await press(tab("delivery"));
+    await history;
+    assert.equal(contributionReads,1);
     await dialog.locator(".delivery-detail").waitFor();
     await dialog.getByText("附件",{exact:true}).first().waitFor();
     await press(tab("activity"));
+    const review=dialog.locator("summary").filter({hasText:"执行复盘"});
+    await press(review);
+    await press(dialog.locator("summary").filter({hasText:/completed · 1/}));
+    await dialog.getByText(/已观测墙钟时间 11 s/).waitFor();
+    await dialog.getByText(/有据重试 1/).waitFor();
+    calls++;
+    ws.send("activity");
+    const metric=dialog.getByText("调用 "+calls+" ·");
+    await metric.waitFor({timeout:5000});
+    denied=true;
+    ws.send("activity");
+    await review.locator("..").getByRole("alert").waitFor();
+    assert.equal(await metric.count(),0);
+    denied=false;
+    await press(review);
+    await press(dialog.getByRole("button",{name:"交接预览"}));
+    await dialog.getByText(/此 Hub 暂无预览/).waitFor();
+    assert.equal(await dialog.getByText("仅复制票号指引").count(),0);
+    await press(dialog.getByRole("button",{name:"关闭预览"}));
     const first=dialog.locator(".reader-log details").first();
     await press(first.locator("summary"));
     assert.ok(await first.evaluate(el=>el.open));

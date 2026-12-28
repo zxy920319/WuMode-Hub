@@ -32,7 +32,7 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 	}
 	var version int64
 	var raw []byte
-	err := q.db.QueryRow(ctx, BoardView+`SELECT t.row_version,coalesce(e.ticket,r.record,json_build_object('type',cap.task_type,'completion_gate','work_completed'))
+	err := q.db.QueryRow(ctx, TicketView+`SELECT t.row_version,coalesce(e.ticket,r.record,json_build_object('type',cap.task_type,'completion_gate','work_completed'))
  FROM ticket_work t LEFT JOIN edits e ON e.ticket_id=t.id
  LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text AND r.record->>'project_id'=$2::uuid::text
  LEFT JOIN owner_captures cap ON cap.workspace_id=$1 AND cap.project_id=$2 AND cap.id=t.id
@@ -98,22 +98,18 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 		return err
 	}
 	children := map[string]string{}
-	for rows.Next() {
-		var id, result string
-		if err = rows.Scan(&id, &result); err != nil {
-			rows.Close()
-			return err
-		}
+	var id, result string
+	_, err = pgx.ForEachRow(rows, []any{&id, &result}, func() error {
 		if result == "" {
-			rows.Close()
 			if statusOnly {
 				return DeliveryGap("unresolved descendant: " + id)
 			}
 			return pgx.ErrNoRows
 		}
 		children[id] = result
-	}
-	if err = rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	if statusOnly {

@@ -64,11 +64,8 @@ func (s *ownerServer) remoteActivity(w http.ResponseWriter, r *http.Request, in 
 			return e
 		}
 		if in.Kind == "activity_snapshot" {
-			page, e := readActivity(ctx, tx, workspace, filter)
-			if e != nil {
-				return e
-			}
-			out.Context, e = json.Marshal(page)
+			page, e := activityResponse(ctx, tx, workspace, filter)
+			out.Context = page
 			return e
 		}
 		// Serialize only the validated value. A retry of identical content is an
@@ -118,6 +115,7 @@ func (s *ownerServer) remoteActivity(w http.ResponseWriter, r *http.Request, in 
 var errActivityConflict = errors.New("activity identity conflict")
 
 type activityFilter struct {
+	Ticket  uuid.UUID `json:"ticket_id"`
 	owner   bool      // Only the owner board needs source labels for its filters.
 	Project uuid.UUID `json:"project_id"`
 	Device  uuid.UUID `json:"device_id"`
@@ -133,6 +131,9 @@ func (f *activityFilter) valid() bool {
 		f.Limit = 10
 	}
 	if f.Offset < 0 || f.Limit < 1 || f.Limit > 100 || len(f.Agent) > 63 {
+		return false
+	}
+	if f.Ticket != uuid.Nil && (f.Project == uuid.Nil || f.Agent != "" || f.State != "" || f.Session != uuid.Nil || f.Device != uuid.Nil || f.Limit > 10) {
 		return false
 	}
 	switch f.State {
@@ -157,13 +158,15 @@ func (s *ownerServer) ownerActivity(w http.ResponseWriter, r *http.Request) {
 		}
 		v := values[0]
 		switch key {
-		case "project_id", "device_id", "session_id":
+		case "project_id", "device_id", "session_id", "ticket_id":
 			id, e := uuid.Parse(v)
 			if e != nil || id == uuid.Nil {
 				w.WriteHeader(400)
 				return
 			}
 			switch key {
+			case "ticket_id":
+				f.Ticket = id
 			case "project_id":
 				f.Project = id
 			case "device_id":
@@ -192,7 +195,7 @@ func (s *ownerServer) ownerActivity(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	page, err := readActivity(r.Context(), s.store.Pool, s.store.Workspace, f)
+	page, err := activityResponse(r.Context(), s.store.Pool, s.store.Workspace, f)
 	if err != nil {
 		w.WriteHeader(503)
 		return

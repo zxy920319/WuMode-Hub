@@ -17,10 +17,34 @@ export async function checkUX(page,projects,rows,mobile) {
   await click(button("重试"));
   await page.getByText("项目讨论").first().waitFor();
   await click(button("搜索或跳转"));
-  await page.locator("dialog[open] input[type=search]").fill(projects[0].Name);
+  const search = page.locator("dialog[open] input[type=search]");
+  await search.fill("no-result-fixture");
+  assert.equal(await page.locator("dialog[open] [data-enter]").count(), 0);
+  await search.fill(projects[0].Name);
   await page.locator("dialog[open]").getByText(projects[0].Name+" · 概况",{exact:true}).waitFor();
   assert.equal(await page.locator("dialog[open]").getByText(projects[0].Name+" · 看板",{exact:true}).getAttribute("href"),"#board?project="+id);
-  await click(page.locator("dialog[open]").getByRole("button",{name:"关闭",exact:true}));
+  const first = page.locator("dialog[open] a").first();
+  const enterHint = () => first.evaluate(el => getComputedStyle(el, "::after").visibility);
+  assert.equal(await first.innerText(), projects[0].Name+" · 概况");
+  assert.equal(await enterHint(), "visible");
+  await search.dispatchEvent("keydown", {key:"Enter", isComposing:true});
+  assert.ok(await search.isVisible());
+  await page.keyboard.press("Tab");
+  assert.ok(await first.evaluate(el => el === document.activeElement));
+  assert.equal(await enterHint(), "hidden");
+  await page.keyboard.press("Escape");
+  if (mobile) {
+    await page.setViewportSize({width:320,height:844});
+    await click(page.locator(".next-bottom button"));
+    const links = await page.locator("dialog[open] > a").evaluateAll(els =>
+      els.map(el => el.getBoundingClientRect().toJSON()));
+    assert.ok(links.length >= 3);
+    links.forEach((rect, i) => {
+      assert.ok(rect.height >= 44);
+      if (i) assert.ok(rect.top >= links[i-1].bottom);
+    });
+    await page.keyboard.press("Escape");
+  }
   const picker=page.locator(".wh form select");
   assert.equal(await picker.inputValue(),"");
   await picker.selectOption(id);
@@ -29,8 +53,54 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.waitForFunction(()=>Array.from(document.querySelectorAll("dialog[open] input")).some(el=>el.value==="完整新建样例"));
   await page.keyboard.press("Escape");
   await page.waitForURL("**/#home");
+  await page.waitForFunction(() => document.activeElement?.matches(".capture-options button"));
   assert.equal(await page.locator("#quick-task").inputValue(),"完整新建样例");
   await page.locator("#quick-task").fill("");
+
+  const notices = Array.from({length: 10}, (_, i) => ({
+    id: String(i), revision: 1, project: id, ticket: i === 4 ? task.ID : crypto.randomUUID(),
+    type: "ticket.progress", source: "Hub", title: "进展 " + i, message: "已检查",
+    actions: [], priority: "low", state: "active", updated: 1773130200 - i * 60,
+    expires_at: "2099-01-01T00:00:00Z", read: false, acknowledged: false,
+  }));
+  const messenger = "**/app/messenger/*";
+  await page.route(messenger, r => r.fulfill({json: r.request().url().endsWith("/active") ? notices : []}));
+  const bell = page.locator(".notice-bell:visible").first();
+  const drawer = page.locator(".notice-drawer[open]");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await click(bell);
+  const target = drawer.locator('a[href*="' + task.ID + '"]');
+  await target.waitFor();
+  assert.equal(await drawer.evaluate(el => getComputedStyle(el).animationName), "none");
+  await target.evaluate(el => el.scrollIntoView({block:"center"}));
+  const position = await drawer.evaluate(el => el.scrollTop);
+  assert.ok(position > 0);
+  await click(target);
+  await page.locator(".task-reader[open]").waitFor();
+  await page.goBack();
+  await target.waitFor();
+  await page.waitForFunction(y => document.querySelector(".notice-drawer[open]")?.scrollTop === y, position);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.matches(".notice-bell"));
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await page.unroute(messenger);
+
+  await page.goto("https://fixture.invalid/app/#calendar?view=3&day=2026-12-30&project="+id);
+  const selectedDay = page.locator(".calendar-content button[data-selected]");
+  await selectedDay.waitFor();
+  assert.match(await selectedDay.getAttribute("aria-label"), /2026-12-30/);
+  await click(button("周"));
+  await page.locator(".week button[data-selected]").waitFor();
+  assert.match(await selectedDay.getAttribute("aria-label"), /2026-12-30/);
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("project"),id);
+  await click(button("月"));
+  await page.locator(".month button[data-selected]").focus();
+  await page.keyboard.press("Control+k");
+  await search.fill("首页");
+  await search.press("Enter");
+  await page.locator(".next-needs h2").waitFor();
+  assert.equal(new URL(page.url()).hash, "#home");
+  await checkAutomationRevision(page, click);
   await page.goto("about:blank");
   const b={...task,ID:crypto.randomUUID(),Key:"WU-80",Title:"第二个任务"};
   const c={...task,ID:crypto.randomUUID(),Key:"WU-81",Title:"第三个任务"};
@@ -84,10 +154,14 @@ export async function checkUX(page,projects,rows,mobile) {
       await page.keyboard.press("Escape");
       await detail.waitFor({state:"hidden"});
       assert.ok(!await locked());
+      // The dialog closes before its history.go() finishes. Wait for the board
+      // entry or the next click can open reviews from the board instead of home.
+      await page.waitForFunction(()=>!history.state?.boardDetail && !location.hash.includes("ticket="));
       await page.goto(base+"#home");
+      await page.locator("html.home-page").waitFor();
       const reviews=page.locator('a[href="#board?reviews=1"]:visible').first();
       await click(reviews);
-      await page.locator("dialog.review-dialog[open]").waitFor();
+      await page.getByRole("dialog",{name:"复盘",exact:true}).waitFor();
       await page.keyboard.press("Escape");
       await page.waitForURL("**/#home").catch(async e=>{
         console.log(page.url(),await page.evaluate(()=>[history.state?.reviewReturn,document.querySelector("dialog[open]")?.className]));
@@ -97,4 +171,39 @@ export async function checkUX(page,projects,rows,mobile) {
       console.log(width,entry,"field, tag and empty result passed");
     }
   }
+}
+
+async function checkAutomationRevision(page, click) {
+  const definition = {
+    id: crypto.randomUUID(), title: "发布检查", version: 3,
+    revisions: [crypto.randomUUID(), crypto.randomUUID()],
+  };
+  const [active, prior] = definition.revisions;
+  const responses = {
+    options: {projects:[], devices:[], interactive:[], interactive_active:false},
+    catalog: [{...definition, active}],
+    get: {draft:definition, snapshot:definition, version:3, active},
+    preview: {preview:"fixture", InFlight:2},
+  };
+  const endpoint = "**/app/board/automation";
+  await page.route(endpoint, route => {
+    const {kind} = route.request().postDataJSON();
+    assert.ok(Object.hasOwn(responses, kind), kind);
+    return route.fulfill({json:responses[kind]});
+  });
+  await page.goto("https://fixture.invalid/app/#automation");
+  await click(page.locator("[data-definition]"));
+  const state = page.locator(".revision-state");
+  assert.match(await state.innerText(), /已保存的草稿/);
+  const versions = page.locator(".auto-detail select").first();
+  await versions.selectOption(active);
+  await state.getByText("已启用修订", {exact:true}).waitFor();
+  await versions.selectOption(prior);
+  await state.getByText("已发布修订 · 未启用", {exact:true}).waitFor();
+  assert.ok((await state.innerText()).includes(active));
+  assert.equal(await versions.inputValue(), prior);
+  await click(page.getByRole("button", {name:"模拟",exact:true}));
+  await page.locator(".auto-preview").getByText(/未执行变更/).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.unroute(endpoint);
 }

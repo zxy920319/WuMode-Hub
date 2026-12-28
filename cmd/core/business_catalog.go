@@ -25,7 +25,7 @@ var businessRules = func() map[string]businessRule {
 		}
 	}
 	add("workspace", false, false, "home.health pending.list assistant.presence calendar.personal.agenda")
-	add("project", false, false, "reviews.list reviews.get workspace.records workspace.archives workspace.retro_list workspace.project_get workspace.changes workspace.timeline board.properties board.launch board.stream assistant.list assistant.history assistant.project-summary assistant.projectHealth assistant.projectHealth.record assistant.projectHealth.repository assistant.projectHealth.manual assistant.projectHealth.hook assistant.projectHealth.development")
+	add("project", false, false, "reviews.list reviews.get workspace.records workspace.archives workspace.retro_list workspace.retro_get workspace.project_get workspace.changes workspace.timeline board.properties board.launch board.stream assistant.list assistant.history assistant.project-summary assistant.projectHealth assistant.projectHealth.record assistant.projectHealth.repository assistant.projectHealth.manual assistant.projectHealth.hook assistant.projectHealth.development")
 	add("project", true, false, "calendar.personal.due board.save_properties workspace.archive_file workspace.fact workspace.sync workspace.import workspace.annotate workspace.record workspace.retro workspace.project assistant.cancelDevelopment assistant.answerDevelopment assistant.controlDevelopment")
 	add("project", true, true, "workspace.bind assistant.develop assistant.review")
 	add("workspace", true, false, "calendar.personal.create calendar.personal.edit calendar.personal.delete calendar.personal.move calendar.personal.complete calendar.personal.skip calendar.personal.reopen calendar.personal.future calendar.personal.rename calendar.personal.remind")

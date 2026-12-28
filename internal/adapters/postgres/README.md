@@ -117,3 +117,11 @@ Migration 00010 adds device registration separately from browser login. A device
 Register a checkout for the project and device before opening a session. Treat local_path as private opaque text. Only the owning device interprets it. Never normalize it, resolve it against the server filesystem or pass it to a server process. Use a new binding for changes to the checkout, branch or worktree flag. ResolveNativeSession takes the authenticated workspace, project, device, instance and actor along with the native ID. Registration and live work exclude revoked devices and disabled actors.
 
 Before upgrading, finish or end existing sessions to release their work. Older rows remain readable and endable. Without a binding they cannot resolve, claim, start or submit. Open fresh sessions after registration. Rolling back discards the device registry, instance and checkout metadata and removes the live device checks. Restore a backup for recovery.
+
+### Board updates
+
+Migration 00104 keeps the generic `witchup_live` notification for older clients. On `wumode_live`, a transaction-local marker from SetTicketDue identifies calendar-only changes to unassigned todo/backlog rows. Only the matching ticket and original version qualify. Other mutations keep the ordinary board invalidation. The marker expires with the transaction.
+
+An authorized owner socket can negotiate `wumode.due.v1` on `/app/board/stream`. Its frame is `due:<project UUID>:<ticket UUID>:<new row version>:<YYYY-MM-DD or empty>`. Apply it only to the same project and the preceding ticket version. Reconnect, missing tickets, conflicting versions, mixed notifications and paused editing reconcile through the full snapshot. Other views still treat the frame as a board invalidation. Without protocol negotiation, clients receive ordinary board updates. Rolling back 00104 restores generic notifications on both channels.
+
+The project list includes Description for the overview. Fast capture returns the key in both ticket key headers. If the receipt is missing or ambiguous, check the original project and ticket ID before retrying. Workspace delivery summaries batch by project and use the same event replay as individual delivery views.

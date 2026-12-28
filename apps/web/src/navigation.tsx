@@ -217,7 +217,8 @@ export function Navigation({
         {list[1]}
         {page === "board" ? list[8] : list[2]}
         {page === "calendar" ? list[7] : list[4]}
-        <button type="button" onClick={() => more.current?.showModal()}>
+        <button type="button" aria-haspopup="dialog" data-active={page === "automation"}
+          onClick={() => more.current?.showModal()}>
           <Ellipsis size={20} />
           {t("More", "更多")}
         </button>
@@ -235,7 +236,7 @@ export function Navigation({
       </dialog>
       {searching && (
         <dialog
-          className="next-dialog"
+          className="next-dialog next-finder"
           ref={finder}
           onClose={() => setSearching(false)}
         >
@@ -245,6 +246,7 @@ export function Navigation({
           </div>
           <input
             autoFocus
+            aria-label={t("Search or jump", "搜索或跳转")}
             type="search"
             value={query}
             onChange={(e) => search(e.target.value)}
@@ -254,15 +256,20 @@ export function Navigation({
                 : t("Search pages", "搜索页面")
             }
             onKeyDown={(e) => {
-              if (e.key === "Enter" && results.length && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229)
+              if (e.key === "Enter" && results.length && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229) {
+                // Closing restores focus. Don't let Enter also activate the underlying control.
+                e.preventDefault();
                 finder.current?.querySelector("a")?.click();
+              }
             }}
           />
           <small role="status">{t("Pages and loaded items only","仅搜索页面和已加载的内容")} · {Math.min(results.length,40)} / {results.length}
             {results.length>40 && t(" · Type more to narrow results"," · 请补充关键词缩小范围")}
           </small>
-          {results.slice(0, 40).map(({ label, href }) => (
+          {results.slice(0, 40).map(({ label, href }, index) => (
             <a
+              data-enter={index === 0 || undefined}
+              aria-label={label}
               href={href}
               key={href}
               onClick={(e) => {

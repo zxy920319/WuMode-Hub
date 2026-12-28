@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useRef, useEffect, useState } from "react";
 import { Lightbulb, Pin, PinOff, Plus } from "lucide-react";
 import { modern } from "./experience";
@@ -31,14 +32,7 @@ export async function ideasApi<T>(
   body: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch("/app/board/ideas", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-    body: JSON.stringify(body),
-    signal,
-    redirect: "error",
-    cache: "no-store",
-  });
+  const res = await postJSON("/app/board/ideas", csrf, body, signal);
   if (!res.ok) throw new Error(String(res.status));
   return res.json();
 }
@@ -79,10 +73,36 @@ export function Ideas({
     try{return sessionStorage.getItem(key)||""}catch{return ""}
   }
   const [draft,setDraft]=useState(()=>readDraft(storage));
+  const composer = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const input = composer.current;
+    if (!modern || !input) return;
+    const viewport = window.visualViewport;
+    function fitComposer() {
+      if (!input?.form || document.activeElement !== input || (viewport && viewport.scale !== 1)) return;
+      const bottom = document.querySelector(".next-bottom")?.getBoundingClientRect();
+      if (!bottom?.height) return;
+      const visibleEnd = Math.min(bottom.top, viewport ? viewport.offsetTop + viewport.height : innerHeight);
+      const visibleStart = Math.max(viewport?.offsetTop || 0, document.querySelector(".next-bar")?.getBoundingClientRect().bottom || 0);
+      // Scroll just enough for Capture. Keep the text visible on short screens.
+      const overflow = input.form.getBoundingClientRect().bottom - visibleEnd + 4;
+      const room = input.getBoundingClientRect().top - visibleStart - 8;
+      if (overflow > 0 && room > 0) window.scrollBy(0, Math.min(overflow, room));
+    }
+    input.addEventListener("focus", fitComposer);
+    viewport?.addEventListener("resize", fitComposer);
+    return () => {
+      input.removeEventListener("focus", fitComposer);
+      viewport?.removeEventListener("resize", fitComposer);
+    };
+  }, []);
   function changeTarget(id:string,linked:boolean){
     const target=keyFor(linked?id:"");
     if(target!==storage && draft && !confirm(t("Keep this draft with its original project and switch drafts?", "保留草稿原归属并切换到另一份草稿？")))return;
-    if(target!==storage)setDraft(readDraft(target));
+    if(target!==storage) {
+      setDraft(readDraft(target));
+      say("");
+    }
     setProject(id);setAttach(linked);page(0);
   }
   const [query, search]=useState<string>(prior?.query || ""),
@@ -217,7 +237,13 @@ export function Ideas({
             );
           }}
         >
+          {modern && <div className="idea-destination" id="idea-destination">
+            <strong>{attach && project ? t("Project idea", "项目想法") : t("Independent idea", "独立想法")}</strong>
+            {!!draft.trim() && <span>{pending ? t("Unconfirmed", "待核对") : t("Draft", "草稿")}</span>}
+          </div>}
           <textarea
+            ref={composer}
+            aria-describedby={modern ? "idea-destination" : undefined}
             aria-label={t("New idea", "新想法")}
             placeholder={t(
               "What would you like to pick up later?",
@@ -225,13 +251,15 @@ export function Ideas({
             )}
             value={draft}
             disabled={busy || !!pending}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => { setDraft(e.target.value); say(""); }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
                 e.currentTarget.form?.requestSubmit();
             }}
           />
-          <small>{t("Ctrl or ⌘ + Enter to save. Leave the project unchecked to keep an independent idea.","Ctrl 或 ⌘ + Enter 保存。不勾选项目可记录独立想法。")}</small>
+          <small>{project
+            ? t("Ctrl or ⌘ + Enter to save. Uncheck to keep this idea independent.", "Ctrl 或 ⌘ + Enter 保存。取消勾选可记录独立想法。")
+            : t("Ctrl or ⌘ + Enter to save without a project.", "Ctrl 或 ⌘ + Enter 保存，不关联项目。")}</small>
           <footer>
             {project && (
               <label>
@@ -247,7 +275,11 @@ export function Ideas({
             {pending && (
               <button
                 type="button"
-                onClick={() => retry(undefined)}
+                onClick={() => {
+                  retry(undefined);
+                  say("");
+                  requestAnimationFrame(() => composer.current?.focus());
+                }}
                 disabled={busy}
               >
                 {t("Edit draft", "编辑草稿")}

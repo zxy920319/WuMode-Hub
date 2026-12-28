@@ -1,3 +1,5 @@
+import type { Card } from "./board-client";
+
 const prefix = "witchup-draft:";
 export function draftKey(
   session: string,
@@ -24,4 +26,56 @@ export function creations(session: string, project: string) {
   } catch {
     return [];
   }
+}
+
+export function ticketFields(card: Card) {
+  return {
+    kind: card.Type || "general",
+    branch: card.WorkBranch || "",
+    target: card.TargetBranch || "",
+    source: card.GoalSource ?? "",
+    archived: card.Archived,
+    title: card.Title,
+    goal: card.Goal ?? "",
+    description: card.Description,
+    priority: card.Priority,
+    tags: (card.Tags || []).join("\n"),
+    parent: card.Parent || "",
+    state: card.State,
+    due: card.Due || "",
+    rank: card.Rank || 0,
+    criteria: (card.Criteria || []).join("\n"),
+    limits: [card.TaskScope, card.OutOfScope, card.ResourceScopes].map(x => (x || []).join("\n")),
+    resources: card.Resources || "",
+    tools: card.Tools || "",
+    prepared: !!card.Prepared,
+    refs: card.Specs || [],
+    deps: card.Dependencies || [],
+  };
+}
+
+export type TicketFields = ReturnType<typeof ticketFields>;
+
+export function restoreTicket(initial: TicketFields, saved: Partial<TicketFields>) {
+  // Older drafts without resources or tools start with these two fields empty.
+  const draft = { ...initial, resources: "", tools: "" };
+  function restore<K extends keyof TicketFields>(key: K) {
+    const value = saved[key];
+    if (value != null) draft[key] = value;
+  }
+  for (const key of Object.keys(initial) as (keyof TicketFields)[]) restore(key);
+  return draft;
+}
+
+const planFields = ["kind", "branch", "target", "criteria", "limits", "resources", "tools", "prepared", "refs", "deps"] as const;
+const contentFields = ["title", "goal", "description", "priority", "tags", "source", "state", "due", "rank"] as const;
+
+export function ticketChanges(initial: TicketFields, draft: TicketFields) {
+  function changed(key: keyof TicketFields) {
+    const a = initial[key], b = draft[key];
+    if (a === b) return false;
+    return !Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.some((v, i) => v !== b[i]);
+  }
+  const planEdited = planFields.some(changed);
+  return { planEdited, contentChanged: planEdited || contentFields.some(changed) };
 }
