@@ -1,9 +1,11 @@
+import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "./modal";
 import { t } from "./pwa-language";
 import { boardRoute } from "./board-route";
 import type { Project } from "./board-client";
 import "./memory.css";
+import { MemoryTools } from "./memory-tools";
 import MapView from "./memory-graph";
 export type Item = {
   ID: string;
@@ -18,6 +20,8 @@ export type Link = { From: string; To: string; Kind: string; Evidence: string };
 export type Library = { Nodes: Item[]; Edges: Link[] };
 type Data = {
   library: Library;
+  local?: boolean;
+  source_url?: string;
   commit: string;
   snapshot: string;
   markdown: string;
@@ -37,14 +41,8 @@ async function request(
   fields = {},
   signal?: AbortSignal,
 ): Promise<Data> {
-  const res = await fetch("/app/board/memory", {
-    method: "POST",
-    cache: "no-store",
-    headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-    body: JSON.stringify({ Project: project, Action, ...fields }),
-    signal,
-  });
-  if (!res.ok) throw Error(String(res.status));
+  const res = await postJSON("/app/board/memory", csrf, { Project: project, Action, ...fields }, signal);
+  if (!res.ok) throw Error(res.headers.get("WuMode-Memory-State") || String(res.status));
   if (res.status === 204) return {} as Data;
   const result = await res.json();
   if (
@@ -73,8 +71,9 @@ export function MemoryDialog(props: Props & { close: () => void }) {
     </Modal>
   );
 }
-export function TaskMemory(props: Props) {
+export function TaskMemory({standalone, ...props}: Props & {standalone?: boolean}) {
   const [open, toggle] = useState(false);
+  if (standalone) return <Memory {...props} />;
   return (
     <details onToggle={(e) => toggle(e.currentTarget.open)}>
       <summary>{t("Related memory", "相关记忆")}</summary>
@@ -90,6 +89,8 @@ export function Memory(props: Props) {
   const [other, compare] = useState(""),
     [extra, load] = useState<Data>();
   const [locked, lock] = useState("");
+  const [changing, changeBusy] = useState(false);
+  const generation = useRef(0);
   useEffect(() => {
     const controller = new AbortController(),
       signal = controller.signal;
@@ -100,6 +101,8 @@ export function Memory(props: Props) {
     let busy = false;
     async function read() {
       if (busy || signal.aborted || document.hidden) return;
+      if (!navigator.onLine) {set(undefined);load(undefined);fail("offline");return;}
+      const requestVersion = ++generation.current;
       busy = true;
       let target = project;
       try {
@@ -108,14 +111,14 @@ export function Memory(props: Props) {
         const second = other
           ? await request(other, csrf, "library", {}, signal)
           : undefined;
-        if (!signal.aborted && !document.hidden) {
+        if (requestVersion === generation.current && !signal.aborted && !document.hidden) {
           set(main);
           load(second);
           fail("");
           lock("");
         }
       } catch (e) {
-        if (!signal.aborted) {
+        if (requestVersion === generation.current && !signal.aborted) {
           set(undefined);
           load(undefined);
           lock(target);
@@ -128,53 +131,82 @@ export function Memory(props: Props) {
     void read();
     const timer = setInterval(read, 60000);
     const channel = new BroadcastChannel("witchup-memory-scope");
-    channel.onmessage = (event) => {
-      if ([project, other].includes(event.data)) {
-        set(undefined);
-        load(undefined);
-        refresh((x) => x + 1);
-      }
+    function clear() {
+      generation.current++;
+      set(undefined);
+      load(undefined);
+    }
+    function reload() {
+      clear();
+      refresh(x => x + 1);
+    }
+    channel.onmessage = event => {
+      if ([project, other].includes(event.data)) reload();
     };
     function visibility() {
-      if (document.hidden) {
-        set(undefined);
-        load(undefined);
-      } else void read();
+      if (document.hidden) clear();
+      else reload();
     }
+    function offline() { clear(); fail("offline"); }
+    window.addEventListener("offline",offline);
+    window.addEventListener("online",reload);
+    window.addEventListener("pagehide",clear);
+    window.addEventListener("pageshow",reload);
     document.addEventListener("visibilitychange", visibility);
     return () => {
       channel.close();
       controller.abort();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("offline",offline);
+      window.removeEventListener("online",reload);
+      window.removeEventListener("pagehide",clear);
+      window.removeEventListener("pageshow",reload);
     };
   }, [version, project, csrf, other]);
   async function change(id: string, action: string) {
+    if (changing) return;
+    generation.current++;
+    changeBusy(true);
     set(undefined);
     load(undefined);
+    fail("");
     try {
       await request(id, csrf, action);
+      refresh(x => x + 1);
+    } catch (e) {
+      fail((e as Error).message === "403" ? "denied" : "503");
+    } finally {
+      changeBusy(false);
+      // Re-read in sibling views even when the response was lost.
       const notify = new BroadcastChannel("witchup-memory-scope");
       notify.postMessage(id);
       notify.close();
-      refresh((x) => x + 1);
-    } catch {
-      fail("503");
     }
   }
+  const disabled = error === "browser_disabled";
   return (
     <div className="mem">
+      {data && !task && !compact && <MemoryTools key={project + data.snapshot + (extra?.snapshot || "")} project={project} csrf={csrf}
+        reload={()=>refresh(x=>x+1)} invalidate={()=>{set(undefined);load(undefined);refresh(x=>x+1)}}/>}
       {other && (
         <button type="button" onClick={() => compare("")}>
           {t("Current project only", "仅当前项目")}
         </button>
       )}
-      {error === "403" ? (
-        <button type="button" onClick={() => change(locked, "enable")}>
-          {t(
-            "Enable memory:read for this session",
-            "为当前会话启用记忆只读权限",
-          )}{" "}
+      {(disabled || (data && !task && !compact)) && <p>{t(
+        "Browser reading is private to this session and project. Agent access is managed separately in Devices and works across chats.",
+        "浏览器读取仅限本次登录和所选项目。Agent 授权在设备管理中单独设置，跨对话生效。")}</p>}
+      {error && <p role="alert">{
+        !navigator.onLine || error==="offline" ? t("Offline. Reconnect to check the library.","已离线，恢复连接后重新核对资料库。")
+        : disabled ? t("Reading is off in this browser session.","当前浏览器会话未开启读取。")
+        : ["401","403","denied"].includes(error) ? t("Access denied. Check your browser session and project.","读取被拒绝，请核对浏览器登录和项目。")
+        : error==="index_lag" || error==="409" ? t("The index is catching up. Retry when it is current.","索引尚未追上当前版本，请等待同步后重试。")
+        : t("Memory service unavailable. Retry later.","记忆服务暂不可用，请稍后重试。")
+      }</p>}
+      {disabled && navigator.onLine ? (
+        <button type="button" disabled={changing} onClick={() => change(locked, "enable")}>
+          {t("Allow reading in this browser session","允许本次浏览器会话读取")}
           · {props.projects?.find((p) => p.ID === locked)?.Name || locked}
         </button>
       ) : error ? (
@@ -185,7 +217,7 @@ export function Memory(props: Props) {
         <p>{t("Loading…", "加载中…")}</p>
       ) : (
         <Browser
-          key={[project, data.snapshot, other, extra?.snapshot].join()}
+          key={[project,other].join()}
           {...props}
           data={data}
           extra={extra}
@@ -194,7 +226,7 @@ export function Memory(props: Props) {
             set(undefined);
             compare(id);
           }}
-          invalidate={() => refresh((x) => x + 1)}
+          invalidate={() => {set(undefined);load(undefined);refresh(x=>x+1)}}
         />
       )}
       {data && !compact && !task && (
@@ -205,7 +237,7 @@ export function Memory(props: Props) {
               key={id}
               onClick={() => change(id, "disable")}
             >
-              {t("Revoke session access", "撤销本会话授权")} ·{" "}
+              {t("Stop reading in this browser session", "关闭本次浏览器会话读取")} ·{" "}
               {props.projects?.find((p) => p.ID === id)?.Name}
             </button>
           ))}
@@ -238,7 +270,7 @@ function Browser({
     [query, search] = useState(""),
     [kind, filter] = useState("");
   const [selected, select] = useState(""),
-    [body, read] = useState({ id: "", text: "" }),
+    [body, read] = useState({ id: "", text: "", url: "", snapshot: "" }),
     [hits, show] = useState<string[]>([]),
     [busy, wait] = useState(false);
   const nodes = new Map(
@@ -276,7 +308,16 @@ function Browser({
     .filter((n) => n.Path)
     .sort((a, b) => b.Updated.localeCompare(a.Updated));
   const types = [...new Set(docs.map((n) => n.Kind))];
+  const [problem,report]=useState(""), [attempt,retry]=useState(0);
   const item = nodes.get(selected);
+  useEffect(()=>{
+    if(selected && !item){select("");report(t("This source is no longer available.","原文已不可用，请重新选择。"))}
+    if(kind && !types.includes(kind)){filter("");report(t("Filter no longer available.","原筛选已失效。"))}
+  },[data.snapshot,extra?.snapshot]);
+  function failed(e:Error) {
+    if(["401","403","browser_disabled","409","index_lag"].includes(e.message)){invalidate();return;}
+    report(t("Could not load memory. Check the connection and retry.","记忆读取失败，请核对连接后重试。"));
+  }
   const source = data.library.Nodes.some((n) => n.ID === selected)
     ? data
     : extra;
@@ -293,7 +334,7 @@ function Browser({
       : "");
   useEffect(() => {
     const ctrl = new AbortController();
-    show([]);
+    show([]);report("");
     wait(!!q);
     if (!q) return;
     const timer = setTimeout(() => {
@@ -318,21 +359,22 @@ function Browser({
           : []),
       ])
         .then((rs) => {
-          show(rs.flatMap((r) => r.hits));
+          if(ctrl.signal.aborted)return;
+          report("");show(rs.flatMap((r) => r.hits));
           wait(false);
         })
-        .catch(() => {
-          if (!ctrl.signal.aborted) invalidate();
+        .catch((e) => {
+          if (!ctrl.signal.aborted){wait(false);failed(e)}
         });
     }, 250);
     return () => {
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [q, data.snapshot, extra?.snapshot]);
+  }, [q, data.snapshot, extra?.snapshot,attempt]);
   useEffect(() => {
     mark(false);
-    read({ id: "", text: "" });
+    read({ id: "", text: "", url: "", snapshot: "" });
     if (!item?.Path || !source) return;
     const ctrl = new AbortController();
     request(
@@ -343,7 +385,11 @@ function Browser({
       ctrl.signal,
     )
       .then((result) => {
-        if (!ctrl.signal.aborted) read({ id: selected, text: result.markdown });
+        if (ctrl.signal.aborted) return;
+        const url = !source.local && !result.local && result.commit === source.commit &&
+          result.snapshot === source.snapshot && result.source_url?.startsWith("https://github.com/")
+          ? result.source_url : "";
+        read({ id: selected, text: result.markdown, url, snapshot: result.snapshot });
       })
       .catch((e) => {
         if (!ctrl.signal.aborted) {
@@ -352,11 +398,11 @@ function Browser({
             ["409", "503"].includes(e.message)
           )
             mark(true);
-          else invalidate();
+          else failed(e);
         }
       });
     return () => ctrl.abort();
-  }, [selected, source?.snapshot]);
+  }, [selected, source?.snapshot,attempt]);
   const list = (items: Item[]) =>
     items.length ? (
       <div className="mem-list">
@@ -407,21 +453,16 @@ function Browser({
       {unverified && (
         <p>{t("Cannot verify current charter", "无法核实当前宪章版本")}</p>
       )}
-      {item.Path && source && !unverified && body.id === selected && (
+      {item.Path && source && !unverified && body.id === selected && body.snapshot === source.snapshot && (
         <>
-          <a
-            href={
-              "https://github.com/zxy920319/WuMode-Memory/blob/" +
-              source.commit +
-              "/" +
-              item.Path.split("/").map(encodeURIComponent).join("/")
-            }
+          {source.local || !body.url ? <small>Git · {source.commit.slice(0, 10)}</small> : <a
+            href={body.url}
             target="_blank"
             rel="noreferrer"
           >
             {t("Open in Memory", "在 Memory 打开原文")} ↗{" "}
             {source.commit.slice(0, 10)}
-          </a>
+          </a>}
           <pre>{body.text}</pre>
         </>
       )}
@@ -506,11 +547,13 @@ function Browser({
         <div className="mem-tools">
           <input
             type="search"
+            aria-label={t("Search knowledge", "搜索知识与原文")}
             placeholder={t("Search knowledge", "搜索知识与原文")}
             value={query}
             onChange={(e) => search(e.target.value)}
           />
           <select
+            aria-label={t("Knowledge category", "知识分类")}
             value={kind}
             onChange={(e) => {
               filter(e.target.value);
@@ -529,7 +572,7 @@ function Browser({
         </div>
       )}
       {tab === "graph" && projects && (
-        <select value={other} onChange={(e) => compare(e.target.value)}>
+        <select aria-label={t("Compare with project", "对比项目")} value={other} onChange={(e) => compare(e.target.value)}>
           <option value="">{t("Current project", "当前项目")}</option>
           {projects
             .filter((p) => p.ID !== project)
@@ -542,7 +585,8 @@ function Browser({
       )}
       <div className="mem-body">
         <div>
-          {tab === "graph" ? (
+          {problem && <p role="alert">{problem} <button type="button" onClick={()=>{report("");retry(x=>x+1)}}>{t("Retry","重试")}</button></p>}
+        {tab === "graph" ? (
             <MapView
               projects={projects || []}
               nodes={[...nodes.values()]}
@@ -551,7 +595,7 @@ function Browser({
               select={select}
               selected={selected}
             />
-          ) : busy ? (
+          ) : problem && q ? null : busy ? (
             <p>…</p>
           ) : !q && tab === "overview" ? (
             overview

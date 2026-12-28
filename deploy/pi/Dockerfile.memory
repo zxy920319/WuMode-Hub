@@ -1,0 +1,7 @@
+# Optional build for a locally managed Memory library.
+FROM alpine:3.22
+RUN apk add --no-cache git ca-certificates
+COPY --chmod=0555 core /core
+COPY calendar-dist /web/calendar/
+USER 65534:65534
+ENTRYPOINT ["/core"]

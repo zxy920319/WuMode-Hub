@@ -1,7 +1,9 @@
+import { postJSON } from "./post-json";
 import { useState } from "react";
 import { type Card, url } from "./board-client";
 import { boardRoute } from "./board-route";
 import { t } from "./pwa-language";
+import { HandoffPreview } from "./handoff-preview";
 
 export type Session = {
   ID: string;
@@ -69,12 +71,14 @@ export function handoff(card: Card, session: Session, project: string) {
 }
 
 export function TicketSession({
+  observation,
   card,
   session: s,
   project,
   csrf,
 }: {
   card: Card;
+  observation?:string;
   session: Session;
   project: string;
   csrf: string;
@@ -87,7 +91,7 @@ export function TicketSession({
       : s.Provider !== "codex"
         ? t("Unsupported agent", "暂不支持此 Agent")
         : s.Busy
-          ? t("Active writer", "正在执行")
+          ? t("Writer assigned", "已有写入归属")
           : !s.Directory ||
               !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(s.Native)
             ? t("Missing local binding", "缺少本机绑定")
@@ -109,14 +113,10 @@ export function TicketSession({
   }
   async function launch() {
     try {
-      const res = await fetch(url + "/launch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          Project: project,
-          Ticket: card.ID,
-          Session: s.ID,
-        }),
+      const res = await postJSON(url + "/launch", csrf, {
+        Project: project,
+        Ticket: card.ID,
+        Session: s.ID,
       });
       if (!res.ok) throw Error();
       const uri = await res.json();
@@ -147,6 +147,7 @@ export function TicketSession({
         {s.Provider || "Agent"} · {new Date(s.Last).toLocaleString()}
       </strong>
       <p>
+        {observation && <>{observation}<br/></>}
         Session · {s.ID}
         <br />
         {t("Device", "设备")} · {s.Device}
@@ -168,10 +169,12 @@ export function TicketSession({
             </button>
           </>
         )}
-        <button type="button" onClick={() => copy(handoff(card, s, project))}>
-          {t("Copy Handoff Note", "复制交接说明")}
-        </button>
       </div>
+      <HandoffPreview project={project} ticket={card.ID} ticketKey={card.Key} version={card.Version}
+        csrf={csrf} session={s.ID} manual={fresh=>{
+          const current=fresh.Sessions?.find(x=>x.ID===s.ID && x.Device===s.Device && x.Provider===s.Provider);
+          return current && handoff(fresh,current,project);
+        }}/>
       {!reason && (
         <small>
           {t(

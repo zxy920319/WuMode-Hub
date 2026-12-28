@@ -20,7 +20,11 @@ func (s *ownerServer) ownerIdeas(w http.ResponseWriter, r *http.Request, owner u
 	}
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
 	if in.Project == uuid.Nil {
-		in.Project = s.app.project
+		id, ok := s.requestProject(w, r, in.Kind == "idea_write")
+		if !ok {
+			return
+		}
+		in.Project = id
 	}
 	q := db.New(pool)
 	var err error

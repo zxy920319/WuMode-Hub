@@ -1,0 +1,60 @@
+# 在 Hub 中使用和恢复记忆
+
+对应 AICOLLABORATION-451。个人记忆独立于项目库，可以先启用。项目经验默认关闭。Idea 正文与附件仍在原服务。代码、规范和指令发布继续走原流程，日常经验只由 Hub 写入本地 Git。
+
+## 本人操作
+
+从首页「我的记忆」维护偏好、习惯、目标和笔记。内容留在 Hub 的 PostgreSQL。情境留空时通用，填写时按任务文本包含该短语匹配，忽略大小写。停用后保留历史。恢复会先载入旧版供比较，保存产生新修订。忘记需要再次确认，并要求下文的独立记录卷可用。
+
+设置中的偏好读取和 Agent 积累分别控制。关闭积累仍可手动编辑。仅候选时需本人采纳。自动模式允许已授权的会话保存明确要求记住的新偏好，推断的习惯仍走候选。项目的自动模式仅允许新增有依据的经验，修订交本人采纳。本人可在项目知识库中为当前会话启用读取，查看经验、候选、活动和效果。撤销会话授权后需重新开启。
+
+个人包可勾选导出为 `wumode-personal-v1` JSON。导入支持该 JSON、每行一个条目的 JSONL、Markdown、纯文本和包含这些文件的 ZIP。每包最多 100 条，文件及解压后总量各不超过 1 MiB。按小批次导出。检查预览，冲突需明确确认。已忘记的 ID 不得回导。手动整理只建议停用内容相同的副本，保留原件和历史。没有定时整理。项目另用 `wumode-lessons-v1`，选定后只生成本项目候选。源权限、原始证据计数和发布状态均不带入。
+
+## 接口与重试
+
+本人通过同源 HTTPS、本人会话和 CSRF 调用 `POST /owner/personal-memory`。使用新版 CLI 时，可将 `{"Command":{"Action":"list"}}` 从标准输入送到 `wumode memory owner https://your-hub`。选择项目还需在外层明确设置 `EnableProjectMemory` 为 true，内层设置 Project UUID。此命令只用于本人会话，凭据不得放到命令行。
+
+Agent 在原设备和项目参数下先运行 `memory status`，再向 `memory work` 传命令 JSON。使用现有 manage 的 memory_read 或 memory_work，task 中传命令。读取需 read，写入需 plan:write，两者都检查当前会话及有效 Memory 授权。项目从会话确定。Scope 为 personal 时只允许查询设置、使用适用偏好、提候选和授权内明确新增。普通读取令牌不能借此写入。旧版 API 保持可用。
+
+|Action|主要输入和结果|
+|---|---|
+|capabilities、settings|查询能力和设置。本人按当前 Revision 修改 Mode（off、candidate、auto）及 Preferences|
+|preferences、list、lessons|用 Query 搜索。偏好只返回当前启用的适用项。list 用 Disabled 查看停用项。项目传 Shared 才展开许可的共享资料|
+|save、propose|ID 用 UUID，新增 Revision 为 0。提供 Title、Body、Category、Context。经验用 lesson 并附 Evidence。Agent 明确新增偏好另传 Decision=explicit|
+|pending、decide|本人用 Proposal、ID、Revision 和 Decision（accept、hold、reject）处理。暂缓保留候选。共享提炼需本人另建 ID，复核正文后明确 Confirm，Scope 用 global 或 space，后者需 Space 成员身份|
+|history、diff、export|个人历史按 ID 查询，比较和导出传 Entries 中的 ID、Revision。项目按 ID 读取版本和提交。用最新 Revision 和所选旧内容执行 save 恢复|
+|feedback、events|引用 cite、采用 adopt、独立补证 support 和效果 feedback 分开记录。传 Decision、ID、Revision、Commit、Event。补证和效果需 Evidence。效果传 Outcome（effective、partial、ineffective、not_applicable、regression、unknown）|
+|reviews、review|reviews 按启用以来的执行结果查漏检。review 用 Event（有票用执行 UUID） 标记一次任务或无票工作。Outcome 可为 empty、skipped、failed、pending、saved、not_triggered。无记录不推断成功。记忆调用失败不改变任务结果|
+|preview、import、organize、apply|预览传 Filename、base64 Data，个人也可传 Entries。手动整理用 organize。确认时原样重发输入并附 Preview、从零开始的 Selected 序号，冲突替换需 Confirm。取消无需请求|
+|forget|本人传 ID、Revision 和 Confirm。删除全部版本、关联候选与正文回执|
+|activity、receipt|活动按时间倒序。用 Receipt 指定原 RequestID 查单次结果|
+
+写操作均传唯一 RequestID。超时后原样重放，不能换号。分页 Offset 从 0 开始，每次加 25。409 表示冲突或忙，先核对回执与当前版本。项目写入先准备不可变对象，在同一数据库事务记录提交意图与回执，再按父提交更新唯一分支。saved_pending_index 表示已持久化但未确认可检索。相同请求、核对回执或管理员 memory-sync 可恢复。仅在当前分支、绑定和索引一致时依赖检索。旧版 memory charter 须提供独立核实的当前提交。本地切换后新版可用 memory local-charter。版本不符时停止依赖，不能沿用搜索结果里的旧提交。
+
+## 安装和演练
+
+1. 使用迁移 89 及以上。保留数据库独立备份。在 PI_ROOT 下创建仅服务账户可写的 memory-state 目录，文件 `.wumode-memory` 内容为工作区 UUID。叠加 deploy/pi/compose.personal.yaml，对应 WUMODE_MEMORY_STATE。该卷独立于数据库恢复点。每次忘记先持久化无正文的 forget-UUID 标记，恢复后在读取前重放。已绑定而缺卷时拒绝读取。恢复旧库时必须挂载最新标记集合，不能用早期快照覆盖它。删除不擦除离线备份或已经导出的文件。
+2. 共享切换前停用旧源同步作业，确认原生效提交、工作区、注册表、权限和当前索引。以同一提交在隔离目录创建完整 bare 仓库，去掉所有 remote，执行 `git fsck --full`。禁止外部写入、自动垃圾回收、指令分发和推送。服务账户独占 PI_ROOT/memory.git。仅本地 Git 版本使用 deploy/pi/Dockerfile.memory 构建，叠加 compose.memory-local.yaml 替换远端 Memory 配置。容器根目录保持只读。
+3. WUMODE_MEMORY_GIT_DIR 为绝对路径。迁移已有库时保留原 WUMODE_MEMORY_REPOSITORY_ID 和 WUMODE_MEMORY_BRANCH 以维持映射。仅全新独立库可省略数字 ID。先用 `/core memory-budget` 检查，再运行 `/core memory-local-enable`。迁移基线与原索引不符会拒绝。用 `/core memory-status` 核对 Local.Head 与 Index.Active，验证旧读取、宪章及一次测试修订。
+4. 用 `/core memory-local-freeze` 停写并对账。保全完整 Git 对象、回执、权限、数据库和遗忘记录卷。将独立副本恢复到隔离路径，核对历史版本、成员和撤销记录，运行 `/core memory-rebuild`。禁止用备份中的旧授权覆盖新授权。未对账的提交不得清理。
+5. `/core memory-local-rollback` 在无新增时解除绑定，可恢复已核实的旧来源。有新增时维持当前完整链只读，禁止把落后来源覆盖上来。核对恢复副本全部新增提交后，再从该副本单独启用写入。不得直接降级丢弃有数据的表。
+
+验证入口见 cmd/core/memory_work_test.go、cmd/core/consent_test.go 和 cmd/core/pwa.browser.mjs。仅在一次性 PostgreSQL 上设置 WUMODE_TEST_POSTGRES。完整恢复演练另指定同一个临时容器 WUMODE_TEST_DRILL_CONTAINER。浏览器测试设置 WUMODE_TEST_OWNER_BROWSER 与 WUMODE_TEST_CALENDAR_BROWSER 为 1。
+
+## 多个会话编辑同一条项目经验
+
+保存时带上读到的 Revision、Evidence 和可选的 Note（修改理由）。Hub 按库串行提交。项目经验的 history、changes、diff 会在 Trace 返回本页对应的 Revision、Commit、RequestID、Note 和 Evidence。按 Commit 与 Items 对照。该记录仅供有权项目查询，不写入共享正文或导出包。
+
+遇到 409 时先保留草稿，按 ID 重读。如果版本变了，网页会同时展示草稿和新版。手动合并后明确选择以新版继续编辑，再保存。CLI 同样先核对 history，再以最新 Revision 和新 RequestID 提交合并结果。仅忙碌或回执未知时先对账，原样重试沿用原请求号。未获授权和待确认的提交不会覆盖已生效版本。
+
+## 本地索引的启动恢复
+
+已绑定本地 Git 时，Hub 启动会按当前分支对账已提交但未发布的写入。无需重发原始编辑。重复启动不产生新提交，也不会启用未绑定或已冻结的来源。启动对账超时或失败时保留其他 Hub 功能，检查 `/core memory-status`。
+
+Local.GitHead 是磁盘上的实际提交，Local.Head 是 Hub 已确认的提交，Index.Active 是已发布的索引版本。Local.Pending 和 PendingSeconds 表示尚待对账的提交与等待秒数。查看 Index.Reason 判断失败阶段。若外部修改导致分叉，先查明原因，不能以外部 HEAD 覆盖已确认版本。补索引用 `/core memory-sync`，清空派生索引后用 `/core memory-rebuild`。这些操作只处理 Git 知识，Idea 按 Hub 当前版本与授权单独查询。
+
+## 归档、删除和历史
+
+网页在经验列表中选择归档或删除。两者都会移出当前搜索。归档把该文件保留在 Git 的 archive/data 下，删除从新树移除文件。历史提交仍可追溯，不能用于彻底擦除秘密。原项目可将经验 ID 粘贴到搜索框，点「按 ID 查历史」。跨项目不开放已移除条目的历史。
+
+CLI 用 memory work 提交 Action 为 archive 或 delete、Decision 为 explicit、ID、当前 Revision 和新的 RequestID。项目客户端只能维护已授权的项目经验。Space 和全局操作由本人确认。旧版本返回 409，先用 lessons 重读。saved_pending_index 表示仍待索引，searchable 表示变更已生效。history 按 ID 返回移除记录、以前的正文和提交。归档及删除都不允许用旧更新请求直接复活。

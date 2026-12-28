@@ -62,3 +62,9 @@ Interrupt 与 SessionEnd 的 command handler 默认约 1 秒，配置上限 3 �
 - 事件过滤探针：[capture_event.py](../experiments/codex-session-status/capture_event.py)。
 
 现有配置只注册 UserPromptSubmit、Stop、Interrupt、SessionEnd，不能据此推断 Codex 只支持四种事件。本轮未修改 hook 配置或探针，也未要求实际中断测试；本机 hook 信任、真实事件到达、服务端转发及云端接收的端到端链路仍未验证。mockup 中的连接、版本核对和运行状态均为模拟。
+
+## 2026-12-25 追加验证
+
+Codex CLI 0.175.0 已在隔离环境经 WuMode CLI 将两个真实会话的观察传至本机 Hub。
+参见[按项目接入、脱敏快照与测试边界](../experiments/codex-session-status/README.md)。
+仓库的项目配置和本机全局配置均保持原状。

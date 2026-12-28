@@ -1,0 +1,16 @@
+.automation-runs { min-width: 0; overflow-wrap: anywhere; }
+.automation-runs .run-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.automation-runs .run-row {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  height: auto;
+  padding: 10px;
+  text-align: left;
+  white-space: normal;
+  margin-bottom: 6px;
+}
+.automation-runs .run-row[aria-pressed=true] { border-color: currentColor; }
+.automation-runs .run-row span, .automation-runs small { font-size: 12px; line-height: 1.5; }
+.automation-runs .activity-log { margin-top: 18px; }
+.automation-runs button:disabled { cursor: wait; }

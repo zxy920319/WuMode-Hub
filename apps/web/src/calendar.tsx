@@ -1,7 +1,9 @@
+import {useDraftGuard} from "./use-draft-guard";
 import {useLive} from "./live";
 import { HubIcon } from "./hub-icon";
 import "../../../cmd/core/session-drafts.js";
 import "../../../cmd/core/dialog-dismiss.js";
+import "./dialog-lock";
 declare global {
   interface Window {
     witchupDrafts: {
@@ -16,11 +18,14 @@ declare global {
 }
 import "../../../cmd/core/hub.css";
 import "./calendar.css";
+import "./schedule.css";
 import { HubRail } from "./hub-rail";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-const installed = location.pathname === "/app/";
+import { classic, modern } from "./experience";
+const installed = modern || classic;
+if (modern) document.documentElement.classList.add("hub-next");
 if (installed) document.documentElement.classList.add("app-installed");
 
 type Session = { current: string; csrf: string };
@@ -49,6 +54,7 @@ type Entry = {
 };
 import { zh, t } from "./pwa-language";
 document.documentElement.lang = zh ? "zh-CN" : "en";
+document.title=location.pathname.startsWith("/app/")?"WuMode Hub":t("Calendar","日历")+" · WuMode Hub";
 const kinds = {
   event: t("Event", "事件"),
   personal_task: t("Task", "任务"),
@@ -102,6 +108,7 @@ function fresh(day: string): Entry {
 const keyOf = (r: Entry) => r.Occurrence || r.ID;
 type Adopt = (saved: Entry | null) => void;
 function Editor({
+  scope,
   changed,
   entry,
   save,
@@ -109,6 +116,7 @@ function Editor({
   error,
   busy,
 }: {
+  scope: string;
   entry: Entry;
   changed: () => void;
   save: (action: string, row: Entry, adopt?: Adopt) => void;
@@ -117,6 +125,17 @@ function Editor({
   busy: boolean;
 }) {
   const [r, set] = useState(entry);
+  const end = useRef<HTMLInputElement>(null);
+  const zone = useRef<HTMLInputElement>(null);
+  const rules = ["FREQ=DAILY","FREQ=WEEKLY","FREQ=MONTHLY"];
+  const [custom,advanced] = useState(!rules.includes(entry.Rule) && !!entry.Rule);
+  const zones = ["UTC",...Intl.supportedValuesOf("timeZone")];
+  const reversed = r.Kind==="event" && !!r.End && !!r.Start &&
+    Date.parse(r.End+(r.AllDay?"T00:00":"")+"Z") <= Date.parse(r.Start+(r.AllDay?"T00:00":"")+"Z");
+  const invalidZone = !r.Occurrence && r.Kind!=="ticket" && !validZone(r.Zone);
+  function validZone(value:string){
+    try { new Intl.DateTimeFormat("en",{timeZone:value}); return true; } catch { return false; }
+  }
   const [unresolved, blockSave] = useState(false);
   const modified = useRef(false);
   const patch = (data: Partial<Entry>) => {
@@ -128,6 +147,16 @@ function Editor({
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+  useEffect(()=>{
+    const viewport=window.visualViewport;
+    const resize=()=>dialog.current?.style.setProperty("--editor-height",(viewport?.height || innerHeight)+"px");
+    resize();
+    viewport?.addEventListener("resize",resize);
+    return ()=>viewport?.removeEventListener("resize",resize);
+  },[]);
+  useEffect(()=>{
+    if(error)dialog.current?.querySelector<HTMLElement>('[role="alert"]')?.scrollIntoView({block:"nearest"});
+  },[error]);
   const [future, setFuture] = useState(false);
   const ticket = r.Kind === "ticket",
     slot = !!r.Occurrence;
@@ -142,17 +171,22 @@ function Editor({
         : "create";
   const inputType = r.AllDay ? "date" : "datetime-local";
   const fmt = (s: string) => (r.AllDay ? s.slice(0, 10) : s);
+  useDraftGuard(modified.current || busy,()=>!busy && confirm(t("Discard unsaved changes?", "放弃未保存的修改？")));
+  const dismiss = () => {
+    if (busy ? confirm(t("Save is pending. Close and check the result later?", "正在保存，关闭后需核对结果。仍要关闭？"))
+      : !modified.current || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"))) close();
+  };
   const canChange = !slot || entry.Status === "pending";
   return (
-    <dialog closedby={busy ? "closerequest" : "any"} ref={dialog} onCancel={(event) => {
+    <dialog className="calendar-editor" aria-busy={busy} closedby={busy ? "closerequest" : "any"} ref={dialog} onCancel={(event) => {
       event.preventDefault();
-      // Escape may leave an in-flight save; editorRound isolates its response.
-      if (busy || !modified.current || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"))) close();
+      dismiss();
     }} aria-labelledby="editor-title">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (unresolved || busy) return;
+          if(reversed || invalidZone){(reversed?end:zone).current?.focus();return;}
           save(action, r, saved => {
             if (!saved) blockSave(true);
             else set(latest => ({...latest, ID: saved.ID, Version: saved.Version}));
@@ -163,10 +197,11 @@ function Editor({
           <h2 id="editor-title">
             {r.Version ? t("Edit", "编辑") : t("New entry", "新建日程")}
           </h2>
-          <button type="button" onClick={close} aria-label={t("Close", "关闭")}>
+          <button type="button" onClick={dismiss} aria-label={t("Close", "关闭")}>
             <HubIcon name="X" />
           </button>
         </header>
+        {installed && <p>{t('Calendar scope','日历范围')} · {scope}</p>}
         {!r.Version && (
           <label>
             {t("Type", "类型")}
@@ -316,9 +351,11 @@ function Editor({
             <input
               type={inputType}
               step="any"
+              ref={end} aria-invalid={reversed}
               value={fmt(r.End)}
               onChange={(e) => patch({ End: e.target.value })}
             />
+            {reversed && <span role="alert">{t("End must be after start","结束时间必须晚于开始时间")}</span>}
           </label>
         )}
         {!ticket && !slot && (
@@ -326,13 +363,28 @@ function Editor({
             {t("Time zone", "时区")}
             <input
               required
+              list="calendar-zones" ref={zone} aria-invalid={invalidZone}
               value={r.Zone}
               onChange={(e) => patch({ Zone: e.target.value })}
             />
+            <datalist id="calendar-zones">{zones.map(z=><option key={z} value={z}/>)}</datalist>
+            {invalidZone && <span role="alert">{t("Choose a valid time zone","请选择有效时区")}</span>}
           </label>
         )}
         {r.Kind === "recurring_task" && (!slot || future) && (
           <>
+            <label>
+              {t("Frequency","重复频率")}
+              <select value={custom || !rules.includes(r.Rule)?"custom":r.Rule} onChange={e=>{
+                advanced(e.target.value==="custom");
+                if(e.target.value!=="custom")patch({Rule:e.target.value});
+              }}>
+                <option value={rules[0]}>{t("Daily","每天")}</option>
+                <option value={rules[1]}>{t("Weekly","每周")}</option>
+                <option value={rules[2]}>{t("Monthly","每月")}</option>
+                <option value="custom">{t("Advanced","高级规则")}</option>
+              </select>
+            </label>
             <label>
               {t("Repeat rule", "重复规则")}
               <input
@@ -373,8 +425,10 @@ function Editor({
               )}
             </button>
           )}
+        {busy && <p role="status">{t("Saving…","正在保存…")}</p>}
         {error && <p role="alert">{error}</p>}
         <footer>
+          <button type="button" disabled={busy} onClick={dismiss}>{t("Cancel","取消")}</button>
           {!!r.Version && !ticket && (
             <button
               type="button"
@@ -405,16 +459,21 @@ function Editor({
   );
 }
 
+import { AutomationCenter } from "./automation-center";
 import { Waza } from "./waza";
 import { Ideas } from "./ideas";
 import { Projects } from "./projects";
+import { readSetup } from "./workspace-setup";
 import { Home } from "./home";
 import { Install, OwnerBoard } from "./owner-board.js";
+import "./workspace.css";
 
 function Calendar() {
   const [route, setRoute] = useState(location.hash);
-  const home = installed && (!route || route === "#home" || route==="#notifications");
-  const waza = installed && route === "#waza";
+  const pending = modern && route.split("?")[0] === "#pending";
+  const home = installed && (pending || !route || route === "#home" || route==="#notifications");
+  const automation = installed && route.split("?")[0]==="#automation";
+  const waza = installed && (route === "#waza" || automation);
   const ideas=installed && (route==="#ideas"||route.startsWith("#ideas?"));
   const catalog=installed && route==="#projects";
   const onBoard =
@@ -425,14 +484,41 @@ function Calendar() {
     return () => document.documentElement.classList.remove(page);
   }, [home, ideas, waza, onBoard]);
   useEffect(() => {
-    const change = () => setRoute(location.hash);
+    const change = (event:HashChangeEvent) => {
+      if(location.hash==="#board?reviews=1" && event.oldURL && !new URL(event.oldURL).hash.startsWith("#board"))
+        history.replaceState({...history.state,reviewReturn:true},"",location.href);
+      setRoute(location.hash);
+    };
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
   const [token, login] = useState("");
   const [session, identify] = useState<Session | null>(null);
-  const [draft, keep] = useState<Draft | null>(null);
   const [offline, disconnect] = useState(!navigator.onLine);
+  const [defaultZone, setZone] = useState("");
+  useEffect(() => {
+    if (!session || offline || catalog) return;
+    const ctrl = new AbortController();
+    const initial = location.hash;
+    readSetup(ctrl.signal).then(({ preferences, has_projects }) => {
+      if (ctrl.signal.aborted) return;
+      setZone(preferences.zone);
+      if (!has_projects && ["", "#home", "#board", "#calendar"].includes(initial) &&
+          location.hash === initial && !sessionStorage.getItem("wu-setup-seen:" + session.current)) {
+        sessionStorage.setItem("wu-setup-seen:" + session.current, "1");
+        location.replace("#projects");
+      }
+      if (preferences.language && !localStorage.getItem("witchup-language"))
+        localStorage.setItem("witchup-language", preferences.language);
+    }).catch(() => { /* Keep the browser defaults if optional settings are unavailable. */ });
+    return () => ctrl.abort();
+  }, [session, offline, catalog]);
+  function newEntry(day: string) {
+    const row = fresh(day);
+    return defaultZone ? { ...row, Zone: defaultZone } : row;
+  }
+  const [draft, keep] = useState<Draft | null>(null);
+  const [preview, inspectEntry]=useState<Entry>();
   const [day, select] = useState(localToday);
   const [view, setView] = useState(1);
   const [filter, filterBy] = useState("all");
@@ -467,6 +553,8 @@ function Calendar() {
       window.removeEventListener("focus", update);
     };
   }, []);
+  const [ticketQuery, searchTickets] = useState("");
+  useEffect(() => { searchTickets(""); }, [route, filter]);
   const first =
     view === 3
       ? monday(day.slice(0, 8) + "01")
@@ -481,13 +569,16 @@ function Calendar() {
   useEffect(() => {
     const params = new URLSearchParams(route.split("?")[1]);
     jump.current = null;
-    if (!route.startsWith("#calendar?") || !params.get("entry")) return;
-    const targetDay = params.get("day") || "";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDay) || !Number.isFinite(date(targetDay).getTime())) return;
-    jump.current = params;
-    select(targetDay);
-    filterBy("all");
-    setView(0);
+    inspectEntry(undefined);
+    if (!route.startsWith("#calendar")) return;
+    open(null);
+    const targetDay=params.get("day") || "";
+    const valid=/^\d{4}-\d{2}-\d{2}$/.test(targetDay) && Number.isFinite(date(targetDay).getTime()) && iso(date(targetDay))===targetDay;
+    select(valid ? targetDay : localToday());
+    if(params.has("entry") && valid) jump.current=params;
+    if(params.has("entry") && !valid) warn(t("Invalid date. Choose a day.","日期无效，请重新选择。"));
+    setView(params.has("entry") ? 0 : /^[0-3]$/.test(params.get("view")!) ? Number(params.get("view")) : 1);
+    filterBy(["personal","project"].includes(params.get("filter")!) ? params.get("filter")! : "all");
   }, [route]);
   const requestedKey =
     new URLSearchParams(route.split("?")[1]).get("project") || "";
@@ -517,8 +608,12 @@ function Calendar() {
   useEffect(() => {
     open(null);
   }, [projectKey, onBoard]);
-  const requestKey = first + "-" + reload + "-" + projectKey;
+  const scope=projectKey ? choices.find(c=>c.ID===projectKey)?.Name || projectKey : t("Server default","服务端默认项目");
+  const range=JSON.stringify([session?.current,first,projectKey]);
+  const [received,mark]=useState(""), [readFail,failed]=useState(""), [receipt,reportSaved]=useState("");
+  const requestKey = JSON.stringify([range,reload,updates,route]);
   const loading = loaded !== requestKey;
+  useEffect(()=>{reportSaved("");warn("")},[range]);
   const auth: Record<string, string> = installed
     ? {}
     : { Authorization: "Bearer " + token };
@@ -543,6 +638,8 @@ function Calendar() {
     if ("serviceWorker" in navigator)
       navigator.serviceWorker
         .register("/app/sw.js")
+        .then(()=>navigator.serviceWorker.ready)
+        .then(reg=>reg.active?.postMessage({kind:"language",language:zh?"zh":"en"}))
         .catch(() => warn(t("Offline mode unavailable", "离线模式不可用")));
     let retry: number | undefined;
     let attempts = 0;
@@ -609,7 +706,8 @@ function Calendar() {
   useEffect(() => {
     if (installed ? !session || offline || onBoard : !token) return;
     const ctrl = new AbortController();
-    if (loading) show([]);
+    if (received!==range) show([]);
+    failed("");
     fetch((installed ? "/app/data/" : "/calendar/data?from=") + first, {
       headers: {
         ...auth,
@@ -624,21 +722,23 @@ function Calendar() {
           warn(t("Invalid access token", "访问令牌无效"));
           return;
         }
-        if (!res.ok) throw Error();
+        if(ctrl.signal.aborted) return;
+        if (!res.ok) {if([403,404].includes(res.status)){show([]);mark("")} throw Error();}
         const data: Entry[] = await res.json();
         if (ctrl.signal.aborted) return;
+        mark(range);
         show(data.sort((a, b) => a.Start.localeCompare(b.Start)));
         const target = jump.current;
         if (target && target.get("day") === first) {
           jump.current = null;
           const row = data.find(e => e.ID === target.get("entry") &&
             (e.Occurrence || "") === (target.get("occurrence") || ""));
-          if (row) editor(row);
+          if (row) inspectEntry(row);
           else warn(t("Entry no longer available.", "这条日程已不可用。"));
         }
       })
       .catch(() => {
-        if (!ctrl.signal.aborted) warn(fail);
+        if (!ctrl.signal.aborted) failed(requestKey);
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoaded(requestKey);
@@ -646,6 +746,7 @@ function Calendar() {
     return () => ctrl.abort();
   }, [first, token, reload, updates, session, offline, onBoard, projectKey, route]);
   async function save(Action: string, Row: Entry, adopt?: Adopt) {
+    reportSaved("");
     const round = editorRound.current;
     const submitted = revision.current;
     const current = () => editorRound.current === round;
@@ -685,7 +786,7 @@ function Calendar() {
         };
         localStorage.setItem(draftKey, JSON.stringify(pending));
         keep(pending);
-        open(null);
+        finishEditing();
         warn("");
       } catch {
         warn(
@@ -767,9 +868,13 @@ function Calendar() {
         return;
       }
       if (!res.ok) throw Error();
+      mark("");
       if (RequestID) clearPending();
       else if (draft && edit === draft.row && Action === draft.action) discard();
-      if (revision.current === submitted) open(null);
+      if (revision.current === submitted) {
+        finishEditing();
+        reportSaved(Action==="complete"?t("Completed. Personal tasks can be reopened in this list.","已完成。个人任务可在列表中重新打开。"):Action==="reopen"?t("Reopened","已重新打开"):t("Saved","已保存"));
+      }
       else {
         const [ID, version] = (res.headers.get("X-WuMode-Entry") || res.headers.get("X-Witchup-Entry") || "").split(":");
         const Version = Number(version);
@@ -815,10 +920,11 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
-  if(session && waza) return <Waza key={session.current} csrf={session.csrf} offline={offline}/>;
+  if(session && automation) return <AutomationCenter key={route+session.current} csrf={session.csrf} offline={offline} project={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
+  if(session && waza) return <Waza session={session.current} key={session.current} csrf={session.csrf} offline={offline}/>;
   if(session && ideas) return <Ideas key={session.current+route} session={session.current} csrf={session.csrf} offline={offline} initial={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
   if(session && catalog) return <Projects key={session.current} session={session.current} csrf={session.csrf} offline={offline}/>;
-  if (session && home) return <Home key={session.current} session={session.current} csrf={session.csrf} offline={offline} logout={endSession} today={today} />;
+  if (session && home) return <Home pendingPage={pending} key={session.current} session={session.current} csrf={session.csrf} offline={offline} logout={endSession} today={today} />;
   if (session && onBoard)
     return (
       <OwnerBoard
@@ -850,21 +956,40 @@ function Calendar() {
         <button className="primary">{t("Open calendar", "打开日历")}</button>
       </form>
     );
+  function calendarHash(d=day,v=view,f=filter,p=projectKey) {
+    return "#calendar?"+new URLSearchParams({day:d,view:String(v),filter:f,...(p?{project:p}:{})});
+  }
+  function visit(d:string,v=view,f=filter,p=projectKey) {
+    if(installed) location.hash=calendarHash(d,v,f,p);
+    else {select(d);setView(v);filterBy(f)}
+  }
   function navigate(n: number) {
     if (view === 3) {
       const d = date(day);
       d.setUTCMonth(d.getUTCMonth() + n, 1);
-      select(iso(d));
-    } else select(shift(day, n * days.length));
+      visit(iso(d));
+    } else visit(shift(day, n * days.length));
+  }
+  function finishEditing() {
+    open(null);
+    // A completed edit must not reopen the preview above an offline draft.
+    if (installed && location.hash === route && route.startsWith("#calendar?") &&
+        new URLSearchParams(route.split("?")[1]).has("entry")) {
+      history.replaceState(history.state, "", calendarHash());
+      setRoute(location.hash);
+    }
   }
   function editor(r: Entry) {
     warn("");
     open(r);
   }
-  const filtered = entries.filter(
+  const hasData=received===range, readError=readFail===requestKey;
+  const filtered = (hasData ? entries : []).filter(
     (r) => filter === "all" || (r.Project ? "project" : "personal") === filter,
   );
   const undated = filtered.filter((r) => !r.Start);
+  const term = ticketQuery.trim().toLowerCase();
+  const matches = term ? undated.filter(ticket => ticket.Title.toLowerCase().includes(term)) : undated;
   const byDay = days.map((d) =>
     filtered.filter(
       (r) =>
@@ -873,30 +998,46 @@ function Calendar() {
           (r.Start.slice(0, 10) < d && r.End > d + "T00:00:00")),
     ),
   );
+  const multiDay = modern && (view === 1 || view === 2);
+  const end = days[days.length - 1];
+  function deliveryInfo(r: Entry) {
+    return <>
+      {!modern && " · "}{t("Reminder", "提醒")}{" / "}
+      {r.DeliveryDetail?.channel === "local-preview"
+        ? t("Test only · no sender", "仅测试 · 不发送")
+        : r.DeliveryDetail?.channel}
+      {" · "}{r.Delivery === "delivered" ? t("Service accepted", "服务已受理") : r.Delivery}
+      {r.DeliveryDetail?.consumer === "not_running_here" && t(" · No local consumer", " · 本服务未启动消费程序")}
+      {r.DeliveryDetail?.last_attempt && <>
+        {" · "}{new Date(r.DeliveryDetail.last_attempt.started_at).toLocaleString()}
+        {" · "}{r.DeliveryDetail.last_attempt.outcome}
+        {r.DeliveryDetail.last_attempt.receipt && <> · {t("Receipt", "收据")} {r.DeliveryDetail.last_attempt.receipt}</>}
+      </>}
+      {t(" · Phone display unconfirmed", " · 手机是否显示未知")}
+    </>;
+  }
   function card(r: Entry) {
     const done = r.Status === "completed" || r.Status === "skipped";
     return (
       <article key={keyOf(r)} className={r.Kind + (done ? " done" : "")}>
-        <button className="summary" onClick={() => editor(r)}>
+        {modern && r.Start && view !== 2 && (
+          <span className="entry-time">{r.AllDay ? t("All day","全天") : r.Start.slice(11,16)}</span>
+        )}
+        <button className="summary" onClick={() => {
+          if(!installed || !r.Start) {editor(r);return}
+          const target=calendarHash(r.Start.slice(0,10),0)+"&entry="+encodeURIComponent(r.ID)+(r.Occurrence?"&occurrence="+encodeURIComponent(r.Occurrence):"");
+          if(target===location.hash) inspectEntry(r);
+          else location.hash=target;
+        }}>
           <strong>{r.Title}</strong>
           <small>
-            {kinds[r.Kind]} ·{" "}
-            {r.AllDay
+            {kinds[r.Kind]}
+            {(!modern || view === 2) && r.Start && (" · " + (r.AllDay
               ? t("All day", "全天")
-              : r.Start.slice(11, 16) + " " + r.Zone}
-            {r.Delivery && <span>
-              {" · " + t("Reminder", "提醒") + " / "}
-              {r.DeliveryDetail?.channel === "local-preview"
-                ? t("Test only · no sender", "仅测试 · 不发送")
-                : r.DeliveryDetail?.channel}
-              {" · "}{r.Delivery === "delivered" ? t("Service accepted", "服务已受理") : r.Delivery}
-              {r.DeliveryDetail?.consumer === "not_running_here" && t(" · No local consumer", " · 本服务未启动消费程序")}
-              {r.DeliveryDetail?.last_attempt && <>
-                {" · "}{new Date(r.DeliveryDetail.last_attempt.started_at).toLocaleString()}
-                {" · "}{r.DeliveryDetail.last_attempt.outcome}
-                {r.DeliveryDetail.last_attempt.receipt && <> · {t("Receipt", "收据")} {r.DeliveryDetail.last_attempt.receipt}</>}
-              </>}
-              {t(" · Phone display unconfirmed", " · 手机是否显示未知")}
+              : r.Start.slice(11, 16) + " " + r.Zone))}
+            {modern && view !== 2 && r.Start && !r.AllDay && r.Zone && " · " + r.Zone}
+            {!modern && r.Delivery && <span>
+              {deliveryInfo(r)}
             </span>}
             {done
               ? " · " +
@@ -906,6 +1047,16 @@ function Calendar() {
               : ""}
           </small>
         </button>
+        {modern && r.Delivery && (
+          <details className="entry-reminder">
+            <summary>{r.DeliveryDetail?.channel === "local-preview" ? t("Test only","仅测试") : t("Reminder","提醒")} · {
+              r.Delivery === "pending" ? t("Pending","等待处理") :
+              r.Delivery === "delivered" ? t("Service accepted","服务已受理") :
+              r.Delivery === "failed" ? t("Failed","发送失败") : r.Delivery
+            }</summary>
+            <small>{deliveryInfo(r)}</small>
+          </details>
+        )}
         {(r.Kind === "personal_task" || (r.Occurrence && !done)) && (
           <button
             disabled={busy}
@@ -931,7 +1082,7 @@ function Calendar() {
           {!installed && <strong className="brand">WuMode Hub</strong>}
           <h1>{t("Calendar", "日历")}</h1>
         </div>
-        <button className="primary" onClick={() => editor(fresh(day))}>
+        <button className="primary" onClick={() => editor(newEntry(day))}>
           <HubIcon name="Plus" /> {t("New entry", "新建日程")}
         </button>
       </header>
@@ -940,12 +1091,14 @@ function Calendar() {
           {choices.length > 0 && (
             <select
               aria-label={t("Calendar project", "日历项目")}
-              value={projectKey || choices[0].ID}
+              value={projectKey}
               disabled={busy || !!edit || offline}
               onChange={(e) =>
-                (location.hash = "#calendar?project=" + e.target.value)
+                visit(day,view,filter,e.target.value)
               }
             >
+              <option value="">{t("Server default","服务端默认项目")}</option>
+              {projectKey && !choices.some(p=>p.ID===projectKey) && <option value={projectKey} disabled>{projectKey}</option>}
               {choices.map((p) => (
                 <option key={p.ID} value={p.ID}>
                   {p.Name}
@@ -985,60 +1138,66 @@ function Calendar() {
           )}
         </aside>
       )}
-      <nav>
-        {views.map((v, i) => (
+      <div className="schedule-tools">
+        <nav>
+          {views.map((v, i) => (
+            <button
+              key={v}
+              aria-pressed={i === view && (!modern || i !== 0 || day === today)}
+              onClick={() => {
+                visit(i===0?today:day,i);
+              }}
+            >
+              {v}
+            </button>
+          ))}
+          <select
+            aria-label={t("Filter", "筛选")}
+            value={filter}
+            onChange={(e) => visit(day,view,e.target.value)}
+          >
+            <option value="all">{t("All calendars", "所有日历")}</option>
+            <option value="personal">{t("Personal", "个人")}</option>
+            <option value="project">{t("Project", "项目")}</option>
+          </select>
+        </nav>
+        <header className="period">
           <button
-            key={v}
-            aria-pressed={i === view}
+            aria-label={t("Previous", "上一页")}
+            onClick={() => navigate(-1)}
+          >
+            <HubIcon name="ChevronLeft" />
+          </button>
+          <h2>
+            <span>{label(multiDay ? first : day, {
+              year: "numeric",
+              month: multiDay ? "short" : "long",
+              day: view === 3 ? undefined : "numeric",
+            })}</span>
+            {multiDay && <> – <span>{label(end, {
+              year: end.slice(0,4) === first.slice(0,4) ? undefined : "numeric",
+              month: "short", day: "numeric",
+            })}</span></>}
+          </h2>
+          <button aria-label={t("Next", "下一页")} onClick={() => navigate(1)}>
+            <HubIcon name="ChevronRight" />
+          </button>
+          <button
+            aria-label={t("Refresh", "刷新")}
             onClick={() => {
-              setView(i);
-              if (i === 0) select(today);
+              warn("");
+              refresh((n) => n + 1);
             }}
           >
-            {v}
+            <HubIcon name="RefreshCw" />
           </button>
-        ))}
-        <select
-          aria-label={t("Filter", "筛选")}
-          value={filter}
-          onChange={(e) => filterBy(e.target.value)}
-        >
-          <option value="all">{t("All calendars", "所有日历")}</option>
-          <option value="personal">{t("Personal", "个人")}</option>
-          <option value="project">{t("Project", "项目")}</option>
-        </select>
-      </nav>
-      <header className="period">
-        <button
-          aria-label={t("Previous", "上一页")}
-          onClick={() => navigate(-1)}
-        >
-          <HubIcon name="ChevronLeft" />
-        </button>
-        <h2>
-          {label(day, {
-            year: "numeric",
-            month: "long",
-            day: view === 3 ? undefined : "numeric",
-          })}
-        </h2>
-        <button aria-label={t("Next", "下一页")} onClick={() => navigate(1)}>
-          <HubIcon name="ChevronRight" />
-        </button>
-        <button
-          aria-label={t("Refresh", "刷新")}
-          onClick={() => {
-            warn("");
-            refresh((n) => n + 1);
-          }}
-        >
-          <HubIcon name="RefreshCw" />
-        </button>
-      </header>
+        </header>
+      </div>
       {!edit && error && <p role="alert">{error}</p>}
-      {loading ? (
-        <p role="status">{t("Loading…", "正在加载…")}</p>
-      ) : (
+      {receipt && !edit && !readError && <p role="status">{receipt}</p>}
+        {readError && !offline && <div role="alert">{fail} {hasData && t("Showing last results.","当前为上次结果。")} <button onClick={()=>refresh(n=>n+1)}>{t("Retry","重试")}</button></div>}
+        {loading && !offline && <p role="status">{t("Loading…", "正在加载…")}</p>}
+        {hasData && (
         <>
           {view === 3 && (
             <div className="month">
@@ -1049,17 +1208,21 @@ function Calendar() {
                     (d === today ? "today " : "") +
                     (d.slice(0, 7) !== day.slice(0, 7) ? "outside" : "")
                   }
-                  aria-label={d + " · " + byDay[i].length}
+                  aria-current={d === today ? "date" : undefined}
+                  data-selected={modern && d === day || undefined}
+                  aria-description={modern && d === day ? t("Selected date", "所选日期") : undefined}
+                  data-entries={byDay[i].length || undefined}
+                  title={byDay[i].map(r=>(r.AllDay?t("All day","全天"):r.Start.slice(11,16))+" "+r.Title).join("\n")}
+                  aria-label={d + " · " + byDay[i].length + (byDay[i].length?t(" entries"," 条日程"):t(" entries · open to add"," 条日程 · 打开后新建"))}
                   onClick={() => {
-                    select(d);
-                    setView(0);
+                    visit(d,0);
                   }}
                 >
                   {i < 7 && <small>{label(d, { weekday: "short" })}</small>}
                   <b>{Number(d.slice(8))}</b>
                   {byDay[i].slice(0, 2).map((r) => (
                     <span className={r.Kind} key={keyOf(r)}>
-                      {r.Title}
+                      {!r.AllDay && r.Start.slice(11,16)+" "}{r.Title}
                     </span>
                   ))}
                   {byDay[i].length > 0 && <em>{byDay[i].length}</em>}
@@ -1073,7 +1236,11 @@ function Calendar() {
                 view === 1 && !byDay[i].length ? null : (
                   <section key={d}>
                     <h3 className={d === today ? "today" : ""}>
-                      <button onClick={() => editor(fresh(d))}>
+                      <button aria-label={t("Add entry on ","新建日程 · ")+d}
+                        aria-current={d === today ? "date" : undefined}
+                        data-selected={modern && d === day || undefined}
+                        aria-description={modern && d === day ? t("Selected date", "所选日期") : undefined}
+                        onClick={() => editor(newEntry(d))}>
                         {label(d, {
                           weekday: "short",
                           day: "numeric",
@@ -1086,29 +1253,47 @@ function Calendar() {
                   </section>
                 ),
               )}
-              {!byDay.some((a) => a.length) && (
+              {!loading && !offline && !readError && !byDay.some((a) => a.length) && (
                 <p>{t("Nothing scheduled", "暂无日程")}</p>
               )}
             </section>
           )}
           {!!undated.length && (
-            <details>
+            <details className="undated" key={projectKey + filter}>
               <summary>
                 {t("Tickets without a date", "未排期工单")} · {undated.length}
               </summary>
-              {undated.map(card)}
+              {modern && <input type="search" aria-label={t("Search unscheduled tickets","搜索未排期工单")}
+                placeholder={t("Search by ticket title","按工单标题搜索")} value={ticketQuery}
+                onChange={event => searchTickets(event.target.value)} />}
+              {modern && !matches.length && <p role="status">{t("No matching tickets","没有匹配的工单")}</p>}
+              {matches.map(card)}
             </details>
           )}
         </>
       )}
+      {preview && !edit && <dialog ref={el=>{if(el && !el.open)el.showModal()}} aria-labelledby="entry-name"
+        closedby="any" onClose={()=>{
+          inspectEntry(undefined);
+          history.replaceState(history.state,"",calendarHash());
+          setRoute(location.hash);
+        }}>
+        <h2 id="entry-name">{preview.Title}</h2>
+        <p>{t("View entry","查看日程")} · {scope}</p>
+        <p>{preview.Start.replace("T"," ")} {preview.End && " – "+preview.End.replace("T"," ")} {preview.Zone}</p>
+        <footer>
+          <button onClick={e=>e.currentTarget.closest("dialog")?.close()}>{t("Close","关闭")}</button>
+          <button className="primary" disabled={offline} onClick={()=>{inspectEntry(undefined);editor(preview)}}>{t("Edit","编辑")}</button>
+        </footer>
+      </dialog>}
       {edit && (
-        <Editor
+        <Editor scope={scope}
           key={editorRound.current}
           changed={() => { revision.current++; }}
           entry={edit}
           save={save}
           close={() => {
-            open(null);
+            finishEditing();
             warn("");
           }}
           error={error}

@@ -42,6 +42,57 @@ export async function testApp(browser, origin, password,access,ticket) {
   }
   const pocket = await context.newPage();
   pocket.setDefaultTimeout(9000);
+  await pocket.goto(app+"#home");
+  await pocket.getByRole("button",{name:"My memories"}).click();
+  const memories = pocket.getByRole("dialog",{name:"My memories"});
+  const memoryAction = name => memories.getByRole("button",{name,exact:true}).click();
+  await memoryAction("New memory");
+  await memories.getByLabel("Title",{exact:true}).fill("Reading order");
+  await memories.getByLabel("Content",{exact:true}).fill("Summary first");
+  await memoryAction("Save");
+  const savedMemory = memories.locator("article").filter({hasText:"Reading order"});
+  await savedMemory.getByText("Edit",{exact:true}).click();
+  await memories.getByLabel("Content",{exact:true}).fill("Examples first");
+  await memoryAction("Save");
+  await savedMemory.getByText("Examples first").waitFor();
+  await savedMemory.getByText("History",{exact:true}).click();
+  await memoryAction("Review restore");
+  await memoryAction("Save");
+  await savedMemory.getByText("Summary first").waitFor();
+  const exported = pocket.waitForEvent("download");
+  await savedMemory.getByText("Export JSON",{exact:true}).click();
+  assert.match((await exported).suggestedFilename(), /-v3\.json$/);
+  await memoryAction("Settings");
+  await memories.getByText(/do not change device access/).waitFor();
+  await memories.getByLabel("Automatic capture").selectOption("candidate");
+  const actions = [];
+  const track = req => {
+    if (req.url().endsWith("/owner/personal-memory")) actions.push(req.postDataJSON().Action);
+  };
+  pocket.on("request",track);
+  await memoryAction("Save settings");
+  await memories.getByRole("status").filter({hasText:"Saved"}).waitFor();
+  const file={name:"sample.md",mimeType:"text/markdown",buffer:Buffer.from("Text only")};
+  await memories.locator('input[type="file"]').setInputFiles(file);
+  await memories.getByText("Text only").waitFor();
+  pocket.off("request",track);
+  assert.deepEqual(actions, ["settings","preview"]);
+  await memoryAction("Cancel");
+  assert.equal(await memories.getByText("Text only").count(),0);
+  await memories.locator('input[type="file"]').setInputFiles(file);
+  await memories.getByText("Text only").waitFor();
+  await memories.getByLabel("Add",{exact:true}).check();
+  await memories.getByText("Apply selected · 1").click();
+  await memories.getByText("Text only").waitFor();
+  await memoryAction("Review duplicates");
+  await memories.getByText("Disable exact duplicates · 0").waitFor();
+  await memoryAction("Cancel");
+  await memoryAction("Activity");
+  await memories.getByText("Check receipt").first().click();
+  await memoryAction("Activity");
+  assert.ok(await memories.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await pocket.keyboard.press("Escape");
+  await memories.waitFor({state:"hidden"});
   for(const width of [390,1280]){
     await pocket.setViewportSize({width,height:844});
     await pocket.goto(app+"#ideas");
@@ -58,14 +109,15 @@ export async function testApp(browser, origin, password,access,ticket) {
     await detail.getByText("Compare",{exact:true}).last().click();
     await detail.locator("pre").first().waitFor();
     const download=pocket.waitForEvent("download");
-    await detail.getByText("↓ Markdown").click();
+    await detail.getByRole("button",{name:"Download Markdown",exact:true}).click();
     assert.match((await download).suggestedFilename(),/v2\.md$/);
     await pocket.keyboard.press("Escape");
   }
   await pocket.close();
   await responsiveBoard(page, app);
   await checkDrawer(page);
-  await page.locator(".mobile-hub a[href='#projects']:visible, .rail a[href='#projects']:visible").first().click();
+  await page.locator(".next-bottom").getByRole("button",{name:"More"}).click();
+  await page.locator(".next-dialog[open]").getByRole("link",{name:"Projects",exact:true}).click();
   const catalog=page.locator(".library");
   const sourceCard=catalog.locator("article").filter({has:page.getByRole("link",{name:"Home",exact:true})});
   await checkDrawer(page);
@@ -75,13 +127,14 @@ export async function testApp(browser, origin, password,access,ticket) {
   await catalog.getByText("Favorites · 1").waitFor();
   await catalog.getByRole("button",{name:"Cards",exact:true}).click();
   await catalog.getByLabel("Search projects").fill("Home");
+  await sourceCard.locator(".catalog-actions summary").click();
   await sourceCard.getByRole("button",{name:"Copy",exact:true}).click();
   const copy=page.locator(".workspace-panel");
   const copyName=copy.getByLabel("Project name");
   await copyName.waitFor();
   assert.equal(await copyName.inputValue(),"Home copy");
   assert.equal(await copy.getByLabel("Primary repository URL").inputValue(),"");
-  assert.equal(await copy.getByLabel("Choose an agent and permissions after creation").isChecked(),false);
+  assert.equal(await copy.getByLabel("Choose an agent and permissions after creation").count(),0);
   await copyName.fill("ZZ Library copy");
   await copy.getByLabel("Project key").fill((await page.evaluate(async ()=>(await (await fetch("/app/board/workspace")).json()).find(p=>p.name==="Home").project_key)));
   await copy.getByText("This project key is already in use.").waitFor();
@@ -109,23 +162,28 @@ export async function testApp(browser, origin, password,access,ticket) {
   await copy.waitFor({state:"hidden"});
   await catalog.getByRole("link",{name:"ZZ Template project"}).waitFor();
   const templateCard=catalog.locator("article").filter({hasText:"ZZ Template project"});
+  await templateCard.locator(".catalog-actions summary").click();
   await templateCard.getByText("Edit / archive").click();
   page.once("dialog",d=>d.accept());
   await copy.getByText("Archive project").click();
   await copy.getByText("Restore project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
-  await catalog.getByRole("button",{name:/^Archived ·/}).click();
+  await catalog.getByRole("button",{name:"Show archived projects",pressed:false}).click();
   await templateCard.getByText("Manage / restore").click();
-  page.once("dialog",d=>d.accept());
+  await copy.getByText(/available to authorized agents/).waitFor();
   await copy.getByText("Restore project").click();
   await copy.getByText("Archive project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
-  await catalog.getByRole("button",{name:"Active projects"}).click();
+  await catalog.getByRole("button",{name:"Show archived projects",pressed:true}).click();
+  await templateCard.locator(".catalog-actions summary").click();
   await templateCard.getByText("Edit / archive").waitFor();
+  await templateCard.locator(".catalog-actions summary").press("Escape");
   await page.setViewportSize({width:320,height:780});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.setViewportSize({width:390,height:844});
   await sourceCard.getByRole("link",{name:"Home",exact:true}).click();
+  await page.locator(".next-overview").waitFor();
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await page.getByText("Parent item",{exact:true}).waitFor();
   // One owner-authorized exception, with a stale revision replay.
   const deliveryProject = await page.evaluate(async () => {
@@ -147,9 +205,13 @@ export async function testApp(browser, origin, password,access,ticket) {
   const summary=page.locator(".delivery-summary");
   await summary.locator("summary").first().click();
   await summary.locator(".queue-row").filter({hasText:"Parent item"}).click();
-  page.once("dialog", dialog=>dialog.accept("browser fixture"));
-  await page.getByRole("button",{name:"永久豁免"}).click();
-  await page.locator("dialog[open]").getByText(/Skill · 已豁免/).first().waitFor();
+  page.once("dialog", async dialog=>{
+    page.once("dialog", d=>{assert.match(d.message(),/test laptop/);return d.accept()});
+    await dialog.accept("browser fixture");
+  });
+  await page.locator("#tab-delivery").click();
+  await page.getByRole("button",{name:"Permanently waive"}).click();
+  await page.locator("#reader-delivery").getByText(/Skill · 已豁免/).first().waitFor();
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(async id=>(await (await fetch("/app/board/"+id+"/delivery")).json()).Revision,deliveryProject),2);
   await page.reload();
@@ -195,6 +257,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await panel.getByLabel("Project name").fill("Sample project");
   await panel.getByText("Save project").click();
   await panel.getByText("Archive project").waitFor();
+  await panel.getByText("No matching records",{exact:true}).first().waitFor();
+  await panel.getByRole("button",{name:"Manage sources and import PRs"}).click();
   await panel.getByText(/Import a merged PR/).waitFor();
   assert.equal(await branch.inputValue(), "release/test");
   assert.equal(await panel.getByLabel("Project category").inputValue(),"Research");
@@ -219,6 +283,8 @@ export async function testApp(browser, origin, password,access,ticket) {
     ),
     panel.getByText("Save project").click(),
   ]);
+  const managePRs=panel.getByRole("button",{name:"Manage sources and import PRs"});
+  if(await managePRs.isVisible())await managePRs.click();
   await panel.getByText(/Import a merged PR/).waitFor();
   const savedPhoto=await page.evaluate(async ()=>(await (await fetch("/app/board/workspace")).json()).find(p=>p.category==="Research").background);
   assert.equal(savedPhoto,"data:image/png;base64,"+pixel);
@@ -280,7 +346,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   page.once("dialog", (d) => d.accept());
   await panel.getByText("Archive project").click();
   await panel.getByText("Restore project").waitFor();
-  page.once("dialog", (d) => d.accept());
+  await panel.getByText(/available to authorized agents/).waitFor();
   await panel.getByText("Restore project").click();
   await panel.getByText("Archive project").waitFor();
   await panel
@@ -329,6 +395,9 @@ export async function testApp(browser, origin, password,access,ticket) {
   await advanceRecord(3,"Implemented · awaiting verification");
   await panel.getByLabel("Change version or URL").fill("Instructions v4");
   await panel.getByLabel("Expected improvement").fill("Catch missing packages early");
+  // A delayed focus after choosing the next state must not steal typing.
+  assert.equal(await panel.getByLabel("Change version or URL").inputValue(), "Instructions v4");
+  assert.equal(await panel.getByLabel("Expected improvement").inputValue(), "Catch missing packages early");
   await advanceRecord(4,"Verified effective");
   await panel.getByLabel("Later case").selectOption({index:1});
   await panel.getByLabel("Observed evidence").fill("Review caught missing installer before merge");
@@ -352,11 +421,16 @@ export async function testApp(browser, origin, password,access,ticket) {
   await panel.getByLabel("Sharing scope").selectOption("witchup");
   await panel.getByLabel("Published spec").selectOption({label:"Decision record v1"});
   await panel.getByLabel("Reason for sharing with the space").fill("Common principles");
+  page.once("dialog", dialog=>dialog.dismiss());
+  await panel.getByRole("button",{name:"Share latest with space"}).click();
+  assert.equal(await panel.getByLabel("Reason for sharing with the space").inputValue(),"Common principles");
+  page.once("dialog", dialog=>dialog.accept());
   await panel.getByRole("button",{name:"Share latest with space"}).click();
   await panel.locator("summary").filter({hasText:/Memory Space · witchup.*Decision record v1/}).waitFor();
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Parent item", { exact: true }).click();
   {
+    await page.locator("#tab-delivery").click();
     const shelf = page.locator(".file-library").filter({hasText:"Attachments"}).first();
     await shelf.locator("summary").first().click();
     await shelf.locator(".file-drop input").setInputFiles({name:"proof.png",mimeType:"image/png",buffer:Buffer.from(pixel,"base64")});
@@ -452,8 +526,11 @@ export async function testApp(browser, origin, password,access,ticket) {
   });
   await observer.goto(page.url());
   await observer.getByText("Add subtask").waitFor();
+  await page.locator("#tab-overview").click();
   await page.getByText("Add subtask").click();
   const prepare = page.getByLabel(/Prepare task for agents/);
+  assert.equal(await prepare.isVisible(), false);
+  await page.locator(".task-plan > summary").click();
   assert.equal((await prepare.boundingBox()).width, 18);
   assert.equal((await prepare.boundingBox()).height, 18);
   await page.getByLabel("Task title").fill("Nested capture");
@@ -619,7 +696,7 @@ export async function testApp(browser, origin, password,access,ticket) {
       throw error;
     }
   }
-  const lane = moved.locator("..");
+  const lane = page.locator(".column .cards").filter({hasText: "Nested capture"});
   const titles = () => lane.locator(".card-title").allTextContents();
   const initial = await titles();
   const at = initial.indexOf("Nested capture");
@@ -643,6 +720,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     .getByRole("combobox", { name: "Priority", exact: true })
     .selectOption("P1");
   await page.getByLabel(/Tags \(one/).fill("UI\nAccess");
+  await page.locator(".task-plan > summary").click();
   await page.getByLabel("Scope",{exact:true}).fill("Board scope");
   await page.getByLabel("Resource scopes",{exact:true}).fill("apps/web");
   const saveEdit = page.getByRole("button", { name: "Save changes" });
@@ -769,6 +847,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     return sessions;
   });
   await page.getByText("Child item", { exact: true }).click();
+  await page.locator("#tab-activity").click();
   await page.getByText(/Linked sessions · 3/).click();
   const commands=page.getByRole("button",{name:"Copy Command"});
   assert.equal(await commands.count(),2);
@@ -776,11 +855,15 @@ export async function testApp(browser, origin, password,access,ticket) {
     await commands.nth(i).click();
     assert.ok((await page.evaluate(()=>window.note)).endsWith("/"+linked[i].ID+"/"+linked[i].Native));
   }
-  await page.getByRole("button",{name:"Copy Handoff Note"}).last().click();
+  await page.getByText("Manual handoff",{exact:true}).last().click();
+  await page.getByRole("button",{name:"Copy Handoff Note"}).click();
+  // The legacy copy now checks the current ticket and selected session first.
+  await page.waitForFunction(id => window.note?.includes(id), linked[2].ID);
   const note=await page.evaluate(()=>window.note);
   assert.ok(note.includes(linked[2].ID)&&note.includes("Child item")&&note.includes("decision recorded")&&!note.includes("test-placeholder"));
   await page.evaluate(()=>window.restoreSessionTest());
   await page.getByText(/Linked sessions · 3/).click();
+  await page.locator("#tab-overview").click();
   await page
     .getByRole("dialog")
     .getByText(/Cancelled/)
@@ -792,8 +875,10 @@ export async function testApp(browser, origin, password,access,ticket) {
   await saveEdit.click();
   await page.getByRole("dialog").getByText("Cancelled correction", {exact:true}).waitFor();
   await page.getByRole("dialog").getByText("Cancelled", {exact:true}).first().waitFor();
+  await page.locator("#tab-checks").click();
   await page.getByRole("dialog").getByText("Show detail", {exact:true}).first().waitFor();
   await page.getByText("No criterion evidence on file").waitFor();
+  await page.locator("#tab-overview").click();
   await page.getByRole("dialog").getByText("Design", { exact: true }).waitFor();
   await page
     .getByRole("dialog")
@@ -820,38 +905,38 @@ export async function testApp(browser, origin, password,access,ticket) {
     ),
     403,
   );
-  await page
-    .getByLabel("Project", { exact: true })
-    .selectOption({ label: "Second" });
+  await page.locator(".project-picker h1 button").click();
+  await page.locator("#project-options").getByText("Second",{exact:true}).click();
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await page.locator(".stages button").nth(1).click();
   await page.locator(".column").nth(1).getByText("Backfilled collection", {exact:true}).waitFor();
   await page.locator(".stages button").first().click();
   await page.locator(".column").first().getByText("Owner override", {exact:true}).waitFor();
     const review = page.locator(".review-dialog");
   await page.locator(".column").first().getByText("Owner override", {exact:true}).click();
-  await page.locator(".task-properties").getByRole("button",{name:"Retrospective",exact:true}).click();
+  await page.locator(".task-tools").getByRole("button",{name:"Retrospective",exact:true}).click();
   await review.getByLabel("Title",{exact:true}).fill("One review per ticket");
   await review.getByLabel("Findings").fill("Keep the delivery evidence");
   await review.getByText("Save retrospective").click();
   await review.waitFor({state:"hidden"});
-  await page.locator(".task-properties").getByRole("button",{name:"Retrospective",exact:true}).click();
+  await page.locator(".task-tools").getByRole("button",{name:"Retrospective",exact:true}).click();
   await review.getByLabel("Revision").waitFor();
   assert.equal(await review.getByLabel("Findings").inputValue(),"Keep the delivery evidence");
   await review.getByText("Close",{exact:true}).click();
   await page.keyboard.press("Escape");
-  await page.locator(".stages button").nth(3).click();
-  await page.locator(".review-column").getByText("One review per ticket").waitFor();
-  await page.locator(".stages button").first().click();
-  await page.locator('.mobile-hub a[href="#board?reviews=1"]').click();
+  await page.locator(".next-tabs").getByText("Reviews",{exact:true}).click();
+  await page.locator(".next-reviews").getByText("One review per ticket").waitFor();
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
+  await page.locator('.next-bottom a[href="#board?reviews=1"]').click();
   await review.getByLabel("Search reports").fill("delivery evidence");
   await review.getByText("One review per ticket").waitFor();
   await review.getByText("Close",{exact:true}).click();
   await page
     .getByText("Child item", { exact: true })
     .waitFor({ state: "detached" });
-  await page
-    .getByLabel("Project", { exact: true })
-    .selectOption({ label: "Home" });
+  await page.locator(".project-picker h1 button").click();
+  await page.locator("#project-options").getByText("Home",{exact:true}).click();
+  await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
   await history();
   await page.getByText("Child item", { exact: true }).waitFor();
   await page.evaluate(() => {
@@ -1056,7 +1141,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.setViewportSize({width:390,height:844});
   const touch = await page.context().newCDPSession(page);
   await shipment.scrollIntoViewIfNeeded();
-  const grip = await shipment.locator(".grip").boundingBox();
+  const grip = await page.getByRole("button",{name:"Move "+shipmentKey,exact:true}).boundingBox();
   const tab = await page.locator(".stages button").nth(1).boundingBox();
   const sendTouch=(type,box)=>touch.send("Input.dispatchTouchEvent",{type,touchPoints:box?[{x:box.x+box.width/2,y:box.y+box.height/2}]:[]});
   await sendTouch("touchStart",grip);
@@ -1075,7 +1160,13 @@ export async function testApp(browser, origin, password,access,ticket) {
       .evaluate((e) => getComputedStyle(e).paddingLeft),
     "12px",
   );
-  await page.getByText("Account & sign out").filter({ visible: true }).click();
+  async function accountLink() {
+    await page.locator(".next-bottom").getByRole("button", { name: "More" }).click();
+    const more = page.locator(".next-dialog[open]");
+    await more.getByRole("link", { name: "Classic view" }).waitFor();
+    return more.getByRole("link", { name: "Access management" });
+  }
+  await (await accountLink()).click();
   await page.getByText("Install WuMode Hub", { exact: true }).click();
   await page.getByText(/Chrome or Edge/).waitFor();
   assert.equal(
@@ -1084,9 +1175,10 @@ export async function testApp(browser, origin, password,access,ticket) {
       .evaluate((e) => getComputedStyle(e).paddingLeft),
     "12px",
   );
-  await page.getByText("Account & sign out").click();
+  await (await accountLink()).click();
   await page.getByText("Open calendar").click();
-  await page.getByText("Account & sign out").waitFor();
+  await (await accountLink()).waitFor();
+  await page.keyboard.press("Escape");
 
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   if ((process.env.WUMODE_TEST_INSTALL || process.env.WITCHUP_TEST_INSTALL) === "1") {
@@ -1122,6 +1214,7 @@ export async function testApp(browser, origin, password,access,ticket) {
       "/app/512.png",
       "/app/calendar.css",
       "/app/calendar.js",
+      "/app/classic/",
       "/app/manifest.webmanifest",
       "/app/runtime.js",
     ],
@@ -1169,11 +1262,13 @@ export async function testApp(browser, origin, password,access,ticket) {
   await button("Review draft").waitFor({state:"detached"});
   await page.reload();
   await page.getByText("Walking", { exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", {name:"Edit",exact:true}).click();
   await page.getByLabel("Title").fill("Draft title");
   await page.context().setOffline(true);
   await page.getByText(/Offline ·/).waitFor();
   await button("Save").click();
   await page.getByText(/Unsynced draft/).waitFor();
+  assert.ok(!new URLSearchParams(new URL(page.url()).hash.split("?")[1]).has("entry"));
   await page.reload();
   await page.getByText(/Offline. Reconnect/).waitFor();
   await page.context().setOffline(false);
@@ -1194,6 +1289,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await other.getByText("Walking", { exact: true }).waitFor();
   await checkDrawer(other);
   await other.getByText("Walking", { exact: true }).click();
+  await other.getByRole("dialog").getByRole("button", {name:"Edit",exact:true}).click();
   await other.getByLabel("Title").fill("Changed");
   await other.getByRole("button", { name: "Save", exact: true }).click();
   await other.getByText("Changed", { exact: true }).waitFor();
@@ -1219,7 +1315,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     return id;
   });
   assert.ok(id);
-  await page.getByText("Account & sign out").click();
+  await (await accountLink()).click();
   const sibling = await page.context().newPage();
   await sibling.goto(origin + "/owner/");
   await sibling.getByText("Open board").waitFor();
@@ -1228,6 +1324,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     const drafts = window.witchupDrafts;
     return !(await drafts.hasDraft("absent"));
   }));
+  await page.locator('.access-tabs [aria-controls="browsers"]').click();
   const signOut = async accept => {
     const dialog = page.waitForEvent("dialog");
     const click = button("Sign out").click();
@@ -1350,19 +1447,16 @@ async function responsiveBoard(page, app) {
     );
     assert.equal(
       await page.locator(".column:visible").count(),
-      width <= 660 ? 1 : 4,
-    );
-    assert.ok(
-      await page
-        .locator(".cards .card")
-        .first()
-        .evaluate((e) => e.getBoundingClientRect().bottom <= innerHeight),
-      "First card should fit at width " + width,
+      width <= 660 ? 1 : 3,
     );
     if ((process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS))
       await page.screenshot({
         path: (process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS) + "/" + width + ".png",
       });
+    const bottom = await page.locator(".cards .card").first().evaluate(e => e.getBoundingClientRect().bottom);
+    const navigation = await page.locator(".next-bottom").boundingBox();
+    const available = navigation?.y ?? page.viewportSize().height;
+    assert.ok(bottom <= available, "First card should fit above navigation at width " + width + ", bottom " + bottom + ", available " + available);
   }
   await page
     .getByRole("button", {
@@ -1402,8 +1496,7 @@ async function responsiveBoard(page, app) {
   await page.getByText(/Project archived or no longer visible/).waitFor();
   await page.waitForFunction(
     () =>
-      document.querySelector(".crumb select").selectedOptions[0]
-        ?.textContent === "Second",
+      document.querySelector(".project-picker h1 span")?.textContent === "Second",
   );
   await page.unroute("**/app/board");
   // Start a fresh document before restoring Home so the old board's

@@ -94,6 +94,49 @@ func TestAssistant(t *testing.T) {
 	call("owner:pair", 200)
 	input = assistantInput{ProjectID: p, DeviceID: d, InstanceID: uuid.New(), RequestID: uuid.New(), Provider: "local", Version: 1}
 	call("reconcile", 200)
+	{
+		old := input
+		call("project-summary", 403)
+		yes, no := true, false
+		input.SummaryRead = &yes
+		call("owner:summaryAccess", 200)
+		call("owner:summaryAccess", 409)
+		var summary struct {
+			Project    uuid.UUID `json:"project_id"`
+			Repository any
+			Policy     *collaborationPolicy
+		}
+		must(json.Unmarshal([]byte(call("project-summary", 200)), &summary))
+		if summary.Project != p || summary.Repository != nil || summary.Policy != nil {
+			t.Fatal(summary)
+		}
+		input.Policy = &collaborationPolicy{Ticket: "recommended", Delivery: "pull_request"}
+		input.RequestID = uuid.New()
+		call("owner:savePolicy", 200)
+		call("owner:savePolicy", 200)
+		input.RequestID = uuid.New()
+		call("owner:savePolicy", 409)
+		must(json.Unmarshal([]byte(call("project-summary", 200)), &summary))
+		if summary.Policy == nil || summary.Policy.Revision != 1 || summary.Policy.Ticket != "recommended" {
+			t.Fatal(summary.Policy)
+		}
+		_, err = pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,42,'team/demo','main','merge')", ws, p, uuid.New())
+		must(err)
+		raw := call("project-summary", 200)
+		if !strings.Contains(raw, "team/demo") || strings.Contains(raw, "canonical_url") || strings.Contains(raw, "fingerprint") {
+			t.Fatal(raw)
+		}
+		_, err = pool.Exec(ctx, "UPDATE projects SET archived=true WHERE id=$1", p)
+		must(err)
+		call("project-summary", 403)
+		_, err = pool.Exec(ctx, "UPDATE projects SET archived=false WHERE id=$1", p)
+		must(err)
+		input.SummaryRead = &no
+		input.SummaryVersion = 1
+		call("owner:summaryAccess", 200)
+		call("project-summary", 403)
+		input = old
+	}
 	input.RequestID = uuid.New()
 	var lease struct {
 		LeaseID    uuid.UUID
@@ -130,6 +173,48 @@ func TestAssistant(t *testing.T) {
 	if !strings.Contains(call("owner:list", 200), "\"available\":true") {
 		t.Fatal("ready")
 	}
+	t.Run("operation health", func(t *testing.T) {
+		old := input
+		defer func() { input = old }()
+		input.Operation = "repository"
+		if got := call("owner:projectHealth", 200); strings.Count(got, `"state":"unknown"`) != 2 {
+			t.Fatal(got)
+		}
+		input.Operation = "development"
+		if got := call("owner:projectHealth", 200); !strings.Contains(got, "no_access") {
+			t.Fatal(got)
+		}
+		input.Handoff = []deviceCheck{{"PROJECT_MATCH", "development", "ready", time.Now().Unix(), 1}}
+		call("readiness", 403)
+		grant := true
+		input.SummaryRead = &grant
+		input.SummaryVersion = 2
+		call("owner:summaryAccess", 200)
+		input.LeaseID = uuid.New()
+		call("readiness", 403)
+		input.LeaseID = lease.LeaseID
+		input.Handoff[0].Observed -= 80
+		call("readiness", 400)
+		input.Handoff[0].Observed = time.Now().Unix()
+		call("readiness", 200)
+		if got := call("owner:projectHealth", 200); !strings.Contains(got, `"reason":"ready"`) || strings.Contains(got, lease.LeaseID.String()) {
+			t.Fatal(got)
+		}
+		input.Operation = "hook"
+		if got := call("owner:projectHealth", 200); strings.Contains(got, "PROJECT_MATCH") || !strings.Contains(got, "not_reported") {
+			t.Fatal(got)
+		}
+		input.DeviceID = uuid.New()
+		call("owner:projectHealth", 403)
+		input.DeviceID = d
+		input.Operation = "development"
+		grant = false
+		input.SummaryVersion = 3
+		call("owner:summaryAccess", 200)
+		if got := call("owner:projectHealth", 200); strings.Contains(got, "PROJECT_MATCH") {
+			t.Fatal("revoked summary")
+		}
+	})
 	input.RequestID = uuid.New()
 
 	input.TicketID = ticket
@@ -143,6 +228,9 @@ func TestAssistant(t *testing.T) {
 		input.Agent = "codex"
 		input.TicketVersion = 1
 		input.ConfirmDevelopment = true
+		input.PermitProjectMerge = true
+		call("owner:develop", 400)
+		input.PermitProjectMerge = false
 		call("owner:develop", 409)
 		input.Development = true
 		input.RequestID = uuid.New()
@@ -181,6 +269,27 @@ func TestAssistant(t *testing.T) {
 		input.Agent = "other"
 		call("owner:develop", 400)
 		input.Agent = "agy"
+		call("owner:develop", 409)
+		input.Version = 2
+		input.DevelopmentAgents = []string{}
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
+		call("owner:develop", 409)
+		input.DevelopmentAgents = []string{"codex"}
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		if !strings.Contains(call("owner:list", 200), `"developmentAgents":["codex"]`) {
+			t.Fatal("device must expose only its own grant")
+		}
+		input.Agent = "grok"
+		input.RequestID = uuid.New()
+		call("owner:develop", 409)
+		input.Agent = "agy"
+		input.DevelopmentAgents = []string{"codex", "dsh", "agy", "grok", "codebuddy"}
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
 		call("owner:develop", 200)
 		if !strings.Contains(call("owner:history", 200), `"agent":"agy"`) {
 			t.Fatal("missing Antigravity dispatch agent")
@@ -206,8 +315,27 @@ func TestAssistant(t *testing.T) {
 		if !strings.Contains(call("owner:history", 200), `"agent":"dsh"`) {
 			t.Fatal("missing DSH dispatch agent")
 		}
+		call("owner:cancelDevelopment", 200)
+		input.RequestID = uuid.New()
+		limit := int64(9000)
+		input.TokenBudget = &limit
+		call("owner:develop", 400) // unsupported agent
+		input.Agent = "codex"
+		call("owner:develop", 409) // legacy device, no budget support
+		input.TokenBudget = nil
+		input.BudgetVersion = 1
+		call("renew", 200)
+		input.RequestID = uuid.New()
+		input.TokenBudget = &limit
+		limit = -1
+		call("owner:develop", 400)
+		limit = 9000
+		call("owner:develop", 200)
+		limit = 10000
+		call("owner:develop", 409) // conflicting replay
+		input.TokenBudget = nil
 		input.Dispatch = input.RequestID
-		if !strings.Contains(call("reserve", 200), input.Dispatch.String()) {
+		if got := call("reserve", 200); !strings.Contains(got, input.Dispatch.String()) || !strings.Contains(got, `"tokenBudget":9000`) || !strings.Contains(got, `"permitProjectMerge":false`) {
 			t.Fatal("missing reservation")
 		}
 		if !strings.Contains(call("reserve", 200), "idle") {
@@ -295,9 +423,14 @@ func TestAssistant(t *testing.T) {
 		call("progress", 200)
 		for _, phase := range []string{"retryable", "running"} {
 			input.Control = "resume"
+			input.TokenBudget = &limit
+			limit = 8000
+			call("owner:controlDevelopment", 409) // no reduction
+			limit = 10000
 			call("owner:controlDevelopment", 200)
 			call("owner:controlDevelopment", 409)
-			if !strings.Contains(call("reserve", 200), input.Dispatch.String()) {
+			input.TokenBudget = nil
+			if got := call("reserve", 200); !strings.Contains(got, input.Dispatch.String()) || !strings.Contains(got, `"tokenBudget": 10000`) && !strings.Contains(got, `"tokenBudget":10000`) {
 				t.Fatal("resume lost")
 			}
 			input.Control = ""
@@ -330,6 +463,24 @@ func TestAssistant(t *testing.T) {
 		call("progress", 409)
 		if !strings.Contains(call("dispatchStatus", 200), "stopped") || !strings.Contains(call("owner:history", 200), "stopped") {
 			t.Fatal("missing progress")
+		}
+		exerciseDevelopmentTransfer(t, pool, ws, p, session, &input, &secret, call)
+		// Owner consent is scoped to the immutable request, not the device.
+		input.TicketID = uuid.New()
+		must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: ws, ProjectID: p, ID: input.TicketID}))
+		code := strings.Replace(strings.Replace(data, ticket.String(), input.TicketID.String(), 1), `"type":"general"`, `"type":"code"`, 1)
+		input.SnapshotID = uuid.New()
+		must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: ws, ProjectID: p, TicketID: input.TicketID, ID: input.SnapshotID, CanonicalJson: code, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(code))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
+		input.Delivery = true
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
+		input.PermitProjectMerge = true
+		call("owner:develop", 200)
+		input.PermitProjectMerge = false
+		call("owner:develop", 409)
+		if got := call("reserve", 200); !strings.Contains(got, `"permitProjectMerge":true`) || !strings.Contains(got, input.RequestID.String()) {
+			t.Fatal("dispatch did not carry owner consent", got)
 		}
 		input = original
 	}
@@ -445,6 +596,7 @@ func TestAssistant(t *testing.T) {
 		t.Fatal("future project missing")
 	}
 	input.ProjectID = child
+	call("project-summary", 403)
 	original := secret
 	secret = strings.Repeat("0", 64)
 	call("reconcile", 403)

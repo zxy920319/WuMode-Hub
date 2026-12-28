@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,16 @@ const memoryPrefix = "/api/memory/v1/"
 
 type memoryResult map[string]any
 
+func memoryUnavailable(w http.ResponseWriter, err error) {
+	if errors.Is(err, errMemoryLag) {
+		w.Header().Set("WuMode-Memory-State", "index_lag")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(503)
+		_ = json.NewEncoder(w).Encode(memoryResult{"code": "index_lag", "message": "Memory index is catching up"})
+		return
+	}
+	memoryError(w, 503)
+}
 func memoryError(w http.ResponseWriter, status int) {
 	code := map[int]string{400: "invalid_request", 401: "unauthenticated", 404: "not_found", 409: "snapshot_changed", 422: "budget_exceeded", 503: "unavailable"}[status]
 	w.Header().Set("Content-Type", "application/json")
@@ -26,7 +37,7 @@ func memoryError(w http.ResponseWriter, status int) {
 	_ = json.NewEncoder(w).Encode(memoryResult{"code": code, "message": http.StatusText(status)})
 }
 
-func memoryFields(d knowledge.Document) memoryResult {
+func (req memoryRequest) memoryFields(d knowledge.Document) memoryResult {
 	origin := memoryResult{"scope": d.Scope}
 	if d.ProjectID != "" {
 		origin["project_id"] = d.ProjectID
@@ -34,17 +45,31 @@ func memoryFields(d knowledge.Document) memoryResult {
 	if d.SpaceID != "" {
 		origin["space_id"] = d.SpaceID
 	}
+	// Resolve detail only from the already authorized document, never request selectors.
+	if req.detailed {
+		switch d.Scope {
+		case "repository":
+			if d.RepositoryID != "" {
+				origin["repository_id"] = d.RepositoryID
+			}
+		case "component":
+			if d.ComponentID != "" {
+				origin["component_id"] = d.ComponentID
+			}
+		}
+	}
 	return memoryResult{"document_id": d.ID, "path": d.Path, "title": d.Title, "origin": origin}
 }
 
-func memoryPassage(v *db.MemoryView, c knowledge.Chunk) memoryResult {
-	out := memoryFields(v.Documents[c.DocumentID])
+func (req memoryRequest) memoryPassage(v *db.MemoryView, c knowledge.Chunk) memoryResult {
+	out := req.memoryFields(v.Documents[c.DocumentID])
 	out["chunk_id"], out["heading_path"], out["start_line"], out["end_line"] = c.ID, c.HeadingPath, c.StartLine, c.EndLine
 	out["text"] = c.Text
 	return out
 }
 
 type memoryRequest struct {
+	detailed                     bool
 	kind, id, snapshot           string
 	concepts                     []string
 	query, repository, component string
@@ -132,8 +157,37 @@ func (req memoryRequest) allowed(v *db.MemoryView) []string {
 }
 
 func parseMemory(r *http.Request) (memoryRequest, bool) {
+	req, ok := parseMemoryRoute(r)
+	if !ok {
+		return req, false
+	}
+	switch req.kind {
+	case "documents", "chunks", "search", "context":
+		if len(r.Header.Values("X-Memory-Origin")) != 0 {
+			if !single(r, "X-Memory-Origin", "detailed") {
+				return req, false
+			}
+			req.detailed = true
+		}
+	}
+	return req, true
+}
+
+func parseMemoryRoute(r *http.Request) (memoryRequest, bool) {
 	var req memoryRequest
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, memoryPrefix), "/")
+	// Split before decoding the ID. A literal %2F must remain distinct from a slash.
+	if r.Method == "GET" && strings.HasPrefix(r.URL.EscapedPath(), memoryPrefix+"documents/") {
+		segment := strings.TrimPrefix(r.URL.EscapedPath(), memoryPrefix+"documents/")
+		if strings.Contains(segment, "/") {
+			return req, false
+		}
+		id, err := url.PathUnescape(segment)
+		if err != nil || !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
+			return req, false
+		}
+		parts = []string{"documents", id}
+	}
 	if r.Method == "POST" && len(parts) == 1 && (parts[0] == "graph" || parts[0] == "artifacts" || parts[0] == "ideas" || parts[0] == "search" || parts[0] == "context") && r.URL.RawQuery == "" {
 		return parseMemoryPost(r, parts[0])
 	}
@@ -194,6 +248,8 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		memoryError(w, 401)
 		return
 	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Add("Vary", "X-Memory-Origin")
 	req, ok := parseMemory(r)
 	if !ok {
 		memoryError(w, 400)
@@ -211,6 +267,10 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+	if readiness := s.memoryReadiness(ctx, index); readiness != nil {
+		memoryUnavailable(w, readiness)
+		return
+	}
 	v, err := index.View(ctx, who, req.shared)
 	if errors.Is(err, pgx.ErrNoRows) {
 		memoryError(w, 404)
@@ -259,7 +319,7 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		chunks, err = q.SearchMemory(ctx, v.Workspace, v.Snapshot, req.allowed(v), req.query, req.limit)
 		hits := make([]memoryResult, 0, len(chunks))
 		for _, c := range chunks {
-			hit := memoryPassage(v, c)
+			hit := req.memoryPassage(v, c)
 			delete(hit, "text")
 			excerpt := []rune(c.Text)
 			hit["excerpt"] = string(excerpt[:min(240, len(excerpt))])
@@ -269,12 +329,12 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 	case "documents":
 		var d knowledge.Document
 		d, err = q.MemoryDocument(ctx, v, req.id)
-		out = memoryFields(d)
+		out = req.memoryFields(d)
 		out["markdown"] = d.Markdown
 	case "chunks":
 		var c knowledge.Chunk
 		c, err = q.MemoryChunk(ctx, v, req.id)
-		out = memoryPassage(v, c)
+		out = req.memoryPassage(v, c)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		memoryError(w, 404)
@@ -285,17 +345,30 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	active, err := index.Active(ctx)
-	if err != nil || active.ID != v.Snapshot {
-		memoryError(w, 503)
+	if err != nil {
+		memoryUnavailable(w, s.memoryReadiness(ctx, index))
 		return
 	}
-	if req.kind != "projects" {
-		if req.snapshot != "" && req.snapshot != v.Snapshot.String() {
-			memoryError(w, 409)
-			return
-		}
-		out["snapshot"], out["commit"] = v.Snapshot.String(), v.Commit
+	if active.ID != v.Snapshot {
+		memoryError(w, 409)
+		return
 	}
+	// Expansion, graph construction and context lookup may span a revocation.
+	// Recheck the exact grant before releasing any protected result.
+	if e := q.CheckMemorySession(ctx, v.Workspace, who.Device, who.Project, who.Grant); e != nil {
+		if errors.Is(e, pgx.ErrNoRows) {
+			memoryError(w, 401)
+		} else {
+			memoryError(w, 503)
+		}
+		return
+	}
+	if req.snapshot != "" && req.snapshot != v.Snapshot.String() {
+		memoryError(w, 409)
+		return
+	}
+	// spaces is the inexpensive active-view check after a multi-read handoff.
+	out["snapshot"], out["commit"] = v.Snapshot.String(), v.Commit
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
 }

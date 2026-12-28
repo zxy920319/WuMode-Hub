@@ -2,19 +2,28 @@
 package fulfillment
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 )
 
 type Target struct {
+	PublicPR          string `json:",omitempty"`
+	DeckRelease       bool   `json:",omitempty"`
+	ReleaseVersion    string `json:",omitempty"`
 	Repository        int64
 	FullName, Branch  string
 	Kind, Environment string
 	Steps             []string
 }
 type Unit struct {
+	Required                                                            bool   `json:",omitempty"`
+	AfterCompletion                                                     bool   `json:",omitempty"`
+	Successor                                                           string `json:",omitempty"`
 	Exceptions                                                          map[int]string
 	Target                                                              Target
 	Version, Stage, Reason, Next, Handler, Exception, Release, Evidence string
@@ -22,6 +31,9 @@ type Unit struct {
 	Since                                                               time.Time
 }
 type Plan struct {
+	MergeVersion, Exclusion            string  `json:",omitempty"`
+	ReleaseStatus                      string  `json:",omitempty"`
+	RequiredPRs                        []int64 `json:",omitempty"`
 	Commits, PRs                       []string
 	Verified                           bool
 	Units                              map[string]Unit
@@ -30,6 +42,8 @@ type Plan struct {
 	Abandoned                          bool
 }
 type Release struct {
+	Phase, Digest, Receipt, Recovery            string   `json:",omitempty"`
+	Preview                                     *Preview `json:",omitempty"`
 	Commits, Artifacts, PRs, PreviousCommits    []string
 	Product, Previous, Version, Scope, Decision string
 	Target                                      Target
@@ -44,6 +58,10 @@ type Book struct {
 	Baseline  map[string]time.Time
 }
 type Change struct {
+	Preview                                                                                            *Preview   `json:",omitempty"`
+	ValidUntil                                                                                         *time.Time `json:",omitempty"`
+	RequiredPRs                                                                                        []int64    `json:",omitempty"`
+	Successor                                                                                          string     `json:",omitempty"`
 	Environment                                                                                        string
 	Reverted, PreviousCommits                                                                          []string
 	Versions                                                                                           map[string]string
@@ -67,7 +85,29 @@ func (t Target) Sequence() []string {
 	}
 	return steps[t.Kind]
 }
+func releaseLabel(value string) bool {
+	if value == "" || len(value) > 64 || strings.Contains(value, "..") {
+		return false
+	}
+	for i, r := range value {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && strings.ContainsRune("._-", r)) {
+			return false
+		}
+	}
+	return true
+}
 func (t Target) valid() bool {
+	if t.PublicPR != "" {
+		_, _, ok := repository.ParsePullLink(t.PublicPR)
+		return ok && t.Kind == "git" && t.Repository == 0 && t.FullName == "" && t.Branch == "" &&
+			!t.DeckRelease && t.ReleaseVersion == "" && t.Environment == "" && len(t.Steps) == 0
+	}
+	if t.ReleaseVersion != "" && (!t.DeckRelease || !releaseLabel(t.ReleaseVersion)) {
+		return false
+	}
+	if t.DeckRelease && (!releaseLabel(t.Environment) || t.Repository != 0 || !slices.Contains([]string{"package", "service", "install", "site", "desktop"}, t.Kind)) {
+		return false
+	}
 	if t.Kind == "custom" {
 		if len(t.Steps) == 0 {
 			return false
@@ -83,10 +123,13 @@ func (t Target) valid() bool {
 	return ok && len(t.Steps) == 0 && (len(t.Sequence()) == 0 || strings.TrimSpace(t.Environment) != "")
 }
 func (t Target) same(o Target) bool {
-	return t.Repository == o.Repository && t.FullName == o.FullName && t.Branch == o.Branch && t.Kind == o.Kind && t.Environment == o.Environment && slices.Equal(t.Steps, o.Steps)
+	if t.PublicPR != o.PublicPR {
+		return false
+	}
+	return t.DeckRelease == o.DeckRelease && t.ReleaseVersion == o.ReleaseVersion && t.Repository == o.Repository && t.FullName == o.FullName && t.Branch == o.Branch && t.Kind == o.Kind && t.Environment == o.Environment && slices.Equal(t.Steps, o.Steps)
 }
 func (u Unit) Pending() bool {
-	return u.Exception != "waive" && len(u.Target.Sequence()) > 0 && u.Stage != "delivered"
+	return u.Stage != "superseded" && u.Exception != "waive" && len(u.Target.Sequence()) > 0 && u.Stage != "delivered"
 }
 func (u Unit) Deferred() bool {
 	for i := u.Step; i < len(u.Target.Sequence()); i++ {
@@ -124,7 +167,7 @@ func (p Plan) Missing(archive bool) string {
 		return "record affected products or a no-release reason"
 	}
 	for k, u := range p.Units {
-		if u.Pending() && (archive || !u.Deferred()) {
+		if u.Pending() && (archive || !u.AfterCompletion && !u.Deferred()) {
 			return k + ": " + u.Stage + " " + u.Next
 		}
 	}
@@ -213,6 +256,19 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 		b.Templates = map[string]Target{}
 		b.Baseline = map[string]time.Time{}
 	}
+	if c.Action == "runner" {
+		return b.recordRun(c)
+	}
+	if c.Preview != nil || c.Release != "" && b.Releases[c.Release].Preview != nil {
+		return b.reviewBatch(c, owner)
+	}
+	if c.Action == "main_commit" {
+		t := c.Targets[c.Product]
+		if !owner || len(c.Tickets) > 0 || len(c.Targets) != 1 || t.Repository <= 0 || strings.TrimSpace(t.Branch) == "" || strings.TrimSpace(c.Evidence) == "" || len(c.Version) != 40 || strings.Trim(c.Version, "0123456789abcdef") != "" {
+			return ErrInvalid
+		}
+		return nil
+	}
 	if c.Action == "restore" && owner {
 		return ErrInvalid
 	}
@@ -224,8 +280,15 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 			return ErrInvalid
 		}
 		for k, t := range c.Targets {
-			if k == "" || !t.valid() {
+			if k == "" || t.PublicPR != "" || !t.valid() {
 				return ErrInvalid
+			}
+			if t.DeckRelease {
+				for name, current := range b.Templates {
+					if name != k && current.DeckRelease {
+						return ErrInvalid
+					}
+				}
 			}
 			b.Templates[k] = t
 			if b.Baseline[k].IsZero() {
@@ -348,12 +411,55 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				return ErrInvalid
 			}
 			p = Plan{Reason: c.Evidence, Git: c.Stage, Branch: c.Branch, Next: c.Next, Handler: c.Handler, Since: now}
-		} else if c.Action == "verified" && exists {
+		} else if c.Action == "verified" {
+			// Internal merge proof is independent of configuring a release.
+			if !exists {
+				if strings.TrimSpace(c.Evidence) == "" {
+					return ErrInvalid
+				}
+				p.Since = now
+				p.Units = map[string]Unit{}
+			}
+			var proof struct{ Result string }
+			if json.Unmarshal([]byte(c.Evidence), &proof) == nil {
+				if p.MergeVersion != proof.Result {
+					p.Exclusion = ""
+				}
+				p.MergeVersion = proof.Result
+			}
 			p.Verified = true
 			p.Git = "main"
 			p.Next = ""
 			p.Branch = "main"
+		} else if c.Action == "no_release" {
+			if !owner || !exists || !p.Verified || c.Version == "" || p.MergeVersion != c.Version || strings.TrimSpace(c.Reason) == "" || len(c.Tickets) != 1 {
+				return ErrInvalid
+			}
+			for _, u := range p.Units {
+				if len(u.Target.Sequence()) > 0 {
+					return ErrInvalid
+				}
+			}
+			p.Exclusion = c.Version
+			p.Reason = c.Reason
 		} else if c.Action == "plan" {
+			p.Exclusion = ""
+			if len(c.RequiredPRs) > 10 {
+				return ErrInvalid
+			}
+			seen := map[int64]bool{}
+			for _, pr := range c.RequiredPRs {
+				if pr <= 0 || seen[pr] {
+					return ErrInvalid
+				}
+				seen[pr] = true
+			}
+			for _, pr := range p.RequiredPRs {
+				if !seen[pr] && (!owner || strings.TrimSpace(c.Reason) == "") {
+					return ErrInvalid
+				}
+			}
+			p.RequiredPRs = slices.Clone(c.RequiredPRs)
 			p.Verified = false
 			for name := range p.Units {
 				if _, kept := c.Targets[name]; !kept && strings.TrimSpace(c.Reason) == "" {
@@ -364,9 +470,23 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				return ErrInvalid
 			}
 			units := map[string]Unit{}
+			public := map[string]bool{}
 			for k, t := range c.Targets {
+				if t.PublicPR != "" {
+					// A one-off public proof cannot replace owner settings or authorize a release.
+					name, _, ok := repository.ParsePullLink(t.PublicPR)
+					name = strings.ToLower(name)
+					_, configured := b.Templates[k]
+					if !ok || configured || len(c.Tickets) != 1 || public[name] || len(public) >= 5 {
+						return ErrInvalid
+					}
+					public[name] = true
+				}
 				if t.Kind == "" {
 					t = b.Templates[k]
+				}
+				if t.DeckRelease && !t.same(b.Templates[k]) {
+					return ErrInvalid
 				}
 				if b.Templates[k].Repository != 0 && t.Repository == 0 {
 					return ErrInvalid
@@ -381,7 +501,7 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				if k == "" || !t.valid() || version == "" {
 					return ErrInvalid
 				}
-				u := Unit{Target: t, Version: version, Stage: "waiting", Since: now, Handler: c.Handler}
+				u := Unit{Target: t, Version: version, Stage: "waiting", Since: now, Handler: c.Handler, Required: p.Units[k].Required}
 				if len(t.Sequence()) > 0 {
 					u.Next = t.Sequence()[0]
 				} else {
@@ -423,6 +543,22 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				return ErrInvalid
 			}
 			switch c.Action {
+			case "after_completion", "require_delivery", "supersede":
+				if !owner || !u.Pending() || c.Version != u.Version || c.Environment != u.Target.Environment || strings.TrimSpace(c.Reason) == "" {
+					return ErrInvalid
+				}
+				if c.Action == "supersede" {
+					next, exists := b.Plans[c.Successor]
+					successor, valid := next.Units[c.Product]
+					if len(c.Tickets) != 1 || id == c.Successor || !exists || next.Abandoned || !valid || successor.Stage == "superseded" || !successor.Target.same(u.Target) || successor.Version == u.Version || strings.TrimSpace(c.Evidence) == "" {
+						return ErrInvalid
+					}
+					u.Successor, u.Stage, u.Release, u.Next, u.Evidence = c.Successor, "superseded", "", "", c.Evidence
+				} else {
+					u.AfterCompletion = c.Action == "after_completion"
+					u.Required = c.Action == "require_delivery"
+				}
+				u.Reason = c.Reason
 			case "waive", "defer":
 				if !owner || strings.TrimSpace(c.Reason) == "" || !u.Pending() {
 					return ErrInvalid
@@ -469,6 +605,9 @@ func (b *Book) Apply(c Change, owner bool, now time.Time) error {
 				u.Stage = "pending"
 				u.Next = "authorize"
 			case "rollback", "reverted", "unknown":
+				if u.Stage == "superseded" {
+					return ErrInvalid
+				}
 				if c.Evidence == "" || c.Reason == "" || c.Next == "" || len(u.Target.Sequence()) == 0 {
 					return ErrInvalid
 				}

@@ -33,6 +33,7 @@ type Command struct {
 }
 
 type Reply struct {
+	delta  *labelChange
 	Status int32
 	Body   []byte
 	ETag   string
@@ -82,6 +83,11 @@ func (s findCommandParams) lockKey() int64 {
 // ExecuteOnce returns the original response and replay flag on a matching retry.
 // The caller must enforce current permissions before each call, including retries.
 func ExecuteOnce(ctx context.Context, pool *pgxpool.Pool, cmd Command, apply Mutation) (Reply, bool, error) {
+	return ExecuteChecked(ctx, pool, cmd, nil, apply)
+}
+
+// ExecuteChecked locks the current permission before both replay and mutation.
+func ExecuteChecked(ctx context.Context, pool *pgxpool.Pool, cmd Command, check func(context.Context, *Queries) error, apply Mutation) (Reply, bool, error) {
 	if cmd.Key == uuid.Nil || strings.TrimSpace(cmd.Operation) == "" || apply == nil {
 		return Reply{}, false, ErrInvalidCommand
 	}
@@ -104,7 +110,17 @@ func ExecuteOnce(ctx context.Context, pool *pgxpool.Pool, cmd Command, apply Mut
 		if err := q.lockRequest(ctx, scope.lockKey()); err != nil {
 			return err
 		}
+		// Looking up a receipt can itself block. Recheck after the wait,
+		// before inspecting or returning any previously committed result.
 		previous, err := q.findCommand(ctx, scope)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if check != nil {
+			if err := check(ctx, q); err != nil {
+				return err
+			}
+		}
 		if err == nil {
 			if !bytes.Equal(previous.RequestHash, digest[:]) {
 				return ErrKeyReused
@@ -112,9 +128,6 @@ func ExecuteOnce(ctx context.Context, pool *pgxpool.Pool, cmd Command, apply Mut
 			reply = Reply{Status: previous.StatusCode, Body: previous.Response, ETag: previous.Etag}
 			replay = true
 			return nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
 		}
 		var messages []Message
 		reply, messages, err = apply(ctx, q)
@@ -133,6 +146,11 @@ func ExecuteOnce(ctx context.Context, pool *pgxpool.Pool, cmd Command, apply Mut
 		})
 		if err != nil {
 			return err
+		}
+		if reply.delta != nil {
+			if err = q.matchLabels(ctx, cmd, id, *reply.delta, uuid.Nil); err != nil {
+				return err
+			}
 		}
 		for _, m := range messages {
 			err = q.enqueue(ctx, enqueueParams{
@@ -195,4 +213,12 @@ func Finish(ctx context.Context, pool *pgxpool.Pool, job OutboxJob, outcome Outc
 		return OutboxJob{}, ErrLostLease
 	}
 	return updated, err
+}
+
+// ExecuteCheckedTx supplies the same transaction used for authorization
+// and receipt persistence to services that operate on pgx.Tx.
+func ExecuteCheckedTx(ctx context.Context, pool *pgxpool.Pool, cmd Command, check func(context.Context, *Queries) error, apply func(context.Context, pgx.Tx) (Reply, []Message, error)) (Reply, bool, error) {
+	return ExecuteChecked(ctx, pool, cmd, check, func(ctx context.Context, q *Queries) (Reply, []Message, error) {
+		return apply(ctx, q.db.(pgx.Tx))
+	})
 }

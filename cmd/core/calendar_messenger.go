@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
 	"log/slog"
 	"net/http"
@@ -20,15 +21,31 @@ import (
 const producerFile = "/run/messenger/producer"
 const wasteRule = "waste-evening-v1"
 
+var errCollectionZone = errors.New("check WUMODE_COLLECTION_TIMEZONE and existing household calendar entries")
+
 type collectionInput struct{ Day, Label string }
 
-func wasteTimes(day string) (time.Time, time.Time, error) {
-	zone, err := time.LoadLocation("Europe/Dublin")
+func collectionZone() (*time.Location, error) {
+	name := compat.Getenv("WUMODE_COLLECTION_TIMEZONE")
+	if name == "" || name == "Local" {
+		return nil, errors.New("collection feed requires an explicit time zone")
+	}
+	return time.LoadLocation(name)
+}
+
+func wasteTimes(day string, zone *time.Location) (time.Time, time.Time, error) {
+	date, err := time.Parse(time.DateOnly, day)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	midnight, err := time.ParseInLocation(time.DateOnly, day, zone)
-	return midnight.Add(-5 * time.Hour).UTC(), midnight.UTC(), err
+	y, m, d := date.Date()
+	evening := time.Date(y, m, d-1, 19, 0, 0, 0, zone)
+	midnight := time.Date(y, m, d, 0, 0, 0, 0, zone)
+	if evening.Format(time.DateTime) != date.AddDate(0, 0, -1).Format(time.DateOnly)+" 19:00:00" ||
+		midnight.Format(time.DateTime) != day+" 00:00:00" {
+		return time.Time{}, time.Time{}, errors.New("nonexistent collection time")
+	}
+	return evening.UTC(), midnight.UTC(), nil
 }
 
 // Only the protected Home feed may opt a collection into household displays.
@@ -41,11 +58,21 @@ func (s *ownerServer) importCollections(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	zone, err := collectionZone()
+	if err != nil {
+		return errCollectionZone
+	}
 	var dates []collectionInput
 	if json.Unmarshal(data, &dates) != nil || len(dates) > 366 {
 		return errors.New("invalid calendar feed")
 	}
-	p := s.app.project
+	p, err := s.defaultProject(ctx)
+	if err != nil {
+		return err
+	}
+	if p == uuid.Nil {
+		return nil
+	}
 	w := s.store.Workspace
 	owner, err := s.store.MessengerOwner(ctx, p)
 	if err != nil {
@@ -53,7 +80,7 @@ func (s *ownerServer) importCollections(ctx context.Context) error {
 	}
 	q := db.New(s.store.Pool)
 	for _, date := range dates {
-		due, expiry, err := wasteTimes(date.Day)
+		due, expiry, err := wasteTimes(date.Day, zone)
 		if err != nil || date.Label == "" || len(date.Label) > 150 {
 			return errors.New("invalid collection")
 		}
@@ -65,13 +92,16 @@ func (s *ownerServer) importCollections(ctx context.Context) error {
 		item, err := q.GetCalendarItem(ctx, db.GetCalendarItemParams{WorkspaceID: w, OwnerID: owner, ID: id})
 		if errors.Is(err, pgx.ErrNoRows) {
 			start, _ := time.Parse(time.DateOnly, date.Day)
-			item, err = q.AddEntry(ctx, db.CalendarWrite{WorkspaceID: w, OwnerID: owner, ID: id, Entry: calendar.Entry{Title: title, Zone: "Europe/Dublin", Kind: calendar.Event, Start: start, AllDay: true}})
+			item, err = q.AddEntry(ctx, db.CalendarWrite{WorkspaceID: w, OwnerID: owner, ID: id, Entry: calendar.Entry{Title: title, Zone: zone.String(), Kind: calendar.Event, Start: start, AllDay: true}})
 		}
 		if err != nil {
 			return err
 		}
 		if item.RowVersion != 1 || item.Archived || item.Title != title {
 			continue
+		}
+		if item.TimeZone != zone.String() {
+			return errCollectionZone
 		}
 		_, err = db.ScheduleReminder(ctx, s.store.Pool, db.Reminder{WorkspaceID: w, ProjectID: p, OwnerID: owner, ItemID: id, Rule: wasteRule, Channel: "messenger", Due: due}, db.ReminderPolicy{ExpectedVersion: 1, Grace: expiry.Sub(due), ProviderIdempotent: true, MaxAttempts: 100})
 		if err != nil {
@@ -140,7 +170,14 @@ func (s *ownerServer) sendCalendar(ctx context.Context, key string, r db.Reminde
 		title = "明天收哪种垃圾"
 		body = item.Title + "。请记得推出对应垃圾桶。"
 		kind = "waste-watch.collection.reminder"
-		end = r.Due.Add(5 * time.Hour)
+		zone, err := time.LoadLocation(item.TimeZone)
+		if err != nil || item.TimeZone == "" || item.TimeZone == "Local" {
+			return db.PermanentFailure, ""
+		}
+		_, end, err = wasteTimes(item.LocalStart.Time.Format(time.DateOnly), zone)
+		if err != nil {
+			return db.PermanentFailure, ""
+		}
 	}
 	if !end.After(time.Now()) {
 		return db.PermanentFailure, ""
@@ -160,7 +197,11 @@ func (s *ownerServer) runMessenger(ctx context.Context) {
 	for {
 		if time.Now().After(next) {
 			if err := s.importCollections(ctx); err != nil {
-				slog.Warn("Messenger collection import failed")
+				if errors.Is(err, errCollectionZone) {
+					slog.Warn(errCollectionZone.Error())
+				} else {
+					slog.Warn("Messenger collection import failed")
+				}
 				next = time.Now().Add(time.Minute)
 			} else {
 				next = time.Now().Add(time.Hour)

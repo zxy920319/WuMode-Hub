@@ -5,7 +5,7 @@ import {AssistantReview} from "./assistant-review";
 import "./assistant-status.css";
 
 import { presenceRows, type Row } from "./assistant-presence";
-export function AssistantStatus({csrf,project,manage}:{csrf?:string;project?:string;manage?:()=>void}){
+export function AssistantStatus({csrf,project,manage,onPresence}:{onPresence?:(rows:Row[]|null)=>void;csrf?:string;project?:string;manage?:()=>void}){
  const [rows,setRows]=useState<Row[]|null>(null);
  const [open,setOpen]=useState(false);
  const dialog=useRef<HTMLDialogElement>(null);
@@ -30,11 +30,12 @@ export function AssistantStatus({csrf,project,manage}:{csrf?:string;project?:str
    events.forEach(name=>window.addEventListener(name,load));
    return ()=>{active=false;clearTimeout(timer);events.forEach(name=>window.removeEventListener(name,load))};
  },[csrf]);
+ useEffect(()=>onPresence?.(rows),[rows,onPresence]);
  const scope=project?rows?.filter(r=>r.project===project):rows;
- const selected=scope?.find(r=>localStorage.getItem("assistant-device:"+r.project)===r.device);
+ const selected=scope?.find(r=>{try{return localStorage.getItem("assistant-device:"+r.project)===r.device}catch{return false}});
  const online=project&&selected?selected.online:scope?.some(r=>r.online);
  const ready=project&&selected?selected.online&&selected.model:scope?.some(r=>r.online&&r.model);
- const needs=scope?.flatMap(row=>(row.needs??[]).map(key=>({project:row.project,key})))??[];
+ const needs=[...new Map(scope?.flatMap(row=>(row.needs??[]).map(key=>[row.project+"/"+key,{project:row.project,key}] as const))).values()];
  const label=needs.length?t("Needs you","需要你处理")+" · "+needs.length:!scope?t("Unknown","状态未知"):!scope.length?t("No Assistant linked","未连接助手"):!online?t("Offline","离线"):!ready?t("Model not ready","模型未就绪"):project&&!selected&&scope.length>1?t("Online · select","在线 · 未选择"):t("Connected","已连接");
  return <>
    <button type="button" className="wa-presence" data-state={needs.length?"waiting":ready?"ready":online?"waiting":"off"} title={scope?.length===0?t("No Assistant linked in this view. Check the device connection in WuMode settings.","当前范围没有已连接的助手。请在 WuMode 设置中检查设备连接。"):"Assistant · "+label} aria-label={"Assistant · "+label} onClick={()=>{

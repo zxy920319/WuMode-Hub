@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import {join} from "node:path";
+
+export async function checkTaskReader(page, project, rows, mobile) {
+  const task=rows[0], base="https://fixture.invalid/app/";
+  const hash="#board?project="+project.ID+"&ticket="+task.ID;
+  const dialog=page.locator("dialog.task-reader[open]");
+  const tab=id=>dialog.locator("#tab-"+id);
+  const press=locator=>mobile?locator.tap():locator.click();
+  let calls=3, denied=false;
+  await page.route("**/app/board/activity?*",r=>{
+   if(!new URL(r.request().url()).searchParams.has("ticket_id"))return r.fallback();
+   if(denied)return r.fulfill({status:403});
+   return r.fulfill({json:{executions:[{Execution:"fixture-run",Session:"fixture-session",State:"completed",Started:new Date().toISOString(),Review:{Calls:calls,Failures:1,Retries:1,Incomplete:1,ActiveMS:8000,WaitMS:5000,ObservedMS:11000,OverlapMS:2000,Turns:1,Spans:[]}}]}})
+  });
+  await page.route("**/app/board/context-preview",r=>{
+    assert.deepEqual(r.request().postDataJSON(),{Project:project.ID,Ticket:task.ID,Purpose:"handoff"});
+    return r.fulfill({status:404});
+  });
+  const memory=tab("memory"), pos=async()=>Math.round((await memory.boundingBox()).y);
+  const snapshot=async name=>{
+    if(process.env.DETAIL_SCREENSHOTS)
+      await page.screenshot({path:join(process.env.DETAIL_SCREENSHOTS,name+".png")});
+  };
+  Object.assign(task,{
+    Title:"按设备查看备份进度、最近结果与同步异常",
+    State:"in_progress", Priority:"P1", Version:1, Type:"code", Assignee:"codex",
+    Tags:["文件同步","设备管理"], Editable:true, Prepared:true, WorkBranch:"feature/backups", TargetBranch:"main",
+    Goal:"在多台电脑使用同一份备份计划时，可以分辨各自的进度，找到需要重新同步的文件。",
+  });
+  const progress="已按设备分开显示备份记录。取消后保留上次成功的时间，并显示跳过的文件和原因。";
+  let release,gate,requests,ws,status,reads,contributionReads;
+  const contributions=r=>r.url().endsWith("/workspace/changes/"+project.ID);
+  page.on("request",r=>{if(contributions(r)) contributionReads++});
+  const full={...task, Progress:progress, Description:"设置中可按已连接的设备查看执行情况。".repeat(36),
+    Activity:[task.Key+" · 2026-12-26 00:43:18.446894+00 · "+progress,"核对设备清单"],
+    Criteria:["不同设备独立显示。","区分未连接与未收到事件。","撤权后不再显示明细。"],
+    Checks:["在两台电脑分别暂停、恢复同步，核对中断记录与最近成功时间。"], Evidence:["已核对设备隔离"]};
+  await page.routeWebSocket("**/app/board/stream",s=>{ ws=s; s.send("sync"); });
+  await page.route("**/app/board/"+project.ID+"/delivery",r=>r.fulfill({json:{
+    Plans:{[task.ID]:{Git:"main",Units:{Desktop:{Stage:"waiting",Next:"build",Step:0,
+      Target:{Kind:"desktop",Environment:"Windows"},Since:new Date().toISOString()}}}},
+    Templates:{},Releases:{},History:[],
+  }}));
+  await page.route("**/app/board/"+project.ID+"/"+task.ID,async r=>{
+    reads++;await gate;
+    return r.fulfill({json:[full]});
+  });
+  await page.route("**/app/board/memory",r=>{
+    requests++;
+    return status===200 ? r.fulfill({json:{snapshot:"example",library:{Nodes:[],Edges:[]},hits:[]}}) : r.fulfill({status});
+  });
+
+  let run;
+  await page.route("**/app/board/vault/history/"+task.ID,r=>r.fulfill({json:[run]}));
+  await page.route("**/app/board/vault/control",r=>{
+    assert.deepEqual(r.request().postDataJSON(), {id:run.id,action:"stop"});
+    run.control="stop";
+    return r.fulfill({json:true});
+  });
+  for(const width of mobile?[390,320]:[1440,1060,768]){
+    run={id:"run-1",device:"local",project_id:project.ID,actor:"Agent",file:"notes/guide.md",
+      created:new Date().toISOString(),expires:new Date(Date.now()+60000).toISOString(),
+      state:"running",offered:true,revoked:false,online:true};
+    await page.goto("about:blank");
+    await page.setViewportSize({width,height:width===320?690:mobile?844:900});
+    for (const card of [task,full]) Object.assign(card,{State:"in_progress",Reason:""});
+    requests=0;reads=0;status=503;contributionReads=0;
+    gate=new Promise(resolve=>{release=resolve});
+    await page.goto(base+hash,{waitUntil:"domcontentloaded"});
+    await memory.waitFor();
+    const y=await pos();
+    assert.equal(await dialog.getByRole("tab").count(),5);
+    assert.equal(await dialog.locator(".reader-review").count(),1);
+    assert.ok((await dialog.locator(".view-swap").getAttribute("href")).includes("/app/classic/"+hash));
+    await tab("overview").focus();
+    await page.keyboard.press("End");
+    assert.ok(await memory.evaluate(el=>document.activeElement===el));
+    assert.equal(requests,0);
+    release();
+    await dialog.locator(".reader-latest").waitFor();
+    await dialog.locator(".reader-now").getByText(/Windows/).waitFor();
+    assert.equal(await pos(),y);
+    assert.equal(requests,0);
+    await tab("overview").blur();
+    await memory.blur();
+    await snapshot("reader-"+width);
+    await press(dialog.locator(".reader-more"));
+    await dialog.getByRole("button",{name:"添加同级任务"}).waitFor();
+    assert.ok(await dialog.locator("#reader-actions").evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight;
+    }));
+    await page.keyboard.press("Escape");
+    assert.ok(await dialog.isVisible());
+    await press(dialog.locator(".reader-source summary"));
+    await dialog.locator(".task-main").evaluate(el=>el.scrollTop=80);
+    await press(tab("checks"));
+    await dialog.getByText("已核对设备隔离",{exact:true}).waitFor();
+    const vault=dialog.locator(".vault-panel");
+    await press(vault.locator("summary").first());
+    await vault.getByText(/Codex · 运行中/).waitFor();
+    page.once("dialog", async confirmation=>{
+      assert.match(confirmation.message(), /需等待设备确认/);
+      await confirmation.accept();
+    });
+    const afterStop=page.waitForResponse(r=>r.url().endsWith("/vault/history/"+task.ID));
+    await press(vault.getByRole("button",{name:"停止",exact:true}));
+    await vault.getByText(/已请求，等待设备确认/).waitFor();
+    await afterStop;
+    assert.equal(run.control,"stop");
+    Object.assign(run,{revoked:true,online:false,observation:"observation_lost"});
+    ws.send("vault");
+    await vault.getByText(/本机停止未确认/).waitFor();
+    assert.equal(await vault.getByText(/已停止/).count(),0);
+    await press(vault.locator("summary").first());
+    assert.equal(contributionReads,0);
+    const history=page.waitForResponse(contributions);
+    await press(tab("delivery"));
+    await history;
+    assert.equal(contributionReads,1);
+    await dialog.locator(".delivery-detail").waitFor();
+    await dialog.getByText("附件",{exact:true}).first().waitFor();
+    await press(tab("activity"));
+    const review=dialog.locator("summary").filter({hasText:"执行复盘"});
+    await press(review);
+    await press(dialog.locator("summary").filter({hasText:/completed · 1/}));
+    await dialog.getByText(/已观测墙钟时间 11 s/).waitFor();
+    await dialog.getByText(/有据重试 1/).waitFor();
+    calls++;
+    ws.send("activity");
+    const metric=dialog.getByText("调用 "+calls+" ·");
+    await metric.waitFor({timeout:5000});
+    denied=true;
+    ws.send("activity");
+    await review.locator("..").getByRole("alert").waitFor();
+    assert.equal(await metric.count(),0);
+    denied=false;
+    await press(review);
+    await press(dialog.getByRole("button",{name:"交接预览"}));
+    await dialog.getByText(/此 Hub 暂无预览/).waitFor();
+    assert.equal(await dialog.getByText("仅复制票号指引").count(),0);
+    await press(dialog.getByRole("button",{name:"关闭预览"}));
+    const first=dialog.locator(".reader-log details").first();
+    await press(first.locator("summary"));
+    assert.ok(await first.evaluate(el=>el.open));
+    assert.equal(requests,0);
+    await press(memory);
+    await dialog.getByText("记忆暂不可用 · 重试").waitFor();
+    status=200;
+    await press(dialog.getByText("记忆暂不可用 · 重试"));
+    const search=dialog.getByPlaceholder("搜索知识与原文");
+    await search.fill("设备隔离");
+    const previous=reads;
+    full.Activity.unshift("更新 "+width);
+    ws.send("board");
+    await dialog.locator(".reader-log button").waitFor({state:"attached"});
+    assert.ok(reads>previous);
+    await tab("activity").locator(".reader-new").waitFor();
+    assert.equal(await pos(),y);
+    assert.equal(await search.inputValue(),"设备隔离");
+    assert.equal(await dialog.getByText("相关记忆",{exact:true}).count(),1);
+    await press(tab("activity"));
+    assert.ok(await first.evaluate(el=>el.open));
+    assert.equal(await dialog.locator(".reader-new").count(),0);
+    await press(dialog.locator(".reader-log button"));
+    await dialog.locator(".reader-log summary").getByText("更新 "+width,{exact:true}).waitFor();
+    await press(tab("overview"));
+    assert.ok(await dialog.locator(".reader-source").evaluate(el=>el.open));
+    assert.equal(await dialog.locator(".task-main").evaluate(el=>el.scrollTop),80);
+    await press(memory);
+    assert.equal(await search.inputValue(),"设备隔离");
+    status=403;
+    await page.evaluate(id=>{const c=new BroadcastChannel("witchup-memory-scope");c.postMessage(id);c.close()},project.ID);
+    await dialog.getByText(/读取被拒绝，请核对浏览器登录和项目/).waitFor();
+    assert.equal(await search.count(),0);
+    assert.equal(await pos(),y);
+    assert.ok(await dialog.evaluate(el=>[el,...el.querySelectorAll(".modal-bar,.reader-tabs,.reader-pane")].every(node=>node.scrollWidth<=node.clientWidth+1)));
+    const oldLink=await dialog.locator(".view-swap").evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    });
+    assert.ok(oldLink);
+    const count=requests;
+    await press(dialog.locator(".modal-close"));
+    await dialog.waitFor({state:"hidden"});
+    await page.waitForURL(u=>!u.hash.includes("ticket="));
+    await page.goto(base+hash);
+    await dialog.locator(".reader-latest").waitFor();
+    assert.equal(await tab("overview").getAttribute("aria-selected"),"true");
+    assert.equal(await dialog.locator(".mem").count(),0);
+    assert.equal(requests,count);
+    await page.goto(base+"classic/"+hash);
+    await page.locator("dialog.detail[open] .task-activity").waitFor();
+    assert.equal(await page.locator("dialog.detail[open] summary").filter({hasText:"相关记忆"}).count(),1);
+    assert.ok((await page.locator("dialog.detail[open] .view-swap").getAttribute("href")).includes("/app/"+hash));
+    const reason = "设备尚未完成配对。\n下一步：连接设备后恢复任务。";
+    for (const card of [task,full]) Object.assign(card,{State:"blocked",Reason:reason});
+    await page.goto("about:blank");
+    await page.goto(base+hash);
+    const blocker=dialog.locator(".reader-now .reader-attention");
+    await blocker.waitFor();
+    assert.equal(await blocker.textContent(),reason);
+    await dialog.locator(".reader-latest").waitFor();
+    assert.equal(await blocker.textContent(),reason);
+    assert.ok(await blocker.evaluate(el=>el.getBoundingClientRect().top < innerHeight));
+    assert.equal(await dialog.locator(".reader-attention").count(),1);
+    await page.goto(base+"classic/"+hash);
+    const classic=page.locator("dialog.detail[open] .task-main > .detail-review").filter({hasText:"设备尚未完成配对"});
+    await classic.waitFor();
+    assert.equal(await classic.count(),1);
+    for (const card of [task,full]) Object.assign(card,{State:"in_progress",Reason:""});
+    await page.goto(base+hash);
+    await dialog.locator(".reader-latest").waitFor();
+    assert.equal(await blocker.count(),0);
+    console.log("Task reader",width,"memory y",y,"stable, loading, retry, revoke, tabs, live activity and classic passed");
+  }
+}

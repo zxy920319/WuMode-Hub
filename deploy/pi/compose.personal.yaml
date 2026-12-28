@@ -1,0 +1,9 @@
+services:
+  core:
+    environment:
+      WUMODE_MEMORY_STATE: /memory-state
+    volumes:
+      - type: bind
+        source: ${PI_ROOT:?dedicated data directory}/memory-state
+        target: /memory-state
+        bind: {create_host_path: false}

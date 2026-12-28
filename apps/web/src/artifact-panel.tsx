@@ -16,12 +16,16 @@ type Artifact = {
   config?: FileKey;
   missing?: string;
 };
+// Retain edits across detail unmounts only for this authenticated page.
+const buffers=new Map<string,string>();
+let owner="";
 export function Artifacts(p: Props) {
   const [open, toggle] = useState(false);
+  if(owner!==p.csrf){buffers.clear();owner=p.csrf}
   return (
     <details
       className="file-library"
-      onToggle={(e) => toggle(e.currentTarget.open)}
+      onToggle={(e) => {if(e.currentTarget.open)toggle(true)}}
     >
       <summary>{t("Editable artifacts", "可编辑成果")}</summary>
       {open &&
@@ -44,10 +48,10 @@ function Results(p: Props) {
     [offset, page] = useState(0),
     [history, include] = useState(false),
     [revision, reload] = useState(0),
-    [failed, fail] = useState(false);
+    [failed, fail] = useState(false),[loading,reading]=useState(true);
   useEffect(() => {
     let live = true;
-    set([]);
+    reading(true);
     fail(false);
     files<Artifact[]>(
       p,
@@ -57,10 +61,10 @@ function Results(p: Props) {
       offset,
     )
       .then((rows) => {
-        if (live) set(rows);
+        if(live){set(rows);reading(false)}
       })
       .catch(() => {
-        if (live) fail(true);
+        if(live){set([]);fail(true);reading(false)}
       });
     return () => {
       live = false;
@@ -96,7 +100,8 @@ function Results(p: Props) {
       {failed && (
         <p role="alert">{t("Check project access.", "请检查项目权限。")}</p>
       )}
-      {!failed && !items.length && (
+      {loading && <p role="status">{t("Loading artifacts…","正在读取成果…")}</p>}
+      {!loading && !failed && !items.length && (
         <p>{t("No visible artifacts", "暂无可见成果")}</p>
       )}
       {items.map((a) => (
@@ -136,6 +141,20 @@ function Editor({
     [error, warn] = useState(false),
     [busy, wait] = useState(false);
   const file = part && a[part];
+  const key=[p.project,p.ticket,p.idea,a.artifact_id,a.revision].join("/");
+  const [attempt,again]=useState(0);
+  const dirty=buffers.has(key);
+  useEffect(()=>{
+    if(!dirty&&!busy)return;
+    const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true};
+    window.addEventListener("beforeunload",guard);
+    return ()=>window.removeEventListener("beforeunload",guard);
+  },[dirty,busy]);
+  function choose(next?:typeof part){
+    if(busy)return;
+    if(dirty && part==="source" && !confirm(t("Keep the unsaved draft in this page and switch?","未保存内容将暂存至本页面关闭，确定切换？")))return;
+    select(next);
+  }
   useEffect(() => {
     let live = true,
       link = "";
@@ -158,7 +177,7 @@ function Editor({
         const value = new TextDecoder("utf-8", { fatal: true }).decode(
           await blob.arrayBuffer(),
         );
-        if (live) edit(value);
+        if (live) edit(part==="source"?buffers.get(key)??value:value);
       }
     }
     read().catch(() => {
@@ -168,7 +187,7 @@ function Editor({
       live = false;
       if (link) URL.revokeObjectURL(link);
     };
-  }, [file, p.csrf, p.project, part, a.type]);
+  }, [file, p.csrf, p.project, part, a.type,attempt]);
   async function save() {
     if (text === undefined) return;
     wait(true);
@@ -187,7 +206,7 @@ function Editor({
         crypto.randomUUID(),
         a.revision,
       );
-      reload();
+      buffers.delete(key);reload();
     } catch {
       warn(true);
     } finally {
@@ -196,6 +215,9 @@ function Editor({
   }
   return (
     <section>
+      {dirty && <p role="status">{t("Source draft held on this page. Reopen source to resume.","源码草稿暂存于当前页面，重开源码可恢复。")}</p>}
+      {part && <button type="button" disabled={busy} onClick={()=>choose()}>{t("Close artifact","关闭成果")}</button>}
+      {error && <button type="button" onClick={()=>again(v=>v+1)}>{t("Retry reading","重新读取")}</button>}
       <strong>{a.description}</strong> · {a.type} · r{a.revision} · Idea v
       {a.content_version}
       <p>
@@ -206,7 +228,7 @@ function Editor({
         {(["source", "preview", "config"] as const).map(
           (k) =>
             a[k] && (
-              <button type="button" key={k} onClick={() => select(k)}>
+              <button type="button" key={k} disabled={busy} onClick={() => choose(k)}>
                 {t(k, { source: "源文件", preview: "预览", config: "配置" }[k])}{" "}
                 · {a[k].version_id.slice(0, 8)}
               </button>
@@ -242,7 +264,7 @@ function Editor({
                 style={{ width: "100%", fontFamily: "monospace" }}
                 readOnly={part !== "source" || busy}
                 value={text}
-                onChange={(e) => edit(e.target.value)}
+                onChange={(e) => {buffers.set(key,e.target.value);edit(e.target.value)}}
               />
               {part === "source" && (
                 <button

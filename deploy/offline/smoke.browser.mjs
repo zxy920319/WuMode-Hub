@@ -1,0 +1,59 @@
+// Temporary test browser only. Never pass the password in arguments or logs.
+import assert from "node:assert/strict";
+import { createHash, X509Certificate } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright-core";
+
+const [origin, cert, phase] = process.argv.slice(2);
+assert.match(origin, /^https:\/\/127\.0\.0\.1:\d+$/);
+const key = new X509Certificate(readFileSync(cert)).publicKey.export({ type: "spki", format: "der" });
+const pin = createHash("sha256").update(key).digest("base64");
+let step = "launch";
+let browser;
+try {
+  const channel = process.platform === "win32" ? "msedge" : "chrome";
+  browser = await chromium.launch({ channel, headless: true,
+    args: ["--ignore-certificate-errors-spki-list=" + pin] });
+  const page = await browser.newPage({ locale: "en-GB", viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(15000);
+  await page.route("**/*", route => new URL(route.request().url()).origin === origin
+    ? route.continue() : route.abort());
+  step = "login";
+  await page.goto(origin + "/owner/");
+  assert.equal(await page.evaluate(async () => (await fetch("/app/board")).status), 401);
+  await page.getByLabel("Owner password").fill(readFileSync(0, "utf8"));
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByText("Open board", { exact: true }).click();
+  step = "project";
+  const projects = () => page.evaluate(async () => (await fetch("/app/board")).json());
+  const title = "Review the local installation";
+  if (phase === "fresh") {
+    const panel = page.locator(".workspace-setup");
+    await panel.getByLabel("Project name", { exact: true }).fill("Smoke project");
+    assert.deepEqual(await projects(), []);
+    await panel.getByRole("button", { name: "Create project", exact: true }).click();
+    await panel.getByText("Open board", { exact: true }).click();
+    step = "task";
+    const field = page.getByLabel("New ticket", { exact: true }).first();
+    await field.fill(title);
+    await field.press("Enter");
+    await page.getByText(title, { exact: true }).first().waitFor();
+  }
+  step = "readback";
+  const rows = await projects();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].Name, "Smoke project");
+  const board = await page.evaluate(async id => (await fetch("/app/board/" + id)).json(), rows[0].ID);
+  assert.ok(JSON.stringify(board).includes(title));
+  await page.goto(origin + "/app/#board?project=" + rows[0].ID);
+  await page.getByText(title, { exact: true }).first().waitFor();
+  step = "calendar";
+  await page.goto(origin + "/app/#calendar?project=" + rows[0].ID);
+  await page.getByRole("button", { name: "New entry", exact: true }).waitFor();
+  console.log(JSON.stringify({ browser: channel + " " + browser.version() }));
+} catch {
+  console.error(step);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+}

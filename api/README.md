@@ -2,7 +2,12 @@
 
 WuMode writes `WUMODE_*` environment variables, `WuMode-Version`, `X-WuMode-*` and `wumode-core://`. During upgrade, matching `WITCHUP_*`, `Witchup-Version`, `X-Witchup-*` and `witchup-core://` names are still accepted.
 
+[Headless business capabilities](capabilities.md) documents the read-only Agent query,
+caller and target checks, availability reasons and Web coverage test.
+
 [Delivery events, release approvals and completion gates](delivery.zh-CN.md) cover migration 49 and the CLI and board contracts.
+
+See [Headless v2 business access](business-access.md) for owner authorization, conversion, pickup and revocation.
 
 See [P13 device consent](device-consent.md) for the Windows connect flow,
 cross-project grants, Vault sync trust and Memory read validation.
@@ -413,7 +418,7 @@ defaults to general tasks. No new access is granted by creation.
 Require read. Optional project scopes are plan:write, project:manage, spec:publish, claim, execution:start,
 execution:report, execution:complete, instruction:publish and review:write.
 Only an explicit project:create grants workspace project creation. It gives
-no access to other projects. No owner or personal calendar scope exists.
+no access to other projects. Legacy scopes do not include personal calendars. See [business operations](business-operations.md) for the workspace decision and Agent commands.
 Call Grants.Authorize with server-resolved operation and target IDs before
 each operation including retries. Treat the returned identity as single-use.
 Grant changes and authorization decisions require durable audit writes.
@@ -729,7 +734,7 @@ The ICS route also accepts HTTP Basic with user witchup and a scoped feed token 
 
 ### Installed calendar (WU-058)
 
-Set WUMODE_OWNER_PROJECT to an active project UUID to enable /app/ in the ARM64 package. Use a dedicated HTTPS origin. Sign in at /owner/, open Calendar, then use the browser install command or Add to Home Screen. Session discovery includes a calendar availability flag. The seven static shell routes in cmd/core/pwa.go are public on that origin. All business requests bypass Workbox.
+Owner mode serves /app/ from the packaged Web assets without a project ID. Omit WUMODE_OWNER_PROJECT on a fresh install. After login, use Projects to create the first project, or POST to /app/board/workspace with the Owner session and CSRF token. A fresh workspace returns an empty project list and calendar. Calendar writes without a project return 409. The implicit default is the oldest active project in this workspace (created_at, then id), recalculated after creation or archival. WUMODE_OWNER_PROJECT pins an existing active project and retains archival protection. An invalid pin never silently selects a different project. Use a dedicated HTTPS origin. Sign in at /owner/, open Calendar, then use the browser install command or Add to Home Screen. Session discovery includes a calendar availability flag. The seven static shell routes in cmd/core/pwa.go are public on that origin. All business requests bypass Workbox.
 
 GET /app/data/agenda/YYYY-MM-DD requires the authenticated owner. It returns pending personal entries once and entries from all active projects in the workspace for one civil day, including overlapping events and recurring instances. ProjectID is null for personal items. ProjectName labels the source. Home refreshes the date at local midnight and on foreground changes. Its calendar links select the project, day, entry ID and occurrence. A failed query must not display an empty day.
 
@@ -750,6 +755,40 @@ The owner-only workspace accepts sync, charter and fact operations. A fact uses 
 Owner GET /app/board/workspace/catalog lists active and archived projects in the authenticated workspace. Each summary includes basic fields, board appearance, default ticket type, running ticket count, distinct active agent count, blocked or due open tickets, and latest recorded activity (creation, publication, snapshot, move, execution, progress or result). Repository settings and session details are excluded. Copy and template actions open an editable new-project draft and submit the existing project command with a fresh ID and key. No task, document, repository binding, access grant or execution is copied. The project page keeps personal favorites, pins, ordering, icon, tint and view in browser storage scoped to the login session. Recent visits use the existing tab history.
 
 GET /app/board/workspace/{project} returns document metadata. Append /{document} for its body and history. GET /app/board/workspace/overview/{project} and POST /remote/v1/overview expose the project name, goal, explicitly adopted charter revisions, sync status and five recent sources. The remote action requires a bound native session and Read on the project. The Go CLI command is witchup overview. Adopting a revision shares that revision with project readers. Another project never inherits by name.
+
+### Offline initialization
+
+`wumode-setup <directory>` accepts a protected password on standard input.
+Exit zero means the offline instance passed storage, migration and single
+Owner checks and the setup database stopped. The JSON fields `ready` and
+`business` remain `not_checked`. A nonzero exit requires correcting the
+reported condition and resuming in the same directory. See the
+[setup contract](../docs/offline-setup.zh-CN.md) for volume identity,
+permissions, image pinning and legacy configuration.
+
+### Docker loopback HTTPS
+
+The [local Compose profile](../deploy/local/README.md) sets
+`WUMODE_DOCKER_LOCAL=1` for direct TLS on a dedicated container bridge.
+Core requires one private IPv4 interface, the configured HTTPS origin at
+127.0.0.1 with an explicit port, a matching certificate, workspace and database.
+The host publication must bind only 127.0.0.1. The profile rejects a proxy,
+Tailscale identity and an explicit Core address. The default listener and
+the existing Tailscale profile retain their previous address restrictions.
+
+### Optional document links and household reminders
+
+For an authorized `POST /app/board/memory` with Action `document`, the optional
+`source_url` identifies the indexed file at the returned commit. Core checks
+the configured GitHub Memory repository by numeric ID. Local Git, lookup
+failure or an unsafe path gives no external link. Clients must use the matching
+snapshot and never infer a destination from the workspace repository.
+
+The optional protected Messenger collection feed requires an explicit
+`WUMODE_COLLECTION_TIMEZONE` (IANA name, legacy prefix accepted). The previous
+day at 19:00 and the collection date at midnight are civil times in that zone.
+Missing or invalid configuration prevents import. Existing entries retain
+their stored zone and identity.
 
 ### Memory Space charters
 

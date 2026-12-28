@@ -49,6 +49,24 @@ dialog.notice-drawer {
 .notice-drawer::backdrop {
   background: #1d143653;
 }
+.hub-next dialog.notice-drawer[open] {
+  max-block-size: 100dvh;
+  padding-bottom: calc(30px + env(safe-area-inset-bottom));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hub-next .notice-drawer[open] {
+    animation: notice-enter 160ms ease-out;
+  }
+  .hub-next .notice-drawer[open]::backdrop {
+    animation: notice-shade 140ms ease-out;
+  }
+  @keyframes notice-enter {
+    from { transform: translateX(12px); opacity: 0.7; }
+  }
+  @keyframes notice-shade {
+    from { opacity: 0; }
+  }
+}
 .notice-drawer :is(header, nav, fieldset, footer) {
   display: flex;
   align-items: center;
@@ -123,6 +141,9 @@ dialog.notice-drawer {
 .notice-drawer a {
   color: #5d3ba4;
 }
+.notice-settings { min-width: 0; border: 0; padding: 0; margin: 0; }
+.notice-settings select { max-width: 100%; }
+.notice-settings :disabled { cursor: not-allowed; }
 .notice-settings label {
   display: flex;
   align-items: center;
@@ -154,6 +175,7 @@ dialog.notice-drawer {
   }
   .board-page .actions .notice-bell {
     padding: 3px;
-    min-width: 26px;
+    min-width: 44px;
+    min-height: 44px;
   }
 }

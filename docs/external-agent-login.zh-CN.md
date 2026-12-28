@@ -2,6 +2,14 @@
 
 ## Windows Go CLI
 
+当前独立仓库为 [WuMode-Cli](https://github.com/zxy920319/WuMode-Cli)。新版命令使用 `wumode`，下文的 `witchup` 示例保留给旧安装。用 `Get-Command wumode` 检查用户 bin 路径，用 `go version -m` 加可执行文件路径核对构建来源。每次通过 Shell 调用，命令结束后退出。外部 Agent 使用自己的 `--session` 或 `WUMODE_SESSION_ID`，无需设置 CODEX_THREAD_ID。可用 `wumode skill list` 检查随附技能。复用现有设备前先核对项目和操作权限。
+
+- 仅 Hub 时，按项目读取 context，核对身份后进行正式写入。重试保留原始请求和会话。
+- 仅本机时，按 Deck 仓库 desktop/CLIENT.md 使用受控摘要和已有作业查询。Client 的 desktop check-binding 只比较本机绑定指纹，不能证明宿主运行或获得远程权限。
+- 共存时分别核对项目、设备、执行和快照。上报方只有一个。Desktop 原生配对和本人确认保留在本机。
+
+升级前在独立目录验证候选程序，保留原二进制和加密配置。回退时使用原程序复查同一票和会话，撤销后旧程序也必须拒绝。不要将密文或令牌复制到仓库。复测时用临时 PostgreSQL 的 WUMODE_TEST_POSTGRES，设置 WUMODE_TEST_PREVIOUS_EXE 和 WUMODE_TEST_BUSINESS_EXE 为可信旧版及候选版的不同绝对路径，设置 WUMODE_TEST_BUSINESS_PARITY=1。运行 `go test ./cmd/core -count=1 -run TestBusinessSessionCLI`。此测试使用临时 HTTPS Hub、隔离用户目录和独立 CLI 进程，覆盖无 Codex 环境、更新回退、跨项目拒绝与断线对账。原生 Desktop 宿主及摘要管道的验收见 ASSISTANT-054。
+
 先运行 `witchup projects --access`，按来源和项目 UUID 选择有效授权。`use_device_flag` 为真时，所有命令均使用 `witchup --device <设备 UUID> --project <项目 UUID>` 前缀，否则使用 `witchup --project <项目 UUID>`。运行 `status` 核对权限。`witchup projects` 只返回去重的 UUID。离线时列表可能不完整，不能据此要求重新授权。
 
 新版 CLI 可用 `witchup projects --diagnostics` 仅查看已核实的授权路径数和失败分类计数，不打印项目或设备标识。unconfigured 表示当前会话没有可用来探测的本地配置，partial 表示仅部分可用，unavailable 表示均未核实。revoked_or_invalid 包含撤销和凭据无效，access_denied 表示拒绝访问或不可见。timeout、probe_failed 需要先核实网络和服务，invalid_profile 或 device_mismatch 需要检查本机配置。最多同时探测 4 项，每项最多 4 秒，网络探测总预算 10 秒。
@@ -49,6 +57,7 @@
 - 接续在同一事务内记录发起会话与旧执行、交接并开启新执行，版本增加两次。回读 `context`，只用新的执行编号写入。未返回可接续编号时不得猜测或切换设备。冲突时重新核对，发送结果不明时原样重试。代码票仍须校验工作区和合并证据。
 - `report`、`block`、`resume`、`ack`、`handoff` 和 `retarget` 分别处理进度、阻塞、恢复、快照确认、交接和目标调整。写入使用当前版本、快照和独立 request_id，结果未知时原样重试。
 - `complete` 提交结果和验收证据，代码成果还需提供已合并 PR 的编号、提交和结果。用 context 核对最终状态。
+- 使用 `manage` 的 `delivery_gaps` 和 `delivery_status` 区分完成条件与发布进度。missing 为空时仍需核对 Goal、验收、PR 和当前执行。pending_delivery 为真时，在成果说明中写明目标、未上线原因及下一步。await_batch 等待集中发布，confirm_target 需核对用途与环境。没有模板或只合入 Git 都不代表本人同意免部署。技术上可合并不授权上线。例外决定见 [交付协议](../api/delivery.zh-CN.md)。
 - `history` 查询项目或 object_id。获得 plan:write 的会话可用 `manage` 维护任务、草稿、资料或会话消息。不得自行扩大权限。
 
 ## 旧版参考
@@ -122,3 +131,23 @@ automated 使用约定的测试环境及版本，不填 product。runtime 还须
 1. 读取 context，向 manage 发送 kind=continue_work_preview、object_id、row_version 和新 request_id。核对 context.ticket_key、previous_state 和 warnings。若 context.ancestors 有内容，一次列出所有受影响祖先的标题、ID 和版本，说明它们会回到进行中，原验收保留为历史，取得明确确认。无额外影响时沿用用户对本票的明确授权。
 2. 15 分钟内向 manage 发送 kind=continue_work、同一 object_id 和 row_version、新 request_id、source=context.preview、summary 授权摘要及 task={"ticket_key":"实际票号","owner_authorized":true}。这是 Agent 转述的授权，禁止自批。版本或风险变化后刷新预览并核对差异。存在活跃执行或未结束的归属时禁止抢占。
 3. 成功后原票已在进行中且已认领。回读 context 核对 assigned_to_caller，再用最新快照和工作区报告执行 start 并核对新 execution。原完成证据保留。送达不明时按 object_id 查询 history 的 context.chat_continuations，必要时使用原请求和原键重试。
+
+## 按授权项目诊断
+
+使用支持 JSON 诊断的独立 Client。原有 doctor 和 projects --diagnostics 保留原格式。以下操作只查本机会话、可见授权和当前项目，不申请授权、同步待领取凭据、写入绑定、启动 Deck 或调用模型。
+
+```text
+wumode doctor --json
+wumode --project <项目 UUID> doctor --json
+wumode --device <设备 UUID> --project <项目 UUID> doctor --json
+```
+
+按原授权保留设备前缀。Cursor 同样保留原来的 `--session cursor:<本次会话>`。显式会话的 PowerShell 下一步用 WUMODE_SESSION_ID 代指本次完整会话值，请先确认与原前缀相同，或直接保留原前缀。不要共享原生会话 ID。当前路由看 projects[].current。未能唯一确定时按提示明确选择，避免改动默认配置。
+
+schema_version 1 的 projects 只列实时通过身份、项目、读权限和有效期检查的路由，包含项目和设备 UUID、显式选择方式、项目权限和 Memory 读取能力。checks 包含 code、scope、operation、state、source、observed_at（UTC 秒）、revision（诊断格式版本）、reason 和 next_action。单次查询成功不证明派发、Git 保护或交付可用。无授权时只提供原因与 Hub 访问管理入口，不列出失效项目。
+
+- unauthorized、credential_inactive 或 unconfigured 时核对同一设备的项目授权。拒绝后不得换身份或旧版重试。
+- offline 或 timeout 时检查地址和网络。unsupported 时核对 CLI 与 Hub 的协议兼容性。
+- 无 Hook 事件回执时 HOOK_WORKING 为 unknown，仍可使用手动命令。对照 Deck WI-119 的 desktop/CLIENT.md 样例（f75c755fde67b259720cfd6fdbcfe63c739face1），手动和自动发现分开判断。不将本机诊断直接作为设备租约回执。
+
+Windows 可把 WUMODE_DOCTOR_CLI 指向独立 Client 检出，在隔离测试数据库运行 `go test -count=1 ./cmd/core -run '^TestDeviceTicketMatrix$/^doctor_CLI$'`。测试通过临时 HTTPS Hub、真实 CLI 进程与临时 DPAPI 配置核对并发选择、拒绝及撤权。

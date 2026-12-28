@@ -1,5 +1,9 @@
-import { useEffect, useState } from "react";
-import { AlignLeft, Plus } from "lucide-react";
+import { postJSON } from "./post-json";
+import { CopyButton } from "./copy-button";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlignLeft, Plus, ArrowLeft, GripVertical, ArrowUp, ArrowDown, Layers, FileText } from "lucide-react";
+import { TaskFrom } from "./task-from";
+import { modern } from "./experience";
 import { HubRail } from "./hub-rail";
 import { problem } from "./ideas";
 import { t } from "./pwa-language";
@@ -22,30 +26,50 @@ async function request<T>(
   data: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch("/app/board/waza", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-    body: JSON.stringify(data),
-    signal,
-    cache: "no-store",
-    redirect: "error",
-  });
+  const response = await postJSON("/app/board/waza", csrf, data, signal);
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
 }
 
-export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
-  const [combo, setCombo] = useState(false);
+type Workspace={combo:boolean;draft?:Prompt;pending?:Change;query:string;offset:number};
+function restore(key:string):Workspace|undefined{
+  try{return JSON.parse(sessionStorage.getItem(key)||"null")}catch{return undefined}
+}
+export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean;session:string }) {
+  const key="witchup-draft::"+session+":waza";
+  const [saved]=useState(()=>restore(key));
+  const [combo, setCombo] = useState(saved?.combo??false);
+  const directory = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLElement>(null);
+  const [selected, select] = useState("");
+  const [reading, setReading] = useState(false);
   const [choices, setChoices] = useState<Pick<Prompt, "title" | "id">[]>([]);
   const names = new Map(choices.map((p) => [p.id, p.title]));
-  const [query, search] = useState("");
-  const [offset, page] = useState(0);
+  const [query, search] = useState(saved?.query??"");
+  const [offset, page] = useState(saved?.offset??0);
   const [items, setItems] = useState<Prompt[]>();
-  const [draft, edit] = useState<Prompt>();
-  const [pending, setPending] = useState<Change>();
+  const [draft, edit] = useState<Prompt|undefined>(saved?.draft);
+  const [pending, setPending] = useState<Change|undefined>(saved?.pending);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [revision, refresh] = useState(0);
+  useEffect(()=>{
+    try{
+      if(draft||pending)sessionStorage.setItem(key,JSON.stringify({combo,draft,pending,query,offset}));
+      else sessionStorage.removeItem(key);
+    }catch{if(draft||pending)setError(t("Draft storage unavailable. Keep this page open.","无法暂存，请保留当前页面。"))}
+    if(!draft&&!pending)return;
+    const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true};
+    const leave=(e:HashChangeEvent)=>{
+      if(location.hash!=="#waza" && !confirm(t("Leave editor? Return to Waza in this session to resume if stored.","离开编辑？已暂存的内容可在本会话返回招式时恢复。"))) {
+        history.replaceState(null,"",e.oldURL);
+        window.dispatchEvent(new HashChangeEvent("hashchange",{newURL:e.oldURL}));
+      }
+    };
+    window.addEventListener("beforeunload",guard);
+    window.addEventListener("hashchange",leave,true);
+    return ()=>{window.removeEventListener("beforeunload",guard);window.removeEventListener("hashchange",leave,true)};
+  },[draft,pending,query,combo,offset,key]);
   useEffect(() => {
     setItems(undefined);
     if (offline) return;
@@ -67,6 +91,7 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
       ])
         .then(([rows, options]) => {
           if (!controller.signal.aborted) {
+            if(!rows.length&&offset>0&&!draft){page(Math.max(0,offset-25));return}
             setItems(rows);
             setChoices(options);
           }
@@ -86,11 +111,11 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
     setError("");
     setPending(input);
     try {
-      await request(csrf, { ...input, combo });
+      await request(csrf, { ...input, combo },AbortSignal.timeout(12000));
+      select(input.kind === "save" ? input.id : "");
+      setReading(input.kind === "save");
       setPending(undefined);
       edit(undefined);
-      search("");
-      page(0);
       refresh((v) => v + 1);
     } catch (e) {
       if (["422", "400", "409", "403", "401"].includes((e as Error).message))
@@ -109,14 +134,26 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
       setBusy(false);
     }
   }
+  async function bodyFor(item:Prompt) {
+    if(!item.steps)return item.body;
+    const steps:string[]=[];
+    const values=new Map<string,string>();
+    for(const id of item.steps){
+      if(!values.has(id))values.set(id,await request<string>(csrf,{kind:"get",id},AbortSignal.timeout(6000)));
+      steps.push((steps.length+1)+". "+(names.get(id)||id)+"\n"+values.get(id));
+    }
+    return steps.join("\n\n");
+  }
+  const current = items?.find(item => item.id === selected) ?? items?.[0];
+  const visible = modern ? items?.filter(item => item === current) : items;
   const retry = t("Retry", "重试");
   return (
-    <div className="hub-shell">
+    <div className="hub-shell collection-shell">
       <HubRail page="waza" csrf={offline ? undefined : csrf} />
-      <main className="pocket">
+      <main className={modern ? "pocket waza-library" : "pocket"}>
         <header>
-          <AlignLeft aria-hidden size={29} />
-          <h1>Waza</h1>
+          {!modern && <AlignLeft aria-hidden size={29} />}
+          <h1>{t("Waza","招式")}</h1>
         </header>
         <nav>
           {[false, true].map((value) => (
@@ -126,6 +163,8 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
               disabled={!!draft || !!pending}
               onClick={() => {
                 setCombo(value);
+                setReading(false);
+                select("");
                 search("");
                 page(0);
                 setItems(undefined);
@@ -137,6 +176,7 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
             </button>
           ))}
         </nav>
+        <small>{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","将常用提示词存为招式，例如“整理会议决定”。")}</small>
         {offline ? (
           <p role="status">
             {t("Reconnect to access prompts.", "恢复连接后可管理提示词。")}
@@ -159,7 +199,9 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
               </p>
             )}
             {pending && !busy && (
-              <button onClick={() => change(pending)}>{retry}</button>
+              <><button onClick={() => change(pending)}>{retry}</button>
+              <button onClick={()=>refresh(v=>v+1)}>{t("Check list","核对列表")}</button>
+              {items?.some(item=>item.id===pending.id && item.version>pending.version && item.title===pending.title && item.body===pending.body && JSON.stringify(item.steps||[])===JSON.stringify(pending.steps||[])) && <button onClick={()=>{setPending(undefined);edit(undefined);setError("")}}>{t("Matching revision found · return","已查到相符版本 · 返回列表")}</button>}</>
             )}
             {draft ? (
               <form
@@ -207,8 +249,9 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => {
-                      edit(undefined);
+                onClick={() => {
+                  if((pending||draft.title||draft.body||draft.steps?.length) && !confirm(pending?t("Discard pending receipt? Check for an existing result before another save.","丢弃待核对回执？再次保存前请检查已有结果。"):t("Discard this draft?","放弃当前草稿？")))return;
+                  edit(undefined);
                       setError("");
                       setPending(undefined);
                       refresh((v) => v + 1);
@@ -242,6 +285,8 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                     aria-label={t("Search", "搜索")}
                     onChange={(e) => {
                       search(e.target.value);
+                      setReading(false);
+                      select("");
                       page(0);
                       setError("");
                     }}
@@ -273,70 +318,105 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                     {query || offset
                       ? t("No results", "没有匹配的提示词")
                       : combo
-                        ? t("No combos yet", "还没有组合技")
-                        : t("No prompts yet", "还没有提示词")}
+                        ? t("Create a prompt, then add a combo.","先保存一条招式，再新增组合技。")
+                        : t("Choose New prompt to start.","选择“新增提示词”开始记录。")}
                   </p>
                 )}
-                {items?.map((item) => (
-                  <article key={item.id}>
-                    <div>
-                      <strong>{item.title}</strong>
-                      {!combo && (
-                        <p style={{ whiteSpace: "pre-wrap" }}>{item.body}</p>
-                      )}
+                <div className={modern && items?.length ? "waza-browser" : undefined}
+                  data-reading={reading} data-single={items?.length === 1}>
+                  {modern && (items?.length || 0) > 1 && (
+                    <div ref={directory} className="waza-index" aria-label={combo ? t("Combos","组合技目录") : t("Prompts","招式目录")} role="group">
+                      {items?.map(item => (
+                        <button key={item.id} aria-current={current === item ? "true" : undefined}
+                          onClick={() => {
+                            select(item.id);
+                            setReading(true);
+                            requestAnimationFrame(() => {
+                              const title = titleRef.current;
+                              if (!title) return;
+                              if (matchMedia("(max-width: 760px)").matches) title.focus();
+                              // A sticky directory stays in reach even deep into a long prompt.
+                              if (title.getBoundingClientRect().top < 80)
+                                title.closest("article")?.scrollIntoView({block:"start"});
+                            });
+                          }}>
+                          {combo ? <Layers size={17} aria-hidden/> : <FileText size={17} aria-hidden/>}
+                          <span>{item.title}</span>
+                          <small>{combo ? item.steps?.map(id => names.get(id) || id).join(" → ") : item.body.slice(0,120)}</small>
+                        </button>
+                      ))}
                     </div>
-                    {!combo && <Copy read={() => Promise.resolve(item.body)} />}
-                    <button disabled={!!pending} onClick={() => edit(item)}>
-                      {t("Edit", "编辑")}
-                    </button>
-                    <button
-                      disabled={!!pending}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            (combo
-                              ? t("Delete combo", "删除组合技")
-                              : t("Delete prompt", "删除提示词")) +
-                              " “" +
-                              item.title +
-                              "”?",
+                  )}
+                  {visible?.map(item => (
+                    <article key={item.id}>
+                      {modern && (items?.length || 0) > 1 && (
+                        <button className="waza-back" onClick={() => {
+                          setReading(false);
+                          requestAnimationFrame(() => directory.current?.querySelector<HTMLButtonElement>("[aria-current]")?.focus());
+                        }}><ArrowLeft size={16} aria-hidden/>{t("Back to list","返回列表")}</button>
+                      )}
+                      <div className="waza-title">
+                        <strong ref={modern ? titleRef : undefined} tabIndex={modern ? -1 : undefined}>{item.title}</strong>
+                        {!modern && !combo && <p style={{whiteSpace:"pre-wrap"}}>{item.body}</p>}
+                      </div>
+                      {!combo && <CopyButton className="waza-copy" read={() => item.body} />}
+                      {modern && combo && <CopyButton className="waza-copy" read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
+                      {modern && <div className="next-waza-actions">
+                        <TaskFrom csrf={csrf} disabled={!!pending} label={t("Use for a task","用于任务")} title={item.title} description={()=>bodyFor(item)}/>
+                      </div>}
+                      <button disabled={!!pending} onClick={() => edit(item)}>
+                        {t("Edit", "编辑")}
+                      </button>
+                      <button
+                        disabled={!!pending}
+                        onClick={() => {
+                          if (
+                            confirm(
+                              (combo
+                                ? t("Delete combo", "删除组合技")
+                                : t("Delete prompt", "删除提示词")) +
+                                " “" +
+                                item.title +
+                                "”?",
+                            )
                           )
-                        )
-                          change({
-                            ...item,
-                            kind: "delete",
-                            request_id: crypto.randomUUID(),
-                          });
-                      }}
-                    >
-                      {t("Delete", "删除")}
-                    </button>
-                    {combo && (
-                      <ol
-                        style={{
-                          width: "100%",
-                          margin: 0,
-                          paddingInlineStart: 28,
+                            change({
+                              ...item,
+                              kind: "delete",
+                              request_id: crypto.randomUUID(),
+                            });
                         }}
                       >
-                        {item.steps?.map((id, i) => (
-                          <li key={i + id}>
-                            <Step
-                              id={id}
-                              title={names.get(id) || id}
-                              csrf={csrf}
-                            />
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                  </article>
-                ))}
+                        {t("Delete", "删除")}
+                      </button>
+                      {modern && !combo && <p className="waza-body">{item.body}</p>}
+                      {combo && (
+                        <ol
+                          style={{
+                            width: "100%",
+                            margin: 0,
+                            paddingInlineStart: 28,
+                          }}
+                        >
+                          {item.steps?.map((id, i) => (
+                            <li key={i + id}>
+                              <Step
+                                id={id}
+                                title={names.get(id) || id}
+                                csrf={csrf}
+                              />
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </article>
+                  ))}
+                </div>
                 <footer>
                   {offset > 0 && (
                     <button
                       disabled={!!pending}
-                      onClick={() => page(offset - 25)}
+                      onClick={() => {setReading(false);page(offset - 25)}}
                     >
                       {t("Previous", "上一页")}
                     </button>
@@ -344,7 +424,7 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
                   {items?.length === 25 && (
                     <button
                       disabled={!!pending}
-                      onClick={() => page(offset + 25)}
+                      onClick={() => {setReading(false);page(offset + 25)}}
                     >
                       {t("Next", "下一页")}
                     </button>
@@ -358,26 +438,6 @@ export function Waza({ csrf, offline }: { csrf: string; offline: boolean }) {
     </div>
   );
 }
-function Copy({ read }: { read: () => Promise<string> }) {
-  const [message, setMessage] = useState("");
-  return (
-    <button
-      type="button"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(await read());
-          setMessage(t("Copied", "已复制"));
-        } catch {
-          setMessage(t("Copy failed", "复制失败"));
-        }
-        setTimeout(() => setMessage(""), 2000);
-      }}
-    >
-      {message || t("Copy", "复制")}
-    </button>
-  );
-}
-
 function Step({
   csrf,
   id,
@@ -408,7 +468,7 @@ function Step({
         </summary>
         <p style={{ whiteSpace: "pre-wrap" }}>{body}</p>
       </details>
-      <Copy read={read} />
+      <CopyButton className="waza-copy" read={read} />
     </section>
   );
 }
@@ -425,13 +485,33 @@ function Steps({
   update: (steps: string[]) => void;
 }) {
   const [drag, start] = useState<number>();
-  function move(from: number, to: number) {
+  const [target, setTarget] = useState<number>();
+  const list = useRef<HTMLFieldSetElement>(null);
+  const focus = useRef<{ index: number; direction: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!focus.current) return;
+    const { index, direction } = focus.current;
+    focus.current = null;
+    const row = list.current?.querySelectorAll("section")[index];
+    const button = row?.querySelector<HTMLButtonElement>('[data-move="' + direction + '"]:enabled')
+      ?? row?.querySelector<HTMLButtonElement>("[data-move]:enabled");
+    button?.focus();
+  }, [steps]);
+
+  function finishDrag() {
+    start(undefined);
+    setTarget(undefined);
+  }
+  function move(from: number, to: number, direction?: string) {
+    if (from === to) return;
+    if (direction) focus.current = { index: to, direction };
     const result = steps.slice();
     result.splice(to, 0, ...result.splice(from, 1));
     update(result);
   }
   return (
     <fieldset
+      ref={list}
       disabled={disabled}
       style={{ border: 0, padding: 0, minWidth: 0, marginBlock: 16 }}
     >
@@ -455,43 +535,50 @@ function Steps({
         <section
           key={i + id}
           draggable={!disabled}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            cursor: "grab",
-            marginBlock: 8,
-          }}
+          className="combo-step"
+          data-drop={drag !== undefined && drag !== i && target === i
+            ? drag < i ? "after" : "before"
+            : undefined}
           onDragStart={(e) => {
             e.dataTransfer.setData("text/plain", String(i));
             start(i);
           }}
-          onDragEnd={() => start(undefined)}
-          onDragOver={(e) => e.preventDefault()}
+          onDragEnd={finishDrag}
+          onDragOver={(e) => {
+            if (disabled || drag === undefined) return;
+            e.preventDefault();
+            setTarget(i);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTarget(undefined);
+          }}
           onDrop={(e) => {
             e.preventDefault();
             if (!disabled && drag !== undefined) move(drag, i);
-            start(undefined);
+            finishDrag();
           }}
         >
-          <span style={{ flex: 1, minWidth: 0 }}>
-            ⠿ {i + 1}. {choices.find((p) => p.id === id)?.title || id}
+          <GripVertical size={16} aria-hidden />
+          <span>
+            {i + 1}. {choices.find((p) => p.id === id)?.title || id}
           </span>
           <button
             type="button"
             disabled={!i}
             aria-label={t("Move up", "上移")}
-            onClick={() => move(i, i - 1)}
+            data-move="up"
+            onClick={() => move(i, i - 1, "up")}
           >
-            ↑
+            <ArrowUp size={18} aria-hidden />
           </button>
           <button
             type="button"
             disabled={i === steps.length - 1}
             aria-label={t("Move down", "下移")}
-            onClick={() => move(i, i + 1)}
+            data-move="down"
+            onClick={() => move(i, i + 1, "down")}
           >
-            ↓
+            <ArrowDown size={18} aria-hidden />
           </button>
           <button
             type="button"

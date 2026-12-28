@@ -19,12 +19,19 @@ import (
 type HAService func(context.Context, string, []byte) (int, error)
 
 func HAClient(origin, token string) (HAService, error) {
-	u, err := url.Parse(origin)
-	if err != nil || u.Hostname() == "" || u.User != nil || origin != u.Scheme+"://"+u.Host || token == "" || strings.ContainsAny(token, " \r\n\t") ||
-		(u.Scheme != "https" && origin != "http://127.0.0.1:8123") {
+	if !validHAConfig(origin, token) {
 		return nil, ErrInvalidCommand
 	}
 	return haHTTP(origin, token, http.DefaultTransport), nil
+}
+
+func validHAConfig(origin, token string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Hostname() == "" || u.User != nil || origin != u.Scheme+"://"+u.Host || token == "" || strings.ContainsAny(token, " \r\n\t") ||
+		(u.Scheme != "https" && origin != "http://127.0.0.1:8123") {
+		return false
+	}
+	return true
 }
 func haHTTP(origin, token string, transport http.RoundTripper) HAService {
 	client := http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

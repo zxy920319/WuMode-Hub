@@ -1,0 +1,161 @@
+/* Size the reader before the board index is hydrated. The toolbar and tabs are
+   outside all scroll containers, so neither evidence nor live edits move them. */
+dialog.hub-modal.task-reader {
+  width:min(1120px,94vw);
+  height:min(880px,90dvh);
+  --gutter:clamp(20px,2.5vw,34px);
+}
+dialog.hub-modal.task-reader[open] { animation:none }
+.task-reader .modal-content { flex:1; min-height:0; padding:0; overflow:hidden }
+.task-reader .reader { display:flex; flex-direction:column; height:100%; min-width:0 }
+.reader .reader-pane[hidden] { display:none }
+.reader .reader-pane {
+  flex:1; min-height:0; min-width:0; overflow:auto; overscroll-behavior:contain;
+  padding:24px var(--gutter) calc(28px + env(safe-area-inset-bottom));
+  scrollbar-color:var(--line) transparent; scrollbar-width:thin;
+}
+.reader-pane:not(.task-main) { padding-inline:max(var(--gutter),calc((100% - 840px)/2)) }
+.board-page .task-reader .task-tools .edit-open { color:var(--ink); background:var(--paper); border:1px solid var(--line); min-height:38px; padding:0 12px }
+.board-page .task-reader .task-tools .edit-open:hover { color:var(--accent); background:var(--wash,#eee7fb) }
+.board-page .task-reader .task-tools .reader-review { order:-1; color:var(--accent); font-weight:600; min-height:44px }
+.reader-title,.reader-tabs,.reader-line,.reader-state,.reader .reader-now h2,
+.reader-meta>button,.reader-line button,.reader-tabs button {display:flex;align-items:center;gap:8px}
+.reader-title {padding:20px var(--gutter) 8px; align-items:flex-start; gap:14px}
+.board-page .task-reader .reader-title h1 {
+  margin:0; font-size:clamp(19px,2vw,24px); line-height:1.42; min-width:0;
+  max-height:4.26em; overflow:auto; letter-spacing:-.02em; text-wrap:pretty;
+}
+.reader-state {flex:none; padding:3px 9px; color:var(--accent-dark); background:var(--wash,#eee7fb); border-radius:6px; font-size:13px; font-weight:600; margin-top:3px}
+.reader-state[data-state=blocked],.reader-attention {color:#753c14; background:#faf3e9}
+.reader-state[data-state=done]{color:#145c48;background:#e4f4ed}
+.reader-tabs {padding-inline:var(--gutter); gap:22px; border-bottom:1px solid var(--line);flex:none}
+.board-page .task-reader .reader-tabs button {
+  position:relative; border:none; border-radius:0; color:var(--muted); font-size:15px;
+  min-height:48px; padding:0 3px; white-space:nowrap; background:transparent
+}
+.reader-tabs .reader-extended {margin-left:-8px}
+.reader-tabs button small {font-size:13px;font-weight:400}
+.board-page .task-reader .reader-tabs button[aria-selected=true] {color:var(--accent);font-weight:600}
+.reader-tabs button[aria-selected=true]::after {
+  content:""; position:absolute; inset:auto 0 -1px; height:3px; border-radius:3px 3px 0 0; background:currentColor
+}
+.board-page .task-reader .reader-tabs button:hover {background:#f8f6fc;color:var(--accent)}
+.task-reader :is(button,a,summary,[tabindex]):focus-visible {outline:3px solid #855bdb;outline-offset:-3px}
+.reader-overview {display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:32px}
+.reader-content,.reader-meta {min-width:0}
+.reader-meta {border-left:1px solid var(--line);padding-left:24px}
+.board-page .task-reader .reader-meta h2 {font-size:15px}
+.reader-meta .task-properties,.reader-meta .card-meta {display:flex; gap:8px; flex-wrap:wrap; margin:0; align-items:center}
+.reader-meta .card-meta {width:100%; margin-bottom:12px}
+.reader-meta .card-meta .assignee {width:100%;margin-bottom:6px}
+.reader-meta .task-actions {display:flex; flex-direction:column; align-items:stretch; gap:4px; padding-top:12px; margin:16px 0; border-top:1px solid var(--line)}
+.board-page .task-reader .reader-meta :is(.task-actions>button,.task-actions>a),.reader-meta>button {
+  display:flex; align-items:center; gap:8px; justify-content:flex-start; min-height:42px;
+  width:100%; padding:6px 4px; font-size:14px; border:none; white-space:normal; text-align:left
+}
+.reader .reader-pane h2 {margin:0 0 10px;font-size:18px;line-height:1.5}
+.reader .reader-pane p {line-height:1.8; margin:0 0 12px;max-width:76ch;white-space:pre-wrap}
+.reader .reader-line {justify-content:space-between;flex-wrap:wrap}
+.reader .reader-line :is(h2,h3) {margin:0;min-width:0}
+.reader .reader-now h2 {font-size:21px}
+.reader .reader-now h2 svg {color:var(--accent);flex:none}
+.reader .reader-shipment {font-size:14px;color:var(--muted)}
+.reader-attention {padding:12px 16px; border-radius:9px;overflow-wrap:anywhere}
+.reader .reader-now .reader-attention {margin-top:10px;white-space:pre-wrap}
+.detail-review p {white-space:pre-wrap;overflow-wrap:anywhere}
+.reader .reader-now {margin-bottom:14px}
+.reader .reader-line button,.reader-copy button {color:var(--accent);padding:4px;min-height:38px;font-size:14px;font-weight:600}
+.reader .reader-content .task-description,.reader-latest,.reader-references {margin:20px 0 8px;padding-top:18px;border-top:1px solid var(--line)}
+.reader .reader-content .task-description:first-child {margin:0;padding:0;border:none}
+.reader .reader-references:empty {display:none}
+.reader .reader-references {font-size:14px;color:var(--muted)}
+.reader .reader-content .subboard-link {margin:6px 0 16px}
+.reader .reader-source summary {color:var(--accent);font-size:14px;font-weight:600}
+.reader .reader-source p,.reader .reader-copy p {font-size:15px;color:var(--ink)}
+.reader .reader-pane summary {cursor:pointer;padding:9px 0;line-height:1.7}
+.reader .reader-pane .detail-review {border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 0;margin:12px 0;background:none}
+.reader .reader-pane .task-activity {margin-top:0}
+.reader .reader-log {margin-top:20px}
+.reader .reader-log details {border-bottom:1px solid var(--line)}
+.reader .reader-log summary {color:var(--ink);line-height:1.8;padding:14px 0}
+.reader-log time {display:inline-block;color:var(--muted);font-size:13px;margin-right:12px}
+.reader-log summary span {display:inline-block;vertical-align:top;max-width:calc(100% - 155px);text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.reader-log details>p {font-size:14px;color:var(--muted)}
+.reader .reader-pane :is(pre,code,input,textarea,select,img) {max-width:100%}
+.reader .reader-pane pre {overflow:auto}
+.reader .reader-pane .mem {min-width:0}
+@media(max-width:950px) {
+  .reader-overview{grid-template-columns:minmax(0,1fr);gap:22px}
+  .reader-meta{border:0;border-top:1px solid var(--line);padding:18px 0 0}
+  .reader-tabs{gap:12px}
+}
+@media(max-width:760px) {
+  dialog.hub-modal.task-reader{width:100%;height:100dvh;max-height:100dvh;--gutter:16px;border-radius:0}
+  .board-page .task-reader .modal-bar{gap:2px;padding:3px 5px 3px 12px}
+  .board-page .task-reader .task-tools{gap:0;padding:0;border:0}
+  .board-page .task-reader .task-tools :is(.edit-open,.reader-review){min-width:44px;min-height:44px;padding:0 5px;justify-content:center;border:none;font-size:14px}
+  .task-reader .task-tools .edit-open span,.task-reader .task-path>span,.task-reader .task-path>svg,.task-reader .task-path .view-swap svg {display:none}
+  .task-reader .task-path{gap:2px}
+  .hub-next .task-reader .task-path>strong[title]{max-width:none;flex:0 1 auto;font-size:13px}
+  .task-reader .task-path .view-swap{display:inline-flex;align-items:center;min-height:44px;min-width:44px;font-size:12px;padding:0 3px}
+  .task-reader .task-link button{min-width:44px;min-height:44px}
+  .reader-title{padding-block:14px 6px;gap:8px}
+  .reader-state{font-size:12px;gap:4px;padding:3px 6px;margin-top:1px}
+  .board-page .task-reader .reader-title h1{font-size:18px}
+  .reader-tabs{padding-inline:6px;gap:0;justify-content:space-around}
+  .board-page .task-reader .reader-tabs button{font-size:14px;min-width:44px;min-height:46px;padding:0 4px}
+  .reader-tabs :is(svg,small,.reader-extended){display:none}
+  .reader .reader-pane{padding-top:18px}
+  .reader .reader-line{gap:4px}
+  .reader .reader-line button{font-size:13px;min-height:44px;padding:0 2px}
+  .reader .reader-now h2{font-size:18px}
+  .reader .reader-pane :is(button,summary){min-height:44px}
+  .reader-log summary span{max-width:90%;display:block}
+}
+@media(max-width:370px) {
+  .reader-state svg{display:none}
+  .board-page .task-reader .reader-tabs button{font-size:13px;padding:0 2px}
+  .board-page .task-reader .modal-bar {padding-inline:6px 2px}
+}
+@media(max-height:520px) {
+  .reader-title{padding-block:4px}
+  .board-page .task-reader .reader-title h1{max-height:1.42em;font-size:16px}
+  .board-page .task-reader .reader-tabs button{min-height:40px}
+}
+
+.reader {position:relative}
+.reader-loading {position:absolute;bottom:10px;left:var(--gutter);pointer-events:none;background:var(--paper);color:var(--muted);font-size:13px;padding:4px 8px;border-radius:6px}
+.board-page .task-reader button.reader-check {
+  background:#faf6ef;color:#69390e;text-align:left;display:flex;align-items:flex-start;
+  gap:10px;width:100%;margin:12px 0 20px;white-space:normal;line-height:1.6;border-radius:9px;
+  padding:13px 15px;font-size:14px;font-weight:400;
+}
+.board-page .task-reader button.reader-check:hover {background:#f7efdf}
+.reader-check svg{flex:none;margin-top:3px}
+.reader-check > span{flex:1;min-width:0}
+.reader-check strong{display:block;margin-bottom:3px}
+.reader-check span span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+.reader-title .reader-more {margin:-5px 0 -5px auto}
+.board-page .task-reader #reader-actions {
+  width:min(240px,calc(100vw - 24px)); max-height:60dvh; overflow:auto;
+  padding:6px; border:none; border-radius:12px; background:var(--paper);
+  box-shadow:0 10px 38px #21183430; color:var(--ink);
+}
+#reader-actions:not(:popover-open){display:none}
+@supports (position-area:bottom span-left) {
+  #reader-actions:popover-open {position-area:bottom span-left; inset:auto; margin:4px 0 0; justify-self:end; position-try-fallbacks:flip-block}
+}
+.board-page .task-reader #reader-actions button {
+  display:flex; align-items:center; gap:9px; width:100%; min-height:44px;
+  padding:8px 12px; text-align:left; border:none; white-space:normal
+}
+.board-page .task-reader #reader-actions button:hover {background:#f3effb}
+@media(max-width:760px){.reader-title .reader-more{margin-top:-9px;margin-bottom:-9px}}
+
+.reader-new {position:absolute;top:6px;right:0;width:7px;height:7px;background:var(--accent);border-radius:50%}
+@media(max-width:370px) {
+  .reader-title{gap:6px}
+  .reader .reader-now h2{font-size:16px;gap:4px}
+  .reader .reader-now .reader-line button {padding:0;gap:2px}
+}

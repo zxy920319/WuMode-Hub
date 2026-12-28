@@ -54,8 +54,12 @@ def audit(repo, ref):
     check(sha == LOCK["commit"], "commit")
     projects = yaml.safe_load(read("registry/projects.yaml"))["projects"]
     by_slug = {p["slug"]: p for p in projects}
-    check(len(by_slug) == 6 and by_slug["witchup-home"]["spaces"] == [], "projects")
-    check(sum(p["spaces"] == ["witchup"] for p in projects) == 5, "membership")
+    check(len(by_slug) == 7 and by_slug["wumode-home"]["spaces"] == [], "projects")
+    check(sum(p["spaces"] == ["wumode"] for p in projects) == 6, "membership")
+    spaces = yaml.safe_load(read("registry/spaces.yaml"))["spaces"]
+    aliases = {(area, alias): row[field]
+               for area, rows, field in (("projects", projects, "slug"), ("spaces", spaces, "id"))
+               for row in rows for alias in row.get("aliases", [])}
     ids, counts = set(), Counter()
     for entry in git("ls-tree", "-rz", sha, "data").split(b"\0"):
         if not entry.startswith(b"100644 blob "):
@@ -63,22 +67,28 @@ def audit(repo, ref):
         path = entry.split(b"\t", 1)[1].decode()
         if not path.endswith(".md") or path.endswith("/index.md"):
             continue
+        _, area, slug, *rest = path.split("/")
+        if (area, slug) in aliases:
+            canonical = "/".join(["data", area, aliases[area, slug], *rest])
+            check(read(path) == read(canonical), path)
+            continue
+        if area == "projects" and rest == ["CHANGELOG.md"]:
+            continue  # line records are not front-matter documents
         header, separator, _ = read(path).decode().partition("\n---\n")
         check(header.startswith("---\n") and separator, path)
         meta = yaml.safe_load(header)
         check(meta["id"] not in ids, "duplicate document")
         ids.add(meta["id"])
-        _, area, slug, *_ = path.split("/")
         scope = {"projects": "project", "spaces": "space", "global": "global"}[area]
         check(meta["scope"] == scope, path)
         if scope == "project":
             check(meta["project_id"] == by_slug[slug]["project_id"], path)
         if scope == "space":
-            check(meta["space_id"] == slug == "witchup", path)
+            check(meta["space_id"] == slug == "wumode", path)
         counts[scope, meta["type"]] += 1
-    check(counts == {("global", "spec"): 1, ("space", "reference"): 14,
-                     ("space", "spec"): 1, ("project", "project"): 6,
-                     ("project", "reference"): 5}, "baseline inventory")
+    check(counts == {("global", "spec"): 1, ("space", "reference"): 13,
+                     ("space", "spec"): 1, ("project", "project"): 7,
+                     ("project", "reference"): 6}, "baseline inventory")
     print(sha, LOCK["version"], len(ids), "documents")
 
 

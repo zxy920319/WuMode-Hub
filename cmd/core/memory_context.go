@@ -23,7 +23,8 @@ func (req memoryRequest) buildContext(ctx context.Context, q *db.Queries, v *db.
 	}
 	instructions := make([]memoryResult, 0, len(rules))
 	for _, rule := range rules {
-		origin := memoryFields(knowledge.Document{Scope: rule.Scope, ProjectID: rule.ProjectID, SpaceID: rule.SpaceID})["origin"]
+		origin := req.memoryFields(knowledge.Document{Scope: rule.Scope, ProjectID: rule.ProjectID, SpaceID: rule.SpaceID,
+			RepositoryID: rule.RepositoryID, ComponentID: rule.ComponentID})["origin"]
 		instructions = append(instructions, memoryResult{"origin": origin, "id": rule.ID, "version": rule.Version, "text": rule.Text})
 	}
 	encoded, err := json.Marshal(instructions)
@@ -41,7 +42,7 @@ func (req memoryRequest) buildContext(ctx context.Context, q *db.Queries, v *db.
 	evidence := []memoryResult{}
 	truncated := false
 	for _, c := range chunks {
-		item := memoryPassage(v, c)
+		item := req.memoryPassage(v, c)
 		data, err := json.Marshal(item)
 		if err != nil {
 			return nil, err

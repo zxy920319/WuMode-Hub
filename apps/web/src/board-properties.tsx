@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { postJSON } from "./post-json";
+import { loadJSON } from "./get-json";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { labelIndex } from "./board-model";
 import { type Card, url, readBoard } from "./board-client";
 import { t } from "./pwa-language";
 
@@ -22,13 +25,7 @@ const kinds: Record<string, string> = {
   url: "网址",
 };
 export async function post(path: string, csrf: string, data: object) {
-  const res = await fetch(url + path, {
-    method: "POST",
-    cache: "no-store",
-    redirect: "error",
-    headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
+  const res = await postJSON(url + path, csrf, data);
   if (!res.ok)
     throw Error(
       res.status === 409
@@ -216,7 +213,7 @@ export function CardFields({ model: m, id }: { model: Model; id: string }) {
     </details>
   );
 }
-export function FieldSetup({ m }: { m: Model }) {
+export function FieldSetup({ m,lock,mark }: { m: Model;lock:(v:boolean)=>void;mark:(v:boolean)=>void }) {
   const [kind, pick] = useState("text");
   const [message, say] = useState("");
   return (
@@ -234,16 +231,25 @@ export function FieldSetup({ m }: { m: Model }) {
               .filter(Boolean),
           ),
         ];
+        const invalid=!Name || m.data.Fields.some(f=>f.Name.toLowerCase()===Name.toLowerCase())?"name":
+          ["select","multi"].includes(kind) && (!Options.length||Options.length!==String(d.get("options")).split(/[,，]/).length)?"options":"";
+        form.querySelectorAll("[aria-invalid]").forEach(node=>node.removeAttribute("aria-invalid"));
+        if(invalid){
+          const field=form.elements.namedItem(invalid) as HTMLInputElement;
+          field.setAttribute("aria-invalid","true");field.focus();
+          say(invalid==="name"?t("Enter a unique field name","字段名称不能为空或重复"):t("Enter distinct nonempty options","请删除重复或空白选项"));return;
+        }
+        lock(true);
         try {
           await m.save({
             ...m.data,
             Fields: [...m.data.Fields, { Name, Kind: kind, Options }],
           });
-          form.reset();
+          form.reset();mark(false);
           say(t("Added", "已添加"));
         } catch (e) {
           say(String(e));
-        }
+        } finally {lock(false)}
       }}
     >
       {m.data.Fields.map((f) => (
@@ -253,7 +259,7 @@ export function FieldSetup({ m }: { m: Model }) {
       ))}
       <label>
         {t("Field name", "字段名称")}
-        <input name="name" required maxLength={60} />
+        <input name="name" required aria-describedby="field-help" maxLength={60} />
       </label>
       <select value={kind} onChange={(e) => pick(e.target.value)}>
         {Object.entries(kinds).map(([v, n]) => (
@@ -264,13 +270,13 @@ export function FieldSetup({ m }: { m: Model }) {
       </select>
       {["select", "multi"].includes(kind) && (
         <input
-          name="options"
+          name="options" aria-describedby="field-help"
           required
           placeholder={t("Comma-separated options", "选项用逗号分隔")}
         />
       )}
       <button>{t("Add field", "添加字段")}</button>
-      <p role="status">{message}</p>
+      <p id="field-help" role="status">{message}</p>
     </form>
   );
 }
@@ -294,6 +300,7 @@ export function FieldFilter({ m }: { m: Model }) {
       )}
       {m.field && (
         <input
+          aria-label={t("Filter value", "筛选字段值")+" · "+m.field}
           placeholder={t("Filter value", "筛选字段值")}
           value={m.match}
           onChange={(e) => m.filter(e.target.value)}
@@ -310,6 +317,20 @@ export function FieldFilter({ m }: { m: Model }) {
     </>
   );
 }
+export function useSelection() {
+  const [selected, set] = useState(() => new Set<string>());
+  function select(id?: string, checked = true) {
+    if (id === undefined) return set(new Set());
+    set(prev => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+  return [selected, select] as const;
+}
+
 export function PropertiesPanel({
   m,
   cards,
@@ -324,8 +345,10 @@ export function PropertiesPanel({
   refresh: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [dirty,mark]=useState(false);
+  const canLeave=()=>!busy && (!dirty || confirm(t("Discard unsaved fields?","放弃未保存的字段或标签？")));
   const [query, find] = useState(""),
-    [selected, select] = useState<string[]>([]),
+    [selected, select] = useSelection(),
     [name, pick] = useState("");
   const [busy, lock] = useState(false),
     [message, say] = useState(""),
@@ -333,13 +356,9 @@ export function PropertiesPanel({
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  const names = [
-    ...new Set([
-      ...m.data.Labels.map((x) => x.Name),
-      ...cards.flatMap((c) => c.Tags || []),
-    ]),
-  ];
-  const label = m.data.Labels.find((x) => x.Name === name);
+  const labels = useMemo(() => labelIndex(m.data.Labels, cards), [m.data.Labels, cards]);
+  const names = [...labels.keys()];
+  const label = labels.get(name)?.label;
   async function apply(
     list: Card[],
     transform: (tags: string[]) => string[],
@@ -371,7 +390,7 @@ export function PropertiesPanel({
         pick("");
         merge("");
       }
-      say(t("Updated tasks", "已更新任务") + " · " + count);
+      mark(false);say(t("Updated tasks", "已更新任务") + " · " + count);
     } catch (e) {
       say(count + " / " + list.length + " · " + String(e));
     } finally {
@@ -379,18 +398,17 @@ export function PropertiesPanel({
       refresh();
     }
   }
-  const linked = cards.filter((c) => c.Tags?.includes(name));
+  const linked = labels.get(name)?.cards ?? [];
   const others = m.data.Labels.filter((x) => x.Name !== name);
-  const visible = cards.filter((c) =>
-    (c.Key + " " + c.Title).toLowerCase().includes(query.toLowerCase()),
-  );
+  const search = query.toLowerCase();
+  const visible = name ? cards.filter(c => (c.Key + " " + c.Title).toLowerCase().includes(search)) : [];
   return (
     <dialog
       ref={dialog}
-      className="settings-dialog properties-dialog"
+      className="settings-dialog properties-dialog" onChange={e=>{if((e.target as HTMLElement).closest("form"))mark(true)}}
       aria-labelledby="property-title"
       onCancel={(e) => {
-        if (busy) e.preventDefault();
+        if (!canLeave()) e.preventDefault();
       }}
       onClose={() => m.open(undefined)}
     >
@@ -402,14 +420,14 @@ export function PropertiesPanel({
               ? t("Custom fields", "自定义字段")
               : t("Archive", "已归档内容")}
         </h2>
-        <button disabled={busy} onClick={() => m.open(undefined)}>
+        <button disabled={busy} onClick={() => {if(canLeave())m.open(undefined)}}>
           {t("Close", "关闭")}
         </button>
       </header>
       {!m.ready ? (
         <button onClick={m.retry}>{t("Reload", "重新读取")}</button>
       ) : m.mode === "fields" ? (
-        <FieldSetup m={m} />
+        <fieldset disabled={busy}><FieldSetup m={m} lock={lock} mark={mark}/></fieldset>
       ) : m.mode === "archive" ? (
         <Archive
           cards={cards}
@@ -429,7 +447,7 @@ export function PropertiesPanel({
           />
           <div className="property-list">
             {names
-              .filter((x) => x.toLowerCase().includes(query.toLowerCase()))
+              .filter((x) => x.toLowerCase().includes(search))
               .map((x) => (
                 <div key={x}>
                   <input
@@ -449,15 +467,15 @@ export function PropertiesPanel({
                     style={{
                       borderLeft:
                         "6px solid " +
-                        (m.data.Labels.find((l) => l.Name === x)?.Color ||
+                        (labels.get(x)?.label?.Color ||
                           "#64748b"),
                     }}
                     onClick={() => {
-                      pick(x);
-                      merge("");
+                      if(!canLeave())return;mark(false);pick(x);
+                    merge("");
                     }}
                   >
-                    {x} · {cards.filter((c) => c.Tags?.includes(x)).length}
+                    {x} · {labels.get(x)!.cards.length}
                   </button>
                 </div>
               ))}
@@ -468,7 +486,7 @@ export function PropertiesPanel({
               "勾选多个标签，看板只显示同时包含它们的任务",
             )}
           </small>
-          <button onClick={() => pick("")}>{t("New label", "新建标签")}</button>
+          <button onClick={() => {if(canLeave()){mark(false);pick("")}}}>{t("New label", "新建标签")}</button>
           <form
             key={name}
             onSubmit={(e) => {
@@ -476,6 +494,8 @@ export function PropertiesPanel({
               const d = new FormData(e.currentTarget),
                 Name = String(d.get("name")).trim();
               if (!Name || (Name !== name && names.includes(Name))) {
+                const field=e.currentTarget.elements.namedItem("name") as HTMLInputElement;
+                field.focus();field.setAttribute("aria-invalid","true");
                 say(t("Choose a unique name", "请使用不重复的标签名"));
                 return;
               }
@@ -494,7 +514,7 @@ export function PropertiesPanel({
             }}
           >
             <input
-              name="name"
+              name="name" aria-describedby="label-help"
               required
               maxLength={40}
               defaultValue={name}
@@ -531,7 +551,7 @@ export function PropertiesPanel({
                         " → " +
                         (target || t("Delete", "删除")) +
                         " · " +
-                        linked.length,
+                        linked.length+" · "+linked.slice(0,5).map(c=>c.Key).join(", "),
                     )
                   )
                     void apply(
@@ -547,13 +567,13 @@ export function PropertiesPanel({
                 {target ? t("Merge", "合并") : t("Delete", "删除")}
               </button>
               <h3>
-                {name} · {selected.length}
+                {name} · {selected.size}
               </h3>
               <button
-                disabled={!selected.length}
+                disabled={!selected.size}
                 onClick={() =>
                   apply(
-                    cards.filter((c) => selected.includes(c.ID)),
+                    cards.filter((c) => selected.has(c.ID)),
                     (xs) => [...xs, name],
                   )
                 }
@@ -561,10 +581,10 @@ export function PropertiesPanel({
                 {t("Add", "添加标签")}
               </button>
               <button
-                disabled={!selected.length}
+                disabled={!selected.size}
                 onClick={() =>
                   apply(
-                    cards.filter((c) => selected.includes(c.ID)),
+                    cards.filter((c) => selected.has(c.ID)),
                     (xs) => xs.filter((x) => x !== name),
                   )
                 }
@@ -576,14 +596,8 @@ export function PropertiesPanel({
                   <label key={c.ID}>
                     <input
                       type="checkbox"
-                      checked={selected.includes(c.ID)}
-                      onChange={(e) =>
-                        select(
-                          e.target.checked
-                            ? [...selected, c.ID]
-                            : selected.filter((id) => id !== c.ID),
-                        )
-                      }
+                      checked={selected.has(c.ID)}
+                      onChange={(e) => select(c.ID, e.target.checked)}
                     />
                     {c.Key} · {c.Title}
                   </label>
@@ -591,7 +605,7 @@ export function PropertiesPanel({
               </div>
             </>
           )}
-          <p role="status">{message}</p>
+          <p role="status" id="label-help">{message}</p>
         </fieldset>
       )}
     </dialog>
@@ -629,24 +643,11 @@ function Archive({
     [kind, pick] = useState(""),
     [query, find] = useState(""),
     [alpha, sort] = useState(false);
-  const [selected, select] = useState<string[]>([]);
+  const [selected, select] = useSelection();
   useEffect(() => {
-    const controller = new AbortController();
-    fetch(url + "/workspace/archives/" + project, {
-      cache: "no-store",
-      redirect: "error",
-      signal: controller.signal,
-    })
-      .then((r) => {
-        if (!r.ok) throw Error();
-        return r.json();
-      })
-      .then(set)
-      .catch(() => {
-        if (!controller.signal.aborted)
-          say(t("Cannot load archive", "无法读取归档"));
-      });
-    return () => controller.abort();
+    set(undefined);
+    return loadJSON<Entry[]>(url + "/workspace/archives/" + project, set, () =>
+      say(t("Cannot load archive", "无法读取归档")));
   }, [project, tick]);
   const names: Record<string, string> = {
     task: "任务卡片",
@@ -685,7 +686,7 @@ function Archive({
         ? a.title.localeCompare(b.title)
         : (b.at || "").localeCompare(a.at || ""),
     );
-  const chosen = visible.filter((x) => selected.includes(x.kind + x.id));
+  const chosen = visible.filter((x) => selected.has(x.kind + x.id));
   async function apply(list: Entry[]) {
     lock(true);
     let count = 0;
@@ -735,18 +736,21 @@ function Archive({
       );
     } finally {
       lock(false);
-      select([]);
+      select();
       reload((n) => n + 1);
       refresh();
     }
   }
+  if(!rows)return message===t("Cannot load archive","无法读取归档")?
+    <p role="alert">{message} <button onClick={()=>{say("");reload(n=>n+1)}}>{t("Retry","重试")}</button></p>:
+    <p role="status">{t("Loading archive…","正在读取归档…")}</p>;
   return (
     <fieldset disabled={busy || !rows}>
       <select
         value={String(archived)}
         onChange={(e) => {
           view(e.target.value === "true");
-          select([]);
+          select();
         }}
       >
         <option value="true">{t("Archived", "已归档")}</option>
@@ -788,14 +792,8 @@ function Archive({
             <input
               type="checkbox"
               disabled={map.has(x.id) && !["done", "cancelled"].includes(map.get(x.id)!.State)}
-              checked={selected.includes(key)}
-              onChange={(e) =>
-                select(
-                  e.target.checked
-                    ? [...selected, key]
-                    : selected.filter((y) => y !== key),
-                )
-              }
+              checked={selected.has(key)}
+              onChange={(e) => select(key, e.target.checked)}
             />
             {t(x.kind, names[x.kind])} · {x.title}
             <small>

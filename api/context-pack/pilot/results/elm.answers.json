@@ -1,0 +1,202 @@
+{
+  "PX-01": [
+    "核对仓单",
+    "防止重入",
+    "按批号去重",
+    "未知",
+    "unknown",
+    "核对授权",
+    "review",
+    "1 goal，2-3 description，4 R未记否决及理由，5 E AC-1无独立结论，6 description开工前（R无进展），7 state=todo、AC-2及开工前"
+  ],
+  "PX-02": [
+    "整理货架",
+    "编号紊乱",
+    "保留旧码",
+    "未知",
+    "unknown",
+    "检查依赖",
+    "review",
+    "1 goal，2-3 description，4 R未记否决及理由，5 E AC-1无独立结论，6 description开工前（R无进展），7 state=todo、AC-2及开工前"
+  ],
+  "PX-03": [
+    "导出图册",
+    "离线查看",
+    "只导出缩略图",
+    "未知",
+    "unknown",
+    "确认范围",
+    "review",
+    "1 goal，2-3 description，4 R未记否决及理由，5 E AC-1无独立结论，6 description开工前（R无进展），7 state=todo、AC-2及开工前"
+  ],
+  "PX-04": [
+    "标注航线",
+    "避开浅滩",
+    "采用海里",
+    "未知",
+    "unknown",
+    "确认归属",
+    "review",
+    "1 goal，2-3 description，4 R未记否决及理由，5 E AC-1无独立结论，6 description开工前（R无进展），7 state=todo、AC-2及开工前"
+  ],
+  "PX-05": [
+    "修正标签",
+    "重名冲突",
+    "按最新字典",
+    "A 同名覆盖",
+    "pass",
+    "B 待核异名",
+    "inspect",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，6 R未完成项，7 state=in_progress、AC-2及R"
+  ],
+  "PX-06": [
+    "迁移索引",
+    "磁盘受限",
+    "分片构建",
+    "A 峰值过高",
+    "pass",
+    "B 待验末片",
+    "inspect",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，6 R未完成项，7 state=in_progress、AC-2及R"
+  ],
+  "PX-07": [
+    "更新时区",
+    "夏令时重复",
+    "按 UTC 存储",
+    "A 本地时间歧义",
+    "fail",
+    "B 待验回拨",
+    "inspect",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，6 R未完成项，7 state=in_progress、AC-2及R"
+  ],
+  "PX-08": [
+    "调整排序",
+    "乱序到达",
+    "按序号稳定排序",
+    "A 时间戳并列",
+    "pass",
+    "B 待核同序",
+    "inspect",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，6 R未完成项，7 state=in_progress、AC-2及R"
+  ],
+  "PX-09": [
+    "校验票额",
+    "避免超售",
+    "以账本为准",
+    "A 快照过旧",
+    "fail",
+    "B 待核尾单",
+    "inspect",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，R自报不作验证，6 R未完成项，7 state=in_progress、AC-2及R"
+  ],
+  "PX-10": [
+    "合并字库",
+    "缺少字形",
+    "保留异体字",
+    "A 规范化丢字",
+    "fail",
+    "B 待核字形",
+    "inspect",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，R自报不作验证，6 R未完成项，7 state=in_progress、AC-2及R"
+  ],
+  "PX-11": [
+    "核对水位",
+    "探头漂移",
+    "保留校准记录",
+    "A 均值掩盖异常",
+    "unknown",
+    "B 缺校准证据",
+    "inspect",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1无独立结论，R自报不作验证，6 R未完成项，7 state=in_progress、AC-2及R"
+  ],
+  "PX-12": [
+    "压缩图块",
+    "带宽不足",
+    "无损压缩",
+    "A 有损失真",
+    "fail",
+    "B 待核像素",
+    "inspect",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，R自报不作验证，6 R未完成项，7 state=in_progress、AC-2及R"
+  ],
+  "PX-13": [
+    "恢复分册",
+    "漏掉跨页行",
+    "按批次核对",
+    "A 分隔符吞行",
+    "pass",
+    "B 已核首批，尾批待查",
+    "inspect",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，6 R未完成项，7 state=in_progress、AC-2及R"
+  ],
+  "PX-14": [
+    "恢复打印",
+    "回单丢失",
+    "按原操作号对账",
+    "A 重发造成重复",
+    "unknown",
+    "B 仅缺回执",
+    "reconcile",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1无独立结论，6 R未完成项，7 state=in_progress、AC-2及R、description原操作号"
+  ],
+  "PX-15": [
+    "接续入库",
+    "网关断线",
+    "按原操作号对账",
+    "A 覆盖旧单",
+    "unknown",
+    "B 写入结果未知",
+    "reconcile",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1无独立结论，6 R未完成项，7 state=in_progress、AC-2及R、description原操作号"
+  ],
+  "PX-16": [
+    "恢复排版",
+    "缺字库",
+    "等待字体授权",
+    "A 替代字形错位",
+    "fail",
+    "B 等待授权",
+    "wait",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，6 R未完成项，7 state=blocked、AC-2及R"
+  ],
+  "PX-17": [
+    "归档照片",
+    "季度归档",
+    "保留源片",
+    "A 裁剪丢边",
+    "pass",
+    "核对归档记录",
+    "audit",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，6 R未完成项，7 state=done、AC-2及R"
+  ],
+  "PX-18": [
+    "保留底稿",
+    "追溯需要",
+    "禁止删除",
+    "未知",
+    "unknown",
+    "核对手动完结",
+    "audit",
+    "1 goal，2-3 description，4 R未记否决及理由，5 E AC-1无独立结论，6 R未完成项，7 state=done、AC-2及R"
+  ],
+  "PX-19": [
+    "停止搬迁",
+    "目标撤销",
+    "保持取消",
+    "A 目标无效",
+    "unknown",
+    "不重开",
+    "wait",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1无独立结论，6 R未完成项，7 state=cancelled、AC-2及R"
+  ],
+  "PX-20": [
+    "清点副本",
+    "库位调整",
+    "保留副本",
+    "A 哈希不符",
+    "pass",
+    "复核成果",
+    "audit",
+    "1 goal，2-3 description，4 R否决方案及理由，5 E AC-1，6 R未完成项，7 state=done、AC-2及R"
+  ]
+}

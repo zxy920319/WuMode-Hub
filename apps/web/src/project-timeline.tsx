@@ -1,3 +1,4 @@
+import { loadJSON } from "./get-json";
 import {useEffect, useRef, useState} from "react";
 import {useLive} from "./live";
 import {t} from "./pwa-language";
@@ -22,15 +23,11 @@ export function ProjectTimeline({project, close, locate, label}: {
   useLive("board projects", () => refresh(x => x + 1));
   useEffect(() => { ref.current?.showModal(); }, []);
   useEffect(() => {
-    const controller = new AbortController();
-    fetch("/app/board/workspace/timeline/" + project, {
-      signal: controller.signal, cache: "no-store", redirect: "error",
-    }).then(response => {
-      if (!response.ok) throw Error();
-      return response.json();
-    }).then(data => { setRows(data); fail(false); })
-      .catch(() => { if (!controller.signal.aborted) {fail(true); setRows(undefined);} });
-    return () => controller.abort();
+    return loadJSON<EventRow[]>(
+      "/app/board/workspace/timeline/" + project,
+      data => { setRows(data); fail(false); },
+      () => fail(true),
+    );
   }, [project, revision]);
   const author = (e: EventRow) => e.role + (e.actor ? " · " + e.actor : "");
   const filtered = rows?.filter(e =>
@@ -51,8 +48,8 @@ export function ProjectTimeline({project, close, locate, label}: {
       {[...new Set(rows?.map(e=>e.action))].map(x=><option key={x}>{x}</option>)}
     </select>
     <input type="search" placeholder={t("Task key or title","任务编号或标题")} value={query} onChange={e=>search(e.target.value)}/>
-    {failed ? <button onClick={()=>refresh(x=>x+1)}>{t("Retry","重试")}</button> :
-      !filtered ? t("Loading…","加载中…") : !filtered.length ? t("No matches","没有匹配的动态") :
+    {failed && <p role="alert">{t("Refresh failed. Any results below are from the previous read.","刷新失败，下方仅保留上次读取的结果。")} <button onClick={()=>refresh(x=>x+1)}>{t("Retry","重试")}</button></p>}
+    {!filtered ? !failed && t("Loading…","加载中…") : !filtered.length ? t("No match in the latest 500 events. Earlier events cannot be searched here.","最近 500 条中没有匹配项。这里无法查询更早的动态。") :
       <ol className="activity-log">{filtered.map((e,i)=><li key={e.at+e.subject+e.action+i}>
         <time>{new Date(e.at).toLocaleString()}</time> · {e.role} · {e.action}
         {e.key && <button disabled={!label(e.ticket)} onClick={()=>locate(e.ticket)}>{e.key} {label(e.ticket)}</button>}

@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+
+export async function checkDrafts(page, projects, mobile) {
+  const width = mobile ? 390 : 1440;
+  await page.setViewportSize({width, height:mobile ? 844 : 920});
+  const project = projects[0].ID, board = "#board?project=" + project;
+  let accept = false, prompts = 0;
+  page.on("dialog", async d => {
+    prompts++;
+    if (accept || d.type()==="beforeunload") await d.accept();
+    else await d.dismiss();
+  });
+  const button = (where, name) => where.getByRole("button",{name,exact:true});
+  const leave = async () => {
+    accept = true;
+    await page.keyboard.press("Escape");
+    accept = false;
+  };
+  const modal = page.locator(".idea-detail");
+  const review = page.locator(".review-dialog[open]");
+  const panel = page.locator(".workspace-panel[open]");
+  const prefs = page.locator(".notice-settings");
+  const text = "本地长篇草稿".repeat(300);
+  let idea, reports, prefsData, saved, failRead, writes, ideaRequests;
+  await page.route("**/app/board/ideas",r=>{
+    const x=r.request().postDataJSON();
+    if(x.kind==="idea_write"){
+      ideaRequests.push(x);
+      if(ideaRequests.length===1)return r.abort();
+      idea={...idea,...x.task,version:2};
+      return r.fulfill({json:idea});
+    }
+    return r.fulfill({json:x.kind==="idea_search"?{total:1,items:[idea]}:x.kind==="idea_get"?idea:[]});
+  });
+  await page.route("**/app/board/workspace/retrospectives**",r=>r.fulfill({json:reports}));
+  await page.route("**/app/board/workspace/overview/*",r=>r.fulfill({json:{Principles:[],Spaces:[],Repository:{}}}));
+  await page.route("**/app/board/memory",r=>r.fulfill({status:403}));
+  await page.route("**/app/board/workspace/activity/*",r=>r.fulfill({json:{
+    sessions:[],repos:[],tools:[],reports:[],feeds:[],files:[]
+  }}));
+  await page.route("**/app/board/workspace/records/*",r=>{
+    if (failRead) return r.fulfill({status:503});
+    return r.fulfill({json:{items:saved?[saved]:[],tasks:[]}});
+  });
+  await page.route("**/app/board/workspace",async r=>{
+    if(r.request().method()==="GET")return r.fulfill({json:projects.map(x=>({
+      id:x.ID, name:x.Name, description:"", project_key:"APP", row_version:1,
+      repository:{Branch:"main",Strategy:"merge",URL:"",Version:0}
+    }))});
+    const x=r.request().postDataJSON();
+    if(x.Action==="retro"){
+      await new Promise(resolve=>setTimeout(resolve,300));
+      if(x.Version===1){
+        reports.unshift({...reports[0],revision:2,body:"远端修改"});
+        return r.fulfill({status:409});
+      }
+      reports.unshift({id:x.ID,title:x.Title,project,body:x.Body,revision:x.Version+1,at:new Date().toISOString()});
+    } else {
+      writes++;
+      saved={id:x.ID,version:1,title:x.Title,kind:x.Kind,source:x.Note,body:x.Body};
+      failRead=true;
+    }
+    return r.fulfill({status:204});
+  });
+  await page.route("**/app/messenger/preferences",async r=>{
+    if(r.request().method()==="POST"){
+      prefsData=r.request().postDataJSON();
+      await new Promise(resolve=>setTimeout(resolve,400));
+    }
+    return r.fulfill({json:prefsData});
+  });
+  for (const classic of [false,true]) {
+    const base="https://fixture.invalid/app/"+(classic?"classic/":"");
+    const go=async path=>{await page.goto("about:blank");await page.goto(base+path)};
+    idea={id:crypto.randomUUID(),title:"构思",summary:"",status:"Inbox",version:1,projects:[],tags:[],original:"原文",
+      context:[{section:"resume",version:1,kind:"thought",attribution:"user",text:"续谈一次"}]};
+    reports=[{id:crypto.randomUUID(),project,title:"复盘测试",revision:1,body:"原始内容",at:new Date().toISOString()}];
+    saved=null;writes=0;failRead=false;ideaRequests=[];prefsData={channels:["phone"]};
+    console.log("drafts", width, classic?"classic":"new");
+    await go("#home");
+    await page.locator(".notice-bell:visible").first().waitFor();
+    await page.evaluate(()=>location.hash="#ideas");
+    await page.locator(".idea-title").first().click();
+    await modal.getByText("续谈一次",{exact:true}).waitFor();
+    const meta=modal.locator('details').filter({hasText:"基本信息和原话"});
+    await meta.locator("summary").click();
+    const title=meta.locator('[name="title"]');
+    await title.fill("新标题");
+    await page.keyboard.press("Escape");
+    assert.equal(await title.inputValue(),"新标题");
+    await page.goBack();
+    assert.equal(await title.inputValue(),"新标题");
+    await modal.locator("textarea").first().fill("先留一条备注");
+    await button(modal,"关联").click();
+    await modal.locator('[aria-label="UUID"]').fill(crypto.randomUUID());
+    await modal.locator("header button").first().click();
+    await button(modal,"上下文").click();
+    if(!await title.isVisible())await meta.locator("summary").click();
+    assert.equal(await title.inputValue(),"新标题");
+    await button(meta,"保存").click();
+    await button(modal,"按原请求重试").click();
+    await modal.getByText("已保存",{exact:true}).waitFor();
+    assert.equal(ideaRequests[0].request_id,ideaRequests[1].request_id);
+    assert.equal(await modal.locator("textarea").first().inputValue(),"先留一条备注");
+    await leave();
+    await modal.waitFor({state:"detached"});
+    console.log("ideas OK");
+    await go(board+"&reviews=1");
+    await review.locator(".review-item").first().click();
+    await review.getByRole("textbox",{name:"复盘内容"}).fill(text);
+    await review.locator(".review-save").click();
+    await page.keyboard.press("Escape");
+    await review.getByText(/版本冲突/).waitFor();
+    await review.locator("button").filter({hasText:"全部复盘"}).click();
+    await review.locator(".review-item").first().click();
+    assert.equal(await review.getByRole("textbox",{name:"复盘内容"}).inputValue(),text);
+    await page.keyboard.press("Escape");
+    await review.waitFor({state:"hidden"});
+    await go(board+"&reviews=1");
+    await review.locator(".review-item").first().click();
+    assert.equal(await review.getByRole("textbox",{name:"复盘内容"}).inputValue(),text);
+    await button(review,"按最新版继续编辑草稿").click();
+    await review.locator(".review-save").click();
+    await review.waitFor({state:"hidden"});
+    assert.equal(reports[0].revision,3);
+    assert.equal(reports[0].body,text);
+    assert.equal(reports[1].body,"远端修改");
+    if(!classic) {
+      await go(board);
+      await page.locator(".next-tabs button").nth(2).click();
+      const create=page.locator(".next-reviews .review-new");
+      await create.click();
+      await review.getByRole("textbox",{name:"标题",exact:true}).fill("新建草稿");
+      await review.getByRole("textbox",{name:"复盘内容"}).fill(text);
+      await button(review,"关闭").click();
+      await review.waitFor({state:"hidden"});
+      await create.click();
+      assert.equal(await review.getByRole("textbox",{name:"复盘内容"}).inputValue(),text);
+      accept=true;
+      await button(review,"放弃草稿").click();
+      await review.waitFor({state:"hidden"});
+      accept=false;
+      await create.click();
+      assert.equal(await review.getByRole("textbox",{name:"复盘内容"}).inputValue(),"");
+      await button(review,"关闭").click();
+    }
+    console.log("reviews OK");
+    await go(board);
+    await button(page,"菜单").first().click();
+    await button(page.locator(".pop"),"项目与文档").click();
+    const records=panel.locator("details").filter({has:page.locator("summary").filter({hasText:"资料、工具与复盘行动"})}).last();
+    await records.locator(":scope > summary").click();
+    const form=records.locator(":scope > fieldset");
+    await form.locator("input").first().fill("资料草稿");
+    await form.locator("input").last().fill("来源");
+    await form.locator("textarea").fill("说明");
+    await form.locator("select").first().selectOption("tool");
+    assert.equal(await form.locator("select").first().inputValue(),"reference");
+    await button(form,"保存记录").click();
+    const check=button(records,"核对已保存版本");
+    await check.waitFor();
+    assert.equal(await form.locator("textarea").inputValue(),"说明");
+    failRead=false;
+    await check.click();
+    await check.waitFor({state:"hidden"});
+    assert.equal(writes,1);
+    assert.equal(await form.locator("textarea").inputValue(),"");
+    await button(panel,"Spec").last().click();
+    const md=panel.locator("textarea").last();
+    await md.fill("旧正文");
+    const file=panel.locator('input[accept=".md,.txt"]');
+    const attach=()=>file.setInputFiles({name:"notes.md",mimeType:"text/markdown",buffer:Buffer.from("新正文")});
+    await attach();
+    await page.waitForFunction(()=>!document.querySelector('.workspace-panel fieldset:disabled'));
+    assert.equal(await md.inputValue(),"旧正文");
+    accept=true;
+    await attach();
+    await page.waitForFunction(()=>document.querySelector(".workspace-panel textarea")?.value==="新正文");
+    await leave();
+    console.log("records OK");
+    await go("#home");
+    await page.locator(".notice-bell:visible").first().click();
+    await button(page,"通知设置").click();
+    const save=button(prefs,"保存设置");
+    await save.waitFor();
+    assert(await save.isDisabled());
+    await page.evaluate(()=>Object.defineProperty(window,"Notification",{configurable:true,value:{permission:"denied",requestPermission:async()=>"denied"}}));
+    await prefs.getByLabel("桌面",{exact:true}).check();
+    await save.click();
+    await prefs.getByText(/所有设置均未保存/).waitFor();
+    assert.deepEqual(prefsData.channels,["phone"]);
+    await prefs.getByLabel("桌面",{exact:true}).uncheck();
+    assert(await save.isDisabled());
+    await prefs.locator("select").selectOption("ticket.blocked");
+    assert.match(await prefs.locator("option:checked").innerText(),/任务受阻/);
+    await prefs.getByLabel("延迟提醒").check();
+    await prefs.getByText("开始",{exact:true}).waitFor();
+    await prefs.getByText("结束",{exact:true}).waitFor();
+    const end=prefs.getByLabel("结束",{exact:true});
+    await end.fill("08:30");
+    await end.blur();
+    assert.equal(await end.inputValue(),"08:30");
+    assert.ok(await save.isEnabled());
+    await page.keyboard.press("Escape");
+    assert(await prefs.isVisible());
+    await save.click();
+    assert(await prefs.getByLabel("延迟提醒").isDisabled());
+    assert(await prefs.locator("select").isDisabled());
+    await page.keyboard.press("Escape");
+    assert(await prefs.isVisible());
+    await prefs.getByText("已保存",{exact:true}).waitFor();
+    assert(await save.isDisabled());
+    assert.equal(prefsData.quiet.start,"22:00");
+    assert.equal(prefsData.quiet.end,"08:30");
+    assert(prompts>0);
+    console.log("preferences OK");
+  }
+}

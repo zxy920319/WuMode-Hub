@@ -1,0 +1,12 @@
+.workspace-list { min-width: 0; overflow-wrap: anywhere }
+.workspace-list article { padding-block: 1rem; border-block-start: 1px solid var(--line) }
+.workspace-list dl, .workspace-filters { display: grid; align-items: end; gap: .6rem 1rem }
+.workspace-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); margin-block: .8rem }
+.workspace-list dl { grid-template-columns: minmax(4rem, 26%) minmax(0, 1fr); align-items: baseline }
+.workspace-list dd { margin: 0; min-width: 0 }
+.workspace-list code { white-space: pre-wrap; overflow-wrap: anywhere }
+.workspace-list a { display: inline-flex; min-height: 44px; align-items: center; margin-inline-end: .8rem; max-width: 100% }
+.feed-password { display: grid; gap: .75rem; margin-block: 1rem; grid-template-columns: minmax(0, 1fr) }
+.workspace-list summary { min-height: 44px; padding-block: .65rem; cursor: pointer }
+.workspace-list ol { padding-inline-start: 1.4rem }
+.workspace-list li + li { margin-block-start: .5rem }

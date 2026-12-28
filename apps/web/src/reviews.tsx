@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { postJSON } from "./post-json";
+import { useEffect, useId, useRef, useState } from "react";
+import { useDraftGuard } from "./use-draft-guard";
+import { TaskFrom } from "./task-from";
+import { modern } from "./experience";
+import { ReviewExcerpt } from "./review-excerpt";
+import { PromptFromReview } from "./review-prompt";
 import type { Card, Project } from "./board-client";
 import { boardRoute } from "./board-route";
 import { t } from "./pwa-language";
@@ -43,12 +49,18 @@ export function useReviews(
   panel: boolean,
   openTicket: (c: Card) => void,
 ) {
+  const headingId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [global, setGlobal] = useState(() =>
     new URLSearchParams(location.hash.split("?")[1]).has("reviews"),
   );
   const [rows, setRows] = useState<Report[]>([]);
   const [draft, edit] = useState<Report>();
+  const [slot, setSlot] = useState("");
+  const [changed, mark] = useState(false);
+  const [retained, retain] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [copyMessage, setCopyMessage] = useState("");
   const [filter, filterBy] = useState(""),
     [kind, byKind] = useState(""),
     [query, search] = useState("");
@@ -105,11 +117,73 @@ export function useReviews(
     return false;
   });
   const active = ready && loaded === source;
+  // One draft per existing report or new-report entry point. The shared
+  // logout handler wipes this session prefix. Never persist execution evidence.
+  function begin(report: Report, exact = false) {
+    const session = window.witchupDrafts.current();
+    const key = session ? "witchup-draft::" + session + ":review:" + report.project + ":" +
+      (report.revision ? report.id : "new:" + (report.ticket || "project")) : "";
+    setSlot(key);
+    setConflict(false);
+    setCopyMessage("");
+    let saved: Report | undefined;
+    try {
+      const row = key && sessionStorage.getItem(key);
+      if (row) saved = JSON.parse(row);
+    } catch { /* continuing in memory only */ }
+    if (!exact && saved && saved.project === report.project && (!report.revision || saved.id === report.id)) {
+      edit({ ...report, ...saved });
+      mark(true);
+      retain(true);
+    } else {
+      edit(report);
+      mark(false);
+      retain(false);
+    }
+  }
+  const sourceLink=useRef(new URLSearchParams(location.hash.split("?")[1]));
+  useEffect(()=>{
+    const params=sourceLink.current;
+    const id=params.get("review");
+    if(!id || !active || !global || draft)return;
+    const report=rows.find(r=>r.id===id && r.project===params.get("project") && r.revision===Number(params.get("revision")));
+    params.delete("review");
+    if(report)begin(report,true);
+    else warn(t("Review revision unavailable.","复盘版本不可用。"));
+  },[active,global,rows,draft]);
+  function update(next: Report) {
+    edit(next);
+    mark(true);
+    setCopyMessage("");
+    const {id, project, revision, title, kind, body, ticket} = next;
+    try {
+      if (slot) sessionStorage.setItem(slot, JSON.stringify({id, project, revision, title, kind, body, ticket}));
+      retain(!!slot);
+    } catch { retain(false); }
+  }
+  function forget() {
+    try { if (slot) sessionStorage.removeItem(slot); } catch { /* storage disabled */ }
+    mark(false);
+    retain(false);
+    setConflict(false);
+    setCopyMessage("");
+  }
+  function canLeave() {
+    if (busy) return false;
+    if (!changed || retained) return true;
+    if (!confirm(t("Storage unavailable. Discard this draft?", "草稿未能暂存，仍要放弃并离开？"))) return false;
+    forget();
+    return true;
+  }
+  function leave() {
+    if (canLeave()) { edit(undefined); mark(false); }
+  }
+  useDraftGuard(busy || (changed && !retained), canLeave);
   function start(card?: Card) {
     const existing =
       card &&
       entries.find((r) => r.project === project && r.ticket === card.ID);
-    edit(
+    begin(
       existing || {
         project,
         id: crypto.randomUUID(),
@@ -128,39 +202,38 @@ export function useReviews(
         .filter((r) => r.id === draft.id && r.project === draft.project)
         .sort((a, b) => b.revision - a.revision)
     : [];
+  // A concurrent first report for the same ticket may use another ID.
+  const competing = draft && !draft.revision && draft.ticket
+    ? entries.find(r => r.project === draft.project && r.ticket === draft.ticket && r.id !== draft.id)
+    : undefined;
   const old =
     !!draft && !!versions.length && draft.revision < versions[0].revision;
   async function save() {
-    if (!draft || busy || old) return;
+    if (!draft || busy || old || conflict || competing) return;
     wait(true);
     warn("");
     try {
-      const res = await fetch(base, {
-        method: "POST",
-        headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          Action: "retro",
-          Project: draft.project,
-          ID: draft.id,
-          TicketID: draft.ticket,
-          RetroKind: draft.kind,
-          Title: draft.title,
-          Body: draft.body,
-          Version: draft.revision,
-        }),
+      const res = await postJSON(base, csrf, {
+        Action: "retro",
+        Project: draft.project,
+        ID: draft.id,
+        TicketID: draft.ticket,
+        RetroKind: draft.kind,
+        Title: draft.title,
+        Body: draft.body,
+        Version: draft.revision,
       });
       if (res.status === 409) {
-        warn(
-          t(
-            "Already saved or changed. Close and reopen to see the latest version.",
-            "复盘已存在或已更新。请保留草稿，关闭后重新打开。",
-          ),
-        );
+        update(draft);
+        setConflict(true);
+        reload(v => v + 1);
         return;
       }
       if (!res.ok) throw Error();
+      forget();
       dialog.current?.close();
       reload((v) => v + 1);
+      const channel=new BroadcastChannel("witchup-memory-scope");channel.postMessage(draft.project);channel.close();
     } catch {
       warn(
         t("Save failed. Your draft is still here.", "保存失败，草稿已保留。"),
@@ -178,7 +251,7 @@ export function useReviews(
           type="button"
           className="review-item"
           key={r.project + r.id}
-          onClick={() => edit(r)}
+          onClick={() => begin(r)}
         >
           <small>
             {global && name(r.project) + " · "}
@@ -202,11 +275,11 @@ export function useReviews(
     draft?.project === project && cards.find((c) => c.ID === draft.ticket);
   const bound = versions[0]?.ticket;
   return {
-    title,
+    global, title,
     count: active ? visible.length : "—",
     start,
     active,
-    browse: () => setGlobal(true),
+    browse: (id="") => {filterBy(id);byKind("");search("");setGlobal(true)},
     column: (
       <>
         <header>
@@ -228,35 +301,86 @@ export function useReviews(
     modal: (
       <dialog
         ref={dialog}
+        closedby={busy?"closerequest":"any"} aria-busy={busy}
         className="review-dialog"
+        aria-labelledby={headingId}
         onCancel={(e) => {
-          if (busy) e.preventDefault();
+          if (!canLeave()) e.preventDefault();
         }}
         onClose={() => {
           edit(undefined);
+          mark(false);
+          setConflict(false);
+          if(global && history.state?.reviewReturn && !history.state.boardDetail) history.back();
           setGlobal(false);
           warn("");
           if (error) reload((v) => v + 1);
         }}
       >
         <header>
-          <h2>{draft ? name(draft.project) + " · " + title : title}</h2>
-          <button disabled={busy} onClick={() => dialog.current?.close()}>
+          <h2 id={headingId}>{draft ? name(draft.project) + " · " + title : title}</h2>
+          <button disabled={busy} onClick={() => { if (canLeave()) dialog.current?.close(); }}>
             {t("Close", "关闭")}
           </button>
         </header>
         {draft ? (
           <fieldset disabled={busy}>
             {global && (
-              <button type="button" onClick={() => edit(undefined)}>
+              <button type="button" onClick={leave}>
                 ← {t("All reports", "全部复盘")}
               </button>
             )}
+            {changed && <div className="review-recovery">
+              <p role="status">{retained
+                ? t("Draft kept in this tab until sign-out", "草稿已暂存，可在此标签页重新打开，退出登录后清除")
+                : t("Storage unavailable. Copy before leaving.", "暂存不可用，请在离开前复制草稿。")}</p>
+              <button type="button" onClick={async()=>{
+                try {
+                  await navigator.clipboard.writeText(draft.title + "\n\n" + draft.body);
+                  setCopyMessage(t("Copied", "已复制"));
+                } catch { setCopyMessage(t("Select and copy the text manually", "请选中正文手动复制")); }
+              }}>{t("Copy draft","复制草稿")}</button>
+              <button type="button" onClick={()=>{
+                if (!confirm(t("Discard draft?", "放弃这份草稿？"))) return;
+                forget();
+                if (versions[0]) edit(versions[0]);
+                else if (global) edit(undefined);
+                else dialog.current?.close();
+              }}>{t("Discard draft","放弃草稿")}</button>
+              <span role="status">{copyMessage}</span>
+            </div>}
+            {competing && <section className="review-recovery">
+              <strong role="alert">{t("A report exists for this ticket. Copy your draft or choose another source.", "原票已有复盘，请复制草稿或改选来源。")}</strong>
+              <details><summary>{competing.title}</summary><p>{competing.body}</p></details>
+            </section>}
+            {(conflict || (old && changed)) && <section className="review-recovery">
+              <strong role="alert">{t("Version conflict. Check the latest report before saving.", "版本冲突，请先核对最新复盘。")}</strong>
+              {versions[0] && <details open><summary>{t("Server revision","服务端版本")} v{versions[0].revision} · {versions[0].title}</summary>
+                <p style={{whiteSpace:"pre-wrap"}}>{versions[0].body}</p>
+              </details>}
+              {old && active && versions[0] && <button type="button" onClick={()=>{
+                const current = versions[0];
+                update({...current, body:draft.body, title:draft.title, kind:draft.kind || current.kind, ticket:current.ticket || draft.ticket});
+                setConflict(false);
+              }}>{t("Continue editing against latest", "按最新版继续编辑草稿")}</button>}
+              <button type="button" onClick={()=>reload(v=>v+1)}>{t("Check latest", "重新核对")}</button>
+            </section>}
+            {draft.revision>0 && !changed && !old && !conflict &&
+              <ReviewExcerpt key={"excerpt-"+draft.project+draft.id+draft.revision} project={draft.project} id={draft.id} revision={draft.revision} csrf={csrf} ready={active}/>}
+            {draft.revision>0&&<ReviewActions key={draft.project+draft.id+draft.revision} report={draft}/>}
+            {modern&&draft.revision>0&&<div className="next-review-actions">
+              <small>{changed||old||conflict?t("Save or reconcile edits before using this revision.","请先保存或核对冲突再引用此复盘。"):t("Use saved revision","引用已保存版本")+" v"+draft.revision}</small>
+              {!changed && !old && !conflict && <>
+              <TaskFrom csrf={csrf} label={t("Follow-up task","跟进任务")} title={draft.title}
+                project={draft.project} description={async()=>draft.body+"\n\n"+t("Review","复盘")+" · "+draft.id+" · v"+draft.revision}/>
+              <PromptFromReview key={draft.id+":"+draft.revision} csrf={csrf} title={draft.title} body={draft.body}/></>}
+            </div>}
             {draft.ticket &&
               (original ? (
                 <button
                   type="button"
                   onClick={() => {
+                    if (!canLeave()) return;
                     dialog.current?.close();
                     openTicket(original);
                   }}
@@ -278,7 +402,7 @@ export function useReviews(
                 <select
                   value={draft.ticket || ""}
                   onChange={(e) =>
-                    edit({ ...draft, ticket: e.target.value || null })
+                    { setConflict(false); update({ ...draft, ticket: e.target.value || null }); }
                   }
                 >
                   <option value="">{t("Project only", "仅项目")}</option>
@@ -301,6 +425,7 @@ export function useReviews(
               <label>
                 {t("Revision", "版本")}
                 <select
+                  disabled={changed}
                   value={draft.revision}
                   onChange={(e) =>
                     edit(
@@ -324,7 +449,7 @@ export function useReviews(
                 value={draft.title}
                 maxLength={200}
                 readOnly={old}
-                onChange={(e) => edit({ ...draft, title: e.target.value })}
+                onChange={(e) => update({ ...draft, title: e.target.value })}
               />
             </label>
             <label>
@@ -332,7 +457,7 @@ export function useReviews(
               <select
                 value={draft.kind || ""}
                 disabled={old}
-                onChange={(e) => edit({ ...draft, kind: e.target.value })}
+                onChange={(e) => update({ ...draft, kind: e.target.value })}
               >
                 <option disabled={!!versions[0]?.kind} value="">
                   {t("General", "一般")}
@@ -346,7 +471,7 @@ export function useReviews(
                 rows={8}
                 readOnly={old}
                 value={draft.body}
-                onChange={(e) => edit({ ...draft, body: e.target.value })}
+                onChange={(e) => update({ ...draft, body: e.target.value })}
               />
             </label>
             {draft.runs?.map((run) => (
@@ -387,7 +512,7 @@ export function useReviews(
               <button
                 type="button"
                 className="review-save"
-                disabled={!active || !draft.title.trim() || !draft.body.trim()}
+                disabled={!active || conflict || !!competing || !draft.title.trim() || !draft.body.trim()}
                 onClick={save}
               >
                 {t("Save retrospective", "保存复盘")}
@@ -397,6 +522,9 @@ export function useReviews(
         ) : (
           global && (
             <>
+              {modern&&active&&<button type="button" className="review-new" onClick={()=>start()}>
+                ＋ {t("Write review","写复盘")} · {name(project)}
+              </button>}
               <input
                 type="search"
                 aria-label={t("Search reports", "搜索复盘")}
@@ -446,4 +574,29 @@ export function useReviews(
       </dialog>
     ),
   };
+}
+type ActionRecord={id:string;kind:string;source:string;title:string;version:number};
+function ReviewActions({report}:{report:Report}){
+  const [data,set]=useState<{items:ActionRecord[];tasks:{id:string;title:string;state:string}[]}>();
+  const [failed,fail]=useState(false),[revision,retry]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fail(false);
+    fetch(base+"/records/"+report.project,{cache:"no-store",redirect:"error",signal:controller.signal})
+      .then(async r=>{if(!r.ok)throw Error();const v=await r.json();if(!controller.signal.aborted && Array.isArray(v.items))set(v);else throw Error()})
+      .catch(()=>{if(!controller.signal.aborted)fail(true)});
+    return ()=>controller.abort();
+  },[report.project,revision]);
+  const proposals=data?.items.filter(x=>x.kind==="candidate" && x.source.startsWith(report.id+"@"))||[];
+  const actions=data?.items.filter(x=>x.kind==="action" && proposals.some(p=>p.id===x.id))||[];
+  return <section>
+    <strong>{t("Review actions","复盘行动")} · {data?actions.length:"—"}</strong>
+    {failed && <button type="button" onClick={()=>retry(v=>v+1)}>{t("Cannot read actions · retry","未能读取行动 · 重试")}</button>}
+    {actions.map(a=>{
+      const task=data?.tasks.find(x=>x.id===a.source);
+      return <p key={a.id}><a target="_blank" rel="noopener" href={boardRoute(report.project,{ticket:a.source})}>
+        {task?.title||a.title} · {task?.state||a.source} ↗</a> · v{proposals.find(p=>p.id===a.id)?.source.split("@")[1]}</p>
+    })}
+    <small>{t("Actions are optional. Creating a task does not approve a proposal or verify an outcome.","可不创建行动。创建任务不代表提案已批准或效果已验证。")}</small>
+  </section>
 }

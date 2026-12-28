@@ -206,6 +206,30 @@ func TestOwnerSessions(t *testing.T) {
 		return data
 	}
 	first, second := list(a), list(b)
+	t.Run("personal memory without projects", func(t *testing.T) {
+		const path = "personal-memory"
+		const body = `{"Action":"list"}`
+		call(path, nil, body, "", "", 401)
+		call(path, a, body, "wrong", "", 403)
+		call(path, a, body, first.CSRF, "Bearer fixture", 401)
+		call(path, a, `{"Action":"list","Project":"fake"}`, first.CSRF, "", 400)
+		testPersonalMemory(t, func(other bool, in personalRequest, status int) string {
+			data, err := json.Marshal(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, csrf := a, first.CSRF
+			if other {
+				c, csrf = b, second.CSRF
+			}
+			out := call(path, c, string(data), csrf, "", status)
+			if out.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("cacheable personal memory")
+			}
+			return out.Body.String()
+		})
+		testPersonalRace(t, store)
+	})
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
 	t.Run("Waza", func(t *testing.T) {
@@ -215,6 +239,13 @@ func TestOwnerSessions(t *testing.T) {
 		defer func() { h.app = old }()
 		h.app = &installedCalendar{project: project}
 		const path = "/app/board/waza"
+		const automationPath = "/app/board/automation"
+		call(automationPath, nil, "{}", "", "", 401)
+		call(automationPath, a, "{}", "bad", "", 403)
+		draft := `{"kind":"draft","request_id":"` + uuid.NewString() + `","id":"` + uuid.NewString() + `","draft":{"protocol_version":1,"title":"Read","trigger":"invoke","projects":{"` + project.String() + `":{}},"steps":[{"id":"data","kind":"load"}]}}`
+		for range 2 {
+			call(automationPath, a, draft, first.CSRF, "", 200)
+		}
 		const list = `{"kind":"list","query":"Test"}`
 		call(path, nil, list, "", "", 401)
 		call(path, a, list, "bad", "", 403)
@@ -293,6 +324,19 @@ func TestOwnerSessions(t *testing.T) {
 		}
 	})
 	testWorkspaceDrill(t, schema)
+	_, err = pool.Exec(ctx, "TRUNCATE memory_actions,memory_settings,memory_proposals,memory_erasure_roots; UPDATE personal_memory_versions SET context_hint='',origin=''")
+	must(err)
+	// Verify the new guard before older rollback checks so a newer
+	// constraint cannot mask a broken historical downgrade.
+	var count int
+	must(pool.QueryRow(ctx, "SELECT count(*) FROM personal_memory_versions").Scan(&count))
+	if count > 0 {
+		if _, err := provider.DownTo(ctx, 85); err == nil || !strings.Contains(err.Error(), "preserve_personal_memories") {
+			t.Fatalf("expected personal memory downgrade guard, got %v", err)
+		}
+		_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions")
+		must(err)
+	}
 	// Release reservations only in this disposable downgrade fixture.
 	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
 	must(err)
@@ -360,6 +404,9 @@ func TestOwnerSessions(t *testing.T) {
 	call("sessions", b, "", "", "", 401)
 
 	if compat.Getenv("WUMODE_TEST_OWNER_BROWSER") == "1" {
+		if compat.Getenv("WUMODE_TEST_CALENDAR_BROWSER") == "1" {
+			t.Run("zero projects", runWorkspaceSetupBrowser)
+		}
 		t.Run("independent browsers", func(t *testing.T) {
 			projectID := uuid.New()
 			_, err := db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: store.Workspace, ID: projectID, ProjectKey: "HOME", Name: "Home", DefaultTicketType: "general"})
@@ -450,17 +497,24 @@ func TestOwnerSessions(t *testing.T) {
 				t.Fatal("browser verification failed", err)
 			}
 			must(g.RevokeGrant(ctx, login(), gid))
+			// Clear browser-only entries in this disposable schema before downgrade.
+			_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions,memory_actions,memory_settings,memory_proposals,memory_erasure_roots")
+			must(err)
 			// Clear browser-only Ideas before testing the guarded downgrade.
 			_, err = pool.Exec(ctx, "TRUNCATE agent_access_events,idea_artifacts,file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")
 			must(err)
 			// The browser now redeems a real consent in this disposable schema.
 			// Verify both revocations before removing its fixture for downgrade tests.
-			var browserDevice uuid.UUID
-			must(pool.QueryRow(ctx, `DELETE FROM consent_projects c USING execution_devices d, agent_grants g
- WHERE c.workspace_id=$1 AND c.project_id=$2 AND (d.workspace_id,d.id)=(c.workspace_id,c.device)
- AND (g.workspace_id,g.id)=(c.workspace_id,c.grant_id) AND d.revoked_at IS NOT NULL AND g.revoked_at IS NOT NULL
- RETURNING c.device`, store.Workspace, projectID).Scan(&browserDevice))
-			_, err = pool.Exec(ctx, "DELETE FROM device_consents WHERE workspace_id=$1 AND device=$2", store.Workspace, browserDevice)
+			var verified int
+			must(pool.QueryRow(ctx, `SELECT count(*) FROM business_access b JOIN execution_devices d
+ ON (d.workspace_id,d.id)=(b.workspace_id,b.device)
+ WHERE b.workspace_id=$1 AND d.revoked_at IS NOT NULL AND b.revoked_at IS NOT NULL
+ AND NOT EXISTS (SELECT FROM consent_projects c JOIN agent_grants g ON (g.workspace_id,g.id)=(c.workspace_id,c.grant_id)
+ WHERE c.workspace_id=b.workspace_id AND c.device=b.device AND g.revoked_at IS NULL)`, store.Workspace).Scan(&verified))
+			if verified != 2 {
+				t.Fatal("expected revoked first and converted registrations", verified)
+			}
+			_, err = pool.Exec(ctx, "TRUNCATE business_pickup,business_access,agent_access_pending,consent_projects,device_consents")
 			must(err)
 			if handler.app != nil {
 				updated, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: editable})

@@ -86,7 +86,7 @@ func (s *ownerServer) integrationConfig() (map[string]string, error) {
 	app, err := configuredApp(compat.Getenv("WUMODE_GITHUB_APP_FILE"))
 	mark("github_app", app != nil, err)
 	s.github = app
-	source, err := configuredMemory(app, compat.Getenv("WUMODE_MEMORY_REPOSITORY_ID"), compat.Getenv("WUMODE_MEMORY_BRANCH"))
+	source, err := s.configureLibrary()
 	mark("memory", source != nil, err)
 	s.memorySource = source
 	if path := compat.Getenv("WUMODE_GITHUB_WEBHOOK_SECRET_FILE"); path != "" {

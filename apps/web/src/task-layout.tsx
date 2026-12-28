@@ -1,0 +1,258 @@
+import { OutcomeSummary } from "./outcome-history";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowRight, CircleDot, Clock3, Database, Ellipsis, History, LayoutList, ListChecks, Package, TriangleAlert } from "lucide-react";
+import { type Card, labels } from "./board-client";
+import { modern } from "./experience";
+import { t } from "./pwa-language";
+import "./task-layout.css";
+
+type Slots = Record<
+  | "parents" | "properties" | "childrenLink" | "editor" | "notice" | "fields"
+  | "goal" | "description" | "memory" | "review" | "criteria" | "files"
+  | "move" | "sibling" | "background" | "actions" | "delivery" | "warnings" | "references"
+  | "contributions" | "outcomes" | "activity", ReactNode
+>;
+type Props = Slots & {
+  card: Card;
+  record: Card | null;
+  projectName: string;
+  editing: boolean;
+  activityOpen: boolean;
+  offline: boolean;
+  failed: boolean;
+  attention: string;
+  shipment: {title: string; context: string};
+  deliveryError: string;
+};
+
+// Keep one implementation of each operation, including the classic view and edit form.
+export function TaskLayout(p: Props) {
+  if (modern && !p.editing) return <Reader {...p} />;
+  return (
+    <div className={p.editing ? "task-form" : "task-layout"} data-activity={p.activityOpen}>
+      <div className="task-main">
+        {p.parents}
+        <h1 id="board-detail-title">{p.card.Title}</h1>
+        {p.properties}{p.childrenLink}
+        {p.editing ? p.editor : <>
+          {p.notice}{p.card.State==="blocked" && p.warnings}{p.fields}{p.goal}{p.description}{p.memory}{p.review}
+          {p.criteria}{p.files}{p.background}
+          <div className="task-actions">{p.move}{p.actions}{p.sibling}</div>
+        </>}
+        {p.delivery}{p.card.State!=="blocked" && p.warnings}{p.references}{p.contributions}{p.outcomes}
+      </div>
+      {p.activity}
+    </div>
+  );
+}
+
+const sections = [
+  ["overview", t("Overview","概览"), LayoutList],
+  ["checks", t("Criteria","验收"), ListChecks],
+  ["delivery", t("Delivery","交付"), Package],
+  ["activity", t("Activity","活动"), History],
+  ["memory", t("Memory","相关记忆"), Database],
+] as const;
+type Section = typeof sections[number][0];
+
+function Reader(p: Props) {
+  const {card, record} = p;
+  const [active, select] = useState<Section>("overview");
+  const [opened, remember] = useState<Section[]>([]);
+  const tabs = useRef<HTMLDivElement>(null);
+  const recent = record?.Activity?.[0];
+  const [lastRead, markRead] = useState(recent);
+  useEffect(()=>{
+    if (active==="activity" || !lastRead) markRead(recent);
+  },[recent,active,lastRead]);
+  const unread = Boolean(lastRead && recent && lastRead!==recent && active!=="activity");
+  const jump = (id: Section) => {
+    if (!opened.includes(id)) remember([...opened, id]);
+    select(id);
+    tabs.current?.querySelector<HTMLButtonElement>("#tab-" + id)?.focus({preventScroll:true});
+  };
+  const showSessions = () => {
+    jump("activity");
+    requestAnimationFrame(()=>{
+      const sessions = document.querySelector<HTMLDetailsElement>("#task-activity details.session-list");
+      if (!sessions) return;
+      sessions.open = true;
+      sessions.querySelector("summary")?.focus();
+    });
+  };
+  const count = (id: Section) => id==="checks" ? card.Criteria?.length : id==="activity" ? record?.Activity?.length : 0;
+  const panel = (id: Section) => ({
+    id: "reader-"+id, role:"tabpanel", tabIndex:0, "aria-labelledby":"tab-"+id, hidden: active!==id,
+  });
+  const resultFirst = Boolean(card.Summary && (card.State==="done" || !card.Progress));
+  const latest = resultFirst ? card.Summary : card.Progress;
+  const state = labels[card.State] || card.State;
+  const shipment = p.deliveryError ? "" : p.shipment.title;
+  const blocked = card.State === "blocked" && !card.Archived;
+  const heading = blocked ? t("Reason for block","受阻原因") : card.ClosedAsIs || record?.Scope?.closed
+    ? t("Closed as-is, not verified","按现状关闭，未视为验收通过")
+    : p.attention || shipment;
+  const context = [heading!==shipment && shipment, !p.deliveryError && p.shipment.context].filter(Boolean).join(" / ");
+  const noEvidence = !card.Criteria?.length && !record?.Checks?.length && !record?.Evidence?.length
+    && !record?.Outcomes?.length && !record?.Scope?.closed && !card.Summary && !card.Commit;
+  return (
+    <div className="reader">
+      <div className="reader-title">
+        <span className="reader-state" data-state={card.State}><CircleDot aria-hidden size={15}/>{state}</span>
+        <h1 id="board-detail-title" tabIndex={0}>{card.Title}</h1>
+        <button className="reader-more modal-icon" type="button" popoverTarget="reader-actions"
+          title={t("More task actions","更多任务操作")} aria-label={t("More task actions","更多任务操作")}>
+          <Ellipsis size={20} aria-hidden/>
+        </button>
+        <div id="reader-actions" className="task-actions" popover="auto"
+          onClick={e=>{ if ((e.target as Element).closest("button")) e.currentTarget.hidePopover?.(); }}>
+          {p.move}{p.sibling}
+        </div>
+      </div>
+      <div className="reader-tabs" ref={tabs} role="tablist" aria-label={t("Task sections","任务内容")}>
+        {sections.map(([id,text,Icon],i)=>(
+          <button type="button" key={id} role="tab" id={"tab-"+id} aria-controls={"reader-"+id}
+            aria-selected={active===id} tabIndex={active===id?0:-1}
+            onClick={()=>jump(id)}
+            onKeyDown={e=>{
+              const n=sections.length;
+              const j=({ArrowRight:(i+1)%n, ArrowLeft:(i+n-1)%n, Home:0, End:n-1} as Record<string,number>)[e.key];
+              if(j===undefined)return;
+              e.preventDefault();
+              // Manual activation: arrowing past Memory must not request restricted data.
+              tabs.current?.querySelectorAll("button")[j]?.focus();
+            }}>
+            <Icon size={17} aria-hidden/>{text}{id==="delivery"&&<span className="reader-extended">{t(" & files","与成果")}</span>}
+            {!!count(id)&&<small>{count(id)}</small>}
+            {id==="activity" && unread && <span className="reader-new" role="status">
+              <span className="board-sr">{t("New activity","有新活动")}</span>
+            </span>}
+          </button>
+        ))}
+      </div>
+      {/* Stable panels retain scroll offsets, input and permission listeners. Mount contributions and memory on demand. */}
+      <div {...panel("overview")} className="reader-pane task-main">
+        <div className="reader-overview">
+          <div className="reader-content">
+            {p.notice}
+            {p.offline || p.failed ? <p role="alert">{t("Showing partial task information. Check your connection.","任务资料未完整读取，请检查连接。")}</p>
+              : !record && <span className="reader-loading" role="status">{t("Loading task details…","正在补齐任务详情…")}</span>}
+            {heading && <section className="reader-now">
+              <div className="reader-line">
+                <h2>{p.attention ? <TriangleAlert size={20} aria-hidden/> : <Clock3 size={20} aria-hidden/>}{heading}</h2>
+                {shipment && <button onClick={()=>jump("delivery")}>{t("View delivery","查看交付")} <ArrowRight size={16} aria-hidden/></button>}
+              </div>
+              {blocked && <p className="reader-attention">{card.Reason?.trim() || t("No reason recorded.","未记录受阻原因。")}</p>}
+              {context && <p className="reader-shipment">{context}</p>}
+            </section>}
+            {p.deliveryError && <p role="alert">{p.deliveryError}</p>}
+            {!blocked && card.Reason && <p className="reader-attention">{card.Reason}</p>}
+            {!blocked && card.Attention && !p.attention && !card.Reason && <p>{t("Notice","提示")} · {card.Attention}</p>}
+            {!!record?.Checks?.length && !p.offline && !p.failed && !card.Archived &&
+              !["done","cancelled"].includes(card.State) && (
+                <button className="reader-check" onClick={()=>jump("checks")}>
+                  <ListChecks size={18} aria-hidden/>
+                  <span><strong>{t("Required verification","约定的验证方式")}</strong>
+                    <span>{record.Checks[0]}</span></span>
+                  <ArrowRight size={16} aria-hidden/>
+                </button>
+              )}
+            {!p.offline && !p.failed && record?.ID === card.ID && record.Version === card.Version &&
+              (!!record.Outcomes?.length || record.Scope?.closed || (card.State==="done" && !!record.Criteria?.length)) &&
+              <OutcomeSummary card={record} open={()=>jump("checks")} />}
+            {p.childrenLink}
+            {p.goal}
+            {card.Description && (card.Goal ? <details className="reader-source">
+              <summary>{t("Description & sources","任务说明与来源")}</summary><p>{card.Description}</p>
+            </details> : p.description)}
+            {latest && <section className="reader-latest">
+              <div className="reader-line">
+                <h2>{resultFirst ? t("Result","成果摘要") : t("Latest progress","最近进展")}</h2>
+                <button onClick={()=>jump(resultFirst ? "checks" : "activity")}>
+                  {resultFirst ? t("View evidence","查看证据") : t("All activity","全部活动")} <ArrowRight size={16} aria-hidden/>
+                </button>
+              </div>
+              <Excerpt text={latest}/>
+            </section>}
+            {p.review}
+            {p.background}
+            {p.parents}
+            <div className="reader-references">{p.references}</div>
+          </div>
+          <aside className="reader-meta">
+            <h2>{t("Task information","任务信息")}</h2>
+            <p>{p.projectName}</p>
+            {p.properties}
+            {p.fields}
+            <button onClick={()=>jump("checks")}><ListChecks size={17} aria-hidden/>{t("Acceptance criteria","验收标准")} {card.Criteria?.length || ""}</button>
+            {!!record?.Sessions?.length && <button onClick={showSessions}><History size={17} aria-hidden/>{t("Sessions","关联会话")} · {record.Sessions.length}</button>}
+            <div className="task-actions">{p.actions}</div>
+          </aside>
+        </div>
+      </div>
+      <div {...panel("checks")} className="reader-pane">
+        {record && !p.failed && !p.offline && noEvidence && <p>{t("No acceptance criteria or evidence on file.","暂无验收标准或证据。")}</p>}
+        {p.criteria}{p.outcomes}
+      </div>
+      <div {...panel("delivery")} className="reader-pane">
+        {p.deliveryError && <p role="alert">{p.deliveryError}</p>}
+        {p.delivery}{opened.includes("delivery") && p.contributions}{p.files}
+        {p.offline && <p role="alert">{t("Reconnect to access files.","恢复连接后可查看成果和附件。")}</p>}
+      </div>
+      <div {...panel("activity")} className="reader-pane">
+        {p.offline || p.failed ? <p role="alert">{t("Activity unavailable","暂时无法读取活动")}</p>
+          : !record && <p role="status">{t("Loading activity…","正在读取活动…")}</p>}
+        {card.Progress && !record?.Activity?.some(line=>line.endsWith(card.Progress)) && <Excerpt text={card.Progress}/>}
+        {p.activity}
+      </div>
+      <div {...panel("memory")} className="reader-pane">
+        {p.offline ? <p role="alert">{t("Reconnect to read memory.","恢复连接后可查看相关记忆。")}</p>
+          : opened.includes("memory") && p.memory}
+      </div>
+    </div>
+  );
+}
+
+function Excerpt({text}:{text:string}) {
+  const [full,expand]=useState(false);
+  const chars=Array.from(text);
+  return <div className="reader-copy">
+    <p>{full || chars.length<=160 ? text : chars.slice(0,160).join("")+"…"}</p>
+    {chars.length>160 && <button aria-expanded={full} onClick={()=>expand(!full)}>
+      {full ? t("Collapse","收起") : t("Read full text","展开全文")}
+    </button>}
+  </div>;
+}
+
+export function ActivityLog({lines}:{lines:string[]}) {
+  if (!modern) return <details className="detail-review" open>
+    <summary>{t("Activity & agent updates","活动与 Agent 进度")} · {lines.length}</summary>
+    <ol className="activity-log">{lines.map((line,i)=><li key={i}>{line}</li>)}</ol>
+  </details>;
+  return <ReaderLog lines={lines}/>;
+}
+
+function ReaderLog({lines}:{lines:string[]}) {
+  // Keep the list under the pointer while reading. Discard old text if the source is replaced.
+  const [snapshot,replace]=useState(lines);
+  const newest=lines.indexOf(snapshot[0]);
+  const pending=newest>0 && snapshot.every((line,i)=>line===lines[i+newest]);
+  const shown=pending ? snapshot : lines;
+  if (!pending && snapshot!==lines) replace(lines);
+  return <section className="reader-log">
+    <div className="reader-line">
+      <h3>{t("Agent updates","活动与 Agent 进度")}</h3>
+      {pending && <button aria-live="polite" onClick={()=>replace(lines)}>{t("Show updates","查看更新")} · {newest}</button>}
+    </div>
+    {shown.map((line,i)=>{
+      const parts=line.match(/^(.+?) · (\d{4}-\d\d-\d\d) (\d\d:\d\d):\d\d(?:\.\d+)?\+00 · ([\s\S]*)$/);
+      const body=parts?.[4] || line;
+      return <details key={line+"-"+i}>
+        <summary>{parts && <time title={parts[2]+" UTC"}>{parts[2].slice(5)} {parts[3]} UTC</time>}
+          <span>{body.replace(/https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/(\d+)/g,"PR #$1")}</span>
+        </summary>
+        <p>{line}</p>
+      </details>;
+    })}
+  </section>;
+}

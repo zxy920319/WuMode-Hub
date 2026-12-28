@@ -17,7 +17,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/memory"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/secretfiles"
-	"github.com/zxy920319/WuMode-Hub/internal/core"
 )
 
 func main() {
@@ -37,13 +36,19 @@ func main() {
 	}
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
+		case "release-once":
+			if releaseOnce(ctx) != nil {
+				slog.Error("release not verified; reconcile the approved batch")
+				os.Exit(1)
+			}
+			return
 		case "reconcile-parent-acceptances":
 			if err := reconcileParents(ctx); err != nil {
 				slog.Error("parent acceptance reconciliation rejected")
 				os.Exit(1)
 			}
 			return
-		case "memory-status", "memory-sync", "memory-rebuild":
+		case "memory-status", "memory-sync", "memory-rebuild", "memory-local-enable", "memory-local-freeze", "memory-local-rollback":
 			if err := memoryAdmin(ctx, os.Args[1]); err != nil {
 				slog.Error("Memory operation failed; check memory-status")
 				os.Exit(1)
@@ -63,7 +68,10 @@ func main() {
 			}
 			return
 		case "healthcheck":
-			if ready(ctx) != nil {
+			if err := ready(ctx); err != nil {
+				if compat.Getenv("WUMODE_DOCKER_LOCAL") == "1" {
+					slog.Error(localHealthHint(err))
+				}
 				os.Exit(1)
 			}
 			return
@@ -81,7 +89,7 @@ func main() {
 		}
 		return
 	}
-	addr, err := core.Address(compat.Getenv("WUMODE_CORE_ADDR"))
+	addr, err := listenerAddress()
 	if err == nil {
 		err = run(ctx, addr)
 	}
@@ -121,15 +129,19 @@ func run(ctx context.Context, addr string) error {
 		if err != nil {
 			return err
 		}
-		if project := compat.Getenv("WUMODE_OWNER_PROJECT"); project != "" {
-			id, err := uuid.Parse(project)
-			if err != nil || id == uuid.Nil {
-				return errors.New("invalid calendar project")
-			}
-			owner.app = &installedCalendar{root: "/web/calendar", project: id}
+		if err := owner.configureMove(compat.Getenv("WUMODE_MOVE_NOTICE")); err != nil {
+			return err
+		}
+		if err := owner.installApp("/web/calendar", compat.Getenv("WUMODE_OWNER_PROJECT")); err != nil {
+			return err
 		}
 		if _, err = owner.integrationConfig(); err != nil {
 			return err
+		}
+		if owner.localMemory != nil {
+			if err := owner.resumeLocalMemory(ctx); err != nil {
+				slog.Warn("local Memory reconciliation pending; inspect memory-status before retrying memory-sync")
+			}
 		}
 		if path := compat.Getenv("WUMODE_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)
@@ -143,6 +155,15 @@ func run(ctx context.Context, addr string) error {
 			defer cancelMessenger()
 			go owner.runMessenger(messengerCtx)
 			go forwardBoards(messengerCtx)
+		}
+		if v := compat.Getenv("WUMODE_TICKET_SCAN_PROJECT"); v != "" {
+			id, err := uuid.Parse(v)
+			if err != nil || id == uuid.Nil {
+				return errors.New("invalid ticket scan project")
+			}
+			scanCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			go owner.followPullTickets(scanCtx, id)
 		}
 		if v := compat.Getenv("WUMODE_SYNC_PROJECT"); v != "" {
 			id, err := uuid.Parse(v)
@@ -162,6 +183,11 @@ func run(ctx context.Context, addr string) error {
 			pair, err := tls.LoadX509KeyPair(cert, key)
 			if err != nil {
 				return errors.New("owner TLS certificate and key required")
+			}
+			if compat.Getenv("WUMODE_DOCKER_LOCAL") == "1" {
+				if err := localCertificate(pair, time.Now()); err != nil {
+					return err
+				}
 			}
 			if tailMode {
 				return owner.serveTailnet(ctx, listener, pair, tailID)

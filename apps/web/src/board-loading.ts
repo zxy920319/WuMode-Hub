@@ -4,22 +4,23 @@ import { readBoard, type Card } from "./board-client";
 export function useBoardSearch(project:string, query:string, synced:number, logout:()=>void, offline:boolean) {
   const term = query.trim();
   const key = JSON.stringify([project,term,synced]);
-  const [result,set] = useState<{key:string;ids?:Set<string>}>();
+  const [result,set] = useState<{key:string;project:string;ids?:Set<string>;failed?:boolean}>();
   useEffect(()=>{
-    if (!term || !project || offline) return;
+    if (!term || !project) { set(undefined); return; }
+    if (offline) return;
     const controller = new AbortController();
     const timer = setTimeout(async()=>{
       try {
         const ids:string[] = await readBoard("/"+project+"?index=1&q="+encodeURIComponent(term),controller.signal,logout);
-        if (!controller.signal.aborted) set({key,ids:new Set(ids)});
+        if (!controller.signal.aborted) set({key,project,ids:new Set(ids)});
       } catch {
-        if (!controller.signal.aborted) set({key});
+        if (!controller.signal.aborted) set(old=>({key,project,failed:true,ids:old?.project===project?old.ids:undefined}));
       }
     },250);
     return ()=>{clearTimeout(timer);controller.abort()};
   },[key,offline]);
   const current = result?.key===key ? result : undefined;
-  return {ids:current?.ids,pending:!!term && !current,failed:!!current && !current.ids};
+  return {ids:term && result?.project===project ? result.ids : undefined,pending:!!term && !offline && !current,failed:!!current?.failed};
 }
 
 type Preview = NonNullable<Card["Preview"]>;

@@ -14,6 +14,9 @@ import (
 
 func (o Owners) MemoryIndex(repo int64, branch string) MemoryIndex {
 	id := uuid.NewSHA1(o.Workspace, []byte(fmt.Sprintf("github/%d/%s", repo, branch)))
+	if repo == 0 {
+		id = uuid.NewSHA1(o.Workspace, []byte("local/"+branch))
+	}
 	return MemoryIndex{o.Pool, o.Workspace, id}
 }
 
@@ -147,11 +150,7 @@ func (m MemoryIndex) Sync(ctx context.Context, repo int64, branch string, tip fu
 			return err
 		}
 	}
-	rows, err := conn.Query(ctx, "SELECT id::text FROM projects WHERE workspace_id=$1", w)
-	if err != nil {
-		return err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	ids, err := QueryRows(ctx, conn, pgx.RowTo[string], "SELECT id::text FROM projects WHERE workspace_id=$1", w)
 	if err != nil {
 		return err
 	}

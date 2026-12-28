@@ -1,3 +1,7 @@
+import { getJSON } from "./get-json";
+import { postJSON } from "./post-json";
+import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
+import {modern} from "./experience";
 import {Memory} from "./memory";
 import { Modal } from "./modal";
 import { FileLibrary } from "./file-library";
@@ -49,13 +53,8 @@ type Doc = {
   published: number | null;
   revisions: Revision[];
 };
-async function read<T>(path: string): Promise<T> {
-  const res = await fetch(base + path, {
-    cache: "no-store",
-    redirect: "error",
-  });
-  if (!res.ok) throw Error();
-  return res.json();
+function read<T>(path: string) {
+  return getJSON<T>(base + path);
 }
 type Report = {
   id: string;
@@ -64,12 +63,12 @@ type Report = {
   at: string;
   revision: number;
 };
-type Activity = {
+export type Activity = {
   sessions: {
     provider: string;
     profile: string;
     started: string;
-    ended: string;
+    ended: string | null;
     session: string;
     path: string;
     branch: string;
@@ -96,13 +95,12 @@ export function WorkspacePanel({
 }: {
   section?:string;
   seed?: Pick<Project,"name"|"description"|"category"|"background"|"dimming"|"default_ticket_type">;
-  created?:(id:string)=>void;
+  created?:(id:string)=>string|undefined;
   project: string;
   csrf: string;
   close: () => void;
 }) {
-  const [grantAfterCreate, setGrantAfterCreate] = useState(false);
-  const [savedForAccess, setSavedForAccess] = useState("");
+  const [uncertain,checkProject]=useState('');
   const ref = useRef<HTMLDialogElement>(null);
   const [projects, list] = useState<Project[]>([]),
     [p, select] = useState<Project>(),
@@ -110,6 +108,30 @@ export function WorkspacePanel({
     [d, open] = useState<Doc>();
   const [activity, observe] = useState<Activity>(),
     [secret, expose] = useState("");
+  const [feedMessage,showFeedMessage]=useState("");
+  const [manual,reveal]=useState(false);
+  const feedOwner=useRef("");
+  const generation=useRef(0);
+  const password=useRef<HTMLInputElement>(null);
+  function hideFeed(){
+    generation.current++;
+    expose(""); reveal(false); showFeedMessage("");
+    feedOwner.current="";
+  }
+  async function copyFeed(){
+    if(!secret || !p || p.id!==feedOwner.current) return;
+    const issued=generation.current;
+    try {
+      await navigator.clipboard.writeText(secret);
+      if(generation.current!==issued || feedOwner.current!==p.id) return;
+      hideFeed(); showFeedMessage(t("Copied and hidden","已复制并隐藏"));
+    } catch {
+      if(generation.current!==issued || feedOwner.current!==p.id) return;
+      reveal(true);
+      showFeedMessage(t("Clipboard unavailable. Copy the selected password, then hide it.","无法访问剪贴板，请手动复制选中的密码后隐藏。"));
+      requestAnimationFrame(()=>{if(generation.current===issued)password.current?.select()});
+    }
+  }
   const histories = new Map<string, Report[]>();
   for (const report of activity?.reports || []) {
     if (!histories.has(report.id)) histories.set(report.id, []);
@@ -117,25 +139,24 @@ export function WorkspacePanel({
   }
   for (const history of histories.values()) history.sort((a,b) => b.revision - a.revision);
   async function feed(revoke?: string) {
-    if (!p || busy) return;
+    if (!p || busy || secret) return;
+    if(!revoke && (activity?.feeds.length !== 0 || error) && !confirm(p.name+" · "+t("Issue an additional read-only password? Existing subscriptions remain active.","生成额外的只读密码？已有订阅继续有效。")))return;
     wait(true);
-    expose("");
+    hideFeed();
+    feedOwner.current=p.id;
     try {
-      const res = await fetch("/owner/feeds", {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(revoke ? { Revoke: revoke } : { Project: p.id }),
-      });
+      const res = await postJSON("/owner/feeds", csrf, revoke ? { Revoke: revoke } : { Project: p.id });
       if (!res.ok) throw Error();
-      if (!revoke) expose((await res.json()).token);
-      observe(await read<Activity>("/activity/" + p.id));
+      if (!revoke) {
+        const value=(await res.json()).token;
+        if(feedOwner.current===p.id) expose(value);
+      } else showFeedMessage(t("Subscription revoked","已撤销订阅"));
     } catch {
-      warn(
-        t("Reopen to check subscription status.", "请重新打开核对订阅状态。"),
-      );
+      warn(t("Check subscriptions before retrying.", "请先核对订阅，再决定是否重试。"));
     } finally {
+      // The write may have succeeded even if its response was lost.
+      try { observe(await read<Activity>("/activity/" + p.id)); }
+      catch { warn(t("Reopen to check subscription status.", "请重新打开核对订阅状态。")); }
       wait(false);
     }
   }
@@ -144,8 +165,16 @@ export function WorkspacePanel({
     [note, change] = useState(""),
     [revision, compare] = useState(0),
     [dirty, mark] = useState(false);
+  const [recordEditing, setRecordEditing] = useState(false);
   const discard = () =>
-    (!dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+    (!recordEditing && !dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+  function finishProject(id:string) {
+    const destination=created?.(id);
+    if(!destination){closePanel();return}
+    ref.current?.close();
+    // Replace the dialog entry. A queued history.back would undo the new route.
+    window.location.replace(destination);
+  }
   function closePanel() {
     ref.current?.close();
     if (window.history.state?.workspacePanel) window.history.back();
@@ -158,27 +187,33 @@ export function WorkspacePanel({
   };
   const [updates, background] = useState(0);
   // An unsaved document has no server copy to reconcile yet.
-  const paused = !!(busy || dirty || note || revision || !p?.row_version || (d && !d.row_version));
+  const paused = !!(busy || dirty || recordEditing || note || revision || !p?.row_version || (d && !d.row_version));
   useLive("projects", () => background(v => v + 1), paused);
+  async function refresh(id: string, doc?: string, active = () => true) {
+    const rows = await read<Project[]>("");
+    const next = id ? rows.find(x => x.id === id) : seed ? undefined : rows[0];
+    if (id && !next) throw Error("Unavailable project");
+    const [documents, activity] = next ? await Promise.all([
+      read<Doc[]>("/" + next.id), read<Activity>("/activity/" + next.id),
+    ]) : [[], undefined];
+    const detail = doc && next && documents.some(x => x.id === doc)
+      ? (await read<Doc[]>("/" + next.id + "/" + doc))[0] : undefined;
+    if (!active()) return;
+    list(rows);
+    select(seed && !id ? {
+      id:crypto.randomUUID(),name:seed.name,project_key:seed.name?suggestProject(seed.name,rows.map(x=>x.project_key)).key:"",
+      description:seed.description,category:seed.category,background:seed.background,dimming:seed.dimming,
+      default_ticket_type:seed.default_ticket_type,archived:false,row_version:0,
+      repository:{URL:"",Branch:"main",Strategy:"merge",Version:0},
+    } : next);
+    show(documents);
+    observe(activity);
+    open(detail);
+  }
   useEffect(() => {
     if (!updates || paused || !p) return;
     let active = true;
-    async function reconcile(id: string, doc?: string) {
-      const rows = await read<Project[]>("");
-      const next = rows.find(x => x.id === id);
-      if (!next) throw Error();
-      const documents = await read<Doc[]>("/" + id);
-      const activity = await read<Activity>("/activity/" + id);
-      const detail = doc && documents.some(x => x.id === doc)
-        ? (await read<Doc[]>("/" + id + "/" + doc))[0] : undefined;
-      if (!active) return;
-      list(rows);
-      select(next);
-      show(documents);
-      observe(activity);
-      open(detail);
-    }
-    void reconcile(p.id, d?.id).catch(() => {
+    void refresh(p.id, d?.id, () => active).catch(() => {
       if (active) warn(t("Project refresh failed", "项目刷新失败"));
     });
     return () => { active = false; };
@@ -187,25 +222,8 @@ export function WorkspacePanel({
     wait(true);
     warn("");
     try {
-      expose("");
-      const rows = await read<Project[]>("");
-      const next = id ? rows.find((x) => x.id === id) : seed ? undefined : rows[0];
-      if(id&&!next)throw Error("Unavailable project");
-      const data = next ? await read<Doc[]>("/" + next.id) : [];
-      observe(next ? await read<Activity>("/activity/" + next.id) : undefined);
-      list(rows);
-      if(seed && !id){
-        select({id:crypto.randomUUID(),name:seed.name,project_key:seed.name?suggestProject(seed.name,rows.map(x=>x.project_key)).key:"",
-          description:seed.description,category:seed.category,background:seed.background,dimming:seed.dimming,
-          default_ticket_type:seed.default_ticket_type,archived:false,row_version:0,
-          repository:{URL:"",Branch:"main",Strategy:"merge",Version:0}});
-      }else select(next);
-      show(data);
-      open(
-        doc && next && data.some((x) => x.id === doc)
-          ? (await read<Doc[]>("/" + next.id + "/" + doc))[0]
-          : undefined,
-      );
+      hideFeed();
+      await refresh(id, doc);
       mark(Boolean(seed?.name && !id));
       change("");
       compare(0);
@@ -220,39 +238,53 @@ export function WorkspacePanel({
       wait(false);
     }
   }
+  const [area, selectArea] = useState(modern ? section || "overview" : "overview");
+  const areas = [
+    ["overview", t("All","全部")],
+    ["about", t("About","关于")],
+    ["settings", t("Project settings","项目设置")],
+    ["changes", t("Change log","交付记录")],
+    ["docs", t("Documents","文档")],
+  ];
+  function jumpTo(area:string) {
+    const target = ref.current?.querySelector<HTMLElement>('[data-area="'+area+'"]');
+    if (!target) return;
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    if (modern) {
+      target.tabIndex = -1;
+      target.focus({preventScroll:true});
+    }
+    if (area==="overview") ref.current?.querySelector(".modal-content")?.scrollTo(0,0);
+    else target.scrollIntoView({block:"start"});
+  }
   useEffect(() => {
     ref.current?.showModal();
     if (!window.history.state?.workspacePanel)
       window.history.pushState({ workspacePanel: true }, "", location.href);
-    void load(project).then(()=>{
-      if(section) requestAnimationFrame(()=>{
-        const target=ref.current?.querySelector<HTMLElement>('[data-area="'+section+'"]');
-        if(target instanceof HTMLDetailsElement)target.open=true;
-        target?.scrollIntoView({block:"start"});
-      });
-    });
+    void load(project);
   }, []);
+  // Target the committed project, even when loading finishes before React paints.
   useEffect(() => {
+    if (p?.row_version && !d && (modern || section)) jumpTo(modern ? area : section!);
+  }, [area, p?.id, d?.id, section]);
+  useEffect(() => {
+    const origin=location.href, entry=window.history.state;
     const back = () => {
       if (ref.current?.open && !exit())
-        window.history.pushState({ workspacePanel: true }, "", location.href);
+        window.history.pushState(entry, "", origin);
     };
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   });
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !recordEditing) return;
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [dirty]);
-  useEffect(() => {
-    // Let the unsaved-changes guard detach before leaving this dialog.
-    if (savedForAccess && !dirty) window.location.replace("/owner/#grant=" + savedForAccess);
-  }, [savedForAccess, dirty]);
+  }, [dirty, recordEditing]);
   function edit(next: Doc) {
     open(next);
     mark(true);
@@ -266,8 +298,25 @@ export function WorkspacePanel({
     mark(false);
     warn("");
   }
+  async function verifyProject(id:string) {
+    wait(true);
+    try {
+      const match=(await read<Project[]>("")).find(row=>row.id===id);
+      checkProject("");
+      if(!match) {
+        warn(t("Project not found. Retry with this same ID.","未查到该项目，可沿用当前编号重试。")+" "+id);
+        return;
+      }
+      mark(false);
+      if(created){finishProject(id);return}
+      await load(id);
+    } catch {
+      checkProject(id);
+      warn(t("Creation unconfirmed. Verify this ID before saving again.","创建结果未知，再次保存前请核对原项目编号。")+" "+id);
+    } finally { wait(false) }
+  }
   async function save(publish = false, archive = false) {
-    if (!p || busy) return;
+    if (!p || busy || uncertain) return;
     const body = d
       ? {
           Action: d.kind === "retro" ? "retro" : "document",
@@ -297,13 +346,7 @@ export function WorkspacePanel({
     wait(true);
     warn("");
     try {
-      const res = await fetch(base, {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(body),
-      });
+      const res = await postJSON(base, csrf, body);
       if (res.status === 409) {
         const conflict = await res.json().catch(() => null);
         if (Array.isArray(conflict?.affected)) {
@@ -331,15 +374,12 @@ export function WorkspacePanel({
         );
         return;
       }
+      if([401,403].includes(res.status)){warn(t("Not saved. Check project permissions.","未保存，请核对项目权限。"));return}
       if (!res.ok) throw Error();
-      if (!p.row_version && grantAfterCreate) {
-        mark(false);
-        setSavedForAccess(p.id);
-        return;
-      }
-      if (!p.row_version && created) {closePanel();created(p.id);return;}
+      if (!p.row_version && created) {finishProject(p.id);return;}
       await load(p.id, d?.id);
     } catch {
+      if(!p.row_version && !d){ await verifyProject(p.id);return }
       warn(
         t(
           "Save unconfirmed. Reopen to verify.",
@@ -362,16 +402,27 @@ export function WorkspacePanel({
       dialog={ref}
       className="detail workspace-panel"
       label={t("Projects & documents", "项目与文档")}
-      heading={<strong data-area="overview">{t("Projects & documents", "项目与文档")}</strong>}
+      heading={<strong data-area="overview">{t("Projects & documents", "项目与文档")}{modern && p?.row_version ? " · "+p.name : ""}</strong>}
+      busy={busy}
       onDismiss={exit}
     >
+      {modern && !!p?.row_version && !d && <nav className="workspace-jumps" aria-label={t("Project navigation","项目导航")}>
+        {areas.map(([id,label])=><button type="button" key={id} aria-pressed={id===area}
+          onClick={()=>{
+            if (area === id) jumpTo(id);
+            else selectArea(id);
+          }}>{label}</button>)}
+      </nav>}
       {error && <p role="alert">{error}</p>}
-      <fieldset disabled={busy}>
+      {uncertain && <button disabled={busy} onClick={()=>verifyProject(uncertain)}>{t("Check project ID","核对原项目编号")} · {uncertain}</button>}
+      <fieldset disabled={busy || !!uncertain} data-panel={modern && p?.row_version && !d ? area : undefined}>
         <select
           aria-label={t("Manage project", "管理项目")}
           value={p?.id || ""}
           onChange={(e) => {
-            if (discard()) void load(e.target.value);
+            const id=e.target.value;
+            e.currentTarget.value=p?.id || "";
+            if(discard())void load(id);
           }}
         >
           {!p?.row_version && (
@@ -388,6 +439,8 @@ export function WorkspacePanel({
         <button
           onClick={() => {
             if (!discard()) return;
+            hideFeed();
+            observe(undefined);
             select({
               id: crypto.randomUUID(),
               name: "",
@@ -475,7 +528,7 @@ export function WorkspacePanel({
                   onSpec={(title, url, id) => {
                     change("");
                     compare(0);
-                    expose("");
+                    hideFeed();
                     warn("");
                     edit({
                       id: crypto.randomUUID(),
@@ -513,7 +566,9 @@ export function WorkspacePanel({
                   {p.repository.URL && <p>{p.repository.URL} · {p.repository.Branch}</p>}
                 </details>
               )}
-              <label>
+              <div className="project-fields">
+              {modern && !!p.row_version && <h3 data-area="settings"><HubIcon name="SlidersHorizontal" />{t("Project settings","项目设置")}</h3>}
+              <label className="full-field">
                 {t("Project key", "项目编号")}
                 <input
                   aria-invalid={!!keyError}
@@ -533,7 +588,7 @@ export function WorkspacePanel({
                   : t("This key is the ticket prefix.", "项目编号将用作任务编号前缀。"))}
               </small>
               <label>
-                <span data-area="settings">{t("Project name", "项目名称")}</span>
+                <span data-area={modern?undefined:"settings"}>{t("Project name", "项目名称")}</span>
                 <input
                   maxLength={200}
                   value={p.name}
@@ -554,6 +609,7 @@ export function WorkspacePanel({
                   }}
                 />
               </label>
+              {modern && <h4>{t("Appearance","外观")}</h4>}
               <label>
                 {t("Board background", "看板背景")}
                 <select
@@ -604,7 +660,7 @@ export function WorkspacePanel({
                   }}
                 />
               </label>
-              <label>
+              <label className="full-field">
                 {t("Dimming", "暗度")} · {p.dimming || 0}%
                 <input
                   type="range"
@@ -617,7 +673,9 @@ export function WorkspacePanel({
                   }}
                 />
               </label>
-              <label>
+              {modern && !p.row_version && !p.repository.URL && <p className="full-field">{t("No repository needed. Save now to record work in Hub. You can connect tools later.","只记录工作？直接保存即可。仓库、电脑和 Agent 授权都可以稍后设置。")}</p>}
+              {modern && <h4>{t("Repository (optional)","代码仓库（可选）")}</h4>}
+              <label className="full-field">
                 {t("Primary repository URL", "主仓库地址")}
                 <input
                   value={p.repository.URL}
@@ -716,13 +774,6 @@ export function WorkspacePanel({
                   <option value="code">{t("Code", "代码")}</option>
                 </select>
               </label>
-              {!p.row_version && (
-                <label>
-                  <input type="checkbox" checked={grantAfterCreate}
-                    onChange={event => setGrantAfterCreate(event.target.checked)} />
-                  {t("Choose an agent and permissions after creation", "创建后选择 Agent 并授权")}
-                </label>
-              )}
               <button
                 className="primary"
                 disabled={
@@ -733,26 +784,16 @@ export function WorkspacePanel({
                 {t("Save project", "保存项目")}
               </button>
               {!!p.row_version && (
+                <button disabled={dirty} onClick={() => {
+                  if (p.archived || confirm(p.name + " · " + t("Archive?", "归档？"))) void save(false, true);
+                }}>
+                  {p.archived ? t("Restore project", "恢复项目") : t("Archive project", "归档项目")}
+                </button>
+              )}
+              {p.archived && <small>{t("Restoring makes this project available to authorized agents and resumes valid calendar subscriptions.", "恢复后，已获授权的 Agent 可再次访问此项目，有效的日历订阅也会恢复同步。")}</small>}
+              </div>
+              {!!p.row_version && (
                 <>
-                  <button
-                    disabled={dirty}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          p.name +
-                            " · " +
-                            (p.archived
-                              ? t("Restore?", "恢复？")
-                              : t("Archive?", "归档？")),
-                        )
-                      )
-                        void save(false, true);
-                    }}
-                  >
-                    {p.archived
-                      ? t("Restore project", "恢复项目")
-                      : t("Archive project", "归档项目")}
-                  </button>
                   {activity && (
                     <>
                       <details data-area="activity">
@@ -760,87 +801,42 @@ export function WorkspacePanel({
                           {t("Agents & checkouts", "Agent 与工作区")} ·{" "}
                           {activity.sessions.length}
                         </summary>
-                        {activity.sessions.map((x) => (
-                          <article key={x.session}>
-                            <strong>
-                              {x.provider} · {x.profile}
-                            </strong>
-                            <p>
-                              {x.bound
-                                ? t("Bound", "已绑定")
-                                : t("Inactive", "已停用")}{" "}
-                              · {new Date(x.started).toLocaleString()}
-                            </p>
-                            <code>{x.session}</code>
-                            <p>
-                              {x.path} · {x.branch}
-                            </p>
-                            {x.tickets.map((id) => (
-                              <a
-                                key={id}
-                                href={
-                                  "/app/#board?project=" +
-                                  p.id +
-                                  "&ticket=" +
-                                  id
-                                }
-                                target="_blank"
-                                rel="noopener"
-                              >
-                                {x.ticket_keys?.[id] || id}
-                              </a>
-                            ))}
-                          </article>
-                        ))}
+                        <AgentCheckouts key={p.id} project={p.id} rows={activity.sessions} />
                       </details>
                       <details>
                         <summary>
                           {t("Repositories & tools", "仓库与工具")}
                         </summary>
-                        {activity.repos.map((r) => (
-                          <p key={r.revision}>
-                            v{r.revision} · {r.name} · {r.branch} · {r.method}
-                          </p>
-                        ))}
-                        {!activity.repos.length && (
-                          <p>{t("No repository binding", "尚无仓库绑定")}</p>
-                        )}
-                        <pre>
-                          {JSON.stringify(
-                            activity.tools.filter(Boolean),
-                            null,
-                            2,
-                          )}
-                        </pre>
+                        <RepositoryTools repos={activity.repos} tools={activity.tools} />
                       </details>
                       <details>
                         <summary>
                           {t("Imported files", "历史附件")} ·{" "}
                           {activity.files.length}
                         </summary>
-                        {activity.files.map((file) => (
-                          <p key={file.id}>
-                            <a
-                              href={base + "/file/" + p.id + "/" + file.id}
-                              download
-                            >
-                              {file.type} · {file.size} B
-                            </a>
-                            <small>{file.sha}</small>
-                          </p>
-                        ))}
+                        <ImportedFiles key={p.id} files={activity.files} project={p.id} />
                       </details>
                       <details>
                         <summary>
                           {t("Calendar subscriptions", "日历订阅")} ·{" "}
                           {activity.feeds.length}
                         </summary>
-                        <p>
-                          {location.origin}/feeds/calendar.ics ·{" "}
-                          {t("Basic username", "Basic 用户名")} wumode
-                        </p>
+                        <div className="workspace-list">
+                          <p><strong>{p.name}</strong> · {t(
+                            "Read-only access to this project calendar. Passwords do not expire automatically. Issuing another keeps existing subscriptions active. Revoke a password to stop future sync.",
+                            "仅可读取本项目日历。密码不会自动过期。新增密码不影响已有订阅，撤销对应密码可停止后续同步。"
+                          )}</p>
+                          <ol>
+                            <li>{t("Add a calendar subscription in a client that supports Basic authentication.", "在支持 Basic 认证的日历客户端添加订阅。")}</li>
+                            <li>{t("Enter the following address without a password.", "填写下列地址，请勿将密码写入链接。")}<br/>
+                              <code>{location.origin}/feeds/calendar.ics</code>
+                            </li>
+                            <li>{t("Use the username", "用户名填写")} <code>wumode</code>{t(" and the password generated below.", "，密码使用下方生成的订阅密码。")}</li>
+                          </ol>
+                          {!activity.feeds.length && <p>{t("No active subscriptions in this project.", "此项目暂无有效订阅。")}</p>}
+                        </div>
                         <button
-                          disabled={p.archived || dirty}
+                          disabled={p.archived || dirty || !!secret}
                           onClick={() => feed()}
                         >
                           {t(
@@ -848,39 +844,34 @@ export function WorkspacePanel({
                             "生成项目日历订阅密码",
                           )}
                         </button>
-                        {secret && (
-                          <label>
-                            {t(
+                        {feedMessage && <p role="status">{feedMessage}</p>}
+                        {secret && feedOwner.current===p.id && (
+                          <div className="feed-password">
+                            <label>{t(
                               "Copy now. Only shown once.",
                               "仅显示一次，请立即复制。",
                             )}
                             <input
-                              type="password"
+                              type={manual?"text":"password"} ref={password} autoComplete="off"
                               readOnly
                               value={secret}
                               onFocus={(e) => e.target.select()}
                             />
-                            <button
-                              onClick={() =>
-                                navigator.clipboard.writeText(secret).then(
-                                  () => expose(""),
-                                  () => warn(t("Copy manually", "请手动复制")),
-                                )
-                              }
-                            >
-                              {t("Copy and hide", "复制并隐藏")}
-                            </button>
-                          </label>
+                            </label>
+                            <button type="button" onClick={copyFeed}>{t("Copy and hide","复制并隐藏")}</button>
+                            <button type="button" aria-pressed={manual} onClick={()=>{reveal(!manual);password.current?.select()}}>{manual?t("Mask","遮盖"):t("Show for manual copy","显示以手动复制")}</button>
+                            <button type="button" onClick={hideFeed}>{t("Done and hide","完成并隐藏")}</button>
+                          </div>
                         )}
                         {activity.feeds.map((x) => (
                           <p key={x.id}>
                             {new Date(x.at).toLocaleString()} ·{" "}
                             {x.id.slice(0, 8)}{" "}
-                            <button
+                            <button disabled={!!secret}
                               onClick={() => {
                                 if (
                                   confirm(
-                                    t("Revoke subscription?", "撤销订阅？"),
+                                    p.name+" · "+x.id.slice(0,8)+" · "+t("Revoke and stop future sync?", "撤销此订阅并停止后续同步？"),
                                   )
                                 )
                                   void feed(x.id);
@@ -949,6 +940,7 @@ export function WorkspacePanel({
                     </>
                   )}
                   <ProjectRecords
+                    onEditing={setRecordEditing}
                     key={p.id}
                     project={p.id}
                     csrf={csrf}
@@ -1040,6 +1032,7 @@ export function WorkspacePanel({
                 accept=".md,.txt"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = "";
                   if (!file) return;
                   if (file.size > 1048576) {
                     warn(t("Maximum 1 MiB", "最大 1 MiB"));
@@ -1047,7 +1040,13 @@ export function WorkspacePanel({
                   }
                   wait(true);
                   try {
-                    edit({ ...d, body: await file.text() });
+                    const body = await file.text();
+                    if (d.body && d.body !== body && !confirm(t(
+                      "Replace the current Markdown with ", "用以下文件替换当前 Markdown 正文？\n"
+                    ) + file.name)) return;
+                    edit({ ...d, body });
+                  } catch {
+                    warn(t("Import failed. Original text kept.", "导入失败，原正文已保留。"));
                   } finally {
                     wait(false);
                   }

@@ -20,6 +20,55 @@ const resolveTicketSQL = `SELECT t.id FROM ticket_numbers n JOIN ticket_work t
  ON (t.workspace_id,t.project_id,t.id)=(n.workspace_id,n.project_id,n.ticket_id)
  WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.ticket_key=$3`
 
+var remoteScopes = map[string]authority.Scope{
+	"context-facts": authority.Read,
+	"files":         authority.PlanWrite, "manage": authority.PlanWrite,
+	"history": authority.Read, "resume-check": authority.Read, "overview": authority.Read,
+	"status": authority.Read, "evidence": authority.Read, "context": authority.Read,
+	"claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport,
+	"block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart,
+	"handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete,
+}
+
+// The catalog and the request handler must resolve the same entry scope.
+func entryScope(action, kind string) authority.Scope {
+	scope := remoteScopes[action]
+	if action == "files" && fileRead(kind) {
+		scope = authority.Read
+	}
+	if action == "manage" {
+		switch kind {
+		case "activity_observe":
+			scope = authority.ExecutionReport
+		case "requirement_view", "activity_snapshot", "memory_read", "capabilities":
+			scope = authority.Read
+		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
+			scope = authority.ProjectManage
+		case "delivery":
+			scope = authority.ExecutionReport
+		case "change_log", "labels", "delivery_status", "delivery_gaps", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+			scope = authority.Read
+		case "vault_status", "vault_history", "vault_pair", "vault_dispatch", "vault_control":
+			scope = authority.VaultManage
+		case "calendar", "occurrences":
+			scope = authority.CalendarRead
+		case "move_occurrence", "complete_occurrence", "skip_occurrence", "create_entry", "edit_entry", "cancel_entry", "create_reminder", "edit_reminder", "cancel_reminder":
+			scope = authority.CalendarWrite
+		case "request_access":
+			scope = authority.Read
+		case "create_project":
+			scope = authority.ProjectCreate
+		case "set_labels", "edit_project", "archive_project", "restore_project":
+			scope = authority.ProjectManage
+		case "publish_spec":
+			scope = authority.SpecPublish
+		case "publish_instruction":
+			scope = authority.InstructionPublish
+		}
+	}
+	return scope
+}
+
 func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	compat.SetHeader(w.Header(), compat.VersionHeader, compat.LegacyVersionHeader, remote.Version)
 	if !compat.SingleHeader(r, compat.VersionHeader, compat.LegacyVersionHeader, remote.Version) {
@@ -27,9 +76,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, remote.Prefix)
-	if action == "sync-access" || action == "connect" || action == "memory-check" {
+	if action == "origin-proof" {
+		s.proveOrigin(w, r)
+		return
+	}
+	if action == "sync-access" || action == "connect" || action == "memory-check" || action == "vault-check" {
 		var input struct {
 			Native, Device, Project uuid.UUID
+			ReceiptVersion          int
+			Acknowledge             uuid.UUID
 			Path, Branch            string
 		}
 		raw := r.Header.Get("Authorization")
@@ -39,13 +94,63 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		g := db.Grants{Owners: s.store, Keys: s.keys}
 		token := strings.TrimPrefix(raw, "Bearer ")
+		if action != "sync-access" && (input.ReceiptVersion != 0 || input.Acknowledge != uuid.Nil) {
+			w.WriteHeader(400)
+			return
+		}
 		if action == "sync-access" {
-			b, err := g.SyncAccess(r.Context(), token, input.Device, input.Project)
+			var b db.DeviceBundle
+			var err error
+			switch {
+			case input.ReceiptVersion == 1 && input.Native != uuid.Nil:
+				b, err = g.PickupBusinessAccess(r.Context(), token, input.Device, input.Project, input.Native, input.Acknowledge)
+			case input.ReceiptVersion == 0 && input.Acknowledge == uuid.Nil:
+				b, err = g.SyncAccess(r.Context(), token, input.Device, input.Project)
+			default:
+				w.WriteHeader(400)
+				return
+			}
 			if err != nil {
-				w.WriteHeader(403)
+				if errors.Is(err, db.ErrGrant) || errors.Is(err, pgx.ErrNoRows) {
+					w.WriteHeader(403)
+				} else {
+					w.WriteHeader(503)
+				}
 				return
 			}
 			vaultJSON(w, b)
+			return
+		}
+		// Product relocation probes never invoke sync, acknowledge events,
+		// alter presence or release any product data.
+		if action == "vault-check" {
+			if input.Project == uuid.Nil || input.Device == uuid.Nil || input.Native != uuid.Nil || input.Path != "" || input.Branch != "" || len(token) != 43 {
+				w.WriteHeader(400)
+				return
+			}
+			err := pgx.BeginFunc(r.Context(), s.store.Pool, func(tx pgx.Tx) error {
+				var paired bool
+				if err := tx.QueryRow(r.Context(), "SELECT true FROM vault_pairs WHERE workspace_id=$1 AND device=$2 AND token_hash=$3 AND NOT revoked FOR SHARE", s.store.Workspace, input.Device, vaultHash(token)).Scan(&paired); err != nil {
+					return err
+				}
+				linked, err := db.New(tx).VaultConsent(r.Context(), s.store.Workspace, input.Device, &input.Project)
+				if err != nil {
+					return err
+				}
+				if !linked {
+					return db.ErrGrant
+				}
+				return nil
+			})
+			if err != nil {
+				if errors.Is(err, db.ErrGrant) || errors.Is(err, pgx.ErrNoRows) {
+					w.WriteHeader(403)
+				} else {
+					w.WriteHeader(503)
+				}
+				return
+			}
+			vaultJSON(w, map[string]string{"scope": "vault:manage"})
 			return
 		}
 		if action == "memory-check" {
@@ -55,6 +160,10 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			}
 			vaultJSON(w, map[string]string{"scope": "memory:read"})
 			return
+		}
+		// The initial device grant needs a session row, not a local checkout.
+		if input.Path == "" && input.Branch == "" {
+			input.Path, input.Branch = "wumode://unbound", "unbound"
 		}
 		bundle, err := g.Connect(r.Context(), token, input.Native, input.Path, input.Branch)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -72,7 +181,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		vaultJSON(w, bundle)
 		return
 	}
-	scope, ok := map[string]authority.Scope{"files": authority.PlanWrite, "manage": authority.PlanWrite, "history": authority.Read, "resume-check": authority.Read, "overview": authority.Read, "status": authority.Read, "evidence": authority.Read, "context": authority.Read, "claim": authority.Claim, "start": authority.ExecutionStart, "report": authority.ExecutionReport, "block": authority.ExecutionReport, "resume": authority.ExecutionStart, "ack": authority.ExecutionStart, "handoff": authority.ExecutionStart, "retarget": authority.PlanWrite, "complete": authority.ExecutionComplete}[action]
+	_, ok := remoteScopes[action]
 	if r.Method != "POST" || !ok {
 		w.WriteHeader(404)
 		return
@@ -92,35 +201,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	if action == "files" && fileRead(in.Kind) {
-		scope = authority.Read
-	}
-	if action == "manage" {
-		switch in.Kind {
-		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
-			scope = authority.ProjectManage
-		case "delivery":
-			scope = authority.ExecutionReport
-		case "labels", "delivery_status", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
-			scope = authority.Read
-		case "vault_status", "vault_pair", "vault_dispatch", "vault_control":
-			scope = authority.VaultManage
-		case "calendar", "occurrences":
-			scope = authority.CalendarRead
-		case "move_occurrence", "complete_occurrence", "skip_occurrence", "create_entry", "edit_entry", "cancel_entry", "create_reminder", "edit_reminder", "cancel_reminder":
-			scope = authority.CalendarWrite
-		case "request_access":
-			scope = authority.Read
-		case "create_project":
-			scope = authority.ProjectCreate
-		case "set_labels", "edit_project", "archive_project", "restore_project":
-			scope = authority.ProjectManage
-		case "publish_spec":
-			scope = authority.SpecPublish
-		case "publish_instruction":
-			scope = authority.InstructionPublish
-		}
-	}
+	scope := entryScope(action, in.Kind)
 	ctx := r.Context()
 	g := db.Grants{Owners: s.store, Keys: s.keys}
 	workspace := s.store.Workspace
@@ -136,6 +217,16 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	switch decision {
 	case authority.Allowed:
 	case authority.Unauthenticated, authority.TokenRevoked:
+		if action == "status" || action == "manage" && in.Kind == "capabilities" {
+			code := "unauthorized"
+			if decision == authority.TokenRevoked {
+				code = "credential_inactive"
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(401)
+			_ = json.NewEncoder(w).Encode(map[string]string{"machine_code": code})
+			return
+		}
 		w.WriteHeader(401)
 		return
 	case authority.NotFound:
@@ -171,11 +262,80 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	checkScopes := func(ctx context.Context, q *db.Queries, first authority.Scope, extra ...authority.Scope) error {
+		required := op
+		required.Scope = first
+		return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), required, id.Grant, in.Project, sid, extra...)
+	}
 	out := remote.Response{Session: sid, Device: session.DeviceID, CodexDevice: id.Shared}
+	checkBusiness := func(ctx context.Context, q *db.Queries) (bool, error) {
+		if err := checkScopes(ctx, q, scope); err != nil {
+			return false, err
+		}
+		return q.HasBusinessAccess(ctx, workspace, out.Device, session.ActorID, id.Grant)
+	}
+	if action == "manage" && (in.Kind == "business" || in.Kind == "waza" || in.Kind == "combo") {
+		guard := func(ctx context.Context, q *db.Queries) error {
+			ok, err := checkBusiness(ctx, q)
+			if err == nil && !ok {
+				return pgx.ErrNoRows
+			}
+			return err
+		}
+		if in.Kind == "business" {
+			s.business(w, r, in, out, session.ActorID, guard)
+		} else {
+			s.agentPrompts(w, r, in, out, session.ActorID, guard)
+		}
+		return
+	}
+	if action == "manage" && (in.Kind == "memory_work" || in.Kind == "memory_read") {
+		var cmd memoryCommand
+		if !decodeWork(in.Task, &cmd) || cmd.Project != uuid.Nil {
+			w.WriteHeader(400)
+			return
+		}
+		if cmd.Scope == "personal" {
+			cmd.Scope = ""
+		} else {
+			cmd.Project = in.Project
+		}
+		s.memoryWork(w, r, cmd, workCaller{grant: id.Grant, actor: session.ActorID, session: sid, device: session.DeviceID, project: in.Project, mayWrite: scopes[authority.PlanWrite], readOnly: in.Kind == "memory_read", recheck: func(q *db.Queries) error {
+			if err := checkScopes(ctx, q, scope); err != nil {
+				return err
+			}
+			return q.CheckMemorySession(ctx, workspace, session.DeviceID, in.Project, id.Grant)
+		}}, &out)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
+	if action == "manage" && in.Kind == "capabilities" {
+		if in.Ticket != uuid.Nil || in.Object != uuid.Nil || in.TicketKey != "" || len(in.Task) != 0 {
+			w.WriteHeader(400)
+			return
+		}
+		s.capabilities(w, r, id, in.Project, out)
+		return
+	}
+	if action == "manage" && in.Kind == "automation" {
+		if !scopes[authority.Read] || !scopes[authority.PlanWrite] {
+			w.WriteHeader(403)
+			return
+		}
+		s.callerAutomation(w, r, in, out, session.ActorID, id.Grant, func(ctx context.Context, q *db.Queries) error {
+			return checkScopes(ctx, q, authority.Read, authority.PlanWrite)
+		})
+		return
+	}
+	if action == "manage" && (in.Kind == "activity_observe" || in.Kind == "activity_snapshot") {
+		s.remoteActivity(w, r, in, out, id.Grant, func(q *db.Queries) error {
+			return checkScopes(ctx, q, scope)
+		})
+		return
+	}
 	if action == "files" {
 		s.files(w, r, in, session.ActorID, out, func(ctx context.Context, q *db.Queries) error {
-			return g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid)
+			return checkScopes(ctx, q, scope)
 		})
 		return
 	}
@@ -199,70 +359,85 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			out.Ticket = &in.Ticket
 		}
 	}
-	if action == "manage" && in.Kind == "idea_evidence" {
-		w.Header().Set("Cache-Control", "private, no-store")
-		data, e := q.IdeaEvidence(ctx, workspace, in)
-		if errors.Is(e, db.ErrInvalidCommand) {
-			w.WriteHeader(400)
-			return
-		}
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		out.Context = data
-		_ = json.NewEncoder(w).Encode(out)
-		return
-	}
-	if action == "manage" && in.Kind == "idea_sources" {
-		data, e := q.IdeaSources(ctx, workspace, in)
-		if errors.Is(e, db.ErrInvalidCommand) {
-			w.WriteHeader(400)
-			return
-		}
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		out.Context = data
-		_ = json.NewEncoder(w).Encode(out)
-		return
-	}
-	if action == "manage" && in.Kind == "idea_search" {
-		data, e := q.SearchIdeas(ctx, workspace, in.Task, in.Offset)
-		if errors.Is(e, db.ErrInvalidCommand) {
-			w.WriteHeader(400)
-			return
-		}
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		out.Context = data
-		_ = json.NewEncoder(w).Encode(out)
-		return
-	}
-	if action == "manage" && (in.Kind == "idea_portable" || in.Kind == "idea_export" || in.Kind == "idea_links" || in.Kind == "idea_get" || in.Kind == "idea_version" || in.Kind == "idea_history" || in.Kind == "idea_brief") {
-		data, version, e := q.IdeaDetails(ctx, workspace, in)
-		if errors.Is(e, pgx.ErrNoRows) {
-			w.WriteHeader(404)
-			return
-		}
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		out.Context, out.Version, out.ContentVersion = data, version, version
-		_ = json.NewEncoder(w).Encode(out)
-		return
-	}
-	if action == "manage" && in.Kind == "labels" {
-		out.Context, out.Version, err = q.LabelCatalog(ctx, workspace, in.Project)
+	// Callers handle operation-specific denials and conflicts before encoding.
+	replyRead := func(err error) {
 		if err != nil {
 			w.WriteHeader(503)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(out)
+	}
+	if action == "manage" && (in.Kind == "idea_evidence" || in.Kind == "idea_sources" || in.Kind == "idea_search") {
+		switch in.Kind {
+		case "idea_evidence":
+			w.Header().Set("Cache-Control", "private, no-store")
+			out.Context, err = q.IdeaEvidence(ctx, workspace, in)
+		case "idea_sources":
+			out.Context, err = q.IdeaSources(ctx, workspace, in)
+		case "idea_search":
+			out.Context, err = q.SearchIdeas(ctx, workspace, in.Task, in.Offset)
+		}
+		if errors.Is(err, db.ErrInvalidCommand) {
+			w.WriteHeader(400)
+			return
+		}
+		replyRead(err)
+		return
+	}
+	if action == "manage" && (in.Kind == "idea_portable" || in.Kind == "idea_export" || in.Kind == "idea_links" || in.Kind == "idea_get" || in.Kind == "idea_version" || in.Kind == "idea_history" || in.Kind == "idea_brief") {
+		out.Context, out.Version, err = q.IdeaDetails(ctx, workspace, in)
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		out.ContentVersion = out.Version
+		replyRead(err)
+		return
+	}
+	if action == "manage" && in.Kind == "requirement_view" {
+		out.Context, out.Version, err = q.RequirementView(ctx, workspace, in.Project, in.Object, false)
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		replyRead(err)
+		return
+	}
+	if action == "manage" && in.Kind == "labels" {
+		out.Context, out.Version, err = q.LabelCatalog(ctx, workspace, in.Project)
+		replyRead(err)
+		return
+	}
+	if action == "manage" && in.Kind == "change_log" {
+		page, err := s.changeLog(ctx, in)
+		if errors.Is(err, db.ErrInvalidCommand) {
+			w.WriteHeader(400)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Context, err = json.Marshal(page)
+		replyRead(err)
+		return
+	}
+	if action == "manage" && in.Kind == "delivery_gaps" {
+		w.Header().Set("Cache-Control", "private, no-store")
+		if in.Ticket == uuid.Nil || in.Key != uuid.Nil || len(in.Task) != 0 {
+			w.WriteHeader(400)
+			return
+		}
+		e := pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			var err error
+			out.Context, out.Version, err = db.New(tx).DeliveryGaps(ctx, db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}, sid, session.ActorID, in)
+			return err
+		})
+		if errors.Is(e, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		replyRead(e)
 		return
 	}
 	if action == "manage" && in.Kind == "delivery_status" {
@@ -271,18 +446,36 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, _ = json.Marshal(ledger)
+		out.Context, err = json.Marshal(ledger)
 		out.Version = ledger.Revision
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
-	if action == "manage" && in.Kind == "vault_status" {
-		out.Context, err = q.VaultStatus(ctx, workspace, in.Project, sid)
-		if err != nil {
-			w.WriteHeader(503)
+	if action == "manage" && (in.Kind == "vault_status" || in.Kind == "vault_history") {
+		w.Header().Set("Cache-Control", "private, no-store")
+		if in.Kind == "vault_history" && (in.Ticket == uuid.Nil || len(in.Task) != 0 || in.Key != uuid.Nil) {
+			w.WriteHeader(400)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(out)
+		// Hold live grant and session locks through the read. A concurrent
+		// revocation must not turn a business caller into a legacy caller.
+		err = pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
+			q := db.New(tx)
+			business, err := checkBusiness(ctx, q)
+			if err != nil {
+				return err
+			}
+			if in.Kind == "vault_history" && !business {
+				return db.ErrGrant
+			}
+			out.Context, err = q.VaultStatus(ctx, workspace, in.Project, sid, id.Grant, out.Device, in.Ticket, in.Object, business)
+			return err
+		})
+		if errors.Is(err, db.ErrGrant) || errors.Is(err, pgx.ErrNoRows) || errors.Is(err, authority.ErrUnknownCredential) {
+			w.WriteHeader(403)
+			return
+		}
+		replyRead(err)
 		return
 	}
 	if action == "manage" && scope == authority.CalendarRead {
@@ -299,11 +492,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		} else {
 			out.Context, err = q.ProjectCalendar(ctx, workspace, in.Project, in.Object, s.messengerRunning.Load())
 		}
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "history" {
@@ -316,11 +505,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "resume-check" {
@@ -337,11 +522,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		err = s.store.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM executions e JOIN collaboration_sessions c ON
  (e.workspace_id,e.project_id,e.session_id)=(c.workspace_id,c.project_id,c.id)
  WHERE c.workspace_id=$1 AND c.device_id=$2 AND c.profile_id=$3 AND c.native_id=$4 AND e.state='active')`, workspace, session.DeviceID, session.ProfileID, in.Native).Scan(&out.Busy)
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	if action == "overview" {
@@ -351,14 +532,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Context, e = json.Marshal(o)
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		json.NewEncoder(w).Encode(out)
+		replyRead(e)
 		return
 	}
 	if action == "status" {
+		business, more, err := g.BusinessStatus(ctx, out.Device, session.ActorID, id.Grant)
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
 		var unified, memory, pending bool
 		var manager uuid.UUID
 		err = s.store.Pool.QueryRow(ctx, `SELECT c.grant_id IS NOT NULL,c.memory_hash IS NOT NULL,coalesce(d.managed_by,d.id),EXISTS(SELECT FROM agent_access_pending a WHERE a.workspace_id=$1 AND a.anchor=$3 AND a.expires>now()) FROM execution_devices d LEFT JOIN consent_projects c ON c.workspace_id=d.workspace_id AND c.device=d.id AND c.project_id=$2 AND c.grant_id=$3 WHERE d.workspace_id=$1 AND d.id=$4`, workspace, in.Project, id.Grant, out.Device).Scan(&unified, &memory, &manager, &pending)
@@ -366,7 +548,17 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		out.Context, _ = json.Marshal(map[string]any{"project_id": in.Project, "managed_by": manager, "access_pending": pending, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}})
+		status := map[string]any{"requirement_protocol": 1, "capabilities_version": capabilitiesVersion, "workspace_id": workspace, "project_id": in.Project, "managed_by": manager, "business_access": business, "access_receipt_version": 1, "access_pending": pending || more, "grant_id": id.Grant, "expires_at": id.ExpiresAt, "project_scopes": id.ProjectScopes[id.BoundProjectID], "workspace_scopes": id.WorkspaceScopes, "unified_device": unified, "memory_read": memory, "idea_pocket": map[string]any{"version": 2, "read": scopes[authority.Read], "write": scopes[authority.PlanWrite]}}
+		status["context_facts_v1"] = scopes[authority.Read]
+		if signer, ok := s.keys.(originSigner); ok {
+			if public, err := signer.InstancePublic(workspace); err == nil {
+				status["instance_key"] = public
+			}
+		}
+		if in.Kind == "move_candidates" && in.Key != uuid.Nil {
+			status["move_notice"] = s.candidates(in.Key)
+		}
+		out.Context, _ = json.Marshal(status)
 		_ = json.NewEncoder(w).Encode(out)
 		return
 	}
@@ -379,6 +571,16 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	target := db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}
+	if action == "context-facts" {
+		s.remoteFacts(ctx, w, in, out, target, func() bool {
+			// Recheck the original grant and session, without resolving another
+			// thread or issuing a second authorization audit.
+			return pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
+				return checkScopes(ctx, db.New(tx), scope)
+			}) == nil
+		})
+		return
+	}
 	if action == "evidence" {
 		trace, err := q.Trace(ctx, workspace, in.Project, in.Ticket)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -482,11 +684,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err != nil {
-			w.WriteHeader(503)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(out)
+		replyRead(err)
 		return
 	}
 	payload, err := json.Marshal(in)
@@ -495,7 +693,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmd := db.Command{WorkspaceID: workspace, ProjectID: in.Project, ActorID: session.ActorID, SessionID: &sid, Key: in.Key, Operation: "POST " + r.URL.Path, Payload: payload}
-	if action == "manage" && (in.Kind == "task" || in.Kind == "discussion_task") {
+	if action == "manage" && (in.Kind == "task" || in.Kind == "discussion_task" || in.Kind == "requirement_retire" || in.Kind == "requirement_restore") {
 		cmd.Operation += "/task/" + in.Object.String()
 	}
 	delegateWork := in.Kind == "continue_work_preview" || in.Kind == "continue_work"
@@ -510,21 +708,16 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return db.Reply{}, nil, err
 			}
 		}
-		if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), op, id.Grant, in.Project, sid); err != nil {
-			return db.Reply{}, nil, err
-		}
 		if action == "manage" {
 			if chatMove {
-				required := []authority.Scope{authority.ExecutionComplete}
+				var err error
 				if delegateWork {
-					required = []authority.Scope{authority.Claim, authority.ExecutionStart}
+					err = checkScopes(ctx, q, authority.Claim, authority.ExecutionStart)
+				} else {
+					err = checkScopes(ctx, q, authority.ExecutionComplete)
 				}
-				for _, scope := range required {
-					extra := op
-					extra.Scope = scope
-					if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), extra, id.Grant, in.Project, sid); err != nil {
-						return db.Reply{}, nil, err
-					}
+				if err != nil {
+					return db.Reply{}, nil, err
 				}
 				return q.ChatMove(ctx, cmd, in)
 			}
@@ -542,12 +735,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 					return db.Reply{}, nil, db.ErrInvalidCommand
 				}
 				if change.Action == "agent_approve" {
-					for _, extra := range []authority.Scope{authority.ProjectManage, authority.ExecutionComplete} {
-						checkOp := op
-						checkOp.Scope = extra
-						if err := g.RecheckRemoteWrite(ctx, q, strings.TrimPrefix(raw, "Bearer "), checkOp, id.Grant, in.Project, sid); err != nil {
-							return db.Reply{}, nil, err
-						}
+					if err := checkScopes(ctx, q, authority.ProjectManage, authority.ExecutionComplete); err != nil {
+						return db.Reply{}, nil, err
 					}
 				}
 				return q.ChangeDelivery(ctx, cmd, in.Version, in.Task)
@@ -556,7 +745,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return q.TransferTickets(ctx, cmd, in, id.Grant)
 			}
 			if scope == authority.VaultManage {
-				return q.ManageVault(ctx, cmd, in, id.Grant)
+				return q.ManageVault(ctx, cmd, in, id.Grant, session.DeviceID)
 			}
 			if scope == authority.CalendarWrite {
 				return q.ManageCalendar(ctx, cmd, in)
@@ -667,13 +856,21 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			if json.Unmarshal(in.Workspace, &report) != nil || len(report) == 0 {
 				return db.Reply{}, nil, db.ErrInvalidCommand
 			}
+			run := uuid.New()
 			if continuing {
-				if err := q.ContinueRun(ctx, target, sid, in, requirements); err != nil {
+				if _, transfer := report["transfer_from"]; transfer {
+					if err := checkScopes(ctx, q, authority.Claim); err != nil {
+						return db.Reply{}, nil, err
+					}
+					err = q.AcceptDevelopmentTransfer(ctx, target, sid, run, in, requirements)
+				} else {
+					err = q.ContinueRun(ctx, target, sid, in, requirements)
+				}
+				if err != nil {
 					return db.Reply{}, nil, err
 				}
 				out.Version++ // The handoff and start share a transaction and receipt.
 			}
-			run := uuid.New()
 			_, err = q.StartExecution(ctx, db.StartExecutionParams{WorkspaceID: workspace, ProjectID: in.Project, TicketID: in.Ticket, SessionID: sid, ExpectedVersion: out.Version, SnapshotID: in.Snapshot, ExecutionID: run, WorkspaceReport: in.Workspace})
 			if err == nil {
 				err = q.StartAncestors(ctx, workspace, in.Project, in.Ticket)
@@ -702,19 +899,45 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	// A receipt hit skips both the preflight and the network. A miss for a
 	// code completion rolls back preflight, then repeats the guarded mutation.
-	reply, _, err := db.ExecuteOnce(ctx, s.store.Pool, cmd, apply)
+	guard := func(ctx context.Context, q *db.Queries) error {
+		if action == "manage" && in.Kind == "vault_dispatch" {
+			if err := q.LockVaultDispatch(ctx, workspace, in.Task); err != nil {
+				return err
+			}
+		}
+		return checkScopes(ctx, q, scope)
+	}
+	reply, _, err := db.ExecuteChecked(ctx, s.store.Pool, cmd, guard, apply)
 	if errors.Is(err, errVerifyDelivery) {
 		err = s.verifyDelivery(ctx, &check, in.Merges)
 		if err == nil {
 			commitCtx, cancel := context.WithDeadline(ctx, check.deadline)
 			defer cancel()
-			reply, _, err = db.ExecuteOnce(commitCtx, s.store.Pool, cmd, apply)
+			reply, _, err = db.ExecuteChecked(commitCtx, s.store.Pool, cmd, guard, apply)
 		}
+	}
+	var vaultProblem db.VaultProblem
+	if errors.As(err, &vaultProblem) {
+		w.Header().Set("Content-Type", "application/json")
+		status := http.StatusConflict
+		if vaultProblem == "unsupported_action" || vaultProblem == "resource_unavailable" {
+			status = http.StatusUnprocessableEntity
+		}
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"machine_code": vaultProblem.Error()})
+		return
 	}
 	var conflict db.IdeaConflict
 	if errors.As(err, &conflict) {
 		w.WriteHeader(409)
 		_ = json.NewEncoder(w).Encode(conflict)
+		return
+	}
+	var missingGoal db.GoalGap
+	if errors.As(err, &missingGoal) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"missing": missingGoal})
 		return
 	}
 	var gap db.DeliveryGap

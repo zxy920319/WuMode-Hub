@@ -20,7 +20,7 @@ func (s *ownerServer) hubStream(w http.ResponseWriter, r *http.Request, token st
 		http.Error(w, "busy", 503)
 		return
 	}
-	up := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return single(r, "Origin", s.origin) }}
+	up := websocket.Upgrader{Subprotocols: []string{"wumode.due.v1"}, CheckOrigin: func(r *http.Request) bool { return single(r, "Origin", s.origin) }}
 	ws, err := up.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -80,8 +80,21 @@ func (s *ownerServer) hubStream(w http.ResponseWriter, r *http.Request, token st
 		if !ok || id != workspace {
 			continue
 		}
+		// Old clients still receive the generic invalidation. The canonical
+		// channel includes every board event, including calendar-only edits.
+		if ws.Subprotocol() != "" {
+			if n.Channel == "witchup_live" && domain == "board" {
+				continue
+			}
+			if strings.HasPrefix(domain, "due:") {
+				if !send(domain) {
+					return
+				}
+				continue
+			}
+		}
 		switch domain {
-		case "board", "calendar", "projects", "vault", "assistant":
+		case "board", "calendar", "projects", "vault", "assistant", "activity":
 			if !send(domain) {
 				return
 			}

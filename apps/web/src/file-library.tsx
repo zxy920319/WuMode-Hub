@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useState, useRef } from "react";
 import { t } from "./pwa-language";
 import "./file-library.css";
@@ -26,20 +27,14 @@ export async function files<T>(
   request_id = crypto.randomUUID(),
   row_version = 0,
 ): Promise<T> {
-  const res = await fetch("/app/board/files", {
-    method: "POST",
-    headers: { "X-CSRF-Token": p.csrf, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      kind,
-      project_id: p.project,
-      object_id,
-      task,
-      offset,
-      request_id,
-      row_version,
-    }),
-    cache: "no-store",
-    redirect: "error",
+  const res = await postJSON("/app/board/files", p.csrf, {
+    kind,
+    project_id: p.project,
+    object_id,
+    task,
+    offset,
+    request_id,
+    row_version,
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Error(body.code || String(res.status));
@@ -66,7 +61,7 @@ export async function fetchBlob(p: Props, k: FileKey) {
       : "application/octet-stream";
   return new Blob([bytes], { type });
 }
-function usePreview(p: Props, k?: FileKey) {
+function usePreview(p: Props, k?: FileKey, revision=0) {
   const [url, set] = useState("");
   useEffect(() => {
     let active = true,
@@ -87,7 +82,7 @@ function usePreview(p: Props, k?: FileKey) {
       active = false;
       if (src) URL.revokeObjectURL(src);
     };
-  }, [p.csrf, p.project, k?.file_id, k?.version_id]);
+  }, [p.csrf, p.project, k?.file_id, k?.version_id,revision]);
   return url;
 }
 export function FileCover(p: Props & { cover: FileKey }) {
@@ -97,20 +92,20 @@ export function FileCover(p: Props & { cover: FileKey }) {
   ) : null;
 }
 export function FileLibrary(p: Props) {
-  const [open, toggle] = useState(false);
+  const [open, toggle] = useState(false),[visited,visit]=useState(false);
   return (
     <details
       className="file-library"
-      onToggle={(e) => toggle(e.currentTarget.open)}
+      onToggle={(e)=>{visit(true);toggle(e.currentTarget.open)}}
     >
       <summary>
         {p.target ? t("Attachments", "附件") : t("Project files", "项目文件库")}
       </summary>
-      {open && <Shelf key={p.project + p.target} {...p} />}
+      {visited && <Shelf active={open} key={[p.project,p.kind,p.target].join("/")} {...p} />}
     </details>
   );
 }
-function Shelf(p: Props) {
+function Shelf(p: Props & {active:boolean}) {
   const [rows, set] = useState<Entry[]>([]),
     [query, search] = useState(""),
     [trash, bin] = useState(false),
@@ -123,13 +118,14 @@ function Shelf(p: Props) {
     [preview, show] = useState<Entry>(),
     [zoom, scale] = useState(100);
   const retry = useRef<null | (() => Promise<unknown>)>(null);
-  const url = usePreview(p, preview);
+  const [loading,reading]=useState(true), [attempt,again]=useState(0);
+  const url = usePreview(p, p.active?preview:undefined,attempt);
   const target = p.target,
     kind = p.kind || "ticket";
   useEffect(() => {
+    if(!p.active)return;
     let live = true;
-    set([]);
-    show(undefined);
+    reading(true);if(!retry.current)warn("");
     files<Entry[]>(
       p,
       "list",
@@ -143,15 +139,16 @@ function Shelf(p: Props) {
       offset,
     )
       .then((x) => {
-        if (live) set(x);
+        if (live){reading(false);set(x);show(old=>x.find(v=>old && v.file_id===old.file_id && v.version_id===old.version_id))}
       })
       .catch((e) => {
-        if (live) warn(e.message);
+        if (live){reading(false);show(undefined);set([]);warn(e.message)}
       });
     return () => {
       live = false;
     };
   }, [
+    p.active,
     p.project,
     p.csrf,
     target,
@@ -222,6 +219,7 @@ function Shelf(p: Props) {
       ),
     );
   }
+  if(!p.active)return null;
   return (
     <div
       onDragOver={(e) => e.preventDefault()}
@@ -238,7 +236,11 @@ function Shelf(p: Props) {
     >
       <fieldset disabled={busy}>
         {!trash && (
-          <label className="file-drop" tabIndex={0}>
+          <label className="file-drop" tabIndex={0} role="button" onKeyDown={e=>{
+            if(e.target===e.currentTarget && (e.key==="Enter" || e.key===" ")){
+              e.preventDefault();e.currentTarget.querySelector("input")?.click()
+            }
+          }}>
             {t(
               "Choose, drop or paste a file · 8 MiB",
               "选择、拖入文件或粘贴截图 · 8 MiB",
@@ -255,6 +257,7 @@ function Shelf(p: Props) {
         <div className="file-actions">
           <input
             type="search"
+            aria-label={t("Search files", "搜索文件")}
             placeholder={t("Search files", "搜索文件")}
             value={query}
             onChange={(e) => {
@@ -262,11 +265,16 @@ function Shelf(p: Props) {
               page(0);
             }}
           />
-          <select value={filter} onChange={(e) => choose(e.target.value)}>
-            <option value="">{t("All types", "所有类型")}</option>
-            {["image/", "video/", "application/pdf", "text/"].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
+          <select
+            aria-label={t("File type on this page", "本页文件类型")}
+            value={filter}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">{t("All types on this page", "本页所有类型")}</option>
+            <option value="image/">{t("Images", "图片")}</option>
+            <option value="video/">{t("Videos", "视频")}</option>
+            <option value="application/pdf">PDF</option>
+            <option value="text/">{t("Text", "文本")}</option>
           </select>
           {target && (
             <button
@@ -296,6 +304,9 @@ function Shelf(p: Props) {
             </button>
           )}
         </div>
+        {loading && <p role="status">{t("Loading files…","正在读取文件…")}</p>}
+        {!loading && !problem && !rows.some(x=>x.mime.startsWith(filter)) && <p>{t("No matching files","没有匹配的文件")}</p>}
+        {problem && !retry.current && <button type="button" onClick={()=>reload(v=>v+1)}>{t("Retry","重试")}</button>}
         {problem && (
           <p role="alert">
             {problem}{" "}
@@ -345,7 +356,7 @@ function Shelf(p: Props) {
                       <button
                         type="button"
                         onClick={() => {
-                          scale(100);
+                          if(preview?.file_id!==x.file_id)scale(100);
                           show(x);
                         }}
                       >
@@ -403,7 +414,9 @@ function Shelf(p: Props) {
                     </>
                   )}
                 </div>
-                {preview === x &&
+                {preview === x && <button type="button" onClick={()=>show(undefined)}>{t("Close preview","关闭预览")}</button>}
+              {preview === x && url==="error" && <button type="button" onClick={()=>again(v=>v+1)}>{t("Retry","重试")}</button>}
+              {preview === x &&
                   url &&
                   (url === "error" ? (
                     <p>

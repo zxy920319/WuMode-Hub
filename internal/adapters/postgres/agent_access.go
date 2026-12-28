@@ -19,6 +19,8 @@ type AccessChange struct {
 	Expires                        time.Time
 }
 type AccessEdit struct {
+	Business     *bool     `json:",omitempty"`
+	Session      uuid.UUID `json:",omitempty"`
 	Device       uuid.UUID
 	Revision     int64
 	Label        string
@@ -37,24 +39,17 @@ func (g Grants) accessDetails(ctx context.Context, tx pgx.Tx, out *DeviceSetting
 	if err := tx.QueryRow(ctx, "SELECT coalesce(max(id),0) FROM agent_access_events WHERE workspace_id=$1", w).Scan(&out.Revision); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT selection FROM agent_access_pending WHERE workspace_id=$1 AND expires>now()`, w)
+	var err error
+	out.Pending, err = QueryRows(ctx, tx, pgx.RowTo[AccessChange], `SELECT selection FROM agent_access_pending WHERE workspace_id=$1 AND expires>now()`, w)
 	if err != nil {
 		return err
 	}
-	out.Pending, err = pgx.CollectRows(rows, pgx.RowTo[AccessChange])
-	if err != nil {
-		return err
-	}
-	rows, err = tx.Query(ctx, `(SELECT device,changed_at,change FROM agent_access_events WHERE workspace_id=$1 ORDER BY id DESC LIMIT 100)
+	out.Activity, err = QueryRows(ctx, tx, pgx.RowToStructByPos[AccessActivity], `(SELECT device,changed_at,change FROM agent_access_events WHERE workspace_id=$1 ORDER BY id DESC LIMIT 100)
  UNION ALL (SELECT coalesce(a.device_id,s.device_id),a.observed_at,jsonb_build_object('Action',a.action,'Project',g.project_id,'Scope',a.scope,'Decision',a.decision,'Session',a.resolved_session_id)
  FROM agent_grant_audit a LEFT JOIN agent_grants g ON (g.workspace_id,g.id)=(a.workspace_id,a.grant_id)
  LEFT JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(g.workspace_id,g.project_id,g.session_id)
  WHERE a.workspace_id=$1 AND (a.device_id IS NOT NULL OR g.id IS NOT NULL) ORDER BY a.id DESC LIMIT 80)
  ORDER BY 2 DESC`, w)
-	if err != nil {
-		return err
-	}
-	out.Activity, err = pgx.CollectRows(rows, pgx.RowToStructByPos[AccessActivity])
 	return err
 }
 
@@ -79,6 +74,10 @@ func (g Grants) EditAccess(ctx context.Context, owner uuid.UUID, in AccessEdit) 
 		}
 		if rev != in.Revision {
 			return ErrGrant
+		}
+		if in.Business != nil {
+			// A management alias never expands a decision to other devices.
+			return g.changeBusiness(ctx, tx, owner, in)
 		}
 		var root uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT id FROM execution_devices WHERE workspace_id=$1 AND id=$2 AND managed_by IS NULL AND revoked_at IS NULL FOR UPDATE`, w, d).Scan(&root); err != nil {
@@ -122,6 +121,13 @@ func (g Grants) EditAccess(ctx context.Context, owner uuid.UUID, in AccessEdit) 
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM device_consents WHERE workspace_id=$1 AND device=$2)
  FROM execution_devices WHERE workspace_id=$1 AND id=$2 AND coalesce(managed_by,id)=$3 AND revoked_at IS NULL FOR UPDATE`, w, c.Device, d).Scan(&unified); err != nil {
 				return err
+			}
+			var converted bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM business_access WHERE workspace_id=$1 AND device=$2)", w, c.Device).Scan(&converted); err != nil {
+				return err
+			}
+			if converted {
+				return ErrGrant
 			}
 			if err := g.editProject(ctx, tx, owner, c, unified); err != nil {
 				return err

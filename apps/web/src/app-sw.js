@@ -4,6 +4,7 @@ import { NetworkFirst } from "workbox-strategies";
 // Only public, build-time assets. Session, feed and calendar requests never match.
 const shell = [
   "/app/",
+  "/app/classic/",
   "/app/calendar.js",
   "/app/runtime.js",
   "/app/calendar.css",
@@ -12,18 +13,39 @@ const shell = [
   "/app/manifest.webmanifest",
 ];
 // Only a count is delivered. Never put ticket content on the lock screen.
+const preference="wumode-language";
+let preferred;
+self.addEventListener("message",event=>{
+  const lang=event.data?.language;
+  if(event.data?.kind!=="language" || !["zh","en"].includes(lang))return;
+  preferred=lang;
+  event.waitUntil((async()=>{
+    try{await (await caches.open(preference)).put("/app/language",new Response(lang))}catch{}
+  })());
+});
 self.addEventListener("push", event => {
-  const count = Number(event.data?.json()?.count) || 1;
-  event.waitUntil(self.registration.showNotification("WuMode Hub", {
-    body: self.navigator.language.startsWith("zh") ? "有 "+count+" 条新通知" : count+" new notification"+(count===1?"":"s"),
-    tag:"witchup-inbox",icon:"/app/192.png"
-  }));
+  event.waitUntil((async()=>{
+    let count=1;
+    try{
+      const n=event.data?.json()?.count;
+      if(Number.isSafeInteger(n) && n>0)count=n;
+    }catch{}
+    if(!preferred){
+      try{preferred=await (await (await caches.open(preference)).match("/app/language"))?.text()}catch{}
+    }
+    const zh=(preferred || self.navigator.language).startsWith("zh");
+    // Omit tag: distinct deliveries must not replace each other.
+    await self.registration.showNotification("WuMode Hub", {
+      lang:zh?"zh-CN":"en", body:zh ? "有 "+count+" 条新通知" : count+" new notification"+(count===1?"":"s"),
+      icon:"/app/192.png"
+    });
+  })());
 });
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   event.waitUntil((async()=>{
     const tabs=await self.clients.matchAll({type:"window"});
-    const tab=tabs.find(c=>new URL(c.url).pathname==="/app/");
+    const tab=tabs.find(c=>["/app/","/app/classic/"].includes(new URL(c.url).pathname));
     if(tab){await tab.focus();tab.postMessage("witchup-inbox");return}
     await self.clients.openWindow("/app/#notifications");
   })());

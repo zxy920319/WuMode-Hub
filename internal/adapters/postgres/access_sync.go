@@ -16,6 +16,19 @@ import (
 // SyncAccess redeems only deltas explicitly addressed to this live grant.
 // No device alias participates in authentication.
 func (g Grants) SyncAccess(ctx context.Context, token string, d, p uuid.UUID) (DeviceBundle, error) {
+	return g.syncAccess(ctx, token, d, p, uuid.Nil, uuid.Nil)
+}
+
+// PickupBusinessAccess binds both recovery and acknowledgment to a live
+// conversation on the exact business registration. Legacy clients keep P13.
+func (g Grants) PickupBusinessAccess(ctx context.Context, token string, d, p, native, ack uuid.UUID) (DeviceBundle, error) {
+	if native == uuid.Nil {
+		return DeviceBundle{}, ErrGrant
+	}
+	return g.syncAccess(ctx, token, d, p, native, ack)
+}
+
+func (g Grants) syncAccess(ctx context.Context, token string, d, p, native, ack uuid.UUID) (DeviceBundle, error) {
 	w := g.Workspace
 	out := DeviceBundle{Device: d, Hub: map[uuid.UUID]string{}, Memory: map[uuid.UUID]string{}}
 	if g.Keys == nil || d == uuid.Nil || p == uuid.Nil {
@@ -35,20 +48,42 @@ func (g Grants) SyncAccess(ctx context.Context, token string, d, p uuid.UUID) (D
 			" AND g.id=$4 AND g.codex_device FOR SHARE", w, d, p, anchor).Scan(&actor, &profile, &path, &branch); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT selection,owner_session FROM agent_access_pending WHERE workspace_id=$1 AND device=$2 AND anchor=$3 AND expires>clock_timestamp() FOR UPDATE`, w, d, anchor)
+		if native != uuid.Nil {
+			sid, shared, err := g.resolveThread(ctx, tx, anchor, native.String())
+			if err != nil {
+				return err
+			}
+			if !shared {
+				return ErrGrant
+			}
+			var owner uuid.UUID
+			if err := tx.QueryRow(ctx, "SELECT owner_session FROM business_access WHERE workspace_id=$1 AND device=$2 AND actor=$3 AND profile=$4 AND revoked_at IS NULL FOR SHARE", w, d, actor, profile).Scan(&owner); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO agent_grant_audit(workspace_id,grant_id,action,scope,decision,resolved_session_id)
+ VALUES($1,$2,'authorize',$3,$4,$5)`, w, anchor, authority.Read, authority.Allowed, sid); err != nil {
+				return err
+			}
+			if ack != uuid.Nil {
+				_, err := tx.Exec(ctx, "DELETE FROM business_pickup WHERE workspace_id=$1 AND device=$2 AND anchor=$3 AND receipt=$4", w, d, anchor, ack)
+				return err
+			}
+			if found, err := g.recoverPickup(ctx, tx, token, anchor, &out); found || err != nil {
+				return err
+			}
+		}
+		items, err := QueryRows(ctx, tx, pgx.RowToStructByPos[pendingAccess], `SELECT selection,owner_session FROM agent_access_pending WHERE workspace_id=$1 AND device=$2 AND anchor=$3 AND expires>clock_timestamp() FOR UPDATE`, w, d, anchor)
 		if err != nil {
 			return err
 		}
-		type item struct {
-			Selection AccessChange
-			Owner     uuid.UUID
-		}
-		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+		deltas, err := businessDeltas(ctx, tx, w, d, p, actor, anchor)
 		if err != nil {
 			return err
 		}
+		legacyCount := len(items)
+		items = append(items, deltas...)
 		q := New(tx)
-		for _, it := range items {
+		for i, it := range items {
 			c, owner := it.Selection, it.Owner
 			project, gid := c.Project, c.Grant
 			if c.Device != d || c.Anchor != anchor || !c.Expires.After(time.Now()) {
@@ -113,11 +148,13 @@ func (g Grants) SyncAccess(ctx context.Context, token string, d, p uuid.UUID) (D
 				if err != nil {
 					return err
 				}
-				if tag.RowsAffected() != 1 {
+				// A disconnected local Vault stays disconnected. It does not
+				// disable project pickup for a business registration.
+				if tag.RowsAffected() != 1 && i < legacyCount {
 					return ErrGrant
 				}
 				var created bool
-				if err := tx.QueryRow(ctx, "SELECT token_hash=$3 FROM vault_pairs WHERE workspace_id=$1 AND device=$2", w, d, hash).Scan(&created); err != nil {
+				if err := tx.QueryRow(ctx, "SELECT coalesce(token_hash=$3,false) FROM vault_pairs WHERE workspace_id=$1 AND device=$2", w, d, hash).Scan(&created); err != nil {
 					return err
 				}
 				if created {
@@ -130,6 +167,9 @@ func (g Grants) SyncAccess(ctx context.Context, token string, d, p uuid.UUID) (D
 			if err := g.accessEvent(ctx, tx, owner, d, map[string]any{"Action": "sync", "Project": project}); err != nil {
 				return err
 			}
+		}
+		if native != uuid.Nil && (len(out.Hub) > 0 || len(out.Memory) > 0 || out.Vault != "") {
+			return g.sealPickup(ctx, tx, token, anchor, &out)
 		}
 		return nil
 	})

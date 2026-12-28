@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -20,7 +21,9 @@ import (
 
 func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string, call func(string, *http.Cookie, string, string, string, int) *httptest.ResponseRecorder) {
 	ctx := t.Context()
-	h.keys = testKeys{}
+	_, private, _ := ed25519.GenerateKey(rand.Reader)
+	h.keys = relocationFixture{key: private}
+	defer func() { h.keys = testKeys{} }()
 	w := h.store.Workspace
 	q := db.New(h.store.Pool)
 	p1, p2 := uuid.New(), uuid.New()
@@ -91,6 +94,32 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	}
 	api("manage", restricted.Hub[p1], remote.Request{Kind: "create_project", Title: "Denied", Source: "DENIED", Project: p1, Native: native, Key: uuid.New(), Object: uuid.New()}, 403)
 	a := status(p1, b.Hub[p1], native, 200)
+	var anchor struct {
+		Key []byte `json:"instance_key"`
+	}
+	if json.Unmarshal(a.Context, &anchor) != nil || len(anchor.Key) != ed25519.PublicKeySize {
+		t.Fatal("missing instance key")
+	}
+	moved, moveErr := ownerHandler(h.store, "https://replacement.test:9443", "")
+	if moveErr != nil {
+		t.Fatal(moveErr)
+	}
+	moved.keys = h.keys
+	probeHub(t, moved, anchor.Key)
+	h.moveNotice = &moveNotice{Origins: []string{moved.origin}, Until: time.Now().Add(time.Hour)}
+	request := remote.Request{Kind: "move_candidates", Key: uuid.New(), Project: p1, Native: native}
+	notice := api("status", b.Hub[p1], request, 200)
+	if !bytes.Contains(notice, []byte(moved.origin)) || !bytes.Contains(notice, []byte(request.Key.String())) || bytes.Contains(status(p1, b.Hub[p1], native, 200).Context, []byte(moved.origin)) {
+		t.Fatal("discovery isolation")
+	}
+	api("status", b.Hub[p2], request, 404)
+	h.moveNotice = nil
+	work := remote.Request{Kind: "memory_read", Project: p1, Native: native, Task: json.RawMessage(`{"Action":"capabilities"}`)}
+	api("manage", b.Hub[p1], work, 200)
+	work.Task = json.RawMessage(`{"Action":"settings","Mode":"auto"}`)
+	api("manage", b.Hub[p1], work, 403)
+	work.Task = json.RawMessage(`{"Action":"list","Scope":"personal"}`)
+	api("manage", b.Hub[p1], work, 403)
 	if !bytes.Contains(a.Context, []byte(`"memory_read":true`)) || !bytes.Contains(a.Context, []byte(`"unified_device":true`)) {
 		t.Fatal("undiscoverable consent")
 	}
@@ -104,6 +133,13 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	api("manage", b.Hub[p1], remote.Request{Kind: "calendar", Project: p1, Native: native}, 403)
 	mem := map[string]uuid.UUID{"Device": b.Device, "Project": p1}
 	api("memory-check", b.Memory[p1], mem, 200)
+	api("vault-check", b.Vault, mem, 200)
+	api("vault-check", b.Memory[p1], mem, 403)
+	api("vault-check", b.Vault, map[string]uuid.UUID{"Device": b.Device, "Project": uuid.New()}, 403)
+	var seen bool
+	if err := h.store.Pool.QueryRow(ctx, "SELECT seen IS NOT NULL FROM vault_pairs WHERE workspace_id=$1 AND device=$2", w, b.Device).Scan(&seen); err != nil || seen {
+		t.Fatal("probe created presence", err)
+	}
 	api("memory-check", b.Memory[p2], mem, 403)
 	if linked, e := q.VaultConsent(ctx, w, b.Device, &p1); !linked || e != nil {
 		t.Fatal("vault binding", e)
@@ -194,6 +230,7 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 		status(p, token, native, 401)
 	}
 	api("memory-check", b.Memory[p1], mem, 403)
+	api("vault-check", b.Vault, mem, 403)
 	if _, e := q.VaultConsent(ctx, w, b.Device, &p1); e == nil {
 		t.Fatal("revoked vault")
 	}

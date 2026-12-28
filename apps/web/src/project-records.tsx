@@ -1,6 +1,7 @@
+import { postJSON } from "./post-json";
 import { FileLibrary } from "./file-library";
 import { useLive } from "./live";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { t } from "./pwa-language";
 const observations = ["effective", "unchanged", "regressed", "unknown"];
 type Entry = {
@@ -24,7 +25,9 @@ export function ProjectRecords({
   csrf,
   disabled,
   reports,
+  onEditing,
 }: {
+  onEditing: (value: boolean) => void;
   project: string;
   csrf: string;
   disabled: boolean;
@@ -42,12 +45,37 @@ export function ProjectRecords({
     [d, edit] = useState(fresh),
     [problem, warn] = useState(false),
     [busy, wait] = useState(false);
+  const [unconfirmed, check] = useState(false);
+  const fields = useRef<HTMLFieldSetElement>(null);
+  // Focus during the transition commit, before any subsequent typing.
+  // A deferred focus could steal input from the next field on a fast Tab.
+  useLayoutEffect(() => {
+    if (!d.version) return;
+    fields.current?.scrollIntoView({block:"center"});
+    fields.current?.querySelector<HTMLElement>("input:enabled,textarea:enabled,select:enabled")?.focus({preventScroll:true});
+  }, [d.id, d.kind, d.version]);
+  const dirty = Boolean(d.version || d.title || d.source || d.body || d.scope || d.target || d.ref);
+  useEffect(() => {
+    onEditing(dirty || busy);
+    return () => onEditing(false);
+  }, [dirty, busy, onEditing]);
+  function discard() {
+    return !busy && !unconfirmed && (!dirty || confirm(t("Discard unsaved record?", "放弃尚未保存的资料？")));
+  }
+  const missing = [
+    !d.title.trim() && t("Title","标题"),
+    !d.source.trim() && t("Source","来源"),
+    !d.body.trim() && t("Content or attachment","内容或附件"),
+    d.kind === "approved" && (!d.target || !d.ref?.trim()) && t("Target","目标"),
+  ].filter(Boolean);
   async function load() {
     const res = await fetch(base + "/records/" + project, {
       cache: "no-store",
     });
     if (!res.ok) throw Error();
-    set(await res.json());
+    const next: Data = await res.json();
+    set(next);
+    return next;
   }
   useEffect(() => {
     load().catch(() => warn(true));
@@ -60,13 +88,12 @@ export function ProjectRecords({
     busy,
   );
   async function save() {
+    if (busy || missing.length) return;
     wait(true);
     warn(false);
     try {
-      const res = await fetch(base, {
-        method: "POST",
-        headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-        body: JSON.stringify({
+      if (!unconfirmed) {
+        const res = await postJSON(base, csrf, {
           Project: project,
           Action: "record",
           ID: d.id,
@@ -78,11 +105,14 @@ export function ProjectRecords({
           AppliesTo: d.scope,
           TargetKind: d.target,
           TargetRef: d.ref,
-        }),
-      });
-      if (!res.ok) throw Error();
+        });
+        if (!res.ok) throw Error();
+        check(true);
+      }
+      const result = await load();
+      if (!result.items.some(row => row.id === d.id && row.version > d.version)) throw Error();
+      check(false);
       edit(fresh());
-      await load();
     } catch {
       warn(true);
     } finally {
@@ -110,7 +140,10 @@ export function ProjectRecords({
         {t("Resources, tools and follow-ups", "资料、工具与复盘行动")}
       </summary>
       {!disabled && <FileLibrary csrf={csrf} project={project} />}
-      {problem && (
+      {unconfirmed && <p role="status">{t("Saved. Waiting to verify the new revision.", "已提交，等待核对新版本。")}
+        <button type="button" disabled={busy} onClick={save}>{t("Check saved version", "核对已保存版本")}</button>
+      </p>}
+      {problem && !unconfirmed && (
         <p role="alert">
           {t(
             "Check the source, version and file size. Reload before retrying.",
@@ -118,13 +151,15 @@ export function ProjectRecords({
           )}
         </p>
       )}
-      <fieldset disabled={disabled || busy}>
+      <fieldset ref={fields} disabled={disabled || busy || unconfirmed}>
         {!d.version ? (
           <label>
             {t("Record type", "类别")}
             <select
               value={d.kind}
-              onChange={(e) => edit({ ...fresh(), kind: e.target.value })}
+              onChange={(e) => {
+                if (discard()) edit({ ...fresh(), kind: e.target.value });
+              }}
             >
               {Object.keys(kinds)
                 .slice(0, 4)
@@ -143,7 +178,7 @@ export function ProjectRecords({
         <label>
           {t("Record name", "名称")}
           <input
-            value={d.title}
+            value={d.title} aria-invalid={dirty && !d.title.trim()}
             disabled={
               d.version > 0 &&
               !["tool", "reference", "attachment"].includes(d.kind)
@@ -217,7 +252,7 @@ export function ProjectRecords({
                 ? t("Existing action ticket", "已有行动票")
                 : t("Link original", "关联原件")}
             <select
-              value={d.source}
+              value={d.source} aria-invalid={dirty && !d.source.trim()}
               onChange={(e) => edit({ ...d, source: e.target.value })}
             >
               <option value="">—</option>
@@ -254,7 +289,7 @@ export function ProjectRecords({
               ? t("Change version or URL", "落实版本或链接")
               : t("Source or verification evidence", "来源或验证依据")}
             <input
-              value={d.source}
+              value={d.source} aria-invalid={dirty && !d.source.trim()}
               disabled={["approved", "rejected", "deferred"].includes(d.kind)}
               onChange={(e) => edit({ ...d, source: e.target.value })}
             />
@@ -270,7 +305,7 @@ export function ProjectRecords({
                 const f = e.target.files?.[0];
                 if (!f || !f.size || f.size > 786432) {
                   warn(true);
-                  edit({ ...d, body: "" });
+                  e.target.value = "";
                   return;
                 }
                 wait(true);
@@ -292,7 +327,7 @@ export function ProjectRecords({
           <label>
             {t("Readiness", "就绪情况")}
             <select
-              value={d.body}
+              value={d.body} aria-invalid={dirty && !d.body.trim()}
               onChange={(e) => edit({ ...d, body: e.target.value })}
             >
               <option value="">—</option>
@@ -310,24 +345,20 @@ export function ProjectRecords({
                   ? t("Proposal and evidence", "建议及依据")
                   : t("Details or decision reason", "说明或决定理由")}
             <textarea
-              value={d.body}
+              value={d.body} aria-invalid={dirty && !d.body.trim()}
               onChange={(e) => edit({ ...d, body: e.target.value })}
             />
           </label>
         )}
-        <button
-          type="button"
-          disabled={
-            (d.kind === "approved" && (!d.target || !d.ref?.trim())) ||
-            !d.title.trim() ||
-            !d.source.trim() ||
-            !d.body.trim()
-          }
+        {dirty && missing.length > 0 && <small role="status">
+          {t("Required", "请补充")} · {missing.join(" / ")}
+        </small>}
+        <button type="button" disabled={missing.length > 0}
           onClick={save}
         >
           {t("Save record", "保存记录")}
         </button>
-        <button type="button" onClick={() => edit(fresh())}>
+        <button type="button" onClick={() => { if(discard()) edit(fresh()); }}>
           {t("Clear form", "清空表单")}
         </button>
       </fieldset>
@@ -379,7 +410,9 @@ export function ProjectRecords({
                 <button
                   type="button"
                   key={k}
-                  onClick={() =>
+                  disabled={disabled || busy || unconfirmed}
+                  onClick={() => {
+                    if (!discard()) return;
                     edit({
                       ...r,
                       kind: k,
@@ -390,8 +423,8 @@ export function ProjectRecords({
                           ? ""
                           : r.source,
                       body: k === r.kind && k !== "attachment" ? r.body : "",
-                    })
-                  }
+                    });
+                  }}
                 >
                   {k === r.kind && !observations.includes(k)
                     ? t("New revision", "新增版本")

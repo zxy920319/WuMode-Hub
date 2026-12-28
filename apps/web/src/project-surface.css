@@ -1,0 +1,308 @@
+/* Project-specific layout. Classic keeps its original toolbar and columns. */
+.board-sr {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+.board-page .menu-anchor { position:relative }
+.board-page .menu-caption { display:flex; align-items:center; justify-content:space-between }
+.board-page .menu-caption button { display:grid; place-items:center; min-width:44px }
+.board-location, .project-title, .project-picker h1 button {
+  display:flex; align-items:center; gap:10px; min-width:0;
+}
+.hub-next .board-location {margin-right:auto; font-weight:550}
+.hub-next .board-location a {text-decoration:none; flex:none}
+.hub-next .board-location a:hover {color:var(--accent); text-decoration:underline}
+.board-location img {display:none; width:26px}
+.board-location svg, .project-picker h1 button svg {flex:none; color:var(--muted)}
+.board-location span, .project-picker h1 button span {
+  white-space:nowrap; min-width:0; text-overflow:ellipsis; overflow:hidden;
+}
+.hub-next.board-page .project-board .content {padding:34px clamp(24px,3.3vw,48px) 60px}
+.hub-next.board-page .project-board .heading {margin:0 0 16px;flex-wrap:nowrap}
+.hub-next .project-picker h1 button {
+  font-size:29px; line-height:1.28; position:relative; letter-spacing:-.025em;
+  min-height:44px; margin:0;
+}
+.hub-next .project-picker {position:relative; min-width:0}
+.hub-next .project-picker h1 {display:flex; min-width:0; margin:0}
+.hub-next .project-picker h1 button {
+  max-width:100%; padding:0; border:0; background:none; font-weight:700; color:var(--ink);
+}
+.hub-next .project-picker h1 button:hover {color:var(--accent)}
+.hub-next #project-options {
+  position:absolute; z-index:12; left:0; top:calc(100% + 6px); background:white; border:1px solid var(--line);
+  padding:0 10px 10px; box-shadow:0 12px 36px #21183422; border-radius:12px; width:340px;
+  max-height:min(490px,60dvh); overflow:auto; overscroll-behavior:contain; scroll-padding-top:65px;
+}
+.hub-next #project-options input {display:block; position:sticky; top:0; border:0; padding:16px 10px; border-bottom:1px solid var(--line); width:100%; background:white; margin-bottom:6px; outline-offset:-3px}
+.hub-next #project-options :is(button,a,p) {display:flex; width:100%; align-items:center; gap:7px; padding:10px; border-radius:8px; min-height:44px; overflow-wrap:anywhere; text-align:left; color:var(--ink); background:white; font-size:14px}
+.hub-next #project-options small {color:var(--muted)}
+.hub-next #project-options svg {flex:none; margin-left:auto}
+.hub-next #project-options :is(button,a):hover,.hub-next #project-options button[aria-current] {background:#f2effa; color:var(--accent)}
+.hub-next #project-options a {color:var(--accent); text-decoration:none; margin-top:4px; font-weight:600}
+.project-symbol {display:grid; place-items:center; flex:0 0 42px; height:42px; border-radius:11px; background:#efeafe; color:#6142b8}
+.hub-next .heading .actions {display:flex; align-items:center; gap:2px; flex:none}
+.hub-next .heading .actions > button, .hub-next .heading .menu-anchor > button {
+  display:flex; align-items:center; justify-content:center; min-height:44px; min-width:42px; gap:5px;
+  color:var(--muted); background:transparent; border-radius:9px; font-size:13px;
+}
+.hub-next .project-board .next-tabs .queue-link {
+  display:flex; align-items:center; gap:5px; font-size:13px; margin-left:auto;
+}
+.hub-next .project-board .next-tabs .queue-link span:last-child {color:var(--accent); font-weight:650}
+.hub-next .heading .actions button:is(:hover,[aria-expanded=true]):enabled {color:var(--accent-dark); background:#eee9f8}
+.hub-next .heading .primary {min-height:44px; padding:0 16px; border-radius:8px; gap:6px}
+.hub-next .project-board .next-tabs {gap:28px; margin:0 0 22px; font-size:15px; flex-wrap:wrap}
+.hub-next .project-board .next-tabs button {padding:0; min-height:54px}
+.hub-next .project-board .next-tabs button:not([aria-pressed=true]) {color:var(--muted)}
+.hub-next .project-board .next-tabs button:hover:enabled {color:var(--accent)}
+.hub-next .project-board .heading .pop {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:3px; top:calc(100% + 6px); z-index:12;
+  width:310px; max-width:calc(100vw - 28px); max-height:min(640px, 100dvh - 180px);
+  overscroll-behavior:contain; padding:0 10px 12px; font-size:14px; font-weight:400;
+  box-shadow:0 14px 42px #21183421,0 2px 6px #2118340b; scroll-padding-block-start:55px;
+}
+.hub-next .pop .menu-caption {position:sticky; top:0; background:white; z-index:1; padding:5px 0 4px 11px; border-bottom:1px solid var(--line); margin-bottom:4px}
+.hub-next .heading .pop :is(button,label,summary) {
+  display:flex; gap:11px; align-items:center; min-height:40px; padding:8px 11px;
+  color:var(--ink); border-radius:8px; overflow-wrap:anywhere; cursor:pointer;
+}
+.hub-next .heading .pop button svg {width:17px; height:17px; flex:none; stroke-width:1.7; color:var(--muted)}
+.hub-next .heading .pop > small {border-top:1px solid var(--line); padding:12px 10px 4px; margin:6px 0 0; color:var(--muted); font-weight:600; font-size:12px}
+.hub-next .heading .pop select {border:1px solid var(--line); border-radius:8px; margin:2px 0; background:#fff}
+.hub-next .project-board :is(.work,#queue,.delivery-summary) {scroll-margin-top:12px}
+.hub-next .project-board .work {margin:0 0 28px; padding:0}
+.hub-next .project-board .project-path {display:flex; align-items:center; flex-wrap:wrap; gap:2px; padding:0}
+.hub-next .project-path span {display:flex; min-width:0; align-items:center}
+.hub-next .project-path button {min-width:0; text-align:left; overflow-wrap:anywhere; min-height:38px; padding:6px; border-radius:6px}
+.hub-next .project-path button[aria-current] {font-weight:650; color:var(--ink); background:#ede9f5}
+.hub-next .work .board-toolbar {margin-bottom:20px}
+.hub-next .board-toolbar .next-view {display:flex; align-items:center; background:#ebe8f1; padding:4px; border-radius:10px; gap:2px; flex-wrap:nowrap}
+.hub-next .board-toolbar .next-view button {display:flex; gap:7px; align-items:center; line-height:1.3; min-height:36px; border-radius:7px; padding:0 12px; font-size:14px; color:var(--muted); white-space:nowrap}
+.hub-next .board-toolbar .next-view button[aria-pressed=true] {background:white; color:var(--accent); box-shadow:0 1px 3px #2118340a}
+.hub-next .board-toolbar .search {width:235px; min-width:0}
+.hub-next .board-toolbar .filter select {width:154px; max-width:100%}
+.hub-next .board-toolbar :is(.filter,.search) {border-radius:8px; font-size:14px}
+.hub-next .board-toolbar .filter > span {display:none}
+.hub-next .work .columns {gap:16px}
+.hub-next .work .column {position:relative; background:#eeecf4; border:0; border-radius:14px; padding:11px 11px 22px}
+.hub-next .work .column > header {padding:0 6px 10px; min-height:44px; gap:10px}
+.hub-next .work .column[data-lane="0"] > header {padding-right:44px}
+.hub-next .work .column > header small {order:1; color:#904514; margin-left:auto}
+.hub-next .work .stage-dot {flex-basis:8px; height:8px; background:#9790ab}
+.hub-next .work .stage-dot.doing {background:#8860df}
+.hub-next .work .stage-dot.done {background:#29a88e}
+.hub-next .work .column header .lane-size,.hub-next .work .stages .badge {background:transparent; color:var(--muted); font-size:13px; padding:0}
+.hub-next .column .capture[data-idle=true] {
+  position:absolute; top:5px; right:10px; margin:0; padding:0; background:none; border:0; width:44px; justify-content:center;
+}
+.hub-next .column .capture[data-idle=true]:hover {background:#e3def0}
+.hub-next .column .capture[data-idle=true] input {position:absolute; inset:0; opacity:0; cursor:pointer}
+.hub-next .column .capture[data-idle=true] button {display:none}
+.hub-next .work .cards {gap:10px}
+.hub-next .work .card {padding:15px 16px; border-radius:10px; min-height:114px; color:var(--ink)}
+.hub-next .work .card time {display:inline-block; margin:0}
+.hub-next .work .card .task-key {display:inline-block; margin-inline-end:6px; max-width:100%; font-family:inherit; font-size:12.5px; line-height:1.5}
+.hub-next .work .card-reason {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+  margin-bottom:6px; color:#744116; font-size:13px; line-height:1.45;
+}
+.hub-next .work .card-title {margin:9px 0 10px; font-size:15px; line-height:1.45; font-weight:650}
+.hub-next .work .card-meta {font-size:13px; line-height:1.5}
+.hub-next .work .assignee {height:auto; max-width:100%}
+.hub-next .work .avatar {display:none}
+.hub-next .work .card-state {margin-left:auto; background:none; padding:0; color:#087454}
+.hub-next .work .card-state.exception {color:#744116; background:#fcf0dc; padding:2px 7px; border-radius:5px}
+.hub-next .work .card[data-children] {border-radius:10px 10px 0 0; border-bottom:0}
+.hub-next .work .open-children {
+  margin-top:-10px;
+  width:100%; display:flex; align-items:center; gap:5px; flex-wrap:wrap; min-height:44px;
+  border-radius:0 0 10px 10px; border:1px solid #ded7ea; border-top:0;
+  background:#fff; color:var(--accent-dark); padding:8px 16px; font-size:14px;
+}
+/* Only the pressed control responds. Drag indicators follow the pointer immediately. */
+@media (hover:hover) {
+  .hub-next .work:not([data-dragging]) .card:hover {border-color:#ad9bd6; background:#faf8ff}
+  .hub-next .work:not([data-dragging]) .open-children:hover {background:#f7f4ff}
+}
+@media (hover:none) {
+  .hub-next .work .card:hover {border-color:#ded7ea; background:var(--paper)}
+  .hub-next .work .card-actions .grip:hover {background:transparent}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .hub-next .work:not([data-dragging]) :is(.card,.open-children,.grip) {
+    transition:background-color 110ms ease-out, border-color 110ms ease-out;
+  }
+}
+.hub-next .work:not([data-dragging]) :is(.card,.open-children,.grip):enabled:active {
+  background:var(--accent-pale); border-color:var(--accent);
+}
+.hub-next .work[data-dragging] .card:hover {background:var(--paper); border-color:#ded7ea}
+.hub-next .work .column[data-end]::after {
+  content:""; position:absolute; inset:auto 12px 8px; height:3px; border-radius:2px; background:var(--accent);
+}
+/* The sub-board button is visually part of the parent card. */
+.hub-next .work .card[data-children][data-drop=after] {box-shadow:none}
+.hub-next .work .open-children[data-drop-after] {box-shadow:0 4px var(--accent)}
+.hub-next .work .open-children small {color:var(--muted)}
+.hub-next .project-board[data-dense=true] .work .card {min-height:76px; padding:8px 12px}
+.hub-next .project-board[data-dense=true] .work .card-title {margin:3px 0}
+
+.hub-next .workspace-panel .workspace-jumps {
+  position:sticky; top:0; z-index:2; background:white; display:flex; flex-wrap:wrap;
+  padding:6px 0; gap:4px; border-bottom:1px solid var(--line);
+}
+.hub-next .workspace-panel .workspace-jumps button {font-size:14px; padding:6px 10px; border-radius:8px}
+.hub-next .workspace-panel .workspace-jumps button:hover {background:#f2effa}
+.hub-next .workspace-panel [data-area] {scroll-margin-top:68px}
+.hub-next .workspace-panel [data-area]:focus {outline-offset:3px}
+.hub-next .workspace-panel h3[data-area] {display:flex; align-items:center; gap:8px; padding:14px 0 2px; margin:4px 0 0; border-top:1px solid var(--line)}
+.hub-next .workspace-panel [data-area=about] {border:1px solid var(--line); padding:14px; border-radius:10px; background:#faf9fd}
+.hub-next .workspace-panel [data-area=about] summary {font-weight:650; cursor:pointer}
+.hub-next .workspace-panel :is(fieldset,.project-fields) > label {font-size:14px; font-weight:550; gap:7px}
+.hub-next .workspace-panel :is(fieldset,.project-fields) > label :is(input,textarea,select) {font-size:15px; font-weight:400; color:var(--ink); background:#fff}
+.hub-next .workspace-panel fieldset > small {color:var(--muted); line-height:1.55}
+@media (max-width:1000px) {
+  .board-location img {display:block}
+  .hub-next.board-page .project-board .content {padding:24px 20px 85px}
+}
+@media (max-width:760px) {
+  .hub-next.board-page .project-board .content {padding:20px 14px 92px}
+  .hub-next .board-location {gap:6px}
+  .board-location span,.board-location svg {display:none}
+  .hub-next.board-page .project-board .heading {gap:5px; margin-bottom:12px}
+  .hub-next .project-title {gap:7px}
+  .hub-next .project-picker h1 button {font-size:21px; gap:4px}
+  .project-symbol {height:34px; flex-basis:34px; border-radius:9px}
+  .hub-next .heading .primary {width:44px; padding:0; justify-content:center}
+  .hub-next .heading .primary span {display:none}
+  .hub-next .heading .actions {gap:0}
+  .hub-next .heading .actions > button,.hub-next .heading .menu-anchor > button {min-width:40px;padding:0 6px}
+  .hub-next .project-board .next-tabs .queue-link {gap:3px; margin-left:0}
+  .hub-next .queue-name {display:none}
+  .hub-next .board-location {flex:none}
+  .hub-next .project-board .next-bottom a {white-space:nowrap; padding-inline:0}
+  .hub-next .project-board .heading .pop {position:fixed; right:12px; top:calc(var(--bar) + 70px); width:min(360px,100vw - 24px); max-width:none; max-height:calc(100dvh - var(--bar) - 154px)}
+  .hub-next .heading .pop :is(button,label,summary) {min-height:44px}
+  .hub-next .project-board .next-tabs {justify-content:space-between; margin-bottom:16px; gap:2px; font-size:14px}
+  .hub-next .project-board .next-tabs button {min-height:50px; padding:0 3px}
+  .hub-next .work .board-toolbar {display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,32%); gap:9px; margin-bottom:16px}
+  .hub-next .work .board-label {min-width:0}
+  .hub-next .work .board-toolbar .tools {display:contents}
+  .hub-next .work .board-toolbar .filter {grid-column:2;grid-row:1; min-width:0; padding:0 5px}
+  .hub-next .work .board-toolbar .filter select {width:100%; min-width:0}
+  .hub-next .work .board-toolbar .search {grid-column:1/-1; width:100%; max-width:none}
+  .hub-next .work .next-view {width:100%; gap:2px}
+  .hub-next .work .next-view button {padding:0 7px; min-height:38px; gap:4px}
+  .hub-next .work .stages {border-bottom:1px solid var(--line); padding:0; margin-bottom:16px}
+  .hub-next .work .stages button {border-radius:0; background:none; border-bottom:3px solid transparent; min-height:50px}
+  .hub-next .work .stages button[aria-pressed=true] {border-color:var(--accent); color:var(--accent)}
+  .hub-next .work .stages button .badge {display:inline; margin-left:3px; color:inherit}
+  .hub-next .workspace-panel [data-area] {scroll-margin-top:124px}
+  .hub-next .workspace-panel .workspace-jumps button {padding:4px 6px}
+  .hub-next .workspace-panel :is(fieldset,.project-fields) > label :is(input,textarea,select) {font-size:16px}
+}
+@media(max-width:380px) {
+  .hub-next .project-picker h1 button {font-size:18px}
+  .hub-next .project-board .next-mobile-links svg {display:none}
+  .hub-next .project-board .next-mobile-links a {padding-inline:6px; min-width:38px}
+  .hub-next .project-symbol {display:none}
+  .hub-next .project-board .next-tabs {font-size:13px}
+  .hub-next .work .next-view button {padding:0 4px; font-size:13px}
+}
+
+
+.hub-next .project-picker h1 button > span {display:block}
+.hub-next .work .column > header {display:flex}
+.hub-next .work .stages {top:var(--bar)}
+.hub-next .work .blocked-count {display:none}
+.hub-next .project-board .workspace-panel .modal-content {padding-top:0}
+.hub-next .project-board .workspace-panel .workspace-jumps {gap:16px; padding:0; margin-bottom:16px}
+.hub-next .project-board .workspace-panel .workspace-jumps button {
+  color:var(--muted); padding:0 2px; min-height:48px; border:0; border-radius:0; border-bottom:3px solid transparent;
+}
+.hub-next .project-board .workspace-panel .workspace-jumps button[aria-pressed=true] {
+  color:var(--accent); font-weight:650; border-color:currentColor;
+}
+.hub-next .project-board .workspace-panel [data-area]:focus {outline:none}
+.hub-next .project-board .workspace-panel [data-area]:focus-visible {outline:2px solid var(--accent)}
+.project-fields {display:contents}
+.hub-next .workspace-panel fieldset[data-panel=settings] > :not(.project-fields),
+.hub-next .workspace-panel fieldset[data-panel=about] > :not([data-area=about]),
+.hub-next .workspace-panel fieldset[data-panel=changes] > :not([data-area=changes]) {display:none}
+.hub-next .project-board .workspace-panel .project-fields {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:14px; align-items:start;
+}
+.hub-next .workspace-panel .project-fields h4 {margin:8px 0 0; padding-top:16px; font-size:16px; border-top:1px solid var(--line)}
+.hub-next .workspace-panel .project-fields h3[data-area] {margin:0; padding:0; border:0}
+.hub-next .workspace-panel .project-fields small {color:var(--muted); line-height:1.55}
+.hub-next .workspace-panel .project-fields input {accent-color:var(--accent)}
+.hub-next .workspace-panel .project-fields button.primary {background:var(--accent); color:#fff}
+.hub-next .workspace-panel .project-fields button.primary:disabled {background:#eeebf4; color:var(--muted); opacity:1}
+.hub-next .workspace-panel [data-panel=about] h3 {margin:22px 0}
+.hub-next .workspace-panel [data-panel=about] p {line-height:1.7}
+@media(min-width:761px) {
+  .hub-next .project-board .workspace-panel .project-fields {grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px}
+  .hub-next .workspace-panel .project-fields > :is(h3,h4,small,.full-field) {grid-column:1/-1}
+  .hub-next .workspace-panel .project-fields > small {margin-top:-10px}
+}
+@media(max-width:760px) {
+  .hub-next .project-board .workspace-panel .workspace-jumps {gap:6px; justify-content:space-between}
+  .hub-next .project-board .workspace-panel .workspace-jumps button {font-size:13px}
+  .hub-next .work .column[data-lane="0"] > header {padding-right:44px}
+  .hub-next .project-board .work .board-toolbar .filter select {max-width:100%; width:100%; padding-inline:3px}
+}
+
+
+.hub-next .project-board .workspace-panel .project-changes {border:0; gap:16px; padding:0}
+.hub-next .project-board .workspace-panel .project-changes header {align-items:center; font-size:17px}
+.hub-next .project-board .workspace-panel .project-changes header a {font-size:14px; color:var(--accent)}
+.hub-next .project-board .workspace-panel .project-changes form {
+  padding:16px; border-radius:10px; background:#f7f6fb; align-items:end;
+}
+.hub-next .project-board .workspace-panel .project-changes form button {color:white; background:var(--accent); margin:0}
+.hub-next .project-board .workspace-panel .project-changes form button:disabled {background:#e8e4f0; color:var(--muted); opacity:1}
+.hub-next .project-board .workspace-panel .project-changes details {border-color:var(--line)}
+.hub-next .project-board .workspace-panel .project-changes summary {padding-block:14px; line-height:1.55}
+.hub-next .project-board .workspace-panel .project-changes summary:hover {color:var(--accent)}
+.hub-next .project-board .workspace-panel .project-changes label {gap:8px; font-size:14px}
+
+@media (max-width:1000px) {
+  .hub-next .project-board .next-mobile-links a {white-space:nowrap; flex:none}
+  .hub-next .project-board .next-mobile-links {flex:none}
+  .hub-next .project-board .next-bar button.next-find {max-width:180px}
+}
+@media (max-width:760px) {
+  .hub-next #project-options {position:fixed; left:14px; top:calc(var(--bar) + 70px); width:min(360px,100vw - 28px); max-height:calc(100dvh - var(--bar) - 154px)}
+  .hub-next #project-options input {font-size:16px}
+}
+
+/* Keep the three drop targets together when one column is very long. */
+@media(min-width:661px) {
+  .hub-next .work .column .cards {
+    max-height:max(280px, calc(100dvh - 424px)); overflow:auto;
+    padding:4px; margin:-4px; scroll-padding:6px;
+  }
+}
+
+.hub-next .project-board .next-bar .sidebar-switch {
+  display:none; align-items:center; justify-content:center; width:40px; min-height:44px;
+  margin-left:-6px; border:0; border-radius:8px; color:var(--muted); background:none;
+}
+.hub-next .project-board .next-bar .sidebar-switch:hover {background:#f2effa}
+@media(min-width:1001px) {
+  .hub-next .project-board .next-bar .sidebar-switch {display:flex}
+  .hub-next .project-board[data-sidebar=false] {--side:0px}
+  .hub-next .project-board[data-sidebar=false] #board-sidebar {display:none}
+}
+.hub-next #board-sidebar .hub-brand {margin-bottom:4px}
+.hub-next #board-sidebar .recent-boards {margin:16px 10px 0; border-top:1px solid #ffffff24; padding:16px 0}
+.hub-next #board-sidebar .recent-boards small {display:block; font-size:12px; color:#c6bbdb; margin:0 6px 8px}
+.hub-next #board-sidebar .recent-boards button {
+  display:flex; background:none; align-items:center; color:#ede7fc; text-align:left; font-size:14px;
+  width:100%; min-height:38px; gap:12px; padding:0 10px; border-radius:8px;
+}
+.hub-next #board-sidebar .recent-boards button:hover {background:#49346c}
+.hub-next #board-sidebar .recent-boards button:before {content:""; flex:0 0 8px; height:8px; background:#bca2ff; border-radius:50%}
+.hub-next #board-sidebar .recent-boards button:nth-of-type(2):before {background:#86b6ff}
+.hub-next #board-sidebar .recent-boards button:nth-of-type(3):before {background:#79dbc6}
+.hub-next #board-sidebar .recent-boards span {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}

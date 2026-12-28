@@ -7,6 +7,7 @@ export type Device = {
   Online: boolean;
   Revoked: boolean;
   Codex: boolean;
+  Business: boolean;
   Seen: string | null;
 };
 export async function vaultAPI(path: string, csrf: string, data?: unknown, signal?: AbortSignal) {
@@ -53,7 +54,10 @@ export function useVaultRows<T>(path: string, csrf: string, enabled: boolean) {
     };
     refresh.current = load;
     void load();
+    // Heartbeats can lapse without a board event. Refresh only open panels.
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 10000);
     return () => {
+      clearInterval(timer);
       active = false;
       refresh.current = () => {};
       request?.abort();
@@ -99,11 +103,13 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
         <section>
           <p>
             {t(
-              "Vault uses your authorized Codex device. Manage file access in Vault.",
-              "Vault 复用已授权的 Codex 设备。请在 Vault 中管理文件访问范围。",
+              "Agent access is managed in Hub. In Vault → Execution & permissions, check the project, enable Codex and select a local read directory.",
+              "在 Hub 管理 Agent 授权。在 Vault → 执行与权限中核对项目、启用 Codex，并选择本机可读目录。",
             )}
           </p>
-          <p>{t("Project ID", "项目编号")} <code>{project}</code></p>
+          <p>{t("Current project", "当前项目")} <code>{project}</code></p>
+          <p>{t("The device checks each file locally. Only supported UTF-8 text up to 64 KiB can be read. Check the task’s Vault history for execution results.",
+            "每次读取都由本机检查。仅支持不超过 64 KiB 的 UTF-8 文本。在任务的 Vault 执行记录中查看运行状态。")}</p>
           {error && (
             <p role="alert">
               {t(
@@ -113,10 +119,14 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
             </p>
           )}
           <DeviceRead {...list} />
-          {list.loaded && !list.lost && !devices.length && <p>{t("No devices connected.", "暂无已连接设备。")}</p>}
+          {list.loaded && !list.lost && !devices.length && <p>{t("No Vault device connected. Check vault hub_status on the device before connecting.", "暂无 Vault 连接。请先在本机运行 vault hub_status 检查设备。")}</p>}
           {devices.map((d) => (
-            <p key={d.Device}>
-              <code>{d.Device}</code> ·{" "}
+            <div key={d.Device} className="vault-device">
+              <strong>Vault · <code>{d.Device}</code></strong>
+              <p>{t("Agent access", "Agent 授权")} · {d.Business
+                ? t("Business access enabled", "已开启统一授权")
+                : t("Check device access in Hub", "请在 Hub 核对设备授权")}</p>
+              <p>{t("Vault connection", "Vault 连接")} ·{" "}
               {d.Revoked
                 ? t(
                     "Revoked · local stop unconfirmed",
@@ -124,26 +134,30 @@ export function Devices({ csrf, project }: { csrf: string; project: string }) {
                   )
                 : d.Online
                   ? t("Online", "在线")
-                  : t("Offline", "离线")}{" "}
-              · {d.Seen ? new Date(d.Seen).toLocaleString() : "—"} ·{" "}
-              {d.Project ?? "—"} ·{" "}
-              {d.Codex ? "Codex" : t("AI off", "AI 未启用")}
+                  : d.Seen ? t("Offline", "离线") : t("Awaiting first connection", "尚未连接")}{" "}
+              · {d.Seen ? new Date(d.Seen).toLocaleString() : "—"}</p>
+              <p>{t("Local project", "本机项目")} · <code>{d.Project ?? "—"}</code>
+              {" · "}{d.Codex ? "Codex" : t("AI off", "AI 未启用")}</p>
+              {!d.Revoked && <p>{!d.Online
+                ? t("Check vault hub_status and start Vault locally.", "请在本机运行 vault hub_status，检查 Vault 服务是否启动。")
+                : d.Project !== project
+                  ? t("Select this project in Vault before dispatch.", "请先在 Vault 中切换到当前项目。")
+                  : t("Check the directory and file restrictions in Vault → Execution & permissions.", "在 Vault → 执行与权限中核对目录和文件限制。")}</p>}
               {!d.Revoked && (
                 <button
                   type="button"
+                  disabled={list.lost}
                   onClick={() =>
-                    confirm(
-                      t(
-                        "Revoke access? Local tasks may continue until Vault reconnects.",
-                        "撤销 Vault 访问权限？Vault 重新连接前，本地任务可能继续运行。",
-                      ),
-                    ) && revoke(d.Device)
+                    confirm([d.Device,
+                      t("Disconnect this Vault device from Hub? This blocks future sync and deliveries. Agent access stays unchanged. Check running processes locally.",
+                        "要断开此 Vault 设备与 Hub 的连接吗？断开后将拒绝后续同步和派发，Agent 授权保持不变。请在本机确认运行中的进程是否停止。")
+                    ].join("\n")) && revoke(d.Device)
                   }
                 >
-                  {t("Revoke Vault access", "撤销 Vault 访问权限")}
+                  {t("Disconnect Vault", "断开 Vault 连接")}
                 </button>
               )}
-            </p>
+            </div>
           ))}
         </section>
       )}

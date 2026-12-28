@@ -1,0 +1,57 @@
+.wh .personal-entry button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: 6px 0;
+  font-weight: 650;
+  color: var(--ink);
+}
+.wh .personal-entry button:hover { color: var(--accent); }
+dialog.hub-modal.personal-memory { width: min(94vw, 710px); }
+.personal-memory .pm-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.personal-memory :is(button, input:not([type="checkbox"]), textarea, select) {
+  box-sizing: border-box;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.personal-memory input[type="search"] { flex: 1 1 180px; }
+.personal-memory button { cursor: pointer; font-size: 14px; }
+.personal-memory button:hover { border-color: var(--accent); }
+.personal-memory button.pm-primary { background: var(--accent); color: white; }
+.personal-memory button:disabled { opacity: .55; cursor: default; }
+.personal-memory article { border-top: 1px solid var(--line); margin-top: 16px; padding: 16px 0; }
+.personal-memory h3 { font-size: 17px; margin: 6px 0; }
+.personal-memory pre { white-space: pre-wrap; font: inherit; margin: 8px 0 16px; line-height: 1.6; }
+.personal-memory fieldset { display: grid; min-width: 0; margin: 18px 0 0; padding: 0; border: 0; gap: 16px; }
+.personal-memory label, .personal-memory small { color: var(--muted); font-size: 14px; }
+.personal-memory label :is(input:not([type="checkbox"]), textarea, select) {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+@media (max-width: 640px) {
+  dialog.hub-modal.personal-memory { width: 100%; }
+  .personal-memory input[type="search"] { flex-basis: 100%; }
+}
+.personal-memory { overflow-wrap: anywhere; }
+.personal-memory .pm-tools, .pm-tools.personal-memory { margin: 0 0 18px; }
+.pm-tools button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.personal-memory .pm-picker { position: relative; overflow: hidden; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.personal-memory .pm-picker:focus-within { outline: 2px solid var(--accent); }
+.personal-memory .pm-picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.personal-memory summary { cursor: pointer; }
+.personal-memory .pm-tools article { margin: 0; }

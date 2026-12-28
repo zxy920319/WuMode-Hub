@@ -1,4 +1,5 @@
 import { type Ref, useImperativeHandle, useEffect, useState } from "react";
+import { useDraftGuard } from "./use-draft-guard";
 import type { RequestJSON } from "./inbox";
 import { t } from "./pwa-language";
 
@@ -24,6 +25,14 @@ const channels: Record<string, string> = {
   mirror: t("Mirror", "镜面"),
   phone: t("Phone", "手机"),
   wake: t("Wake display", "唤醒屏幕"),
+};
+const eventNames: Record<string, string> = {
+  "ticket.progress": t("Task progress","任务进展"),
+  "ticket.blocked": t("Blocked task","任务受阻"),
+  "ticket.acceptance": t("Task acceptance","任务验收"),
+  "ticket.delivery": t("Task delivery","任务交付"),
+  "calendar.reminder": t("Calendar reminder","日历提醒"),
+  "system.alert": t("System alert","系统警报"),
 };
 const defaults = ["mirror", "phone", "ha", "wake"];
 function toggle(values: string[], v: string) {
@@ -64,16 +73,17 @@ export function Preferences({
     [key, publicKey] = useState(""),
     [enabled, on] = useState(false),
     [event, select] = useState("");
-  const [dirty, mark] = useState(false);
-  useImperativeHandle(ref, () => ({
-    canDismiss: () => !busy && (!dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"))),
-  }));
+  const [baseline, remember] = useState(initial);
+  const dirty = JSON.stringify(p) !== JSON.stringify(baseline);
+  const canDismiss = () => !busy && (!dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？")));
+  useImperativeHandle(ref, () => ({canDismiss}));
+  useDraftGuard(busy || dirty, canDismiss);
   const selected = p.channels || defaults;
   const rules = p.events || {};
   const [supported, support] = useState(true);
   const [pushState, report] = useState(t("Checking…", "正在检查…"));
   function update(patch: Partial<Pref>) {
-    mark(true);
+    if (busy) return;
     set({ ...p, ...patch });
     message("");
   }
@@ -165,19 +175,22 @@ export function Preferences({
     }
   }
   async function save() {
+    if (!dirty || busy) return;
     wait(true);
+    message(t("Saving…", "正在保存…"));
     try {
       if (
         selected.includes("desktop") &&
         globalThis.Notification?.permission !== "granted" &&
-        (await globalThis.Notification?.requestPermission()) !== "granted"
+        (await globalThis.Notification?.requestPermission().catch(() => "denied")) !== "granted"
       ) {
-        message(t("Desktop permission denied", "桌面权限未获批准"));
+        message(t("Desktop permission denied. No changes were saved.", "桌面权限未获批准，本次所有设置均未保存。"));
         return;
       }
       await request("preferences", p);
-      set(await request("preferences"));
-      mark(false);
+      const verified = await request("preferences");
+      set(verified);
+      remember(verified);
       saved();
       message(t("Saved", "已保存"));
     } catch {
@@ -193,7 +206,7 @@ export function Preferences({
   }
   const digest = p.digest ?? 540;
   return (
-    <div className="notice-settings">
+    <fieldset className="notice-settings" disabled={busy} aria-busy={busy}>
       <h3>Web Push</h3>
       <p>{pushState}</p>
       <button
@@ -275,7 +288,7 @@ export function Preferences({
             "system.alert",
           ]),
         ].map((k) => (
-          <option key={k}>{k}</option>
+          <option value={k} key={k}>{eventNames[k] ? eventNames[k] + " · " + k : k.replace(/[._]/g, " ")}</option>
         ))}
       </select>
       {event && (
@@ -294,6 +307,7 @@ export function Preferences({
               <label key={c}>
                 <input
                   type="checkbox"
+                  disabled={c === "push" && (!supported || (!enabled && !key))}
                   checked={values.includes(c)}
                   onChange={() =>
                     update({ events: { ...rules, [event]: toggle(values, c) } })
@@ -328,15 +342,16 @@ export function Preferences({
         <div>
           {p.quiet.zone}{" "}
           {(["start", "end"] as const).map((k) => (
-            <input
-              key={k}
-              type="time"
-              aria-label={k === "start" ? t("Start", "开始") : t("End", "结束")}
-              value={p.quiet![k]}
-              onChange={(e) =>
-                update({ quiet: { ...p.quiet!, [k]: e.target.value } })
-              }
-            />
+            <label key={k}>
+              {k === "start" ? t("Start", "开始") : t("End", "结束")}
+              <input
+                type="time"
+                value={p.quiet![k]}
+                onChange={(e) =>
+                  update({ quiet: { ...p.quiet!, [k]: e.target.value } })
+                }
+              />
+            </label>
           ))}
         </div>
       )}
@@ -359,15 +374,17 @@ export function Preferences({
           type="time"
           aria-label={t("Digest time", "摘要时间")}
           value={new Date(digest * 60000).toISOString().slice(11, 16)}
-          onChange={(e) => update({ digest: e.target.valueAsNumber / 60000 })}
+          onChange={(e) => {
+            if (Number.isFinite(e.target.valueAsNumber)) update({ digest: e.target.valueAsNumber / 60000 });
+          }}
         />
       )}
       <footer>
-        <button disabled={busy} onClick={save}>
+        <button disabled={busy || !dirty} onClick={save}>
           {t("Save settings", "保存设置")}
         </button>
         <span role="status">{status}</span>
       </footer>
-    </div>
+    </fieldset>
   );
 }

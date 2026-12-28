@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { postJSON } from "./post-json";
+import { useRef, useEffect, useState } from "react";
 import { Lightbulb, Pin, PinOff, Plus } from "lucide-react";
+import { modern } from "./experience";
 import { HubRail } from "./hub-rail";
 import { t } from "./pwa-language";
 import type { Project } from "./board-client";
@@ -30,14 +32,7 @@ export async function ideasApi<T>(
   body: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch("/app/board/ideas", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-    body: JSON.stringify(body),
-    signal,
-    redirect: "error",
-    cache: "no-store",
-  });
+  const res = await postJSON("/app/board/ideas", csrf, body, signal);
   if (!res.ok) throw new Error(String(res.status));
   return res.json();
 }
@@ -63,32 +58,85 @@ export function Ideas({
   offline: boolean;
   initial: string;
 }) {
-  const [selected, openIdea] = useState(() => new URLSearchParams(location.hash.split("?")[1]).get("id") || "");
-  const storage = "ideas:" + session + ":" + initial;
-  const [draft, setDraft] = useState(() => {
-    try {
-      return sessionStorage.getItem(storage) || "";
-    } catch {
-      return "";
+  const saved=history.state?.ideas;
+  const prior=saved?.session===session?saved:undefined;
+  const position=useRef<number|undefined>(prior?.scroll);
+  const selected=new URLSearchParams(location.hash.split("?")[1]).get("id") || "";
+  const [project,setProject]=useState<string>(prior?.project ?? initial),
+    [attach,setAttach]=useState<boolean>(prior?.attach ?? !!initial),
+    [projects,setProjects]=useState<Project[]>([]);
+  const keyFor=(id:string)=>"ideas:"+session+":"+id;
+  const storage=keyFor(attach?project:"");
+  const localDrafts=useRef(new Map<string,string>());
+  function readDraft(key:string){
+    if(localDrafts.current.has(key)) return localDrafts.current.get(key)!;
+    try{return sessionStorage.getItem(key)||""}catch{return ""}
+  }
+  const [draft,setDraft]=useState(()=>readDraft(storage));
+  const composer = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const input = composer.current;
+    if (!modern || !input) return;
+    const viewport = window.visualViewport;
+    function fitComposer() {
+      if (!input?.form || document.activeElement !== input || (viewport && viewport.scale !== 1)) return;
+      const bottom = document.querySelector(".next-bottom")?.getBoundingClientRect();
+      if (!bottom?.height) return;
+      const visibleEnd = Math.min(bottom.top, viewport ? viewport.offsetTop + viewport.height : innerHeight);
+      const visibleStart = Math.max(viewport?.offsetTop || 0, document.querySelector(".next-bar")?.getBoundingClientRect().bottom || 0);
+      // Scroll just enough for Capture. Keep the text visible on short screens.
+      const overflow = input.form.getBoundingClientRect().bottom - visibleEnd + 4;
+      const room = input.getBoundingClientRect().top - visibleStart - 8;
+      if (overflow > 0 && room > 0) window.scrollBy(0, Math.min(overflow, room));
     }
-  });
-  const [project, setProject] = useState(initial),
-    [attach, setAttach] = useState(!!initial),
-    [projects, setProjects] = useState<Project[]>([]);
-  const [query, search] = useState(""),
-    [status, filter] = useState(""),
-    [tag, setTag] = useState(""),
-    [offset, page] = useState(0);
+    input.addEventListener("focus", fitComposer);
+    viewport?.addEventListener("resize", fitComposer);
+    return () => {
+      input.removeEventListener("focus", fitComposer);
+      viewport?.removeEventListener("resize", fitComposer);
+    };
+  }, []);
+  function changeTarget(id:string,linked:boolean){
+    const target=keyFor(linked?id:"");
+    if(target!==storage && draft && !confirm(t("Keep this draft with its original project and switch drafts?", "保留草稿原归属并切换到另一份草稿？")))return;
+    if(target!==storage) {
+      setDraft(readDraft(target));
+      say("");
+    }
+    setProject(id);setAttach(linked);page(0);
+  }
+  const [query, search]=useState<string>(prior?.query || ""),
+    [status,filter]=useState<string>(prior?.status || ""),
+    [tag,setTag]=useState<string>(prior?.tag || ""),
+    [offset,page]=useState<number>(prior?.offset || 0);
+  const [created,track]=useState("");
   const [data, setData] = useState<Result>(),
     [revision, reload] = useState(0),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, say] = useState("");
   const [pending, retry] = useState<object>(),
-    [oldest, sort] = useState(false);
+    [oldest, sort] = useState<boolean>(!!prior?.oldest);
+  function openIdea(id:string){
+    const ideas={session,project,attach,query,status,tag,offset,oldest,scroll:window.scrollY};
+    history.replaceState({...history.state,ideas},"",location.href);
+    const params=new URLSearchParams(location.hash.split("?")[1]);
+    if(id) params.set("id",id);else params.delete("id");
+    const hash="#ideas"+(params.size?"?"+params:"");
+    if(id)history.pushState({ideas,ideaDetail:true},"",hash);
+    else history.replaceState({ideas},"",hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  }
+  useEffect(()=>{
+    if(data && !selected && position.current!==undefined){
+      window.scrollTo(0,position.current);
+      position.current=undefined;
+    }
+  },[data,selected]);
   const name = (id: string) => projects.find((p) => p.ID === id)?.Name || id;
   useEffect(() => {
     try {
+      localDrafts.current.set(storage,draft);
       sessionStorage.setItem(storage, draft);
     } catch {}
   }, [draft, storage]);
@@ -114,7 +162,9 @@ export function Ideas({
           },
           ctrl.signal,
         );
-        if (!ctrl.signal.aborted) setData(result);
+        if (ctrl.signal.aborted)return;
+        if(offset && offset>=result.total) page(Math.max(0,Math.floor((result.total-1)/25)*25));
+        else setData(result);
       } catch (e) {
         if (!ctrl.signal.aborted) setError(problem(e));
       }
@@ -132,14 +182,10 @@ export function Ideas({
       if (create) {
         setDraft("");
         retry(undefined);
-        filter("");
-        search("");
-        setTag("");
-        if (!attach) setProject("");
+        track((body as {object_id:string}).object_id);
       }
       say(t("Saved", "已保存"));
       reload((v) => v + 1);
-      page(0);
     } catch (e) {
       say(problem(e));
       if (create) retry(body);
@@ -166,7 +212,7 @@ export function Ideas({
       <main className="pocket">
         <header>
           <Lightbulb aria-hidden size={29} />
-          <h1>Ideas</h1>
+          <h1>{t("Ideas","想法")}</h1>
           {project && <a href={"#board?project=" + project}>{name(project)}</a>}
         </header>
         <form
@@ -191,7 +237,13 @@ export function Ideas({
             );
           }}
         >
+          {modern && <div className="idea-destination" id="idea-destination">
+            <strong>{attach && project ? t("Project idea", "项目想法") : t("Independent idea", "独立想法")}</strong>
+            {!!draft.trim() && <span>{pending ? t("Unconfirmed", "待核对") : t("Draft", "草稿")}</span>}
+          </div>}
           <textarea
+            ref={composer}
+            aria-describedby={modern ? "idea-destination" : undefined}
             aria-label={t("New idea", "新想法")}
             placeholder={t(
               "What would you like to pick up later?",
@@ -199,12 +251,15 @@ export function Ideas({
             )}
             value={draft}
             disabled={busy || !!pending}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => { setDraft(e.target.value); say(""); }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
                 e.currentTarget.form?.requestSubmit();
             }}
           />
+          <small>{project
+            ? t("Ctrl or ⌘ + Enter to save. Uncheck to keep this idea independent.", "Ctrl 或 ⌘ + Enter 保存。取消勾选可记录独立想法。")
+            : t("Ctrl or ⌘ + Enter to save without a project.", "Ctrl 或 ⌘ + Enter 保存，不关联项目。")}</small>
           <footer>
             {project && (
               <label>
@@ -212,7 +267,7 @@ export function Ideas({
                   type="checkbox"
                   checked={attach}
                   disabled={!!pending || busy}
-                  onChange={(e) => setAttach(e.target.checked)}
+                  onChange={(e) => changeTarget(project,e.target.checked)}
                 />{" "}
                 {name(project)}
               </label>
@@ -220,7 +275,11 @@ export function Ideas({
             {pending && (
               <button
                 type="button"
-                onClick={() => retry(undefined)}
+                onClick={() => {
+                  retry(undefined);
+                  say("");
+                  requestAnimationFrame(() => composer.current?.focus());
+                }}
                 disabled={busy}
               >
                 {t("Edit draft", "编辑草稿")}
@@ -274,9 +333,7 @@ export function Ideas({
             value={project}
             disabled={busy || !!pending}
             onChange={(e) => {
-              setProject(e.target.value);
-              setAttach(!!e.target.value);
-              page(0);
+              changeTarget(e.target.value,!!e.target.value);
             }}
           >
             <option value="">{t("All projects", "所有项目")}</option>
@@ -313,6 +370,10 @@ export function Ideas({
             <p>{t("Loading…", "加载中…")}</p>
           ) : (
             <>
+              {created && <p role="status">{data.items.some(i=>i.id===created)
+                ? t("Saved idea is on this page","新想法在当前页")
+                : t("Saved idea is outside this page or filter","新想法不在当前页或筛选范围内")}
+                <button onClick={()=>openIdea(created)}>{t("Open saved idea","打开新想法")}</button></p>}
               {!data.total && (
                 <p>
                   {project || tag || status || query
@@ -369,12 +430,12 @@ export function Ideas({
               ))}
               {data.total > 25 && (
                 <footer>
-                  <button disabled={!offset} onClick={() => page(offset - 25)}>
+                  <button aria-label={t("Previous page","上一页")} disabled={!offset} onClick={() => page(offset - 25)}>
                     ←
                   </button>
-                  {offset + 1} / {data.total}
+                  {offset + 1}–{offset + data.items.length} / {data.total}
                   <button
-                    disabled={offset + 25 >= data.total}
+                    aria-label={t("Next page","下一页")} disabled={offset + 25 >= data.total}
                     onClick={() => page(offset + 25)}
                   >
                     →
@@ -392,8 +453,7 @@ export function Ideas({
             project={project}
             open={openIdea}
             close={() => {
-              openIdea("");
-              reload((v) => v + 1);
+              if(history.state?.ideaDetail)history.back();else openIdea("");
             }}
           />
         )}

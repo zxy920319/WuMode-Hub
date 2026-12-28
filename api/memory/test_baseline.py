@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +9,15 @@ from samples import VALID, ROOT, INVALID
 
 
 class Baseline(unittest.TestCase):
+    def test_chunk_vectors(self):
+        vectors = json.loads((audit.HERE / "chunk-vectors.json").read_text("utf8"))
+        self.assertEqual(len(vectors), 2)
+        for item in vectors:
+            values = ["note:rain", item["path"], 0, audit.digest(item["text"].encode()),
+                      "md-rune-512-v1"]
+            raw = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
+            self.assertEqual(audit.digest(raw.encode()), item["id"])
+
     def test_p13(self):
         data = (audit.HERE.parent / "device-consent.md").read_bytes()
         self.assertEqual(audit.digest(data), audit.LOCK["p13_sha256"])

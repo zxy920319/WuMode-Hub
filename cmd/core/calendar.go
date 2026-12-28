@@ -23,10 +23,19 @@ import (
 // The opt-in local calendar preview has its own owner credential. The
 // memory fixture's agent credential never grants access to this database.
 type calendarView struct {
+	tx                        pgx.Tx
+	stage                     func(db.Reminder, db.ReminderPolicy) error
 	messengerRunning          bool
 	pool                      *pgxpool.Pool
 	workspace, owner, project uuid.UUID
 	token                     string
+}
+
+func (v calendarView) store() db.CalendarStore {
+	if v.tx != nil {
+		return v.tx
+	}
+	return v.pool
 }
 
 func calendarPreview(ctx context.Context, base http.Handler) (http.Handler, func(), error) {
@@ -94,7 +103,7 @@ func (v calendarView) list(ctx context.Context, from time.Time, days int) ([]cal
 	return v.scopedList(ctx, from, days, nil)
 }
 func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, allow func(uuid.UUID, bool) bool) ([]calendarRow, error) {
-	q := db.New(v.pool)
+	q := db.New(v.store())
 	end := from.AddDate(0, 0, days)
 	start, stop := pgtype.Timestamp{Time: from, Valid: true}, pgtype.Timestamp{Time: end, Valid: true}
 	project := pgtype.UUID{Bytes: v.project, Valid: true}
@@ -126,7 +135,7 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 	if allow != nil {
 		return rows, nil
 	}
-	tickets, err := v.pool.Query(ctx, db.BoardView+`SELECT w.id,w.row_version,w.due_date,w.state,n.ticket_key,concat_ws(' · ',n.ticket_key,coalesce(e.ticket->>'title',c.title,r.record->>'title')) FROM ticket_work w
+	tickets, err := v.store().Query(ctx, db.BoardView+`SELECT w.id,w.row_version,w.due_date,w.state,n.ticket_key,concat_ws(' · ',n.ticket_key,coalesce(e.ticket->>'title',c.title,r.record->>'title')) FROM ticket_work w
  JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN edits e ON e.ticket_id=w.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
@@ -156,7 +165,7 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
 	if err = tickets.Err(); err != nil {
 		return nil, err
 	}
-	jobs, err := v.pool.Query(ctx, `SELECT r.item_id,r.occurrence_id,r.rule,j.state,`+db.ReminderDeliverySQL+`
+	jobs, err := v.store().Query(ctx, `SELECT r.item_id,r.occurrence_id,r.rule,j.state,`+db.ReminderDeliverySQL+`
  FROM calendar_reminders r JOIN outbox_jobs j ON j.workspace_id=r.workspace_id AND j.delivery_key=r.id::text
  WHERE r.workspace_id=$1 AND r.owner_id=$2 AND j.project_id=$3 AND j.topic='calendar.reminder' AND r.channel IN ('local-preview','messenger') ORDER BY r.channel`, v.workspace, v.owner, v.project, v.messengerRunning)
 	if err != nil {
@@ -379,7 +388,7 @@ func (v calendarView) applyChange(ctx context.Context, q *db.Queries, action str
 			change.FutureRule = r.Rule
 		}
 		scope := db.SeriesScope{WorkspaceID: v.workspace, OwnerID: v.owner, SeriesID: r.ID}
-		_, err = scope.Reschedule(ctx, v.pool, change)
+		_, err = scope.Reschedule(ctx, v.store(), change)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return invalidCalendar
 		}
@@ -426,7 +435,7 @@ func (v calendarView) remind(ctx context.Context, item db.CalendarItem, r calend
 		}
 		msg.OccurrenceID = *r.Occurrence
 		version = r.SlotVersion
-		err := v.pool.QueryRow(ctx, `SELECT scheduled_at FROM calendar_occurrences
+		err := v.store().QueryRow(ctx, `SELECT scheduled_at FROM calendar_occurrences
  WHERE workspace_id=$1 AND owner_id=$2 AND series_id=$3 AND id=$4 AND row_version=$5 AND NOT withdrawn AND status='pending'`,
 			v.workspace, v.owner, item.ID, msg.OccurrenceID, version).Scan(&msg.Due)
 		if err != nil {
@@ -450,6 +459,9 @@ func (v calendarView) remind(ctx context.Context, item db.CalendarItem, r calend
 		policy.ProviderIdempotent = true
 		policy.MaxAttempts = 100
 	}
+	if v.stage != nil {
+		return v.stage(msg, policy)
+	}
 	_, err := db.ScheduleReminder(ctx, v.pool, msg, policy)
 	return err
 }
@@ -458,7 +470,7 @@ func (v calendarView) seriesRows(ctx context.Context, item db.CalendarItem, from
 
 	var rows []calendarRow
 	scope := db.SeriesScope{WorkspaceID: v.workspace, OwnerID: v.owner, SeriesID: item.ID}
-	slots, segments, err := scope.AgendaWithSegments(ctx, v.pool, from, days)
+	slots, segments, err := scope.AgendaWithSegments(ctx, v.store(), from, days)
 	if err != nil {
 		return nil, err
 	}

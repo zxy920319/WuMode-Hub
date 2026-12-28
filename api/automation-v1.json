@@ -1,0 +1,134 @@
+{
+  "protocol_version": 1,
+  "capability": "automation.prompt",
+  "examples": [
+    {
+      "output": {
+        "ready": true,
+        "missing": [],
+        "reason": "需求清晰"
+      },
+      "expect": "continue"
+    },
+    {
+      "output": {
+        "ready": false,
+        "missing": [
+          "导出范围"
+        ],
+        "reason": "尚未指定范围"
+      },
+      "expect": "needs_input"
+    },
+    {
+      "output": {
+        "missing": [],
+        "reason": "missing ready"
+      },
+      "expect": "ready"
+    },
+    {
+      "output": {
+        "ready": true,
+        "missing": [],
+        "reason": "ok",
+        "action": "create"
+      },
+      "expect": "output"
+    },
+    {
+      "output": {
+        "ready": false,
+        "missing": [
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a"
+        ],
+        "reason": "limit"
+      },
+      "expect": "missing"
+    },
+    {
+      "output": {
+        "ready": null,
+        "missing": [],
+        "reason": "bad"
+      },
+      "expect": "ready"
+    }
+  ],
+  "recovery": [
+    [
+      "same_request",
+      "200",
+      "read_current",
+      "none"
+    ],
+    [
+      "changed_request",
+      "409 request_conflict",
+      "reconcile",
+      "none"
+    ],
+    [
+      "expired_or_reassigned",
+      "409 stale_lease",
+      "read_current",
+      "none"
+    ],
+    [
+      "changed_input",
+      "409 context_changed",
+      "reload",
+      "none"
+    ],
+    [
+      "revoked",
+      "403 forbidden",
+      "stop",
+      "none"
+    ],
+    [
+      "invalid_output",
+      "422 invalid_output",
+      "correct_new_key",
+      "none"
+    ],
+    [
+      "lost_response",
+      "unknown",
+      "read_then_replay_same_key",
+      "unknown"
+    ]
+  ]
+}

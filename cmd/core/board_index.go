@@ -74,7 +74,7 @@ SELECT w.id,l.parent_ticket_id,
  num.ticket_key,
  COALESCE(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),w.state,
  COALESCE(ed.ticket->'definition'->>'goal',''),
- CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,` + db.BoardStateVersion + `,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
+ CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,` + joinedStateVersion + `,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
  WHEN r.record->'assignee'->>'kind'='agent' THEN coalesce(ag.record->>'name','Agent')
  WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,
  coalesce(ed.ticket->>'priority',r.record->>'priority',''),
@@ -82,9 +82,9 @@ SELECT w.id,l.parent_ticket_id,
  ARRAY(SELECT json_array_elements_text(coalesce(nullif(coalesce(ed.ticket->'tags',r.record->'tags')::text,'null')::json,'[]'::json))),
  (w.session_id IS NULL OR w.state IN ('done','cancelled')) AND coalesce(r.record->'assignee'->>'kind','') IN ('agent','owner'),
  COALESCE((r.record->>'archived')::boolean,false) OR coalesce(ed.ticket->>'board_archive'='true',false),
- coalesce(r.record->'attention'->>'summary',''),
+ ` + boardReasonSQL + `,
  ` + activeProgressSQL + `,
- w.row_version, coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),` + db.EffectiveRank + `,EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(w.workspace_id,w.project_id,w.id,` + db.BoardStateVersion + `)),
+ w.row_version, coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),` + db.EffectiveRank + `,EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(w.workspace_id,w.project_id,w.id,` + joinedStateVersion + `)),
  coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),
  CASE WHEN w.state='done' THEN finished.at END
  ` + indexFrom + ` LEFT JOIN finished ON finished.ticket_id=w.id ` + indexWhere + ` ORDER BY ` + db.PositionOrder

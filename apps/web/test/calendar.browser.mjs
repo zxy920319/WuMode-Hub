@@ -71,17 +71,20 @@ try {
   for (const status of [204,422,500]) {
     await desk.getByText("Later input",{exact:true}).click();
     await delaySave(status, async () => {
+      desk.once("dialog", d=>d.accept());
       await desk.keyboard.press("Escape");
       await desk.getByText("Planning",{exact:true}).click();
       await desk.getByLabel("Title").fill("Separate editor");
     });
     assert.equal(await desk.getByLabel("Title").inputValue(),"Separate editor");
     assert.equal(await desk.locator("dialog [role=alert]").count(),0);
+    desk.once("dialog", d=>d.accept());
     await button(desk,"Close").click();
   }
   await desk.getByText("Later input",{exact:true}).click();
   await delaySave(422, () => desk.getByLabel("Title").fill("Still typing"));
   assert.equal(await desk.getByLabel("Title").inputValue(),"Still typing");
+  desk.once("dialog", d=>d.accept());
   await button(desk,"Close").click();
   const phone = await open(390);
   for (const p of [desk, phone]) {
@@ -94,6 +97,7 @@ try {
     .getByRole("alert")
     .getByText(/Changed on another device/)
     .waitFor();
+  phone.once("dialog", d=>d.accept());
   await button(phone, "Close").click();
   await phone.getByText("Team meeting").waitFor();
   await create(phone, "personal_task", "Pick up books");
@@ -167,6 +171,7 @@ try {
     await phone.getByLabel("Repeat rule").inputValue(),
     "FREQ=WEEKLY",
   );
+  phone.once("dialog", d=>d.accept());
   await button(phone, "Close").click();
   const small = await browser.newPage({
     locale: "zh-CN",

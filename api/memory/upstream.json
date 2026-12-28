@@ -1,12 +1,12 @@
 {
   "repository": "https://github.com/zxy920319/WuMode-Memory",
-  "commit": "1d4665e9a9c7a93c87a54bfe35ebc7e13f8b1ffc",
-  "version": "1.1.0",
-  "openapi_sha256": "526867e7ab1184f50d7309cb8d4ba17237daffbfd4a968a3ae68e6a4737e7044",
+  "commit": "0416875ed32cd7a6b595894b7ccfdc99d5545934",
+  "version": "1.2.0",
+  "openapi_sha256": "8afb59b3bdd5868bc4726edd266e499b9a713dc543bad211ab672854e5565a08",
   "p13_sha256": "760c140cff19102705ab8d36e3375fad2fbe5229a2216e02c4e05d08c9320406",
   "trees": {
-    "standard": "ce04d1ae4c2f415b18d7fece6bbda5c6c8d26621",
-    "registry": "27c27d7b97d65d78be6ca6967dc00086834127c8",
-    "data": "e621897eae3c5a7034f8da0a45bc2058b2dea884"
+    "standard": "344dce469b102abc78e9cb778c865c696cd95e01",
+    "registry": "c17dcc2fa776cb1f20e52ed5d62a9a3f86ee0ad9",
+    "data": "58486cb8981e1d246ce3ae0234ba8e4bab0656bc"
   }
 }

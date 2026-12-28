@@ -20,3 +20,22 @@ A token is scoped to the workspace and device and expires within 150 seconds. Th
 A private deployment may instead mount a dedicated host-monitor.json under /run/messenger, readable only by Core. Set Topic to the exact state topic, Username and Password to a dedicated read-only broker account, and CA to the PEM trust anchor for the Messenger TLS listener on loopback port 8883. Keep this file and backups outside Git. Restart Core after rotating the credential or trust anchor. No second broker is needed.
 
 This mode binds port 9444 only to tailscale0, applies the same owner check and TLS certificate as the Hub and signs device grants with an ephemeral monitor-only key. Restarting invalidates those grants. Clients re-register or renew for a new grant. The adapter forwards only a single exact clean-session subscription, acknowledgements and pings. No publication or arbitrary upstream destination is allowed. Removing this optional config and restarting Core disables the adapter.
+
+## Background prompt processing
+
+See [automation](automation.md) for the revision grant, optional local
+automation.prompt capability, lease and recovery protocol. Desktop negotiates
+this independently of review and development. Only an available loopback
+Ollama model may advertise it. An explicit Owner grant is still required.
+The device persists a protected result before attempting submit. It queries
+the receipt before resending and never switches to another provider.
+
+For an isolated Windows test, build the Deck wumode-core library tests with
+`cargo test --locked -p wumode-core --lib --no-run`. Set WUMODE_TEST_DECK_EXE
+to that test executable, WUMODE_FIXTURE_MODEL to an installed local Ollama
+model and WUMODE_TEST_POSTGRES to a disposable database. Run
+`go test -count=1 -v ./cmd/core -run '^TestAutomationAssistantLive$'`.
+The fixture uses a temporary pairing, a test-only loopback TLS trust anchor
+and a synthetic ticket. It drops a submit before dispatch and the next
+response after commit. Expect two reconciliations, a single inference and a
+single append. The normal CI suite does not require the desktop or a model.

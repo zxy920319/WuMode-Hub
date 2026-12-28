@@ -185,3 +185,6 @@
 
 .wh-pending { overflow-wrap: anywhere; }
 .wh-pending small { display: block; }
+
+.capture-options {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-block:8px}
+.capture-options a {color:var(--accent)}

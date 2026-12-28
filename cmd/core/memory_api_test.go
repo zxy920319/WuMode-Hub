@@ -169,7 +169,7 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		}
 	}()
 	result := get(spaces, 200)
-	if len(result["spaces"].([]any)) != 1 || len(result["includes"].([]any)) != 1 {
+	if result["snapshot"] != id.String() || result["commit"] != a || len(result["spaces"].([]any)) != 1 || len(result["includes"].([]any)) != 1 {
 		t.Fatal(result)
 	}
 	query := "?project_id=" + p.String() + "&snapshot="
@@ -256,6 +256,9 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		t.Fatal(err)
 	}
 	get(path+query+id.String(), 503)
+	scoped := doc
+	scoped.ID, scoped.Type, scoped.Path = "note:雨/量", "note", "data/projects/demo/rain.md"
+	c.Documents[scoped.ID], c.Blobs[scoped.Path] = scoped, a
 	newID, err := index.Publish(ctx, next, c)
 	if err != nil {
 		t.Fatal(err)
@@ -263,11 +266,19 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 	get(path+query+id.String(), 404)
 	get(chunk+query+id.String(), 404)
 	get("documents/"+doc.ID+query+id.String(), 409)
+	encodedID := "documents/note:%E9%9B%A8%2F%E9%87%8F"
+	if got := get(encodedID+query+newID.String(), 200); got["document_id"] != scoped.ID {
+		t.Fatal(got)
+	}
+	get(encodedID+query+id.String(), 409)
+	get("documents/note:%E9%9B%A8%252F%E9%87%8F"+query+newID.String(), 404)
+	post("search", search+`,"types":["unknown"]}`, 200)
 	if len(post("search", search+"}", 200)["hits"].([]any)) != 0 {
 		t.Fatal("removed membership leaked")
 	}
 	return func() {
 		get(spaces, 401)
+		get(encodedID+query+id.String(), 401)
 		get("documents/"+doc.ID+query+newID.String(), 401)
 		get(chunk+query+id.String(), 401)
 		post("graph", `{"project_id":"`+p.String()+`"}`, 401)

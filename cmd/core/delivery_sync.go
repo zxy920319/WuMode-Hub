@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 	"io"
 	"log/slog"
@@ -38,21 +39,17 @@ func (s *ownerServer) syncWith(ctx context.Context, id uuid.UUID, read readPR, r
 }
 func (s *ownerServer) drainInbox(ctx context.Context, id uuid.UUID, read readPR) error {
 	pool, ws := s.store.Pool, s.store.Workspace
-	rows, err := pool.Query(ctx, `SELECT i.delivery_id,i.github_id,i.full_name,i.pr FROM delivery_inbox i
- JOIN (SELECT github_id FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1)b ON b.github_id=i.github_id
- WHERE i.workspace_id=$1 AND i.completed_at IS NULL
- AND coalesce(i.next_attempt_at,i.received_at)<=statement_timestamp()
- ORDER BY coalesce(i.next_attempt_at,i.received_at),i.delivery_id LIMIT 20`, ws, id)
-	if err != nil {
-		return err
-	}
 	type item struct {
 		ID   uuid.UUID
 		Repo int64
 		Name string
 		PR   int64
 	}
-	entries, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+	entries, err := db.QueryRows(ctx, pool, pgx.RowToStructByPos[item], `SELECT i.delivery_id,i.github_id,i.full_name,i.pr FROM delivery_inbox i
+ JOIN (SELECT github_id FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1)b ON b.github_id=i.github_id
+ WHERE i.workspace_id=$1 AND i.completed_at IS NULL
+ AND coalesce(i.next_attempt_at,i.received_at)<=statement_timestamp()
+ ORDER BY coalesce(i.next_attempt_at,i.received_at),i.delivery_id LIMIT 20`, ws, id)
 	if err != nil {
 		return err
 	}
@@ -152,7 +149,10 @@ func (s *ownerServer) reconcile(ctx context.Context, c panelCommand) error {
 	return s.scanChanges(ctx, c, s.github.ReadPull, s.github.Recent)
 }
 func (s *ownerServer) scanChanges(ctx context.Context, c panelCommand, read readPR, recent recentPR) error {
-	pool, ws := s.store.Pool, s.store.Workspace
+	return s.scanChangesIn(ctx, s.store.Pool, c, read, recent)
+}
+func (s *ownerServer) scanChangesIn(ctx context.Context, pool businessStore, c panelCommand, read readPR, recent recentPR) error {
+	ws := s.store.Workspace
 	var rev int64
 	var remote repository.Remote
 	if err := pool.QueryRow(ctx, activeBinding, ws, c.Project).Scan(&rev, &remote.ID, &remote.FullName); err != nil {
@@ -184,7 +184,7 @@ func (s *ownerServer) scanChanges(ctx context.Context, c panelCommand, read read
 			// Overlap and recovery can revisit the same provider revision.
 			// Preserve webhook delivery IDs separately from scan observations.
 			key := uuid.NewSHA1(c.Project, []byte(fmt.Sprintf("scan/%d/%d/%s/%s/%s", rev, remote.ID, src.URL(), pull.Updated.UTC().Format(time.RFC3339Nano), pull.SHA)))
-			importErr = s.importChange(ctx, uuid.Nil, panelCommand{Action: "import", Project: c.Project, ID: key, Body: src.URL()}, func(_ context.Context, chosen githubapp.PRSource) (githubapp.Pull, error) {
+			importErr = s.importChangeIn(ctx, pool, uuid.Nil, panelCommand{Action: "import", Project: c.Project, ID: key, Body: src.URL()}, func(_ context.Context, chosen githubapp.PRSource) (githubapp.Pull, error) {
 				if chosen.Remote.ID != src.Remote.ID {
 					return githubapp.Pull{}, githubapp.ErrInvalid
 				}

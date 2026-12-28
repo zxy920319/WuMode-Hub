@@ -1,5 +1,12 @@
 {
   "id": "/app/",
+  "lang": "en",
+  "description": "Organize tasks, ideas, projects and calendar entries in WuMode Hub.",
+  "shortcuts": [
+    {"name":"Ideas","url":"/app/#ideas"},
+    {"name":"Calendar","url":"/app/#calendar"},
+    {"name":"Notifications","url":"/app/#notifications"}
+  ],
   "name": "WuMode Hub",
   "short_name": "WuMode",
   "start_url": "/app/#home",

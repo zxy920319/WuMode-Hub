@@ -7,15 +7,31 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 )
+
+// A document path belongs to the indexed Memory repository, never the
+// project checkout. Do not turn a failed lookup into a guessed destination.
+func memoryBlobURL(remote repository.Remote, commit, file string) string {
+	if !remote.Valid() || !memoryCommit.MatchString(commit) || !fs.ValidPath(file) || file == "." || strings.Contains(file, "\\") {
+		return ""
+	}
+	u := url.URL{Scheme: "https", Host: "github.com", Path: "/" + remote.FullName + "/blob/" + commit + "/" + file}
+	return u.String()
+}
+
+var memoryCommit = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 type memoryNode struct{ ID, Title, Kind, Origin, Path, Updated, Revision string }
 type memoryEdge struct{ From, To, Kind, Evidence string }
@@ -100,14 +116,10 @@ func (s *ownerServer) memoryLibrary(ctx context.Context, v *db.MemoryView, hub b
 	for id := range v.Documents {
 		ids = append(ids, id)
 	}
-	rows, err := pool.Query(ctx, `SELECT document_id,markdown,coalesce(metadata->>'updated_at',''),coalesce(metadata->>'revision',''),path,
+	docs, err := db.QueryRows(ctx, pool, pgx.RowToStructByPos[sourceDoc], `SELECT document_id,markdown,coalesce(metadata->>'updated_at',''),coalesce(metadata->>'revision',''),path,
  coalesce(metadata#>>'{source,ticket_id}',metadata#>>'{source,task_id}',''),coalesce(metadata#>>'{source,spec_id}',''),
  coalesce(metadata->>'category',''),case when metadata#>>'{source,system}'='witchup' then coalesce(metadata#>>'{source,ref}','') else '' end
  FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$2 AND document_id=ANY($3) ORDER BY 3 DESC,1`, v.Workspace, v.Snapshot, ids)
-	if err != nil {
-		return l, err
-	}
-	docs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sourceDoc])
 	if err != nil {
 		return l, err
 	}
@@ -128,7 +140,7 @@ func (s *ownerServer) memoryLibrary(ctx context.Context, v *db.MemoryView, hub b
 	}
 	aliases := map[string]string{}
 	if hub {
-		rows, err = pool.Query(ctx, `SELECT id::text,title,published::text FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='spec' AND published IS NOT NULL AND NOT archived ORDER BY id`, v.Workspace, v.Project.ID)
+		rows, err := pool.Query(ctx, `SELECT id::text,title,published::text FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='spec' AND published IS NOT NULL AND NOT archived ORDER BY id`, v.Workspace, v.Project.ID)
 		if err != nil {
 			return l, err
 		}
@@ -177,7 +189,7 @@ func (s *ownerServer) memoryLibrary(ctx context.Context, v *db.MemoryView, hub b
 	}
 	l.connect(docs, aliases)
 	if hub {
-		rows, err = pool.Query(ctx, `SELECT e.ticket_id::text,x.payload->'evidence' FROM execution_results x JOIN executions e ON (e.workspace_id,e.project_id,e.id)=(x.workspace_id,x.project_id,x.execution_id)
+		rows, err := pool.Query(ctx, `SELECT e.ticket_id::text,x.payload->'evidence' FROM execution_results x JOIN executions e ON (e.workspace_id,e.project_id,e.id)=(x.workspace_id,x.project_id,x.execution_id)
  WHERE x.workspace_id=$1 AND x.project_id=$2 AND e.state='completed' AND (x.payload->>'evidence') LIKE '%[memory:%'`, v.Workspace, v.Project.ID)
 		if err != nil {
 			return l, err
@@ -233,14 +245,31 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	granted := func() bool {
-		var ok bool
-		return pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM owner_memory_reads a JOIN projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id JOIN owner_sessions o ON o.workspace_id=a.workspace_id AND o.id=a.session_id WHERE a.workspace_id=$1 AND a.session_id=$2 AND a.project_id=$3 AND NOT p.archived AND o.revoked_at IS NULL AND o.expires_at>now())`, args...).Scan(&ok) == nil && ok
+		var enabled bool
+		e := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM owner_memory_reads a WHERE a.workspace_id=$1 AND a.session_id=$2 AND a.project_id=$3)
+        FROM projects p JOIN owner_sessions o ON o.workspace_id=p.workspace_id
+        WHERE p.workspace_id=$1 AND o.id=$2 AND p.id=$3 AND NOT p.archived AND o.revoked_at IS NULL AND o.expires_at>now()`, args...).Scan(&enabled)
+		switch {
+		case errors.Is(e, pgx.ErrNoRows):
+			w.WriteHeader(403)
+		case e != nil:
+			memoryError(w, 503)
+		case !enabled:
+			w.Header().Set("WuMode-Memory-State", "browser_disabled")
+			w.WriteHeader(403)
+		default:
+			return true
+		}
+		return false
 	}
 	if !granted() {
-		w.WriteHeader(403)
 		return
 	}
 	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+	if readiness := s.memoryReadiness(ctx, index); readiness != nil {
+		memoryUnavailable(w, readiness)
+		return
+	}
 	v, err := index.View(ctx, db.MemoryIdentity{Project: in.Project}, true)
 	if err != nil {
 		memoryError(w, 503)
@@ -250,7 +279,7 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		memoryError(w, 409)
 		return
 	}
-	out := memoryResult{"snapshot": v.Snapshot, "commit": v.Commit}
+	out := memoryResult{"snapshot": v.Snapshot, "commit": v.Commit, "local": s.localMemory != nil}
 	q := db.New(pool)
 	switch in.Action {
 	case "library":
@@ -261,12 +290,22 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 			return
 		}
 		if in.Document == "reference:wumode-collaboration" || in.Document == "reference:witchup-collaboration" {
-			if s.github == nil {
+			if s.github == nil && s.localMemory == nil {
 				memoryError(w, 503)
 				return
 			}
-			tip, e := s.github.MemoryTip(ctx, *s.memorySource)
-			if e != nil || tip != v.Commit {
+			var tip string
+			var e error
+			if s.localMemory != nil {
+				tip, e = s.localMemory.Head(ctx)
+			} else {
+				tip, e = s.github.MemoryTip(ctx, *s.memorySource)
+			}
+			if e != nil {
+				memoryError(w, 503)
+				return
+			}
+			if tip != v.Commit {
 				memoryError(w, 409)
 				return
 			}
@@ -274,6 +313,17 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		d, e := q.MemoryDocument(ctx, v, in.Document)
 		err = e
 		out["markdown"] = d.Markdown
+		if err == nil && s.localMemory == nil && s.github != nil {
+			// Only resolve an explicitly opened document, never a polling request.
+			lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
+			remote, lookupErr := s.github.Repository(lookup, s.memorySource.RepositoryID)
+			cancel()
+			if lookupErr == nil {
+				if link := memoryBlobURL(remote, v.Commit, d.Path); link != "" {
+					out["source_url"] = link
+				}
+			}
+		}
 	case "search":
 		if strings.TrimSpace(in.Query) == "" {
 			memoryError(w, 400)
@@ -296,12 +346,15 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	active, e := index.Active(ctx)
-	if err != nil || e != nil || active.ID != v.Snapshot {
+	if err != nil || e != nil {
 		memoryError(w, 503)
 		return
 	}
+	if active.ID != v.Snapshot {
+		memoryError(w, 409)
+		return
+	}
 	if !granted() {
-		w.WriteHeader(403)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

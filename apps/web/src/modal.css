@@ -1,6 +1,11 @@
-html.hub-modal-open {
+/* Cover native dialogs too. The last open layer releases the scroll lock. */
+html.dialog-open, html.dialog-open body {
+  overscroll-behavior: none;
   overflow: hidden;
 }
+dialog[open] { overscroll-behavior: contain; max-block-size: 96dvh }
+dialog :disabled { cursor:not-allowed; opacity:.65 }
+dialog [readonly] { user-select:text; cursor:text }
 dialog.hub-modal {
   position: fixed;
   inset: 0;
@@ -59,6 +64,7 @@ dialog.hub-modal button.modal-icon:hover {
   background: var(--wash, #eee7fb);
 }
 .modal-content {
+  min-height:0;
   padding: 20px var(--gutter) calc(32px + env(safe-area-inset-bottom));
   overflow: auto;
   overscroll-behavior: contain;

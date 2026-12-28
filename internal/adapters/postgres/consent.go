@@ -15,6 +15,7 @@ import (
 )
 
 type Consent struct {
+	Business       bool
 	Challenge      string
 	Label          string
 	Projects       []uuid.UUID
@@ -24,15 +25,29 @@ type Consent struct {
 	Expires        time.Time
 }
 type DeviceBundle struct {
-	Device uuid.UUID
-	Hub    map[uuid.UUID]string
-	Memory map[uuid.UUID]string
-	Vault  string
+	Receipt uuid.UUID `json:"Receipt,omitzero"`
+	Device  uuid.UUID
+	Hub     map[uuid.UUID]string
+	Memory  map[uuid.UUID]string
+	Vault   string
 }
 
 func (g Grants) ApproveDevice(ctx context.Context, owner uuid.UUID, c Consent) error {
+	if c.Business {
+		if len(c.Projects) != 0 || len(c.Scopes) != 0 || c.CreateProjects || c.MemoryRead || !c.Expires.IsZero() {
+			return ErrGrant
+		}
+		var err error
+		c.Projects, err = QueryRows(ctx, g.Pool, pgx.RowTo[uuid.UUID], "SELECT id FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id", g.Workspace)
+		if err != nil {
+			return err
+		}
+		c.Scopes = businessScopes()
+		c.MemoryRead = true
+		c.CreateProjects = true
+	}
 	raw, err := hex.DecodeString(c.Challenge)
-	if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != c.Challenge || len(c.Projects) == 0 || len(c.Projects) > 32 || strings.TrimSpace(c.Label) == "" || len(c.Label) > 160 || strings.ContainsAny(c.Label, "\x00\r\n") || g.Keys == nil {
+	if err != nil || len(raw) != 32 || hex.EncodeToString(raw) != c.Challenge || len(c.Projects) == 0 || (!c.Business && len(c.Projects) > 32) || strings.TrimSpace(c.Label) == "" || len(c.Label) > 160 || strings.ContainsAny(c.Label, "\x00\r\n") || g.Keys == nil {
 		return ErrGrant
 	}
 	if c.Expires.IsZero() {
@@ -129,6 +144,11 @@ func (g Grants) Connect(ctx context.Context, verifier string, native uuid.UUID, 
 		if _, err = tx.Exec(ctx, `UPDATE device_consents SET device=$3,redeemed_at=clock_timestamp() WHERE workspace_id=$1 AND challenge=$2`, w, challenge, d); err != nil {
 			return err
 		}
+		if c.Business {
+			if err = g.enableBusiness(ctx, tx, owner, d, profile, actor); err != nil {
+				return err
+			}
+		}
 		scopes := []string{}
 		if c.CreateProjects {
 			scopes = append(scopes, string(authority.ProjectCreate))
@@ -199,6 +219,11 @@ const consentForDevice = consentJoins + deviceFilter
 const liveFilter = deviceFilter + " AND c.project_id=$3"
 
 const liveConsent = consentJoins + liveFilter
+
+func (q *Queries) CheckMemorySession(ctx context.Context, w, d, p, grant uuid.UUID) error {
+	var id uuid.UUID
+	return q.db.QueryRow(ctx, "SELECT g.id"+liveConsent+" AND c.memory_hash IS NOT NULL AND g.id=$4 FOR SHARE", w, d, p, grant).Scan(&id)
+}
 
 func (g Grants) CheckMemory(ctx context.Context, d, p uuid.UUID, token string) error {
 	h := sha256.Sum256([]byte(token))

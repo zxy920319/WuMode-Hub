@@ -1,5 +1,6 @@
+import {useConnection} from "./live";
 import { FileLibrary } from "./file-library";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bell, X, Settings } from "lucide-react";
 import { language, t } from "./pwa-language";
@@ -63,6 +64,8 @@ export function Inbox({
   csrf: string;
   attention?: (n: number) => void;
 }) {
+  const connection=useConnection();
+  const [loaded,mark]=useState(false),[batch,report]=useState(""), [failed,setRetry]=useState<{rows:Notice[];action:string;choice?:string|number}>();
   const settingsGuard = useRef<{ canDismiss: () => boolean }>(null);
   const canDismiss = () => !busy && (settingsGuard.current?.canDismiss() ?? true);
   const dialog = useRef<HTMLDialogElement>(null),
@@ -75,6 +78,14 @@ export function Inbox({
     [busy, wait] = useState(false),
     [names, projects] = useState<Record<string, string>>({});
   const [initial, preferences] = useState<Pref>();
+  const returnScroll = useRef<number | null>(null);
+  // The dialog opens before its async rows exist. Restore once the drawer
+  // has rendered the refreshed list, history and project names.
+  useLayoutEffect(() => {
+    if (returnScroll.current === null || !dialog.current?.open) return;
+    dialog.current.scrollTop = returnScroll.current;
+    returnScroll.current = null;
+  }, [names]);
   const generation = useRef(0),
     popups = useRef(new Map<string, { rev: number; popup: Notification }>());
   const request: RequestJSON = async (name, body) => {
@@ -101,7 +112,7 @@ export function Inbox({
       const rows = await request("active");
       if (version !== generation.current) return;
       if (!Array.isArray(rows)) throw Error();
-      set(rows);
+      set(rows);mark(true);
       attention?.(grouped(rows.filter(pending)).length);
       warn("");
       if (dialog.current?.open) {
@@ -139,38 +150,50 @@ export function Inbox({
             } catch {}
           }
       }
-    } catch {
-      if (version !== generation.current) return;
-      set([]);
-      history([]);
-      projects({});
-      preferences(undefined);
-      configure(false);
-      attention?.(0);
+    } catch(e) {
+      if(version!==generation.current)return;
+      mark(false);
+      if(["401","403"].includes((e as Error).message)){
+        set([]);history([]);projects({});setRetry(undefined);report("");
+      }
+      // A stream refresh can fail while preferences are being edited.
+      // Keep that independent form mounted until the user dismisses it.
+      if (!settingsGuard.current) {
+        preferences(undefined);
+        configure(false);
+      }
+      attention?.(-1);
       warn(t("Notifications unavailable. Retry.", "通知暂不可用，请重试。"));
       for (const entry of popups.current.values()) entry.popup.close();
       popups.current.clear();
     }
   }
   function open(index = 0) {
+    if (settingsGuard.current && !settingsGuard.current.canDismiss()) return false;
     configure(false);
     view(index);
     if (!dialog.current?.open) dialog.current?.showModal();
     void refresh();
+    return true;
   }
   useEffect(() => {
+    mark(false);set([]);history([]);report("");setRetry(undefined);attention?.(-1);
     let stopped = false, healthy = false,
       socket: WebSocket | undefined,
       retry = 0,
       delay = 1500;
     const connect = () => {
-      if (stopped || !window.WebSocket) return;
-      socket = new WebSocket(
+      if (stopped || !navigator.onLine || !window.WebSocket || (socket&&socket.readyState<2)) return;
+      clearTimeout(retry);
+      try {socket = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
           location.host +
           "/app/messenger/stream",
       );
+      }catch {healthy=false;retry=window.setTimeout(connect,delay);return}
+      const current=socket;
       socket.onmessage = (e) => {
+        if(stopped||socket!==current)return;
         if (e.data === "refresh") {
           healthy = true;
           delay = 1500;
@@ -178,6 +201,7 @@ export function Inbox({
         }
       };
       socket.onclose = () => {
+        if(stopped||socket!==current)return;
         healthy = false;
         if (!stopped) {
           retry = window.setTimeout(connect, delay);
@@ -187,18 +211,30 @@ export function Inbox({
     };
     const show = () => open(2);
     const openSettings = () => {
-      open();
-      void options();
+      if (open()) void options();
     };
     const push = (e: MessageEvent) => {
       if (e.data === "witchup-inbox") open();
     };
-    const resync = () => void refresh();
+    const resync = () => {if(stopped)return;void refresh(); if(!socket||socket.readyState>=2)connect()};
     window.addEventListener("witchup-notice-settings", openSettings);
     window.addEventListener("witchup-pending", show);
     window.addEventListener("online", resync);
     navigator.serviceWorker?.addEventListener?.("message", push);
-    if (location.hash === "#notifications") {
+    const sourcePage = location.hash.split("?")[0];
+    const restore = () => {
+      // popstate precedes the router's hashchange. Leave a different page's
+      // return position for its own Inbox to consume when it mounts.
+      if (location.hash.split("?")[0] !== sourcePage) return;
+      const saved = window.history.state?.noticePosition;
+      if (saved && !dialog.current?.open && open(saved.tab)) {
+        returnScroll.current = saved.y;
+        window.history.replaceState({...window.history.state, noticePosition: undefined}, "");
+      }
+    };
+    window.addEventListener("popstate",restore);
+    if(window.history.state?.noticePosition)restore();
+    else if (location.hash === "#notifications") {
       window.history.replaceState(null, "", "#home");
       open();
     } else resync();
@@ -207,7 +243,7 @@ export function Inbox({
     document.addEventListener("visibilitychange", resume);
     const timer = setInterval(() => { if (!healthy) resume() }, 30000);
     return () => {
-      stopped = true;
+      stopped = true;window.removeEventListener("popstate",restore);
       generation.current++;
       window.removeEventListener("witchup-notice-settings", openSettings);
       window.removeEventListener("witchup-pending", show);
@@ -222,28 +258,30 @@ export function Inbox({
     };
   }, [csrf]);
   async function act(rows: Notice[], action: string, choice?: string | number) {
-    wait(true);
+    if(busy || !loaded)return;
+    wait(true);setRetry(undefined);report("");
+    const ok:string[]=[],bad:Notice[]=[];
+    const summary=()=>t("Confirmed","已确认")+" "+ok.length+"/"+rows.length+" · "+ok.join("、");
     try {
-      for (const n of rows)
-        await request("state", {
-          id: n.id,
-          revision: n.revision,
-          action,
-          choice,
-        });
+      for(const [i,n] of rows.entries()){
+        report((i+1)+"/"+rows.length+" · "+n.title);
+        try {
+          await request("state",{id:n.id,revision:n.revision,action,choice});
+          ok.push(n.title);
+        } catch {bad.push(...rows.slice(i));break}
+      }
       await refresh();
-    } catch {
-      await refresh();
-      warn(
-        t(
-          "Change unconfirmed. Check the latest state.",
-          "更改未确认，请核对最新状态。",
-        ),
-      );
-    } finally {
-      wait(false);
-    }
+      if(bad.length){
+        setRetry({rows:bad,action,choice});
+        warn(t("Change unconfirmed. Check the latest state.","更改未确认，请核对最新状态。"));
+      }
+      report(summary()+(bad.length?t(" · Verify "," · 待核对 ")+bad.map(n=>n.title).join("、"):"")+
+        (action==="respond"?t(" · A receipt alone does not confirm execution."," · 收到回执不代表业务执行成功。"):""));
+    } finally {wait(false)}
   }
+  const retryRows=failed?.rows.filter(old=>active.some(n=>n.id===old.id && n.revision===old.revision &&
+    (failed.action!=="read"||!n.read) && (failed.action!=="unread"||n.read) &&
+    (failed.action!=="acknowledged"||!n.acknowledged)))||[];
   async function options() {
     wait(true);
     try {
@@ -275,6 +313,8 @@ export function Inbox({
         })
       : t("Earlier", "此前");
   const count = grouped(unread).length;
+  const stale=!loaded||connection!=="connected";
+  const status=!loaded?t("Notifications unconfirmed","通知待核对"):t("Live updates interrupted · showing last results","实时连接中断 · 当前为上次结果");
   return (
     <>
       <button
@@ -282,10 +322,12 @@ export function Inbox({
         ref={bell}
         className="notice-bell"
         onClick={() => open()}
+        title={stale?status:undefined} data-stale={stale}
         aria-label={t("Notifications", "通知") + (count ? " · " + count : "")}
       >
         <Bell size={19} aria-hidden="true" />
         {count > 0 && <b>{count}</b>}
+        {stale && <small aria-hidden="true">!</small>}
       </button>
       {createPortal(
         <dialog closedby="any"
@@ -293,6 +335,7 @@ export function Inbox({
           onCancel={(event) => { if (!canDismiss()) event.preventDefault(); }}
           ref={dialog}
           onClose={() => {
+            returnScroll.current = null;
             configure(false);
             bell.current?.focus();
           }}
@@ -330,6 +373,12 @@ export function Inbox({
               <X size={20} />
             </button>
           </header>
+          {stale && <p role="status">{status}</p>}
+          {batch && <p role="status">{batch}</p>}
+          {failed && loaded && !!retryRows.length && <button disabled={busy} onClick={()=>{
+            if(failed.action==="respond"&&!confirm(retryRows[0].title+" · "+retryRows[0].message+" · "+failed.choice+" · "+t("Resubmit this decision?","再次提交决定？")))return;
+            void act(retryRows,failed.action,failed.choice);
+          }}>{t("Retry unconfirmed","仅重试未确认项")} · {retryRows.length}</button>}
           {error && (
             <p role="alert">
               {error}{" "}
@@ -361,11 +410,11 @@ export function Inbox({
                 ))}
               </nav>
               {unread.length > 0 && tab !== 3 && (
-                <button disabled={busy} onClick={() => act(unread, "read")}>
+                <button disabled={busy || !loaded} title={unread.map(n=>n.title).join(" · ")} onClick={() => act(unread, "read")}>
                   {t("Mark all read", "全部已读")}
                 </button>
               )}
-              {!items.length && !error && (
+              {loaded && !items.length && !error && (
                 <p>{t("No notifications here", "暂无通知")}</p>
               )}
               {items.map((n, i) => {
@@ -377,6 +426,7 @@ export function Inbox({
                   <div key={n.id}>
                     {(!i || day(n) !== day(items[i - 1])) && <h3>{day(n)}</h3>}
                     <article data-new={!!fresh.length && tab !== 3}>
+                    {!!fresh.length && tab!==3 && <small>{t("Unread","未读")} · {fresh.length}</small>}
                       <small>
                         {n.project
                           ? (names[n.project] || n.project) + " · "
@@ -406,6 +456,7 @@ export function Inbox({
                         <a
                           href={link}
                           onClick={(e) => {
+                            window.history.replaceState({...window.history.state,noticePosition:{tab,y:dialog.current?.scrollTop||0}},"");
                             dialog.current?.close();
                             if (location.hash.startsWith("#board")) {
                               e.preventDefault();
@@ -448,7 +499,7 @@ export function Inbox({
                               n.outcome)}
                         </small>
                       ) : (
-                        <fieldset disabled={busy}>
+                        <fieldset disabled={busy || !loaded}>
                           <button
                             onClick={() =>
                               act(
@@ -483,7 +534,12 @@ export function Inbox({
                           {n.actions.map((a) => (
                             <button
                               key={a.id}
-                              onClick={() => act([n], "respond", a.id)}
+                              disabled={Date.parse(n.expires_at)<=Date.now()}
+                        onClick={()=>{
+                          const target=[n.title,n.source,n.project,n.ticket,n.type,"v"+n.revision].filter(Boolean).join(" · ");
+                          if(confirm(target+"\n"+n.message+"\n"+t("Send this decision to the requester? It may trigger the requested action.","将此决定发送给请求方，可能触发上述业务操作。确认提交？")+" "+a.label))
+                            void act([n], "respond", a.id);
+                        }}
                             >
                               {a.label}
                             </button>

@@ -1,0 +1,47 @@
+#!/bin/sh
+# Runs offline in the pinned PostgreSQL image. Neither volume is a host path.
+set -eu
+umask 077
+db=/var/lib/postgresql/data
+exec 9<"$db"
+flock -n 9 || exit 1
+for mount in "$db" /keys; do
+  if [ ! -e "$mount/instance" ]; then
+    [ "$2" = new ] || exit 1
+    [ -z "$(ls -A "$mount" | grep -v '^\.instance-new$')" ] || exit 1
+    printf '%s\n' "$1" > "$mount/.instance-new"
+    mv "$mount/.instance-new" "$mount/instance"
+  fi
+  [ -f "$mount/instance" ] && [ ! -L "$mount/instance" ] && [ "$(cat "$mount/instance")" = "$1" ] || exit 1
+done
+
+# Stage a complete pair. Never repair a live generation by replacing one key.
+if [ ! -e /keys/device ]; then
+  [ "$2" = new ] || exit 1
+  stage=$(mktemp -d /keys/new.XXXXXXXX)
+  for key in verifier signing; do
+    head -c 32 /dev/urandom > "$stage/$key.key"
+    chmod 0400 "$stage/$key.key"
+  done
+  chown -R nobody:nobody "$stage"
+  mv "$stage" /keys/device
+fi
+[ "$(stat -c '%u:%a:%F' /keys/device)" = '65534:700:directory' ]
+[ "$(ls -A /keys/device | wc -l)" = 2 ]
+for key in verifier signing; do
+  file="/keys/device/$key.key"
+  [ "$(stat -c '%u:%a:%h:%s:%F' "$file")" = '65534:400:1:32:regular file' ]
+  if head -c 32 /dev/zero | cmp -s - "$file"; then exit 1; fi
+done
+if cmp -s /keys/device/verifier.key /keys/device/signing.key; then exit 1; fi
+
+if [ ! -e "$db/cluster" ]; then
+  [ "$2" = new ] || exit 1
+  stage=$(mktemp -d "$db/new.XXXXXXXX")
+  chown postgres:postgres "$stage"
+  gosu postgres initdb -D "$stage" --auth-local=peer --auth-host=scram-sha-256 --encoding=UTF8 --locale=C >/dev/null
+  mv "$stage" "$db/cluster"
+fi
+[ "$(stat -c '%u:%a:%F' "$db/cluster")" = "$(id -u postgres):700:directory" ]
+[ "$(cat "$db/cluster/PG_VERSION")" = 17 ]
+sync

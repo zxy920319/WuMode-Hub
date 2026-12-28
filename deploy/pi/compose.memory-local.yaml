@@ -1,0 +1,11 @@
+services:
+  core:
+    environment:
+      WUMODE_MEMORY_GIT_DIR: /memory.git
+      WUMODE_MEMORY_BRANCH: "${WUMODE_MEMORY_BRANCH:-main}"
+      WUMODE_MEMORY_REPOSITORY_ID: "${WUMODE_MEMORY_REPOSITORY_ID:-}"
+    volumes:
+      - type: bind
+        source: ${PI_ROOT:?dedicated data directory}/memory.git
+        target: /memory.git
+        bind: {create_host_path: false}

@@ -6,8 +6,27 @@ import (
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"net/http"
+	"net/url"
 	"strings"
 )
+
+// Allow exactly the two identifiers the owner review reader needs.
+func reviewQuery(r *http.Request) bool {
+	if r.Method != http.MethodGet || r.URL.Path != boardPath+"/workspace/reviews" {
+		return false
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q) != 2 {
+		return false
+	}
+	for _, k := range []string{"project", "ticket"} {
+		id, e := uuid.Parse(q.Get(k))
+		if len(q[k]) != 1 || len(q.Get(k)) != 36 || e != nil || id == uuid.Nil {
+			return false
+		}
+	}
+	return true
+}
 
 func (s *ownerServer) reviews(w http.ResponseWriter, r *http.Request) {
 	p, err := uuid.Parse(r.URL.Query().Get("project"))
@@ -16,8 +35,16 @@ func (s *ownerServer) reviews(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	s.readReviews(w, r, s.store.Pool, p, id)
+}
+func (s *ownerServer) readReviews(w http.ResponseWriter, r *http.Request, pool db.DBTX, p, id uuid.UUID) {
 	var raw []byte
-	err = s.store.Pool.QueryRow(r.Context(), `SELECT coalesce(json_agg(json_build_object('kind',kind,'note',note,'at',recorded_at,'version',ticket_version,'id',request_id) ORDER BY seq),'[]') FROM result_reviews WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3`, s.store.Workspace, p, id).Scan(&raw)
+	err := pool.QueryRow(r.Context(), `SELECT (SELECT coalesce(json_agg(json_build_object('kind',kind,'note',note,'at',recorded_at,'version',ticket_version,'id',request_id) ORDER BY seq),'[]') FROM result_reviews WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3)
+ FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3`, s.store.Workspace, p, id).Scan(&raw)
+	if err == pgx.ErrNoRows {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		w.WriteHeader(503)
 		return
