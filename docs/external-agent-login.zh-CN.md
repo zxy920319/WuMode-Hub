@@ -57,6 +57,7 @@
 - 接续在同一事务内记录发起会话与旧执行、交接并开启新执行，版本增加两次。回读 `context`，只用新的执行编号写入。未返回可接续编号时不得猜测或切换设备。冲突时重新核对，发送结果不明时原样重试。代码票仍须校验工作区和合并证据。
 - `report`、`block`、`resume`、`ack`、`handoff` 和 `retarget` 分别处理进度、阻塞、恢复、快照确认、交接和目标调整。写入使用当前版本、快照和独立 request_id，结果未知时原样重试。
 - `complete` 提交结果和验收证据，代码成果还需提供已合并 PR 的编号、提交和结果。用 context 核对最终状态。
+- 合并校验遇 GitHub 限流时，新版 Hub 返回 HTTP 429 和 `GITHUB_RATE_LIMITED`。提供方给出有效等待时间时，响应头 `Retry-After` 标明秒数。此时未写入完成记录。等额度恢复，核对 context、历史和交付状态，版本、归属及请求内容未变时用原 request_id 重试。旧版 Hub 可能只返回 503，需先查明原因，避免反复提交。
 - 使用 `manage` 的 `delivery_gaps` 和 `delivery_status` 区分完成条件与发布进度。missing 为空时仍需核对 Goal、验收、PR 和当前执行。pending_delivery 为真时，在成果说明中写明目标、未上线原因及下一步。await_batch 等待集中发布，confirm_target 需核对用途与环境。没有模板或只合入 Git 都不代表本人同意免部署。技术上可合并不授权上线。例外决定见 [交付协议](../api/delivery.zh-CN.md)。
 - `history` 查询项目或 object_id。获得 plan:write 的会话可用 `manage` 维护任务、草稿、资料或会话消息。不得自行扩大权限。
 

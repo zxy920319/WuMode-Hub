@@ -159,6 +159,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			t.Fatalf("%s got %d want %d", op, rr.Code, want)
 		}
 		var out remote.Response
+		if op == "complete" && want == 429 && (rr.Header().Get("Retry-After") != "37" || strings.TrimSpace(rr.Body.String()) != `{"machine_code":"GITHUB_RATE_LIMITED"}`) {
+			t.Fatal("missing or unsafe rate limit response")
+		}
 		if want == 409 && rr.Body.Len() > 0 {
 			out.Context = rr.Body.Bytes()
 		}
