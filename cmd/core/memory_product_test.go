@@ -52,6 +52,7 @@ func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID
 	h, err := ownerHandler(s.store, origin, "")
 	must(err)
 	h.keys, h.memorySource, h.localMemory = s.keys, s.memorySource, s.localMemory
+	h.app = &installedCalendar{root: "../../apps/web/calendar-dist", project: project}
 	var unavailable atomic.Bool
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if unavailable.Load() && strings.HasPrefix(r.URL.Path, memoryPrefix) {
@@ -178,6 +179,50 @@ func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID
 	must(err)
 	_, err = s.store.Pool.Exec(ctx, "INSERT INTO owner_memory_reads VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", s.store.Workspace, uuid.MustParse(identity.SessionID), project)
 	must(err)
+	reviewID := uuid.New()
+	ticketKey := reviewFixture(t, s, project, reviewID, 0, uuid.New())
+	excerpt := fields{"Action": "publish_review", "Confirm": true, "Project": project, "ID": reviewID, "RequestID": uuid.New(), "Revision": 1, "Title": "Recovery", "Body": "reviewexcerptsample", "Context": "network timeout", "Evidence": "run-42"}
+	owner("personal-memory", excerpt, 200)
+	owner("personal-memory", excerpt, 200)
+	owner("personal-memory", fields{"Project": project, "Action": "lessons", "Query": ticketKey}, 200)
+	reviewQuery := fields{"query": "reviewexcerptsample"}
+	var response struct {
+		Snapshot string
+		Hits     []struct {
+			ID string `json:"document_id"`
+		}
+	}
+	must(json.Unmarshal(run(project, second, "search", reviewQuery, "reviewexcerptsample", true), &response))
+	if len(response.Hits) == 0 {
+		t.Fatal("missing review")
+	}
+	direct := fields{"snapshot": response.Snapshot, "document_id": response.Hits[0].ID}
+	doc := run(project, second, "document", direct, ticketKey, true)
+	if bytes.Contains(doc, []byte("private-")) {
+		t.Fatal("review raw data leaked")
+	}
+	run(project, first, "work", fields{"Action": "lessons", "Query": ticketKey}, reviewID.String(), true)
+	if bytes.Contains(run(peer, second, "search", reviewQuery, "snapshot", true), []byte("reviewexcerptsample")) {
+		t.Fatal("wrong project")
+	}
+	excerpt["Action"] = "withdraw_review"
+	excerpt["RequestID"] = uuid.New()
+	owner("personal-memory", excerpt, 200)
+	run(project, second, "document", direct, "404", false)
+	if bytes.Contains(run(project, second, "search", reviewQuery, "snapshot", true), []byte("reviewexcerptsample")) {
+		t.Fatal("withdrawal failed")
+	}
+	if os.Getenv("WUMODE_TEST_REVIEW_BROWSER") == "1" {
+		report := uuid.New()
+		reviewFixture(t, s, project, report, 0, uuid.Nil)
+		input, err := json.Marshal(fields{"url": origin, "project": project, "review": report, "name": ownerCookie, "value": token})
+		must(err)
+		browser := exec.CommandContext(ctx, "node", "review_memory.browser.mjs")
+		browser.Stdin = bytes.NewReader(input)
+		browser.Stderr = os.Stderr
+		must(browser.Run())
+		run(project, second, "work", fields{"Action": "lessons", "Query": "browserreview497"}, report.String(), true)
+	}
 	accept["Project"] = project
 	owner("personal-memory", accept, 200)
 	result := run(peer, second, "work", fields{"Action": "lessons", "Shared": true}, "shared practice", true)
@@ -217,7 +262,21 @@ func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID
 			sid = d.Session
 		}
 	}
+	var projectDoc fields
+	if os.Getenv("WUMODE_TEST_REVIEW_BROWSER") == "1" {
+		must(json.Unmarshal(run(project, second, "search", fields{"query": "browserreview497"}, "browserreview497", true), &response))
+		if len(response.Hits) == 0 {
+			t.Fatal("missing project excerpt")
+		}
+		projectDoc = fields{"snapshot": response.Snapshot, "document_id": response.Hits[0].ID}
+		run(project, second, "document", projectDoc, "browserreview497", true)
+	}
 	owner("agent-access", fields{"Device": b.Device, "Session": sid, "Revision": settings.Revision, "Business": false}, 204)
+	if projectDoc != nil {
+		run(project, second, "document", projectDoc, "401", false)
+		run(project, first, "search", fields{"query": "browserreview497"}, "401", false)
+		run(project, second, "work", fields{"Action": "lessons", "Query": "browserreview497"}, "401", false)
+	}
 	run(peer, second, "document", expand, "401", false)
 	run(peer, first, "search", query, "401", false)
 	run(project, second, "work", read, "401", false)

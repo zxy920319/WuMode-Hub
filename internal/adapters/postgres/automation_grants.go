@@ -109,12 +109,8 @@ func (q *Queries) SetGrant(ctx context.Context, cmd Command, in DefinitionReques
 		return Reply{}, nil, err
 	}
 	// A grant never silently releases an older backlog. Transfer is explicit.
-	rows, err := q.db.Query(ctx, `SELECT r.id FROM automation_runs r JOIN automation_matches m ON (m.workspace_id,m.project_id,m.run_id)=(r.workspace_id,r.project_id,r.id)
+	ids, err := QueryRows(ctx, q.db, pgx.RowTo[uuid.UUID], `SELECT r.id FROM automation_runs r JOIN automation_matches m ON (m.workspace_id,m.project_id,m.run_id)=(r.workspace_id,r.project_id,r.id)
  WHERE r.workspace_id=$1 AND r.project_id=$2 AND r.definition_id=$3 AND r.revision_id=$4 AND r.progress->>'status' NOT IN ('succeeded','cancelled','failed','plan_ready') FOR UPDATE OF r`, w, p, in.ID, in.Revision)
-	if err != nil {
-		return Reply{}, nil, err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil {
 		return Reply{}, nil, err
 	}

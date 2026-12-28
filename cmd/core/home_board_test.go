@@ -41,6 +41,7 @@ func TestHomeBoardPostgres(t *testing.T) {
 		Cards []struct {
 			ID                uuid.UUID
 			State, Title, Due string
+			Approval          bool
 		}
 	}
 	var projects []summary
@@ -55,6 +56,44 @@ func TestHomeBoardPostgres(t *testing.T) {
 	}
 	must(json.Unmarshal(read("/home/2026-01-02/"+done.String()), &projects))
 	if len(projects[0].Cards) != 3 {
+		t.Fatal(projects)
+	}
+	// A pending release can require action even after the underlying ticket closed.
+	event := func(revision int, action string) {
+		_, err := pool.Exec(ctx, `INSERT INTO fulfillment_events(workspace_id,project_id,revision,actor_id,recorded_at,change)
+ VALUES($1,$2,$3,$4,now(),jsonb_build_object('Action',$5::text,'Release','batch','Tickets',jsonb_build_array($6::uuid)))`, ws, p, revision, owner, action, done)
+		must(err)
+	}
+	checkPending := func(approval bool) {
+		t.Helper()
+		var raw json.RawMessage
+		must(pool.QueryRow(ctx, pendingSQL, ws, "2026-01-01", []uuid.UUID{}, p).Scan(&raw))
+		var list []struct {
+			ID   uuid.UUID
+			Kind int
+		}
+		must(json.Unmarshal(raw, &list))
+		if approval {
+			if len(list) != 2 || list[0].ID != done || list[0].Kind != 3 {
+				t.Fatal(string(raw))
+			}
+			list = list[1:]
+		}
+		if len(list) != 1 || list[0].ID != blocked || list[0].Kind != 1 {
+			t.Fatal(string(raw))
+		}
+	}
+	checkPending(false)
+	event(1, "request")
+	checkPending(true)
+	must(json.Unmarshal(read(path), &projects))
+	if len(projects[0].Cards) != 2 || !(projects[0].Cards[0].Approval || projects[0].Cards[1].Approval) {
+		t.Fatal(projects)
+	}
+	event(2, "decision")
+	checkPending(false)
+	must(json.Unmarshal(read(path), &projects))
+	if len(projects[0].Cards) != 1 || projects[0].Cards[0].Approval {
 		t.Fatal(projects)
 	}
 	_, err = pool.Exec(ctx, "UPDATE projects SET archived=true WHERE workspace_id=$1 AND id=$2", ws, p)

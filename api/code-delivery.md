@@ -38,6 +38,8 @@ can reuse a status across PRs with the same commit, even while Hub is offline.
 
 Remote v1 `evidence` and the owner trace expose `Deliveries`. Match `Completion` to the execution result or group decision, then read `Git.Merges` for each PR, head, result and contribution. A group has an empty execution ID. `Current` requires a done ticket, latest snapshot and recorded repository binding revision. Ordinary results must match the assignment epoch and completion snapshot. Group decisions must match the ticket row version. Older proofs lacking these links remain historical.
 
+An outcome carries `CurrentCriteria` only when its completion matches the latest ticket snapshot and assignment (or group version and Git snapshot). The acceptance summary matches criteria by ID, keeps explicit waivers and removals separate, and leaves ambiguous evidence unverified. Historical reports remain readable. This field does not confer deployment status.
+
 `Observations` keeps the full ledger. `CurrentObservationIDs` selects records for the exact project, ticket, execution, snapshot and digest, repository binding and revision, target ref and final result SHA. Without a delivery only commit-free observations for the latest snapshot and execution can count. `Missing` lists dimensions without current evidence. A current merge supplies integration alone. Check each observation’s source and outcome separately. Missing CI, acceptance, deployment or runtime data is unknown. Remote v1 does not impose the in-process board policy as an additional completion gate.
 
 

@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
 import { ArrowRight, Copy, Plus } from "lucide-react";
 import { labels, readBoard, type Card } from "./board-client";
@@ -9,10 +10,7 @@ type Summary = {project_id:string; repository:{full_name:string}|null; policy:{t
 type Props = { project:string; csrf:string; recorded:string; code:boolean; cards:Card[]; capture:React.ReactNode; show:(card:Card)=>void; logout:()=>void };
 
 export async function inspectProject(project:string, csrf:string, action:string, data:object={}, signal?:AbortSignal) {
-  const response=await fetch("/owner/assistant", {method:"POST",redirect:"error",cache:"no-store",
-    headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},
-    body:JSON.stringify({action,projectId:project,...data}),
-    signal:signal?AbortSignal.any([signal,AbortSignal.timeout(8000)]):AbortSignal.timeout(8000)});
+  const response=await postJSON("/owner/assistant", csrf, {action,projectId:project,...data}, signal?AbortSignal.any([signal,AbortSignal.timeout(8000)]):AbortSignal.timeout(8000));
   if(!response.ok) throw Error(String(response.status));
   return response.json();
 }
@@ -52,11 +50,11 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
   const [result,display]=useState<Card>();
   const [message,tell]=useState("");
   const [manualCopy,expandCopy]=useState(false);
-  const available=cards.filter(c=>!c.Archived && !c.Historical);
+  const available=collapsed ? [] : cards.filter(c=>!c.Archived && !c.Historical);
   const current=available.find(c=>c.ID===selected);
   function remember(id:string){try{localStorage.setItem(key,id)}catch{/* The board remains authoritative. */}}
   function pick(id:string){select(id);remember(id);expandCopy(false);tell("");display(undefined)}
-  useEffect(()=>{if(recorded && cards.some(c=>c.ID===recorded)){fold(false);pick(recorded);choose("record")}},[recorded]);
+  useEffect(()=>{if(recorded){fold(false);pick(recorded);choose("record")}},[recorded]);
   useEffect(()=>{
     const controller=new AbortController();
     if(!collapsed) inspectProject(project,csrf,"project-summary",{},controller.signal)
@@ -64,9 +62,9 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
     return ()=>controller.abort();
   },[project,csrf,collapsed]);
   useEffect(()=>{
+    display(undefined);
     if(!current)return;
     const c=new AbortController();
-    display(undefined);
     readBoard("/"+project+"/"+current.ID,c.signal,logout).then(rows=>{
       if(!c.signal.aborted)display(rows.find((x:Card)=>x.ID===current.ID))
     }).catch(()=>{if(!c.signal.aborted)tell(t("The full task is unavailable. Open the task to retry.","无法读取完整要求，请打开原任务重试。"))});
@@ -84,11 +82,11 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
     </header>
     {!collapsed&&<>
       <div className="work-choice">
-        <select aria-label={t("How to work","工作方式")} value={method} onChange={e=>{choose(e.target.value);tell("")}}>
+        {card && <select aria-label={t("How to work","工作方式")} value={method} onChange={e=>{choose(e.target.value);tell("")}}>
           <option value="record">{t("Keep a record in Hub","先在 Hub 记录")}</option>
           <option value="manual">{t("Open AI myself","我自己打开 AI")}</option>
           <option value="dispatch">{t("Dispatch from WuMode","从 WuMode 派发")}</option>
-        </select>
+        </select>}
         {!!available.length&&<select aria-label={t("Existing task","复用已有任务")} value={current?.ID||""} onChange={e=>pick(e.target.value)}>
           <option value="">{t("New goal or select a task","新目标或选择已有任务")}</option>
           {available.map(c=><option value={c.ID} key={c.ID}>{c.Key} · {c.Title}</option>)}
@@ -105,7 +103,16 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
           <span role="status">{message}</span><details open={manualCopy} onToggle={e=>expandCopy(e.currentTarget.open)}><summary>{t("Read-only instructions","只读核对要求")}</summary><p>{requirements}</p></details></>}
           <button onClick={()=>pick("")}><Plus size={16}/>{t("Another goal","记录新目标")}</button>
         </section>}
-      <ProjectHealth project={project} csrf={csrf} inspect={inspectProject} dispatch={method==="dispatch"} />
+      <button type="button" onClick={()=>{
+        const editor=document.querySelector<HTMLDetailsElement>(".project-board .template-editor");
+        const panel=editor?.closest<HTMLDetailsElement>(".delivery-summary");
+        if (!panel || !editor) {tell(t("Delivery settings unavailable. Refresh to retry.","交付配置暂不可用，请刷新重试。"));return}
+        panel.open=true;editor.open=true;
+        editor.querySelector("summary")?.focus();
+        editor.scrollIntoView({block:"start"});
+      }}>{t("Set defaults for installation or release (optional)","设置默认安装或发布位置（可跳过）")} <ArrowRight size={16}/></button>
+      {!card && message && <p role="status">{message}</p>}
+      <ProjectHealth project={project} csrf={csrf} inspect={inspectProject} dispatch={!!card && method==="dispatch"} />
       {(code||summary?.repository)&& (summary?<Presets summary={summary} save={async ticket=>{
         const s=await inspectProject(project,csrf,"savePolicy",{requestId:crypto.randomUUID(),policy:{revision:summary.policy?.revision||0,ticket,delivery:ticket==="optional"?"inherit":"pull_request"}});
         if(s.project_id!==project||s.policy?.ticket!==ticket)throw Error();

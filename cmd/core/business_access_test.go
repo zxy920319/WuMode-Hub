@@ -292,12 +292,17 @@ func TestBusinessAccess(t *testing.T) {
 	// Recheck the already-authorized session at the write boundary after revocation.
 	status(fresh, p1, chat, true)
 	grants := db.Grants{Owners: store, Keys: h.keys}
-	check := func() error {
-		return grants.RecheckRemoteWrite(ctx, q, fresh.Hub[p1], authority.Operation{WorkspaceID: w.String(), ProjectID: p1.String(), Scope: authority.PlanWrite}, initial.Grant, p1, other)
+	check := func(extra ...authority.Scope) error {
+		op := authority.Operation{WorkspaceID: w.String(), ProjectID: p1.String(), Scope: authority.PlanWrite}
+		return grants.RecheckRemoteWrite(ctx, q, fresh.Hub[p1], op, initial.Grant, p1, other, extra...)
 	}
 	must(check())
+	must(check(authority.Read))
+	if check(authority.Read, authority.OwnerOnly) == nil {
+		t.Fatal("an allowed scope masked a denied scope")
+	}
 	call("/owner/agent-access", "", edit(fresh.Device, sid, false), nil, 204)
-	if check() == nil {
+	if check() == nil || check(authority.Read) == nil {
 		t.Fatal("in-flight request still authorized")
 	}
 	revoked := func() {

@@ -1,3 +1,4 @@
+import { HubIcon } from "./hub-icon";
 import type { Graph } from "@antv/g6";
 import { useEffect, useRef, useState } from "react";
 import type { Item, Link } from "./memory";
@@ -315,9 +316,11 @@ export default function MemoryGraph({
           value={layout}
           onChange={(e) => arrange(e.target.value)}
         >
-          {["force", "radial", "antv-dagre", "circular", "combo"].map((v) => (
-            <option key={v}>{v}</option>
-          ))}
+          <option value="force">{t("Force-directed", "力导向")}</option>
+          <option value="radial">{t("Radial", "放射布局")}</option>
+          <option value="antv-dagre">{t("Hierarchy", "层级布局")}</option>
+          <option value="circular">{t("Circle", "环形布局")}</option>
+          <option value="combo">{t("Group by project", "按项目分组")}</option>
         </select>
         <select
           aria-label={t("Depth","关系深度")}
@@ -354,19 +357,21 @@ export default function MemoryGraph({
         </button>
         <button
           type="button"
+          className="mem-icon"
+          aria-label={t("Return to previous center", "返回上一中心")}
           disabled={!history.length}
           onClick={() => {
             center(history.at(-1) || "");
             record(history.slice(0, -1));
           }}
         >
-          ↶
+          <HubIcon name="Undo2" />
         </button>
-        <button aria-label={t("Zoom in","放大")} type="button" onClick={() => graph.current?.zoomBy(1.25)}>
-          ＋
+        <button className="mem-icon" aria-label={t("Zoom in","放大")} type="button" onClick={() => graph.current?.zoomBy(1.25)}>
+          <HubIcon name="Plus" />
         </button>
-        <button aria-label={t("Zoom out","缩小")} type="button" onClick={() => graph.current?.zoomBy(0.8)}>
-          −
+        <button className="mem-icon" aria-label={t("Zoom out","缩小")} type="button" onClick={() => graph.current?.zoomBy(0.8)}>
+          <HubIcon name="Minus" />
         </button>
         <button aria-label={t("Fit graph","重置视野")} type="button" onClick={() => graph.current?.fitView()}>
           {t("Fit", "适配")}

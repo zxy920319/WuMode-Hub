@@ -36,6 +36,18 @@ export async function checkSetup(page,fixture,mobile){
     return r.abort();
   });
   await page.route(/\/app\/board\/[a-f0-9-]{36}/,r=>r.fulfill({json:cards}));
+  const ledger={Revision:1,Templates:{Hub:{Kind:"service",Environment:"lab"}},Plans:{},Releases:{},History:[]};
+  let attempt=0,previous;
+  await page.route("**/app/board/*/delivery",r=>r.fulfill({json:ledger}));
+  await page.route("**/app/board/delivery",r=>{
+    const body=r.request().postDataJSON();
+    if(++attempt===1)return r.fulfill({status:403});
+    if(attempt===2)return r.fulfill({status:409});
+    if(attempt===3){previous=body.Request;return r.abort()}
+    assert.equal(body.Request,previous);
+    ledger.Revision++;ledger.Templates=body.Change.Targets;
+    return r.fulfill({status:204});
+  });
   await page.goto(root+"#projects");
   await page.locator(".new-project").click();
   await page.getByLabel("用一句话介绍你的想法").fill("整理搬家清单");
@@ -50,6 +62,26 @@ export async function checkSetup(page,fixture,mobile){
   await page.reload();
   await button("继续设置").click();
   assert.equal(writes.length,0);
+  await page.locator(".template-editor").waitFor({state:"attached"});
+  await button("设置默认安装或发布位置（可跳过）").click();
+  const editor=page.locator(".template-editor");
+  await editor.getByText(/只合并代码或在本机试用，可以跳过/).waitFor();
+  const env=editor.locator('[name="env"]');
+  assert.equal(await env.inputValue(),"lab");
+  await env.fill("staging");
+  const save=editor.getByRole("button",{name:"保存模板"});
+  for(const msg of [/本人权限/,/版本冲突/,/结果未知/]){
+    await save.click();
+    await editor.getByRole("alert").filter({hasText:msg}).waitFor();
+    assert.equal(await env.inputValue(),"staging");
+  }
+  await editor.getByRole("button",{name:"核对并重试"}).click();
+  await editor.getByText(/已保存并回读.*staging/).waitFor();
+  assert.equal(attempt,4);
+  await editor.locator('[name="kind"]').selectOption("git");
+  assert.equal(await env.isVisible(),false);
+  assert.equal(await editor.locator('[name="automatic"]').isVisible(),false);
+  assert.equal(await next.getByLabel("工作方式").count(),0);
   await next.getByLabel("工作目标").fill("核对 README 安装步骤");
   await button("记录目标").click();
   await button("核对并重试").click();

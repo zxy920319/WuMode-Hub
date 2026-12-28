@@ -72,6 +72,25 @@ func TestFreshOwnerApp(t *testing.T) {
 	call("/app/", "", false, 200)
 	call(boardPath, "", false, 401)
 	call(calendar, "", false, 401)
+	const setup = "/owner/setup"
+	const preferences = `{"name":"Studio","zone":"Asia/Shanghai","language":"zh","version":0}`
+	call(setup, "", false, 401)
+	call(setup, preferences, false, 401)
+	if !strings.Contains(call(setup, "", true, 200), `"has_projects":false`) {
+		t.Fatal("fresh workspace should have no projects")
+	}
+	for _, invalid := range []string{
+		strings.Replace(preferences, "Asia/Shanghai", "No/Zone", 1),
+		strings.Replace(preferences, "Studio", "  ", 1),
+		strings.Replace(preferences, "zh", "xx", 1),
+		strings.Replace(preferences, "Asia/Shanghai", "Local", 1),
+		strings.Replace(preferences, "}", `,"grant":true}`, 1),
+	} {
+		call(setup, invalid, true, 400)
+	}
+	call(setup, preferences, true, 204)
+	call(setup, preferences, true, 409)
+	call(setup, strings.Replace(preferences, ":0", ":1", 1), true, 204)
 	foreign := db.Owners{Pool: pool, Workspace: uuid.New()}
 	must(foreign.Bootstrap(ctx, uuid.NewString()))
 	other := uuid.New()
@@ -101,6 +120,12 @@ func TestFreshOwnerApp(t *testing.T) {
 	}
 	restart("")
 	check(first)
+	settings := call(setup, "", true, 200)
+	for _, value := range []string{`"version":2`, `"zone":"Asia/Shanghai"`, `"has_projects":true`, `"name":"Studio"`, `"language":"zh"`} {
+		if !strings.Contains(settings, value) {
+			t.Fatal("missing saved preference", value)
+		}
+	}
 	if !strings.Contains(call(boardPath+"/"+first.String(), "", true, 200), "First task") {
 		t.Fatal("missing task")
 	}

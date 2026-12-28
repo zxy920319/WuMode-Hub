@@ -40,6 +40,10 @@ func (s *ownerServer) readChanges(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
+	if !markdown && r.URL.RawQuery != "" {
+		s.readTimeline(w, r, project)
+		return
+	}
 	list, err := s.changes(r.Context(), project, 0)
 	if err != nil {
 		w.WriteHeader(503)
@@ -91,6 +95,9 @@ func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, ow
 			return db.ErrInvalidCommand
 		}
 		pr, err = read(ctx, src)
+		if err == nil {
+			err = pr.Validate(src)
+		}
 		if owner == uuid.Nil && err != nil {
 			return err
 		}
@@ -108,12 +115,8 @@ func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, ow
 		return db.ErrInvalidCommand
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		var active bool
-		if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
+		if err := db.New(tx).LockTicketProject(ctx, ws, c.Project, true); err != nil {
 			return err
-		}
-		if !active {
-			return pgx.ErrNoRows
 		}
 		var current int64
 		if err := tx.QueryRow(ctx, "SELECT coalesce(max(revision),0) FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2", ws, c.Project).Scan(&current); err != nil {
@@ -129,8 +132,8 @@ func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, ow
 			if current != 0 {
 				return pgx.ErrNoRows
 			}
-			var cfg repoSetting
-			if err := tx.QueryRow(ctx, `SELECT canonical_url,integration_branch,version,COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge') FROM effective_repositories e WHERE workspace_id=$1 AND project_id=$2`, ws, c.Project).Scan(&cfg.URL, &cfg.Branch, &cfg.Version, &cfg.Aliases, &cfg.Strategy); err != nil {
+			cfg, _, err := loadSetting(ctx, tx, ws, c.Project)
+			if err != nil {
 				return err
 			}
 			if cfg.URL == "" {
@@ -155,7 +158,7 @@ func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, ow
  SELECT $1,$2,$3,coalesce(max(revision),0)+1,$4,$5,$6,$7 FROM repository_bindings WHERE workspace_id=$1 AND project_id=$2 RETURNING revision`, ws, c.Project, c.ID, info.ID, info.FullName, cfg.Branch, cfg.Strategy).Scan(&next); err != nil {
 				return err
 			}
-			return appendSetting(ctx, tx, ws, c.Project, owner, cfg.Version, cfg.URL, cfg.Branch, &next, cfg)
+			return appendSetting(ctx, tx, ws, c.Project, owner, &next, cfg)
 		}
 		var prior string
 		err := tx.QueryRow(ctx, "SELECT body->>'Input' FROM delivery_history WHERE workspace_id=$1 AND project_id=$2 AND request_id=$3", ws, c.Project, c.ID).Scan(&prior)
@@ -212,17 +215,32 @@ func (s *ownerServer) importChangeIn(ctx context.Context, pool businessStore, ow
 }
 
 func (s *ownerServer) changes(ctx context.Context, project uuid.UUID, limit int) ([]changeRow, error) {
-	rows, err := s.store.Pool.Query(ctx, `SELECT d.id,d.github_id,d.pr,d.source_url,d.status,coalesce(d.sha,''),d.merged_at,d.data,
+	return s.changeBatch(ctx, project, limit, 0, uuid.Nil, nil)
+}
+func (s *ownerServer) changeBatch(ctx context.Context, project uuid.UUID, limit, offset int, id uuid.UUID, verifiedPR *int64) ([]changeRow, error) {
+	args := []any{s.store.Workspace, project, limit, offset}
+	where := ""
+	// Keep distinct query plans for history, verified merges and exact PR lookups.
+	// A non-nil zero requests all verified PRs.
+	if verifiedPR != nil {
+		where = ` AND d.status='merged' AND d.provider_updated IS NOT NULL AND EXISTS(
+ SELECT FROM repository_bindings b WHERE b.workspace_id=d.workspace_id AND b.project_id=d.project_id AND b.revision=d.binding_revision
+ AND b.github_id=d.github_id AND b.canonical_branch=d.data->>'Base')
+ AND d.github_id IN (SELECT github_id FROM (` + db.ExclusiveBindings + `) owned WHERE project_id=$2)`
+		if *verifiedPR != 0 {
+			where += " AND d.pr=$5"
+			args = append(args, *verifiedPR)
+		}
+	} else if id != uuid.Nil {
+		where += " AND d.id=$5"
+		args = append(args, id)
+	}
+	list, err := db.QueryRows(ctx, s.store.Pool, pgx.RowToStructByPos[changeRow], `SELECT d.id,d.github_id,d.pr,d.source_url,d.status,coalesce(d.sha,''),d.merged_at,d.data,
  coalesce((SELECT json_agg(json_build_object('Body',h.body->>'Note','Actor',h.actor,'At',h.recorded_at) ORDER BY h.recorded_at,h.request_id)
  FROM delivery_history h WHERE (h.workspace_id,h.project_id,h.id)=(d.workspace_id,d.project_id,d.id) AND source='owner'),'[]'),
  coalesce((SELECT json_agg(json_build_object('ID',h.request_id,'Actor',h.actor,'At',h.recorded_at,'Fact',body->'Fact') ORDER BY h.recorded_at,h.request_id)
  FROM delivery_history h WHERE (h.workspace_id,h.project_id,h.id)=(d.workspace_id,d.project_id,d.id) AND source='fact'),'[]')
- FROM project_deliveries d WHERE workspace_id=$1 AND project_id=$2 ORDER BY merged_at DESC NULLS LAST,d.id LIMIT NULLIF($3::int,0)`, s.store.Workspace, project, limit)
-
-	if err != nil {
-		return nil, err
-	}
-	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[changeRow])
+ FROM project_deliveries d WHERE workspace_id=$1 AND project_id=$2`+where+` ORDER BY merged_at DESC NULLS LAST,d.id LIMIT NULLIF($3::int,0) OFFSET $4`, args...)
 	for i := range list {
 		list[i].Data.Sections = prSections(list[i].Data.Body)
 	}

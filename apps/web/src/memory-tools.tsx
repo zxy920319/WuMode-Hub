@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { t } from "./pwa-language";
 
-type Row = { ID: string; Revision: number; Title: string; Body: string; Context?: string;
+type Row = { ReviewID?:string; SourceRevision?:number; ID: string; Revision: number; Title: string; Body: string; Context?: string;
   Evidence?: string; Scope?: string; Space?: string; Commit?: string; Category?: string;
   Disabled?: boolean; Origin?: string };
 type Event = {Time: string; ID: string; Revision?: number; Kind?: string; Outcome?: string;
@@ -57,7 +57,8 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
     if(write) {
       key.current={json:"",id:""};
       notify((data.Status || t("Saved","已保存"))+" · "+(data.Commit || ""));
-      if (!project || data.Commit) reload();
+      // Settings return their own revision. A list read here can race the next import preview.
+      if (project ? data.Commit : cmd.Action !== "settings") reload();
     }
     return data;
   }
@@ -220,16 +221,20 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
         </>}
         {!draft&&entries.map(row=><article key={row.ID+row.Revision}>{row.Scope==="retired"?<strong>{row.Title==="delete"?t("Deleted","已删除"):t("Archived","已归档")} · v{row.Revision} · {row.Commit}</strong>:show(row)}
           <small>ID · {row.ID}</small>
+          {project && row.ReviewID && row.SourceRevision && <a target="_blank" rel="noopener"
+            href={"#board?"+new URLSearchParams({project,reviews:"1",review:row.ReviewID,revision:String(row.SourceRevision)})}>
+            {t("Open original review","打开复盘原件")} · v{row.SourceRevision}
+          </a>}
           {current&&trace.filter(event=>event.Commit===row.Commit).map(event=>
             <p key={event.RequestID}><small>{event.Note && event.Note+" · "}{t("Request","请求")} {event.RequestID}</small></p>)}
           <div className="pm-row">
             {!current&&<button onClick={()=>void run(()=>open("history",0,row))}>{t("History","历史")}</button>}
-            {!current&&<>
+            {!current&&!row.ReviewID&&<>
               <button onClick={()=>void run(()=>retire(row,"archive"))}>{t("Archive","归档")}</button>
               <button onClick={()=>void run(()=>retire(row,"delete"))}>{t("Delete","删除")}</button>
             </>}
-            {(!current||current.Revision>0)&&<button onClick={()=>startEdit({...row,Revision:current?.Revision||row.Revision})}>{current?t("Review restore","预览恢复"):t("Edit","编辑")}</button>}
-            {row.Scope!=="retired"&&<button onClick={()=>exportFile("lesson-"+row.ID+".json",{format:"wumode-lessons-v1",entries:[row]})}>{t("Export","导出")}</button>}
+            {!row.ReviewID&&(!current||current.Revision>0)&&<button onClick={()=>startEdit({...row,Revision:current?.Revision||row.Revision})}>{current?t("Review restore","预览恢复"):t("Edit","编辑")}</button>}
+            {!row.ReviewID&&row.Scope!=="retired"&&<button onClick={()=>exportFile("lesson-"+row.ID+".json",{format:"wumode-lessons-v1",entries:[row]})}>{t("Export","导出")}</button>}
           </div></article>)}
       </>}
       {(more||offset>0)&&<div className="pm-row">

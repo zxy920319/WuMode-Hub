@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import { postJSON } from "./post-json";
+import { savedCapture } from "./capture";
 import { ArrowRight, CalendarDays, Lightbulb, Plus, ScrollText, WandSparkles } from "lucide-react";
 import { modern, overviewLink } from "./experience";
 import { collect, unresolved, Pending, Caption, pendingLink } from "./pending";
@@ -7,7 +8,7 @@ import {useLive} from "./live";
 import { readSession } from "./board-drafts";
 
 import { HubIcon } from "./hub-icon";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Card, type Project, readBoard, url } from "./board-client";
 import { t, language } from "./pwa-language";
 import { HubRail } from "./hub-rail";
@@ -15,6 +16,8 @@ import "./home.css";
 import { ControlCenter } from "./control-center";
 import { PersonalMemory } from "./personal-memory";
 
+import {useReleases,ReleaseGroups} from "./release-home";
+import { needsAction } from "./pending-action";
 type Summary = Pick<Card,"ID"|"Key"|"Title"|"State"|"Due">;
 type Item = { p: Project; c: Summary };
 type Visit = { project: string; ticket: string };
@@ -92,8 +95,9 @@ export function Home({
   });
   const [project, select] = useState<string>(saved?.project || ""),
     [title, edit] = useState<string>(saved?.title || ""),
-    [busy, lock] = useState(false),
+    [operation, setOperation] = useState<"save" | "check" | null>(null),
     [notice, say] = useState("");
+  const busy = operation !== null;
   const [pending, hold] = useState<string>(saved?.pending || ""),
     [all, expand] = useState(false);
   const [runningAll, showRunning] = useState(false);
@@ -168,18 +172,22 @@ export function Home({
     return () => ctrl.abort();
   }, [offline, revision, today]);
   const available = projects.some((p) => p.ID === project);
+  const fullEditor = useRef<HTMLButtonElement>(null);
   function fullTask(){
     if(!available || busy || pending || offline)return;
     persist(project,title,"");
     if(title && readSession(storageKey,session)?.title!==title){
       say(t("Draft storage unavailable. Copy the title first.","无法暂存，请先复制标题。"));return;
     }
+    if (modern) window.history.replaceState({
+      ...window.history.state, homeList: {all, blockedOnly, scroll: window.scrollY, capture: true}
+    }, "", location.href);
     window.history.pushState({fromCapture:{project,session,id:crypto.randomUUID()}},"",link(project));
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }
   async function save(checkOnly = false) {
     if (busy || offline || (!available && !checkOnly) || !title.trim()) return;
-    lock(true);
+    setOperation(checkOnly ? "check" : "save");
     say("");
     const id = pending || crypto.randomUUID();
     let submitted = !!pending;
@@ -190,15 +198,8 @@ export function Home({
         say(t("Original project unavailable.", "原项目已不可用。"));
         return;
       }
-      const findSaved = async () =>
-        (
-          (await readBoard(
-            "/" + project,
-            new AbortController().signal,
-            logout,
-          )) as Card[]
-        ).find((c) => c.ID === id && c.Title === title.trim());
-      let saved = pending ? await findSaved() : undefined;
+      const data = {ID: id, Project: project, Title: title.trim()};
+      let saved = pending ? await savedCapture(data, logout) : undefined;
       if (!saved) {
         if (checkOnly) {
           say(t("Not found. No new request sent.", "暂未查到记录，未重新提交。"));
@@ -206,16 +207,7 @@ export function Home({
         }
         persist(project, title, id);
         submitted = true;
-        const res = await fetch(url, {
-          method: "POST",
-          redirect: "error",
-          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-          body: JSON.stringify({
-            ID: id,
-            Project: project,
-            Title: title.trim(),
-          }),
-        });
+        const res = await postJSON(url, csrf, data);
         if (res.status === 401) {
           hold(id);
           return logout();
@@ -228,7 +220,7 @@ export function Home({
           );
           return;
         }
-        saved = await findSaved();
+        saved = await savedCapture(data, logout, res);
         if (!saved) throw Error();
       }
       persist(project, "", "");
@@ -237,29 +229,29 @@ export function Home({
       hold("");
       say([t("Task added", "已添加待办"), saved.Key].filter(Boolean).join(" · "));
       reload((v) => v + 1);
-    } catch {
+    } catch (error) {
       if (!submitted) {
         say(t("Could not verify project. Nothing sent.", "无法核对项目，未提交。"));
         return;
       }
       hold(id);
-      say(t("Save uncertain. Retry to verify.", "保存结果未知，请重试核对。"));
+      if (error instanceof Error && error.message === "changed")
+        return say(t("Title changed. Check the original task.", "标题已变化，请核对原任务。"));
+      say(pending ? t("Could not verify the previous save.", "暂时无法核对上次保存结果。") : "");
     } finally {
-      lock(false);
+      setOperation(null);
     }
   }
-  const active = items.filter(
-    ({ c }) => !["done", "cancelled"].includes(c.State),
-  );
-  const needs = active
-    .filter(({ c }) => c.State === "blocked" || (c.Due && c.Due <= today))
+  const needs = modern || pendingPage ? [] : items
+    .filter(({ c }) => c.State === "blocked" ||
+      (c.Due && c.Due <= today && c.State !== "done" && c.State !== "cancelled"))
     .sort(
       (a, b) =>
         Number(b.c.State === "blocked") - Number(a.c.State === "blocked") ||
         (a.c.Due || "").localeCompare(b.c.Due || "") ||
         a.c.Title.localeCompare(b.c.Title),
     );
-  const running = active.filter(
+  const running = pendingPage ? [] : items.filter(
     (x) => x.c.State === "in_progress" && (!x.c.Due || x.c.Due > today),
   );
   const hour = new Date().getHours();
@@ -290,14 +282,32 @@ export function Home({
   const returnTo=useRef(window.history.state?.homeList);
   useLayoutEffect(()=>{
     if(loading || !returnTo.current)return;
-    expand(returnTo.current.all);
-    const y=returnTo.current.scroll;
+    const {scroll, capture, all: expanded} = returnTo.current;
+    expand(expanded);
     returnTo.current=null;
-    requestAnimationFrame(()=>window.scrollTo(0,y));
+    if (capture) {
+      window.history.replaceState({...window.history.state, homeList: {all: expanded, blockedOnly, scroll}}, "", location.href);
+      if (document.activeElement === document.body) {
+        const trigger = fullEditor.current;
+        if (trigger && !trigger.disabled) trigger.focus({preventScroll: true});
+        else document.querySelector<HTMLButtonElement>(".next-capture")?.focus({preventScroll: true});
+      }
+    }
+    requestAnimationFrame(()=>window.scrollTo(0,scroll));
   },[loading]);
+  const queue=modern || pendingPage ? collect(items,presence,today) : [];
+  const releases=useReleases(projects,revision,!offline&&!failed,logout);
+  const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
+    links={[...projects.map(p=>({label:p.Name,href:overviewLink(p.ID)})),...items.map(({p,c})=>({label:[p.Name,c.Key,c.Title].join(" · "),href:link(p.ID,c.ID)}))]}/>;
+  if(pendingPage)return <div className="hub-shell">
+    {navigation}
+    {offline?<p role="status">{t("Offline. Reconnect to check requests.","已离线，联网后可核对请求。")}</p>:
+    <Pending releases={releases.needed} items={queue} presence={presence} projects={projects} csrf={csrf} failed={failed} loading={loading}
+      reload={()=>reload(v=>v+1)} notices={pendingNotices} drafts={drafts.current}/>}
+  </div>;
   const history = recent.flatMap((v) => {
     const p = projects.find((p) => p.ID === v.project);
-    const item = items.find((x) => x.p.ID === v.project && x.c.ID === v.ticket);
+    const item = v.ticket && items.find((x) => x.p.ID === v.project && x.c.ID === v.ticket);
     return p && (!v.ticket || item)
       ? [
           <a
@@ -314,22 +324,14 @@ export function Home({
         ]
       : [];
   });
-  const queue=collect(items,presence,today);
-  const totalQueue=queue.length+unresolved(presence,queue).length;
-  const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
-    links={[...projects.map(p=>({label:p.Name,href:overviewLink(p.ID)})),...items.map(({p,c})=>({label:[p.Name,c.Key,c.Title].join(" · "),href:link(p.ID,c.ID)}))]}/>;
+  const actionable=queue.filter(needsAction);
+  const totalQueue=modern ? releases.needed.length+actionable.length+unresolved(presence,queue).length : 0;
   function status(label:string,waiting:boolean,unavailable:boolean){
     if(offline) return <small>{t("Offline · last results","离线 · 仅显示上次结果")}</small>;
     if(waiting) return <small role="status">{label} · {t("Loading…","正在读取…")}</small>;
     if(unavailable) return <div role="status">{label} · {t("Refresh failed","刷新失败")} <button onClick={()=>reload(v=>v+1)}>{t("Retry","重试")}</button></div>;
     return null;
   }
-  if(pendingPage)return <div className="hub-shell">
-    {navigation}
-    {offline?<p role="status">{t("Offline. Reconnect to check requests.","已离线，联网后可核对请求。")}</p>:
-    <Pending items={queue} presence={presence} projects={projects} csrf={csrf} failed={failed} loading={loading}
-      reload={()=>reload(v=>v+1)} notices={pendingNotices} drafts={drafts.current}/>}
-  </div>;
   return (
     <div className="hub-shell">
       {navigation}
@@ -383,7 +385,7 @@ export function Home({
               maxLength={200}
               value={title}
               readOnly={busy || !!pending}
-              onChange={(e) => edit(e.target.value)}
+              onChange={(e) => { edit(e.target.value); say(""); }}
             />
             <select
               aria-label={t("Project", "项目")}
@@ -398,13 +400,14 @@ export function Home({
                 </option>
               ))}
             </select>
-            <button disabled={!title.trim() || offline || busy || !available}>
-              {pending ? t("Retry", "重试") : t("Add", "添加")}
+            <button disabled={!title.trim() || offline || busy || !available}
+              aria-busy={operation === "save"} aria-live="polite">
+              {operation === "save" ? t("Saving…", "保存中…") : pending ? t("Retry", "重试") : t("Add", "添加")}
             </button>
           </form>
           <div className="capture-options">
             <a href="#ideas">{t("Save an idea without a project","记想法，无需项目")}</a>
-            <button type="button" disabled={!available || busy || !!pending || offline} onClick={fullTask}>{t("Full task editor","完整新建任务")}</button>
+            <button ref={fullEditor} type="button" disabled={!available || busy || !!pending || offline} onClick={fullTask}>{t("Full task editor","完整新建任务")}</button>
           </div>
           {!loading && !!title && !available && (
             <p>{pending
@@ -412,9 +415,11 @@ export function Home({
               : t("Choose an available project to save this task.", "请选择可用项目后再保存，标题已保留。")}</p>
           )}
           {pending && <div className="wh-pending">
-            <strong role="status">{t("Save not confirmed. Check before retrying.","保存结果待核对，请先查询再重试。")}</strong>
+            <strong role="status">{t("Save not confirmed. Use “Check only” before retrying.","保存结果未知，请先点「仅核对」再重试。")}</strong>
             <details><summary>{t("Original request","原请求")}</summary><small>{projects.find(p=>p.ID===project)?.Name || project} · {pending}</small></details>
-            <button disabled={busy || offline} onClick={() => void save(true)}>{t("Check only", "仅核对")}</button>
+            <button disabled={busy || offline} onClick={() => void save(true)} aria-live="polite">
+              {operation === "check" ? t("Checking…", "核对中…") : t("Check only", "仅核对")}
+            </button>
             <button onClick={async () => {
               try { await navigator.clipboard.writeText(title); say(t("Title copied", "已复制标题")); }
               catch { say(t("Select and copy the title manually.", "请选中标题手动复制。")); }
@@ -432,14 +437,17 @@ export function Home({
           </div>
           <ControlCenter projects={projects} items={items} csrf={csrf} logout={logout}
             available={!offline && !loading && !failed} />
+          {releases.error&&!offline&&<p role="status">{t("Release data unavailable","发布信息暂不可用")} <button onClick={()=>reload(v=>v+1)}>{t("Retry releases","重试读取发布")}</button></p>}
+          <ReleaseGroups groups={releases.groups}/>
           <div className="wh-grid">
             <div>
               {modern&&<section className="next-needs">
                 <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{loading || failed || offline ? "—":totalQueue}</small><ArrowRight size={17}/></a></h2>
                 {status(t("Pending","待处理"),loading,failed)}
                 {!presence&&<small>{t("Assistant status unavailable","暂未取得助手状态")}</small>}
-                {queue.slice(0,3).map(item=><a key={item.key} className="wh-row" href={item.kind===0?pendingLink(item):link(item.p.ID,item.c.ID)}><Caption item={item}/><ArrowRight size={16}/></a>)}
-                {!totalQueue&&!offline&&!loading&&!failed&&presence&&<small>{t("No blocked or due tasks","暂无受阻或到期任务")}</small>}
+                {releases.needed.map(({project,attention})=><a className="wh-row" key={project.ID} href={"#board?project="+project.ID+"&release="}>{project.Name} · {attention.join(" · ")}</a>)}
+                {actionable.slice(0,3).map(item=><a key={item.key} className="wh-row" href={item.question?pendingLink(item):link(item.p.ID,item.c.ID)}><Caption item={item}/><ArrowRight size={16}/></a>)}
+                {!totalQueue&&!offline&&!loading&&!failed&&presence&&<small>{t("Nothing needs your attention","暂无需要你处理的事项")}</small>}
                 {pendingNotices!==0&&<button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>{t("Actionable notices","待处理通知")} · {pendingNotices<0?t("Unknown","待核对"):pendingNotices}</button>}
               </section>}
               {!modern&&!!needs.length && (

@@ -1,0 +1,45 @@
+.mobile-recovery {overflow-wrap:anywhere; margin:16px 0; max-width:100%}
+.mobile-recovery summary {cursor:pointer;font-weight:600}
+.mobile-recovery img {display:block;max-width:100%;height:auto;margin:12px auto}
+.mobile-recovery>div {padding:14px;border:1px solid var(--line,#dedbe7);border-radius:10px;margin-bottom:12px}
+.mobile-recovery input, .mobile-recovery select,.mobile-recovery label {max-width:100%;min-width:0;display:block}
+.mobile-recovery>button {white-space:normal;overflow-wrap:anywhere}
+.workspace-setup {
+  padding: 16px 0;
+  border-block: 1px solid var(--line, #dedbe7);
+  margin-bottom: 22px;
+  line-height: 1.5;
+}
+.workspace-setup .setup-bar,
+.workspace-setup fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+.workspace-setup .setup-bar {
+  align-items: center;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.workspace-setup fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 14px 0 6px;
+  border: none;
+}
+.workspace-setup legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+.workspace-setup label {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 180px;
+  gap: 4px;
+  font-size: 14px;
+}
+.workspace-setup :is(input, select) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px; }
+.library .workspace-setup a { text-decoration: underline; text-underline-offset: .2em; }
+.workspace-setup p { overflow-wrap: anywhere; }

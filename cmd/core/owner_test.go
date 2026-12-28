@@ -404,6 +404,9 @@ func TestOwnerSessions(t *testing.T) {
 	call("sessions", b, "", "", "", 401)
 
 	if compat.Getenv("WUMODE_TEST_OWNER_BROWSER") == "1" {
+		if compat.Getenv("WUMODE_TEST_CALENDAR_BROWSER") == "1" {
+			t.Run("zero projects", runWorkspaceSetupBrowser)
+		}
 		t.Run("independent browsers", func(t *testing.T) {
 			projectID := uuid.New()
 			_, err := db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: store.Workspace, ID: projectID, ProjectKey: "HOME", Name: "Home", DefaultTicketType: "general"})

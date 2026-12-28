@@ -65,11 +65,18 @@ export async function testApp(browser, origin, password,access,ticket) {
   await memoryAction("Settings");
   await memories.getByText(/do not change device access/).waitFor();
   await memories.getByLabel("Automatic capture").selectOption("candidate");
+  const actions = [];
+  const track = req => {
+    if (req.url().endsWith("/owner/personal-memory")) actions.push(req.postDataJSON().Action);
+  };
+  pocket.on("request",track);
   await memoryAction("Save settings");
   await memories.getByRole("status").filter({hasText:"Saved"}).waitFor();
   const file={name:"sample.md",mimeType:"text/markdown",buffer:Buffer.from("Text only")};
   await memories.locator('input[type="file"]').setInputFiles(file);
   await memories.getByText("Text only").waitFor();
+  pocket.off("request",track);
+  assert.deepEqual(actions, ["settings","preview"]);
   await memoryAction("Cancel");
   assert.equal(await memories.getByText("Text only").count(),0);
   await memories.locator('input[type="file"]').setInputFiles(file);
@@ -163,7 +170,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await copy.getByRole("button",{name:"Close",exact:true}).click();
   await catalog.getByRole("button",{name:"Show archived projects",pressed:false}).click();
   await templateCard.getByText("Manage / restore").click();
-  page.once("dialog",d=>d.accept());
+  await copy.getByText(/available to authorized agents/).waitFor();
   await copy.getByText("Restore project").click();
   await copy.getByText("Archive project").waitFor();
   await copy.getByRole("button",{name:"Close",exact:true}).click();
@@ -250,6 +257,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await panel.getByLabel("Project name").fill("Sample project");
   await panel.getByText("Save project").click();
   await panel.getByText("Archive project").waitFor();
+  await panel.getByText("No matching records",{exact:true}).first().waitFor();
+  await panel.getByRole("button",{name:"Manage sources and import PRs"}).click();
   await panel.getByText(/Import a merged PR/).waitFor();
   assert.equal(await branch.inputValue(), "release/test");
   assert.equal(await panel.getByLabel("Project category").inputValue(),"Research");
@@ -274,6 +283,8 @@ export async function testApp(browser, origin, password,access,ticket) {
     ),
     panel.getByText("Save project").click(),
   ]);
+  const managePRs=panel.getByRole("button",{name:"Manage sources and import PRs"});
+  if(await managePRs.isVisible())await managePRs.click();
   await panel.getByText(/Import a merged PR/).waitFor();
   const savedPhoto=await page.evaluate(async ()=>(await (await fetch("/app/board/workspace")).json()).find(p=>p.category==="Research").background);
   assert.equal(savedPhoto,"data:image/png;base64,"+pixel);
@@ -335,7 +346,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   page.once("dialog", (d) => d.accept());
   await panel.getByText("Archive project").click();
   await panel.getByText("Restore project").waitFor();
-  page.once("dialog", (d) => d.accept());
+  await panel.getByText(/available to authorized agents/).waitFor();
   await panel.getByText("Restore project").click();
   await panel.getByText("Archive project").waitFor();
   await panel
@@ -518,6 +529,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.locator("#tab-overview").click();
   await page.getByText("Add subtask").click();
   const prepare = page.getByLabel(/Prepare task for agents/);
+  assert.equal(await prepare.isVisible(), false);
+  await page.locator(".task-plan > summary").click();
   assert.equal((await prepare.boundingBox()).width, 18);
   assert.equal((await prepare.boundingBox()).height, 18);
   await page.getByLabel("Task title").fill("Nested capture");
@@ -707,6 +720,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     .getByRole("combobox", { name: "Priority", exact: true })
     .selectOption("P1");
   await page.getByLabel(/Tags \(one/).fill("UI\nAccess");
+  await page.locator(".task-plan > summary").click();
   await page.getByLabel("Scope",{exact:true}).fill("Board scope");
   await page.getByLabel("Resource scopes",{exact:true}).fill("apps/web");
   const saveEdit = page.getByRole("button", { name: "Save changes" });
@@ -841,7 +855,10 @@ export async function testApp(browser, origin, password,access,ticket) {
     await commands.nth(i).click();
     assert.ok((await page.evaluate(()=>window.note)).endsWith("/"+linked[i].ID+"/"+linked[i].Native));
   }
-  await page.getByRole("button",{name:"Copy Handoff Note"}).last().click();
+  await page.getByText("Manual handoff",{exact:true}).last().click();
+  await page.getByRole("button",{name:"Copy Handoff Note"}).click();
+  // The legacy copy now checks the current ticket and selected session first.
+  await page.waitForFunction(id => window.note?.includes(id), linked[2].ID);
   const note=await page.evaluate(()=>window.note);
   assert.ok(note.includes(linked[2].ID)&&note.includes("Child item")&&note.includes("decision recorded")&&!note.includes("test-placeholder"));
   await page.evaluate(()=>window.restoreSessionTest());

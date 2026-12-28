@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useState, useRef } from "react";
 import { t } from "./pwa-language";
 import "./file-library.css";
@@ -26,20 +27,14 @@ export async function files<T>(
   request_id = crypto.randomUUID(),
   row_version = 0,
 ): Promise<T> {
-  const res = await fetch("/app/board/files", {
-    method: "POST",
-    headers: { "X-CSRF-Token": p.csrf, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      kind,
-      project_id: p.project,
-      object_id,
-      task,
-      offset,
-      request_id,
-      row_version,
-    }),
-    cache: "no-store",
-    redirect: "error",
+  const res = await postJSON("/app/board/files", p.csrf, {
+    kind,
+    project_id: p.project,
+    object_id,
+    task,
+    offset,
+    request_id,
+    row_version,
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw Error(body.code || String(res.status));
@@ -262,6 +257,7 @@ function Shelf(p: Props & {active:boolean}) {
         <div className="file-actions">
           <input
             type="search"
+            aria-label={t("Search files", "搜索文件")}
             placeholder={t("Search files", "搜索文件")}
             value={query}
             onChange={(e) => {
@@ -269,11 +265,16 @@ function Shelf(p: Props & {active:boolean}) {
               page(0);
             }}
           />
-          <select value={filter} onChange={(e) => choose(e.target.value)}>
-            <option value="">{t("All types", "所有类型")}</option>
-            {["image/", "video/", "application/pdf", "text/"].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
+          <select
+            aria-label={t("File type on this page", "本页文件类型")}
+            value={filter}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">{t("All types on this page", "本页所有类型")}</option>
+            <option value="image/">{t("Images", "图片")}</option>
+            <option value="video/">{t("Videos", "视频")}</option>
+            <option value="application/pdf">PDF</option>
+            <option value="text/">{t("Text", "文本")}</option>
           </select>
           {target && (
             <button

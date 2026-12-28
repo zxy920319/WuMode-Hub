@@ -363,13 +363,12 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if req.kind != "projects" {
-		if req.snapshot != "" && req.snapshot != v.Snapshot.String() {
-			memoryError(w, 409)
-			return
-		}
-		out["snapshot"], out["commit"] = v.Snapshot.String(), v.Commit
+	if req.snapshot != "" && req.snapshot != v.Snapshot.String() {
+		memoryError(w, 409)
+		return
 	}
+	// spaces is the inexpensive active-view check after a multi-read handoff.
+	out["snapshot"], out["commit"] = v.Snapshot.String(), v.Commit
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
 }

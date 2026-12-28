@@ -86,34 +86,26 @@ func (d ParentDecision) apply(ctx context.Context, tx pgx.Tx, w, p uuid.UUID) er
 	if err != nil {
 		return err
 	}
-	actual := map[string]string{}
-	defer rows.Close()
-	for rows.Next() {
-		var id, result string
-		if err = rows.Scan(&id, &result); err != nil {
-			return err
-		}
-		if result == "" || actual[id] != "" {
+	remaining := maps.Clone(d.Children)
+	exceptions := 0
+	var id, result string
+	_, err = pgx.ForEachRow(rows, []any{&id, &result}, func() error {
+		if result == "" || remaining[id] != result {
 			return errAcceptance
 		}
+		delete(remaining, id)
 		if result == "cancelled" || strings.HasPrefix(result, "context_changed:") {
 			if strings.TrimSpace(d.Exceptions[id]) == "" {
 				return errAcceptance
 			}
-		} else if _, ok := d.Exceptions[id]; ok {
-			return errAcceptance
+			exceptions++
 		}
-		actual[id] = result
-	}
-	if err = rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
-	for id := range d.Exceptions {
-		if actual[id] == "" {
-			return errAcceptance
-		}
-	}
-	if !maps.Equal(d.Children, actual) {
+	if len(remaining) != 0 || exceptions != len(d.Exceptions) {
 		return errAcceptance
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO imported_parent_acceptances(workspace_id,project_id,id,ticket_id,snapshot_id,previous_version,decision) VALUES($1,$2,$3,$4,$5,$6,$7)`, w, p, d.ID, d.Ticket, d.Snapshot, d.Version, raw)

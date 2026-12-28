@@ -22,16 +22,10 @@ func (s PRSource) URL() string {
 	return fmt.Sprintf("https://github.com/%s/pull/%d", s.Remote.FullName, s.Number)
 }
 
-var pullLink = regexp.MustCompile("^https://github[.]com/([^/]+/[^/]+)/pull/([1-9][0-9]*)/?$")
-
 func ParsePR(link string, id int64) (PRSource, error) {
-	m := pullLink.FindStringSubmatch(link)
-	if m == nil {
-		return PRSource{}, ErrInvalid
-	}
-	n, e := strconv.ParseInt(m[2], 10, 64)
-	s := PRSource{repository.Remote{ID: id, FullName: m[1]}, n}
-	if e != nil || !s.Remote.Valid() {
+	name, n, ok := repository.ParsePullLink(link)
+	s := PRSource{repository.Remote{ID: id, FullName: name}, n}
+	if !ok || !s.Remote.Valid() {
 		return PRSource{}, ErrInvalid
 	}
 	return s, nil
@@ -83,7 +77,7 @@ func public(ctx context.Context, path string, out any) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode == 429 || res.StatusCode == 403 && (res.Header.Get("Retry-After") != "" || res.Header.Get("X-RateLimit-Remaining") == "0") {
-		return ErrLimited
+		return limited(res.Header, time.Now())
 	}
 	if res.StatusCode != 200 {
 		return ErrDenied

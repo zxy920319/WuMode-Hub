@@ -463,6 +463,7 @@ import { AutomationCenter } from "./automation-center";
 import { Waza } from "./waza";
 import { Ideas } from "./ideas";
 import { Projects } from "./projects";
+import { readSetup } from "./workspace-setup";
 import { Home } from "./home";
 import { Install, OwnerBoard } from "./owner-board.js";
 import "./workspace.css";
@@ -493,8 +494,30 @@ function Calendar() {
   }, []);
   const [token, login] = useState("");
   const [session, identify] = useState<Session | null>(null);
-  const [draft, keep] = useState<Draft | null>(null);
   const [offline, disconnect] = useState(!navigator.onLine);
+  const [defaultZone, setZone] = useState("");
+  useEffect(() => {
+    if (!session || offline || catalog) return;
+    const ctrl = new AbortController();
+    const initial = location.hash;
+    readSetup(ctrl.signal).then(({ preferences, has_projects }) => {
+      if (ctrl.signal.aborted) return;
+      setZone(preferences.zone);
+      if (!has_projects && ["", "#home", "#board", "#calendar"].includes(initial) &&
+          location.hash === initial && !sessionStorage.getItem("wu-setup-seen:" + session.current)) {
+        sessionStorage.setItem("wu-setup-seen:" + session.current, "1");
+        location.replace("#projects");
+      }
+      if (preferences.language && !localStorage.getItem("witchup-language"))
+        localStorage.setItem("witchup-language", preferences.language);
+    }).catch(() => { /* Keep the browser defaults if optional settings are unavailable. */ });
+    return () => ctrl.abort();
+  }, [session, offline, catalog]);
+  function newEntry(day: string) {
+    const row = fresh(day);
+    return defaultZone ? { ...row, Zone: defaultZone } : row;
+  }
+  const [draft, keep] = useState<Draft | null>(null);
   const [preview, inspectEntry]=useState<Entry>();
   const [day, select] = useState(localToday);
   const [view, setView] = useState(1);
@@ -1059,7 +1082,7 @@ function Calendar() {
           {!installed && <strong className="brand">WuMode Hub</strong>}
           <h1>{t("Calendar", "日历")}</h1>
         </div>
-        <button className="primary" onClick={() => editor(fresh(day))}>
+        <button className="primary" onClick={() => editor(newEntry(day))}>
           <HubIcon name="Plus" /> {t("New entry", "新建日程")}
         </button>
       </header>
@@ -1185,6 +1208,9 @@ function Calendar() {
                     (d === today ? "today " : "") +
                     (d.slice(0, 7) !== day.slice(0, 7) ? "outside" : "")
                   }
+                  aria-current={d === today ? "date" : undefined}
+                  data-selected={modern && d === day || undefined}
+                  aria-description={modern && d === day ? t("Selected date", "所选日期") : undefined}
                   data-entries={byDay[i].length || undefined}
                   title={byDay[i].map(r=>(r.AllDay?t("All day","全天"):r.Start.slice(11,16))+" "+r.Title).join("\n")}
                   aria-label={d + " · " + byDay[i].length + (byDay[i].length?t(" entries"," 条日程"):t(" entries · open to add"," 条日程 · 打开后新建"))}
@@ -1210,7 +1236,11 @@ function Calendar() {
                 view === 1 && !byDay[i].length ? null : (
                   <section key={d}>
                     <h3 className={d === today ? "today" : ""}>
-                      <button aria-label={t("Add entry on ","新建日程 · ")+d} onClick={() => editor(fresh(d))}>
+                      <button aria-label={t("Add entry on ","新建日程 · ")+d}
+                        aria-current={d === today ? "date" : undefined}
+                        data-selected={modern && d === day || undefined}
+                        aria-description={modern && d === day ? t("Selected date", "所选日期") : undefined}
+                        onClick={() => editor(newEntry(d))}>
                         {label(d, {
                           weekday: "short",
                           day: "numeric",

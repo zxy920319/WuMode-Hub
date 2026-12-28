@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "./modal";
 import { t } from "./pwa-language";
@@ -40,13 +41,7 @@ async function request(
   fields = {},
   signal?: AbortSignal,
 ): Promise<Data> {
-  const res = await fetch("/app/board/memory", {
-    method: "POST",
-    cache: "no-store",
-    headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-    body: JSON.stringify({ Project: project, Action, ...fields }),
-    signal,
-  });
+  const res = await postJSON("/app/board/memory", csrf, { Project: project, Action, ...fields }, signal);
   if (!res.ok) throw Error(res.headers.get("WuMode-Memory-State") || String(res.status));
   if (res.status === 204) return {} as Data;
   const result = await res.json();
@@ -552,11 +547,13 @@ function Browser({
         <div className="mem-tools">
           <input
             type="search"
+            aria-label={t("Search knowledge", "搜索知识与原文")}
             placeholder={t("Search knowledge", "搜索知识与原文")}
             value={query}
             onChange={(e) => search(e.target.value)}
           />
           <select
+            aria-label={t("Knowledge category", "知识分类")}
             value={kind}
             onChange={(e) => {
               filter(e.target.value);
@@ -575,7 +572,7 @@ function Browser({
         </div>
       )}
       {tab === "graph" && projects && (
-        <select value={other} onChange={(e) => compare(e.target.value)}>
+        <select aria-label={t("Compare with project", "对比项目")} value={other} onChange={(e) => compare(e.target.value)}>
           <option value="">{t("Current project", "当前项目")}</option>
           {projects
             .filter((p) => p.ID !== project)

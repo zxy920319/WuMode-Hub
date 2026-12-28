@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"net/http"
 	"sync"
 	"time"
@@ -17,15 +18,17 @@ type linkedSession struct {
 	Ended, Live, Busy                   bool
 }
 
-func (s *ownerServer) linkedSessions(ctx context.Context, project, ticket uuid.UUID) ([]linkedSession, error) {
-	rows, err := s.store.Pool.Query(ctx, `WITH linked AS (
+const linkedSessionsCTE = `WITH linked AS (
  SELECT session_id, NULL::timestamptz AS at FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3
  UNION ALL SELECT e.session_id, greatest(e.started_at,p.recorded_at,r.recorded_at) FROM executions e
  LEFT JOIN remote_progress p ON (p.workspace_id,p.project_id,p.execution_id)=(e.workspace_id,e.project_id,e.id)
  LEFT JOIN execution_results r ON (r.workspace_id,r.project_id,r.execution_id)=(e.workspace_id,e.project_id,e.id)
  WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$3
  UNION ALL SELECT unnest(array[session_id,recipient]),recorded_at FROM run_events WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3
- )
+ )`
+
+func (s *ownerServer) linkedSessions(ctx context.Context, project, ticket uuid.UUID) ([]linkedSession, error) {
+	return db.QueryRows(ctx, s.store.Pool, pgx.RowToStructByPos[linkedSession], linkedSessionsCTE+`
  SELECT c.id,c.device_id,coalesce(a.provider,''),coalesce(c.native_id,''),coalesce(b.local_path,''),coalesce(b.branch,''),greatest(c.started_at,c.ended_at,l.at),
  c.ended_at IS NOT NULL,live.id IS NOT NULL,
  EXISTS(SELECT FROM executions x WHERE x.workspace_id=c.workspace_id AND x.project_id=c.project_id AND x.session_id=c.id AND x.state='active')
@@ -36,10 +39,6 @@ func (s *ownerServer) linkedSessions(ctx context.Context, project, ticket uuid.U
  LEFT JOIN workspace_bindings b ON (b.workspace_id,b.project_id,b.id)=(c.workspace_id,c.project_id,c.binding_id)
  LEFT JOIN live_device_sessions live ON (live.workspace_id,live.project_id,live.id)=(c.workspace_id,c.project_id,c.id)
  ORDER BY 7 DESC,1`, s.store.Workspace, project, ticket)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[linkedSession])
 }
 
 // Restarting Core invalidates outstanding launch links. No command or path comes from a URI.

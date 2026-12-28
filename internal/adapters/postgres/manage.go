@@ -81,6 +81,8 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 	var audit json.RawMessage
 	advance := int64(1)
 	switch in.Kind {
+	case "requirement_link", "requirement_withdraw", "requirement_retire", "requirement_restore":
+		return q.changeRequirement(ctx, c, in)
 	case "create_project":
 		if v != 0 || strings.TrimSpace(in.Title) == "" || !regexp.MustCompile("^[A-Z][A-Z0-9]{1,15}$").MatchString(in.Source) {
 			return bad()

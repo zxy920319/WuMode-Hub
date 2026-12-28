@@ -36,6 +36,18 @@ Read-Host '设置首个 Owner 口令' -MaskInput | .\wumode-setup.exe $dir
 - 正常输出显示 storage 为 verified、migrations 为 applied、owner 为 enrolled。ready 和 business 保持 not_checked。后续启动须分别验证 HTTPS 就绪、Owner 能登录、创建首个项目及读回任务。不要把本步骤当成安装包、完整服务或跨设备验收。
 - 此命令仅用于同版初装和重试，不执行升级、密钥轮换、覆盖恢复或卸载。发生卷错配时保留现场，用有记录的同一实例备份恢复。
 
+## 首次登录与设置
+
+在包含迁移 00103 的版本，登录后点“工作区设置”，或打开 `/app/#projects`。首次进入空工作区时会展开设置。可直接创建通用项目，不要求绑定 GitHub、AI 或其他集成。可分别保存工作区显示名称、界面默认语言和新日程时区。已有事项的时区保持不变。浏览器中已有的语言选择优先。更改语言后用页面提供的按钮重新载入。
+
+“暂时关闭”保留本标签页当前登录会话的草稿，重新展开可继续。退出登录会清理草稿。先完成登录，再从“管理访问权限和可选设备”核对身份、设备和配对。此处显示实际认证方式，不能通过设置修改服务器的登录策略或代替本人批准。创建成功后可直接进入看板和日历。
+
+无界面客户端使用同一 HTTPS 来源和 Owner 会话。以受保护方式登录，保留会话 Cookie。读 `GET /owner/sessions` 取得 csrf，写入时提供匹配的 Origin、X-CSRF-Token 及 application/json，不把身份材料放入脚本、日志或共享示例。
+
+- `GET /owner/setup` 返回 authentication、has_projects 和 preferences。未设置时版本为 0。对 `POST /owner/setup` 只发送 preferences 中的四个字段，例如 `{"name":"Studio","zone":"Asia/Shanghai","language":"zh","version":0}`。名称 1–100 字符，语言 en 或 zh，时区填 IANA 名称或 UTC。成功返回 204，再读确认版本。拒绝未知字段。
+- `POST /app/board/workspace` 沿用创建项目协议，发送 Action 为 project、Project 为新 UUID、Name 为项目名、Key 为大写编号、Version 为 0、Kind 为 general。成功返回 204。通过 `GET /app/board` 回读 ID。结果未知时保留同一 UUID 和原内容重试。
+- 400 检查字段和时区，401 或 403 检查登录、来源与防伪令牌，409 重新读取版本或检查项目编号冲突，503 检查数据库和迁移。升级前备份。存在设置时迁移拒绝回退到 00102，请在隔离环境恢复匹配的备份。
+
 ## 开发者复验
 
 用 `go build -trimpath -o wumode-setup.exe ./cmd/wumode-setup` 构建 Windows 工具。运行 `go test ./cmd/wumode-setup` 检查参数、端口占用、目录和状态恢复。设置 WUMODE_TEST_SETUP_IMAGE 为本机已构建的可信 Core 标签，再执行 `go test -count=1 -v ./cmd/wumode-setup`，启用本机 Docker 集成演练。测试需要回环端口 39471 空闲，使用随机测试口令和全新卷，结束时只删除本次生成且标签匹配的测试卷。

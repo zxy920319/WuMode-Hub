@@ -36,6 +36,12 @@ func main() {
 	}
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
+		case "release-once":
+			if releaseOnce(ctx) != nil {
+				slog.Error("release not verified; reconcile the approved batch")
+				os.Exit(1)
+			}
+			return
 		case "reconcile-parent-acceptances":
 			if err := reconcileParents(ctx); err != nil {
 				slog.Error("parent acceptance reconciliation rejected")
@@ -121,6 +127,9 @@ func run(ctx context.Context, addr string) error {
 		proxy := compat.Getenv("WUMODE_OWNER_PROXY")
 		owner, err := ownerHandler(store, compat.Getenv("WUMODE_OWNER_ORIGIN"), proxy)
 		if err != nil {
+			return err
+		}
+		if err := owner.configureMove(compat.Getenv("WUMODE_MOVE_NOTICE")); err != nil {
 			return err
 		}
 		if err := owner.installApp("/web/calendar", compat.Getenv("WUMODE_OWNER_PROJECT")); err != nil {

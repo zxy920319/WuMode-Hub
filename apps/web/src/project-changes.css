@@ -1,3 +1,46 @@
+.change-timeline {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.change-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.change-tabs button[aria-pressed="true"] {
+  border-color: currentColor;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.35em;
+}
+.change-timeline article {
+  border-top: 1px solid #8885;
+  padding: 0.85rem 0;
+  min-width: 0;
+}
+.change-timeline time,
+.change-timeline small {
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+.change-timeline h4 {
+  font-size: 1.04rem;
+  line-height: 1.5;
+  margin: 0.45rem 0;
+}
+.change-timeline p {
+  margin: 0.45rem 0;
+  font-size: 0.92rem;
+}
+.change-chain {
+  padding-inline-start: 0.85rem;
+  border-inline-start: 2px solid #8886;
+}
+.change-timeline input {
+  width: 100%;
+  min-width: 0;
+}
 .project-changes {
   display: grid;
   gap: 0.7rem;

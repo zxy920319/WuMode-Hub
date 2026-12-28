@@ -1,3 +1,5 @@
+import { getJSON } from "./get-json";
+import { postJSON } from "./post-json";
 import { useState, useRef } from "react";
 import { t } from "./pwa-language";
 
@@ -36,12 +38,8 @@ export function PullLinks({project, ticket, csrf}: {
         const input = JSON.stringify([action, body, note]);
         if (input !== request.current.input)
           request.current = {input, id: crypto.randomUUID()};
-        const response = await fetch(base, {
-          method: "POST", redirect: "error", cache: "no-store",
-          headers: {"Content-Type": "application/json", "X-CSRF-Token": csrf},
-          body: JSON.stringify({Project: project, ID: request.current.id,
-            Action: action, TicketID: ticket, Body: body, Note: note}),
-        });
+        const response = await postJSON(base, csrf, {Project: project, ID: request.current.id,
+            Action: action, TicketID: ticket, Body: body, Note: note});
         if (!response.ok) {
           setMessage(response.status === 409 || response.status === 400
             ? t("Check the PR, target, ticket and backfill reason.", "请核对 PR、目标分支、工单和补录原因。")
@@ -49,9 +47,7 @@ export function PullLinks({project, ticket, csrf}: {
           return;
         }
       }
-      const result = await fetch(base + "/pull-links/" + project, {cache: "no-store", redirect: "error"});
-      if (!result.ok) throw Error();
-      const data: History = await result.json();
+      const data = await getJSON<History>(base + "/pull-links/" + project);
       setHistory(data);
       request.current.input = "";
       if (action) setMessage(action === "link_pull"

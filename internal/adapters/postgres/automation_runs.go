@@ -134,18 +134,17 @@ func (x *runner) start(in a.Request) error {
 	}
 	return x.insert(params, "running")
 }
+
+const runRequirement = TicketView + `, req AS (SELECT coalesce((SELECT (ticket->>'automation_requirement')::bigint FROM edits),1) v) `
+
 func (x *runner) insert(params a.Parameters, status string) error {
 	r := &x.run
 	r.Progress = a.Progress{Status: status, Generation: 1, Parameters: params}
 	if _, err := x.input(true); err != nil {
 		return err
 	}
-	var requirement int64
-	if err := x.q.db.QueryRow(x.ctx, BoardView+"SELECT coalesce((SELECT (ticket->>'automation_requirement')::bigint FROM edits WHERE ticket_id=$3),1)", x.Workspace, x.Project, r.Ticket).Scan(&requirement); err != nil {
-		return err
-	}
-	tag, err := x.q.db.Exec(x.ctx, `INSERT INTO automation_runs(workspace_id,project_id,id,ticket_id,definition_id,revision_id,actor_id,session_id,progress,requirement,exclusive_group)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,nullif($11,'')) ON CONFLICT DO NOTHING`, x.Workspace, x.Project, r.ID, r.Ticket, r.Definition, r.Revision, r.Actor, r.Session, r.Progress, requirement, x.plan.Exclusive)
+	tag, err := x.q.db.Exec(x.ctx, runRequirement+`INSERT INTO automation_runs(workspace_id,project_id,ticket_id,id,definition_id,revision_id,actor_id,session_id,progress,requirement,exclusive_group)
+ SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,req.v,nullif($10,'') FROM req ON CONFLICT DO NOTHING`, x.Workspace, x.Project, r.Ticket, r.ID, r.Definition, r.Revision, r.Actor, r.Session, r.Progress, x.plan.Exclusive)
 	if err != nil {
 		return err
 	}
@@ -408,12 +407,9 @@ func ReadAutomation(ctx context.Context, pool *pgxpool.Pool, access RunAccess, i
 			}
 		}
 		view.Describe(true, false)
-		rows, err := tx.Query(ctx, `SELECT seq,step_id,event,actor_id,effect_id,detail,recorded_at FROM automation_events
+		var err error
+		view.Events, err = QueryRows(ctx, tx, pgx.RowToStructByPos[a.Event], `SELECT seq,step_id,event,actor_id,effect_id,detail,recorded_at FROM automation_events
  WHERE workspace_id=$1 AND project_id=$2 AND run_id=$3 AND seq>$4 ORDER BY seq LIMIT 200`, access.Workspace, access.Project, id, after)
-		if err != nil {
-			return err
-		}
-		view.Events, err = pgx.CollectRows(rows, pgx.RowToStructByPos[a.Event])
 		if err != nil {
 			return err
 		}

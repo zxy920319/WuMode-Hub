@@ -130,7 +130,7 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if !native && op == "list" {
-		rows, e := tx.Query(ctx, `SELECT budget_version,transfer_client IS NOT NULL,summary_read,summary_version,
+		list, e := db.QueryRows(ctx, tx, pgx.RowToStructByPos[assistantDevice], `SELECT budget_version,transfer_client IS NOT NULL,summary_read,summary_version,
  CASE WHEN development AND expires_at>clock_timestamp() THEN development_agents ELSE ARRAY[]::text[] END,
  can_deliver,COALESCE((SELECT COALESCE(NULLIF(m.label,''),NULLIF(d.label,''))
    FROM execution_devices d LEFT JOIN execution_devices m
@@ -140,11 +140,6 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
  workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),
  device_id,coalesce(lease_id,$3),model,coalesce(`+assistantLive+`,false)
  FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id`, ws, p, uuid.Nil)
-		if e != nil {
-			w.WriteHeader(503)
-			return
-		}
-		list, e := pgx.CollectRows(rows, pgx.RowToStructByPos[assistantDevice])
 		if e != nil {
 			w.WriteHeader(503)
 			return

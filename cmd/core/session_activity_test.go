@@ -293,7 +293,64 @@ func TestSessionActivityPostgres(t *testing.T) {
 	if !intact {
 		t.Fatal("observations mutated business records")
 	}
+	t.Run("execution activity review", func(t *testing.T) {
+		review := func() string {
+			query := "project_id=" + p.String() + "&ticket_id=" + ticket.String()
+			raw := route("/activity?"+query, true, 200).Body.Bytes()
+			out := call(reader, remote.Request{Kind: "activity_snapshot", Project: p, Native: native, Task: json.RawMessage(`{"ticket_id":"` + ticket.String() + `"}`)}, 200)
+			if !bytes.Equal(bytes.TrimSpace(raw), out.Context) {
+				t.Fatal("owner and device review differ")
+			}
+			return string(raw)
+		}
+		if strings.Contains(review(), run.String()) {
+			t.Fatal("unbound streams attributed")
+		}
+		turn := uuid.NewString()
+		for i, kind := range []string{"turn_start", "wait_user", "resumed", "stop"} {
+			ev := event(kind, 5, int64(i+1))
+			ev.Turn = turn
+			ev.ObservedAt = time.Now().UTC()
+			call(token, observation(ev), 200)
+		}
+		// This session already handed off, so no event can accrue to its old run.
+		if strings.Contains(review(), run.String()) {
+			t.Fatal("handoff attributed to old run")
+		}
+		for i, kind := range []string{"turn_start", "wait_user", "resumed", "stop"} {
+			ev := event(kind, 5, int64(i+1))
+			ev.Turn = turn
+			ev.ObservedAt = time.Now().UTC()
+			req := observation(ev)
+			req.Native = second.Native
+			call(token, req, 200)
+		}
+		if got := review(); !strings.Contains(got, replacement.String()) || !strings.Contains(got, `"WaitMS"`) {
+			t.Fatal("missing bound run", got)
+		}
+		// Overlapping tickets in this session invalidate attribution for a new turn.
+		otherSnap := uuid.New()
+		exec("INSERT INTO context_snapshots(workspace_id,project_id,ticket_id,id,canonical_json,digest) VALUES ($1,$2,$3,$4,$5,encode(sha256(convert_to($5,'UTF8')),'hex'))", ws, p, otherTicket, otherSnap, `{"ticket":{"id":"`+otherTicket.String()+`"}}`)
+		exec("INSERT INTO executions(workspace_id,project_id,id,ticket_id,session_id,assignment_epoch,snapshot_id,workspace_report) VALUES($1,$2,$3,$4,$5,1,$6,'{}')", ws, p, uuid.New(), otherTicket, secondSession, otherSnap)
+		mixed := uuid.NewString()
+		for i, kind := range []string{"turn_start", "stop"} {
+			ev := event(kind, 6, int64(i+1))
+			ev.Turn = mixed
+			ev.ObservedAt = time.Now().UTC()
+			req := observation(ev)
+			req.Native = second.Native
+			call(token, req, 200)
+		}
+		if strings.Contains(review(), mixed) || strings.Contains(route("/activity?project_id="+p.String()+"&ticket_id="+otherTicket.String(), true, 200).Body.String(), mixed) {
+			t.Fatal("overlap double charged")
+		}
+		route("/activity?ticket_id="+ticket.String(), true, 400)
+		route("/activity?project_id="+p.String()+"&ticket_id="+ticket.String(), false, 401)
+	})
 	must(g.RevokeGrant(ctx, owner, writer))
+	if strings.Contains(route("/activity?project_id="+p.String()+"&ticket_id="+ticket.String(), true, 200).Body.String(), replacement.String()) {
+		t.Fatal("revocation exposed totals")
+	}
 	call(token, first, 401)
 	if read("{}").Registered != 0 || own("?project_id="+p.String()).Total != 0 || own("").Total != 1 {
 		t.Fatal("revocation leaked source")

@@ -40,11 +40,13 @@ type workSession struct {
 	business bool
 	*ownerServer
 	workCaller
-	ctx       context.Context
-	tx        pgx.Tx
-	ws, scope uuid.UUID
-	settings  workSettings
-	erased    map[uuid.UUID]bool
+	ctx           context.Context
+	tx            pgx.Tx
+	ws, scope     uuid.UUID
+	settings      workSettings
+	erased        map[uuid.UUID]bool
+	review        *reviewSource
+	restoreReview bool
 }
 
 var (
@@ -240,6 +242,11 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 	ctx, tx, w, p := m.ctx, m.tx, m.ws, m.scope
 	switch in.Action {
+	case "publish_review", "withdraw_review":
+		if personal {
+			return nil, badMemory
+		}
+		return m.reviewExcerpt(in)
 	case "capabilities":
 		info := map[string]any{"Settings": m.settings, "Owner": m.owner, "BusinessAccess": m.business, "Write": m.owner || m.mayWrite, "LocalGit": m.localMemory != nil, "Personal": personal}
 		if !personal && m.localMemory != nil {
