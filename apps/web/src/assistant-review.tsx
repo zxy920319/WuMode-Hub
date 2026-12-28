@@ -229,7 +229,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
 
  const choices=tools.filter(([id])=>grants.includes(id));
  useEffect(()=>{setAgent("");setLimit("")},[project,device,current?.leaseId,ticket]);
- const selected=choices.some(([id])=>id===agent)?agent:"";
+ const selected=choices.length===1 ? choices[0][0] : choices.some(([id])=>id===agent)?agent:"";
  const canBudget=selected==="codex"&&current?.budgetVersion===1;
  const codex=current?.model==="Codex (OpenAI)";
  const pending=entries.some(e=>e.version===version && ["running","queued"].includes(e.state));
@@ -277,10 +277,10 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
    })}/>}
    {decision}
    {!queueDrafts && ticket && version && current?.development && choices.length>0 && !["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","unknown","review","done"].includes(dispatch?.state??"") && <div className="assistant-bar development-start">
-     <select aria-label={t("Development agent","开发 Agent")} value={selected} onChange={e=>setAgent(e.target.value)}>
+     {choices.length===1 ? <strong>{t("Runs with","执行工具")} · {choices[0][1]}</strong> : <select aria-label={t("Development agent","开发 Agent")} value={selected} onChange={e=>setAgent(e.target.value)}>
         <option value="">{t("Select development agent","选择开发 Agent")}</option>
         {choices.map(([id,label])=><option key={id} value={id}>{label}</option>)}
-     </select>
+     </select>}
      {canBudget&&<details>
        <summary>{t("Run budget (optional)","本次预算（可选）")}{limit?" · "+limit+" Token":""}</summary>
        <label>{t("Token limit","Token 上限")} <input type="text" inputMode="numeric" value={limit} disabled={busy} maxLength={13} placeholder={t("No limit","不设置")} onChange={e=>setLimit(e.target.value.trim())}/></label>
