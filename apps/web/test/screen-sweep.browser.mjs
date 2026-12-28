@@ -42,7 +42,7 @@ export async function screenSweep(page,projects,rows) {
       if(name==="deck")await page.locator("button.wa-presence").first().click();
       if(name==="sessions"||name==="evidence")
         await page.locator('.access-tabs [aria-controls="'+(name==="sessions"?"browsers":"evidence")+'"]').click();
-      if(name==="create")await page.locator(".new-project").click();
+      if(name==="create")await page.getByRole("button",{name:"新建项目",exact:true}).click();
       if(name==="directory")await page.locator(".next-board-link").first().waitFor();
       if(["memory","deck","create","search","reviews","ticket","inbox"].includes(name))
         await page.locator("dialog[open]").first().waitFor();

@@ -49,7 +49,7 @@ export async function checkSetup(page,fixture,mobile){
     return r.fulfill({status:204});
   });
   await page.goto(root+"#projects");
-  await page.locator(".new-project").click();
+  await page.getByRole("button",{name:"新建项目",exact:true}).click();
   await page.getByLabel("用一句话介绍你的想法").fill("整理搬家清单");
   assert.equal(await page.getByRole("checkbox",{name:/创建后选择 Agent/}).count(),0);
   await page.getByRole("button",{name:"保存项目"}).click();
