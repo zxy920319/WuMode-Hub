@@ -111,7 +111,9 @@ export function TicketSession({
       );
     }
   }
+  const [requested, setRequested] = useState(false);
   async function launch() {
+    setRequested(false);
     try {
       const res = await postJSON(url + "/launch", csrf, {
         Project: project,
@@ -127,11 +129,12 @@ export function TicketSession({
         throw Error();
       set(
         t(
-          "Launch requested. If nothing opens, use Copy Command or enable the launcher in Vault.",
-          "已请求打开，无法确认是否启动。无响应时请复制命令或在 Vault 注册。",
+          "Launch requested on this computer.",
+          "已请求在这台电脑上打开终端。",
         ),
       );
       location.assign(uri);
+      setRequested(true);
     } catch {
       set(
         t(
@@ -175,13 +178,14 @@ export function TicketSession({
           const current=fresh.Sessions?.find(x=>x.ID===s.ID && x.Device===s.Device && x.Provider===s.Provider);
           return current && handoff(fresh,current,project);
         }}/>
-      {!reason && (
-        <small>
-          {t(
-            "Optional registration in Vault → Execution & permissions → Terminal launcher",
-            "可选注册 · Vault → 执行与权限 → 终端启动器",
-          )}
-        </small>
+      {!reason && requested && (
+        <details>
+          <summary>{t("Terminal didn’t open?", "终端没打开？")}</summary>
+          <p>{t(
+            "Use Copy Command and paste it into your terminal. To check the link, open WuMode Deck → Settings → Advanced → Troubleshoot terminal links.",
+            "点「复制命令」并粘贴到终端运行。要检查链接，请打开 WuMode Deck → 设置 → 高级 → 终端链接排查。",
+          )}</p>
+        </details>
       )}
       <p role="status">{message}</p>
     </div>
