@@ -493,7 +493,7 @@ function renderAgents(data, csrf, projects) {
     head.append(who);
     if (!retired) head.append(toggle);
     card.append(head);
-    if (enabled) card.append(element('p',t('Can create projects, work in current and future active projects and edit shared resources across chats until revoked.', '可创建项目、处理现有及未来的活跃项目，读写共享内容。跨对话有效，直到撤销。'),'access-summary'));
+    if (enabled) card.append(element('p',t('Covers current and future active projects, project creation and shared resources across chats until revoked. Deck can read project settings through this registration. Running code locally requires separate permission.', '可创建项目、处理现有及未来的活跃项目，读写共享内容。Deck 可通过此登记读取项目名称、仓库和协作设置。跨对话有效，直到撤销。不会开启本机代码执行。'),'access-summary'));
     if (old) card.append(element('p',t('Only the original project limits and expiry apply. Enabling workspace access replaces them.', '仅原有项目范围和期限有效。开启工作区授权将替换旧版授权。'),'access-summary'));
     if (!capable) card.append(element('p',t('Update Hub and refresh to manage workspace access.', '请更新 Hub 后刷新，再管理工作区授权。')));
     else if (retired) card.append(element('p',t('This registration cannot be reactivated. ', '此登记已失效，无法重新开启。') + pairAgain,'access-summary'));

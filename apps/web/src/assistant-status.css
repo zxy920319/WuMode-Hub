@@ -61,8 +61,8 @@ dialog.settings-dialog.deck-dialog .assistant-review[data-device-panel]{padding:
 .deck-signal:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
 .deck-signal[data-online=true]{color:#12734e}
 .deck-dialog .deck-policy{border-top:1px solid var(--dline);padding-top:14px;margin-top:2px}
-.deck-policy>strong{display:flex;align-items:center;gap:7px;margin-bottom:12px}
-.deck-policy>strong svg{color:var(--dp)}
+.deck-policy>summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:7px;margin-bottom:12px}
+.deck-policy>summary::after{content:"＋";margin-left:auto}.deck-policy[open]>summary::after{content:"−"}.deck-policy>summary svg{color:var(--dp)}
 .deck-dialog .assistant-review label.deck-access{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto 46px;gap:12px;padding:16px;background:var(--dcanvas);border-radius:12px;cursor:pointer;margin:0;color:var(--dtext);white-space:normal}
 .deck-dialog .assistant-review label.deck-access input[role=switch]{grid-column:3;grid-row:1;appearance:none;width:46px;height:27px;min-height:27px;border:none;padding:3px;box-shadow:none;background:#797284;cursor:pointer;margin:0;border-radius:20px}
 .deck-dialog .assistant-review label.deck-access input[role=switch]:checked{background:var(--dp)}
