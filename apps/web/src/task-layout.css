@@ -94,10 +94,10 @@ dialog.hub-modal.task-reader[open] { animation:none }
   .board-page .task-reader .modal-bar{gap:2px;padding:3px 5px 3px 12px}
   .board-page .task-reader .task-tools{gap:0;padding:0;border:0}
   .board-page .task-reader .task-tools :is(.edit-open,.reader-review){min-width:44px;min-height:44px;padding:0 5px;justify-content:center;border:none;font-size:14px}
-  .task-reader .task-tools .edit-open span,.task-reader .task-path>span,.task-reader .task-path>svg,.task-reader .task-path .view-swap svg {display:none}
+  .task-reader .task-tools .edit-open span,.task-reader .task-path>span,.task-reader .task-path>svg {display:none}
   .task-reader .task-path{gap:2px}
   .hub-next .task-reader .task-path>strong[title]{max-width:none;flex:0 1 auto;font-size:13px}
-  .task-reader .task-path .view-swap{display:inline-flex;align-items:center;min-height:44px;min-width:44px;font-size:12px;padding:0 3px}
+
   .task-reader .task-link button{min-width:44px;min-height:44px}
   .reader-title{padding-block:14px 6px;gap:8px}
   .reader-state{font-size:12px;gap:4px;padding:3px 6px;margin-top:1px}

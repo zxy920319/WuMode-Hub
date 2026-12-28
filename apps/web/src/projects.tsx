@@ -1,4 +1,4 @@
-import { modern,overviewLink } from "./experience";
+import { overviewLink } from "./experience";
 import {useLive} from "./live";
 import { useState, useEffect, useRef } from "react";
 import { HubIcon } from "./hub-icon";
@@ -110,25 +110,19 @@ export function ProjectSearch({
       placeholder={t("Search projects","搜索项目")} value={query} onChange={e=>search(e.target.value)} />
     {matches.map(p=><button key={p.ID} disabled={disabled}
       aria-current={p.ID===current ? "true":undefined}
-      onClick={e=>{
-        const details=e.currentTarget.closest("details");
-        if(details) details.open=false;
+      onClick={()=>{
         close();
         trigger.current?.focus();
         if(p.ID!==current) choose(p.ID);
       }}>
       {styles[p.ID]?.star ? "★ " : ""}
       <span>{p.Name}</span>
-      {modern && p.Category && <small>{p.Category}</small>}
+      {p.Category && <small>{p.Category}</small>}
       {p.ID===current ? <HubIcon name="Check"/> : history.includes(p.ID) ? t(" · Recent"," · 最近") : ""}
     </button>)}
     {!matches.length && <p>{t("No matching projects", "没有匹配的项目")}</p>}
     <a href="#projects">{t("All projects", "全部项目")}</a>
   </>;
-  if(!modern) return <details className="project-search">
-    <summary aria-label={t("Search projects", "搜索项目")}>⌕</summary>
-    <div>{results}</div>
-  </details>;
   return <div className="project-picker" ref={picker} onKeyDown={e=>{
     if(e.key==="Escape" && open) {
       e.preventDefault();
@@ -234,24 +228,20 @@ export function Projects({
     [order[i], order[j]] = [order[j], order[i]];
     save({ order: [...order] });
   }
-  const open = (p: Item) => modern ? overviewLink(p.id) : boardRoute(p.id, {});
+  const open = (p: Item) => overviewLink(p.id);
   function strip(title: string, items: Item[]) {
-    if (modern && !items.length) return null;
+    if (!items.length) return null;
     return (
       <section>
         <h2>
           {title} · {items.length}
         </h2>
         <div className="project-links">
-          {items.length ? (
-            items.map((p) => (
+            {items.map((p) => (
               <a key={p.id} href={open(p)}>
                 {p.name}
               </a>
-            ))
-          ) : (
-            <small>{t("None yet", "暂无")}</small>
-          )}
+            ))}
         </div>
       </section>
     );
@@ -267,7 +257,6 @@ export function Projects({
       <main className="library">
         <header>
           <div>
-            {!modern && <small>{t("Personal workspace", "个人工作区")}</small>}
             <h1>{title}</h1>
           </div>
           <button
@@ -275,7 +264,7 @@ export function Projects({
             disabled={offline || !rows}
             onClick={() => show({ id: "", create: true })}
           >
-            ＋ {t("New project", "新建项目")}
+            <HubIcon name="Plus" /> {t("New project", "新建项目")}
           </button>
         </header>
         {offline ? (
@@ -296,7 +285,7 @@ export function Projects({
           <>
             <WorkspaceSetup projects={all.filter(p=>!p.archived)} session={session} csrf={csrf} empty={!all.length} changed={() => reload(v => v + 1)} />
             <div className="project-tools catalog-filters">
-              {modern && <Search aria-hidden size={17} />}
+              <Search aria-hidden size={17} />
               <input
                 type="search"
                 aria-label={t("Search projects", "搜索项目")}
@@ -331,7 +320,7 @@ export function Projects({
                 <option value="updated">{t("Last updated", "最近更新")}</option>
               </select>
               <button onClick={() => save({ list: !pref.list })}>
-                {modern && (pref.list ? <LayoutGrid aria-hidden size={16}/> : <List aria-hidden size={16}/>)}
+                {(pref.list ? <LayoutGrid aria-hidden size={16}/> : <List aria-hidden size={16}/>)}
                 {pref.list ? t("Cards", "卡片") : t("List", "列表")}
               </button>
               <button
@@ -341,7 +330,7 @@ export function Projects({
 
                 }}
               >
-                {modern && <Archive aria-hidden size={16}/>}
+                <Archive aria-hidden size={16}/>
                 {archive
                   ? t("Active projects", "活跃项目")
                   : t("Archived", "已归档") +
@@ -404,7 +393,7 @@ export function Projects({
                     >
                       <span>{s.icon || p.project_key.slice(0, 2)}</span>
                       <small>
-                        {s.pin ? modern ? <Pin size={14} aria-label={t("Pinned","已置顶")}/> : "↑ " : ""}
+                        {s.pin && <Pin size={14} aria-label={t("Pinned","已置顶")}/>}
                         {p.project_key}
                       </small>
                       {!archive && (
@@ -413,15 +402,15 @@ export function Projects({
                           aria-pressed={!!s.star}
                           onClick={() => style(p.id, { star: !s.star })}
                         >
-                          {modern ? <Star size={19} aria-hidden fill={s.star ? "currentColor" : "none"}/> : s.star ? "★" : "☆"}
+                          <Star size={19} aria-hidden fill={s.star ? "currentColor" : "none"}/>
                         </button>
                       )}
                     </div>
                     <div className="project-info">
                       <h3>
-                        {archive ? p.name : <a href={open(p)} title={modern ? p.name + t(" · Overview", " · 概况") : undefined}>{p.name}</a>}
+                        {archive ? p.name : <a href={open(p)} title={p.name + t(" · Overview", " · 概况")}>{p.name}</a>}
                       </h3>
-                      <p>{p.description || p.category || (modern ? "" : "—")}</p>
+                      {(p.description || p.category) && <p>{p.description || p.category}</p>}
                       <div className="project-stats">
                         <span>
                           {t("In progress", "进行中")} {p.running}
@@ -433,13 +422,13 @@ export function Projects({
                       </div>
                       <small className="catalog-date" title={new Date(p.updated).toLocaleString()}>
                         {t("Updated", "更新")}{" "}
-                        {modern ? new Date(p.updated).toLocaleString(t("en-GB","zh-CN"), {
+                        {new Date(p.updated).toLocaleString(t("en-GB","zh-CN"), {
                           year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
-                        }) : new Date(p.updated).toLocaleString()}
+                        })}
                       </small>
                       <div className="project-tools">
-                        {modern&&!archive&&<a className="next-board-link" href={boardRoute(p.id,{})}><Columns3 size={15} aria-hidden/>{t("Board","看板")}</a>}
-                        <ProjectActions name={p.name} compact={modern && !archive}>
+                        {!archive&&<a className="next-board-link" href={boardRoute(p.id,{})}><Columns3 size={15} aria-hidden/>{t("Board","看板")}</a>}
+                        <ProjectActions name={p.name} compact={!archive}>
                           <button onClick={() => show({ id: p.id })}>
                             {archive
                               ? t("Manage / restore", "管理与恢复")
@@ -579,7 +568,7 @@ export function Projects({
                 style(id, { color, icon });
               }
               close();
-              return modern && !panel.source ? overviewLink(id) : undefined;
+              return !panel.source ? overviewLink(id) : undefined;
             }}
           />
         )}
