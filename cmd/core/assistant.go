@@ -130,7 +130,16 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if !native && op == "list" {
-		rows, e := tx.Query(ctx, "SELECT budget_version,transfer_client IS NOT NULL,summary_read,summary_version,CASE WHEN development AND expires_at>clock_timestamp() THEN development_agents ELSE ARRAY[]::text[] END,can_deliver,computer,workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),device_id,coalesce(lease_id,$3),model,coalesce("+assistantLive+",false) FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id", ws, p, uuid.Nil)
+		rows, e := tx.Query(ctx, `SELECT budget_version,transfer_client IS NOT NULL,summary_read,summary_version,
+ CASE WHEN development AND expires_at>clock_timestamp() THEN development_agents ELSE ARRAY[]::text[] END,
+ can_deliver,COALESCE((SELECT COALESCE(NULLIF(m.label,''),NULLIF(d.label,''))
+   FROM execution_devices d LEFT JOIN execution_devices m
+     ON m.workspace_id=d.workspace_id AND m.id=d.managed_by AND m.revoked_at IS NULL
+   WHERE d.workspace_id=assistant_devices.workspace_id AND d.id=assistant_devices.transfer_client
+     AND d.revoked_at IS NULL),computer),
+ workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),
+ device_id,coalesce(lease_id,$3),model,coalesce(`+assistantLive+`,false)
+ FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id`, ws, p, uuid.Nil)
 		if e != nil {
 			w.WriteHeader(503)
 			return

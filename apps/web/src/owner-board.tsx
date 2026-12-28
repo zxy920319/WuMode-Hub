@@ -31,7 +31,7 @@ import { PullLinks } from "./pull-links";
 import { WorkspacePanel } from "./workspace-panel";
 import { Devices } from "./vault";
 import { VaultHistory } from "./vault-history";
-import {AssistantStatus} from "./assistant-status";
+import {AssistantStatus,DeckHeader} from "./assistant-status";
 import { AssistantReview } from "./assistant-review";
 import { WorkEstimate } from "./work-estimate";
 import mark from "./assets/wumode.svg?raw";
@@ -1652,7 +1652,7 @@ export function OwnerBoard({
                   <small>{t("Resources","资料")}</small>
                   <button disabled={!ready||busy||!!title} onClick={()=>{toggle(false);sectionPanel("docs")}}><FileText aria-hidden />Instructions · Spec</button>
                   <button disabled={!ready} onClick={()=>{toggle(false);openMemory(true)}}><Database aria-hidden />Memory</button>
-                  <button disabled={!ready} onClick={()=>{toggle(false);openAssistant()}}><Bot aria-hidden />Assistant</button>
+                  <button disabled={!ready} onClick={()=>{toggle(false);openAssistant()}}><Bot aria-hidden />WuMode Deck</button>
                   <button disabled={!project || offline || loading} onClick={()=>{toggle(false);showSettings(true);settings.current?.showModal()}}>
                     <Settings2 aria-hidden />{t("Settings", "设置")}
                   </button>
@@ -1847,7 +1847,7 @@ export function OwnerBoard({
             </a>
             {calendar}
             <p>{t("Project tools","项目工具")}</p>
-            <button type="button" className="project-shortcut" disabled={!project||offline} onClick={()=>{setAssistantOpen(true);assistantPanel.current?.showModal()}}>Assistant</button>
+            <button type="button" className="project-shortcut" disabled={!project||offline} onClick={()=>{setAssistantOpen(true);assistantPanel.current?.showModal()}}>WuMode Deck</button>
             <button type="button" className="project-shortcut" disabled={!project||offline} onClick={()=>openMemory(true)}>Memory</button>
             {[[t("Overview","概览"),"overview"],["Spec","docs"],["Instructions","docs"],[t("Activity","活动记录"),"activity"],[t("Settings","设置"),"settings"]].map(([label,id])=><button type="button" className="project-shortcut" key={label} disabled={!project||offline||busy||!!title} onClick={()=>{setSection(id);manage(true)}}>{label}</button>)}
           </nav>
@@ -2472,9 +2472,9 @@ export function OwnerBoard({
           }}
         />
       )}
-      <dialog closedby="any" className="settings-dialog" ref={assistantPanel} onClose={()=>{setAssistantOpen(false);setPairing("")}} aria-label="Assistant">
-        <header><h2>{t("Assistant devices","Assistant 设备管理")}</h2><button type="button" onClick={()=>assistantPanel.current?.close()}>{t("Close","关闭")}</button></header>
-        <strong>{projectName}</strong>
+      <dialog closedby="any" className="settings-dialog deck-dialog" ref={assistantPanel} onClose={()=>{setAssistantOpen(false);setPairing("")}} aria-label="WuMode Deck">
+        <DeckHeader close={()=>assistantPanel.current?.close()}/>
+        <strong className="deck-project">{projectName}</strong>
         {assistantOpen && <AssistantReview key={project} csrf={csrf} project={project} pairing={pairing}/>}
       </dialog>
       {props.mode&&!offline&&<PropertiesPanel key={project} m={props} project={project} csrf={csrf} cards={cards} refresh={()=>background(n=>n+1)}/>}
@@ -2493,7 +2493,7 @@ export function OwnerBoard({
             {t("Close", "关闭")}
           </button>
         </header>
-        {!offline&&<button type="button" onClick={()=>{settings.current?.close();setAssistantOpen(true);assistantPanel.current?.showModal()}}>{t("Assistant devices","Assistant 设备管理")}</button>}
+        {!offline&&<button type="button" onClick={()=>{settings.current?.close();setAssistantOpen(true);assistantPanel.current?.showModal()}}>{t("WuMode Deck devices","WuMode Deck 设备")}</button>}
         {!offline&&<button type="button" onClick={()=>{settings.current?.close();window.dispatchEvent(new Event("witchup-notice-settings"))}}>{t("Notifications","通知")}</button>}
         {settingsOpen && <Devices key={project} csrf={csrf} project={project} />}
       </dialog>
