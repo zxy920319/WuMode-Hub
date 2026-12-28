@@ -31,6 +31,17 @@ enrollment with fresh credentials is required to reconnect. Completed
 effects remain recorded. Back up before upgrading. Migration 93 refuses
 to discard decisions on downgrade, including revoked registrations.
 
+## Deck project browser
+
+Deck uses the same workspace registration for project discovery and
+`business assistant.project-summary`. Verify the live project, session,
+device and operation capability before accepting the response. A newly
+delivered project needs no additional receiver permission. A rejected
+workspace request must not be retried under a legacy receiver or another
+registration. The receiver's `summary_read` switch applies only to the
+legacy device endpoint. Task delivery, local repository changes and model
+calls keep their separate consent requirements.
+
 ## Session reuse and recoverable pickup (migration 94)
 
 Use `wumode projects --access` to match the Hub, workspace and project UUIDs.

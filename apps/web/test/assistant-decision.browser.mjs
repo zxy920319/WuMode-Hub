@@ -38,7 +38,7 @@ try{
  assert.match(await page.locator("main").textContent(),/Office PC/);
  assert.doesNotMatch(await page.locator("main").textContent(),/unverified|测试未核实/);
  assert.equal(await page.getByText("派发到电脑执行").count(),0);
- await page.getByRole("button",{name:"Assistant · 需要你处理 · 1"}).click();
+ await page.getByRole("button",{name:"WuMode Deck · 需要你处理 · 1"}).click();
  assert.match(await page.getByRole("link",{name:/WI-057/}).getAttribute("href"),/ticket=WI-057/);
  await page.keyboard.press("Escape");
  await page.getByText("稍后处理").click();

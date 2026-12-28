@@ -1081,7 +1081,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   const detail = page.locator("dialog.detail[open]");
   assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).overflow), "hidden");
   await detail.locator("#tab-activity").click();
-  await detail.locator(".task-activity").getByText("Assistant", { exact: true }).waitFor();
+  await detail.locator(".task-activity").getByText("WuMode Deck", { exact: true }).waitFor();
   assert.equal(await detail.getByText(/使用本机 Codex|Run with local Codex/).count(), 0);
   const box = await detail.boundingBox();
   assert.ok(Math.abs(box.x * 2 + box.width - 1280) < 2);
