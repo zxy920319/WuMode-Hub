@@ -888,8 +888,9 @@ if (process.env.WUMODE_DRAFT_TEST) {
       const fixture=Array.from({length:n},(_,i)=>({...rows[0][0],ID:crypto.randomUUID(),
         State:"todo",Title:"Ticket "+i,Key:"WU-"+i,Parent:null}));
       for (let i=100;i<n;i++) fixture[i].Parent=fixture[i%100].ID;
-      const path="**/app/board/"+projects[0].ID;
-      await page.route(path,r=>r.fulfill({json:fixture}));
+      // Share the fixture between the index, paged previews and search responses.
+      const original=rows[0];
+      rows[0]=fixture;
       const start=performance.now();
       await page.goto("https://fixture.invalid/app/#board?project="+projects[0].ID);
       await page.getByText("Ticket 0",{exact:true}).first().waitFor();
@@ -897,8 +898,8 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await page.locator(".board-toolbar input").fill("Ticket "+(n-1));
       await page.getByText("Ticket "+(n-1),{exact:true}).first().waitFor();
       console.log("BOARD_BROWSER",n,Math.round(loaded-start),Math.round(performance.now()-loaded));
-      await page.unroute(path);
       await page.goto("about:blank");
+      rows[0]=original;
     }
     page.setDefaultTimeout(4000);
   }

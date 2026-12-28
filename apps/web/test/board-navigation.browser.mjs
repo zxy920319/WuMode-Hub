@@ -80,6 +80,13 @@ try {
     await capture("return");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1),width+" page overflow");
     if(!mobile) assert.ok(Math.abs((await lane.evaluate(el=>el.scrollTop))-previous)<2,width+" lane scroll was lost");
+    if(width===1440){
+      await page.setViewportSize({width,height:520});
+      await page.locator(".recent-boards button").first().waitFor();
+      assert.ok(await page.locator(".next-foot").evaluate(foot=>
+        foot.getBoundingClientRect().top>=foot.previousElementSibling.getBoundingClientRect().bottom));
+      await page.setViewportSize({width,height:900});
+    }
     await page.keyboard.press("Control+k");
     const jump=page.locator(".next-finder input");
     await jump.fill(second.Name);

@@ -1107,7 +1107,7 @@
 .hub-next .next-rail a[aria-current=page] { box-shadow: none }
 .hub-next .next-bar .next-mobile-links a { min-height: 44px }
 .hub-next .next-rail .hub-brand { min-height: 76px; margin-bottom: 12px }
-.hub-next .next-rail .recent-boards { min-height: 0 }
+.hub-next .next-rail .recent-boards { flex: none }
 .hub-next .next-dialog.next-finder[open] { overflow: hidden }
 .hub-next .next-dialog.next-finder input { flex: none }
 .hub-next .next-finder .directory-link { color: var(--accent-dark) }
