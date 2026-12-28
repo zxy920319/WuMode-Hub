@@ -37,7 +37,10 @@ export async function screenSweep(page,projects,rows) {
       await page.goto("about:blank");
       await page.goto(route.startsWith("/")?"https://fixture.invalid"+route:base+route);
       await page.waitForFunction(()=>document.body.innerText.trim().length>20);
-      if(name==="search")await page.keyboard.press("Control+k");
+      if(name==="search"){
+        await page.locator(".next-projects .wh-row").first().waitFor();
+        await page.keyboard.press("Control+k");
+      }
       if(name==="memory")await page.locator(".personal-entry button").click();
       if(name==="deck")await page.locator("button.wa-presence").first().click();
       if(name==="sessions"||name==="evidence")
