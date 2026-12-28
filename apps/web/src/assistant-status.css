@@ -73,7 +73,7 @@ dialog.settings-dialog.deck-dialog .assistant-review[data-device-panel]{padding:
 .deck-dialog .deck-danger{border-top:1px solid var(--dline);padding-top:12px;color:var(--dmuted);font-size:13px}
 .deck-dialog .assistant-review button.deck-disconnect{color:#af273e}
 .deck-dialog .deck-danger button:hover,.deck-caption button:hover{text-decoration:underline}
-.deck-browser label:focus-within,.deck-dialog :is(select,button):focus-visible,.deck-access:has(:focus-visible){outline:2px solid var(--dp);outline-offset:-2px}
+.deck-browser label:focus-within,.deck-dialog :is(select,button):focus-visible,.deck-access:focus-within{outline:2px solid var(--dp);outline-offset:-2px}
 .deck-projects button svg{flex:none}
 .deck-projects button span{flex:1}
 .deck-projects button{gap:9px}
