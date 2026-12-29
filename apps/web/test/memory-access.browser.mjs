@@ -17,6 +17,7 @@ export async function checkMemoryAccess(page, project) {
       state=Action==="enable"?"ready":"browser_disabled";
       return route.fulfill({status:204});
     }
+    if(state==="changed")return route.fulfill({status:409,json:{code:"snapshot_changed"}});
     if(state!=="ready")return route.fulfill({
       status:state==="denied"||state==="browser_disabled"?403:503,
       headers:state==="denied"||state==="down"?{}:{"WuMode-Memory-State":state}
@@ -37,6 +38,8 @@ export async function checkMemoryAccess(page, project) {
   const enable=panel.getByRole("button",{name:/允许本次浏览器会话读取/});
   const visible=async text=>panel.getByText(text).first().waitFor();
   await visible(/Agent 授权在设备管理中单独设置/);
+  assert.ok((await enable.innerText()).includes(project.Name));
+  assert.equal(enabled,0);
   await enable.click();
   await panel.getByRole("button",{name:"设置",exact:true}).click();
   await visible(/偏好控制自动记录/);
@@ -53,10 +56,17 @@ export async function checkMemoryAccess(page, project) {
     channel.postMessage(id);
     channel.close();
   },project.ID);
-  for(const [next,message] of [["index_lag",/索引尚未追上/],["down",/记忆服务暂不可用/],["denied",/读取被拒绝/]]){
+  for(const [next,message] of [["index_lag",/索引尚未追上.*稍后刷新/],["changed",/快照已变化.*核对版本/],["down",/记忆服务暂不可用/],["denied",/读取被拒绝/]]){
     state=next;
     await notify();
     await visible(message);
+    if(next==="changed"){
+      assert.equal(await panel.getByText(/等待同步/).count(),0);
+      state="ready";
+      await panel.getByRole("button",{name:"重新加载记忆"}).click();
+      await visible("Protected lesson");
+      assert.equal(enabled,1);
+    }
     if(next==="down"){
       await panel.getByText("检查项目记忆存储与索引").click();
       await visible("/core memory-status");
