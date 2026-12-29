@@ -915,6 +915,7 @@ export function OwnerBoard({
     inspect(c.ID);
     detail.current?.querySelectorAll(".modal-content, .task-main, .task-activity").forEach(el => el.scrollTo(0, 0));
   }
+  const completedBy = (c: Card) => c.State==="done" && (c.CompletedBy || (byID.get(c.ID)?.Version===c.Version && byID.get(c.ID)?.CompletedBy));
   const name = (c: Card) =>
     c.Assignee === "Owner"
       ? t("Owner", "本人")
@@ -1071,6 +1072,13 @@ export function OwnerBoard({
     setAnchor(at);
     explain(reason);
     if (!dialog.current?.open) dialog.current?.showModal();
+  }
+  function responsibility(c:Card, i:number) {
+    if (i===1 && laneOf(c)!==1 && (!c.Assignee || c.Historical))
+      return t("Move to In progress and assign to me","移到进行中并由我负责");
+    if (i===2 && c.Assignee==="Owner" && !c.Historical)
+      return t("Completing releases your assignment and records you as the finisher.","完成后解除当前负责关系，保留本人为完成者。");
+    return "";
   }
   function requestMove(c: Card, i: number, at: string) {
     void reorder(c, i, at);
@@ -1301,12 +1309,12 @@ export function OwnerBoard({
   function meta(c: Card, list = true) {
     return (
       <span className="card-meta">
-        <span className="assignee">
+        {completedBy(c) ? <span className="assignee">{t("Completed by","完成者")} · {completedBy(c)==="Owner"?t("Me","本人"):"Agent"}</span> : <span className="assignee">
           <span className={"avatar " + (!c.Assignee ? "unassigned" : "")}>
             {(c.Assignee || t("U", "未"))[0].toUpperCase()}
           </span>
           {name(c)}
-        </span>
+        </span>}
         {(list || editing) && <span
           className={
             "badge card-state " + (!stages.some(state=>state===c.State) ? "exception " : "") +
@@ -1910,6 +1918,7 @@ export function OwnerBoard({
                   </small>
                 )}
                 {movable && <small id="move-help">{t("Select the grip to move. On a card, Alt + ↑/↓ reorders and Alt + ←/→ changes columns.", "点按卡片把手移动。聚焦卡片后，Alt + ↑/↓ 排序，Alt + ←/→ 换列。")}</small>}
+                {movable && <small>{t("Moving an unassigned task to In progress assigns it to you. Completing it keeps your name in history.","未分配的任务移入进行中后由本人负责，完成后保留完成者记录。")}</small>}
                 <div className="columns">
                   {lanes.map((lane, i) => (
                     <section
@@ -2298,6 +2307,7 @@ export function OwnerBoard({
           >
             <h2 id="move-title">{t("Move task", "移动任务")}</h2>
             <p>{moving.Title}</p>
+            {responsibility(moving,destination) && <p role="status">{responsibility(moving,destination)}</p>}
             <label>
               {t("Destination", "目标列")}
               <select

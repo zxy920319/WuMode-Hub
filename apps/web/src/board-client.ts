@@ -56,6 +56,7 @@ export type Card = {
   ClosedAsIs?: boolean;
   CanStop?: boolean;
   Assignee: string;
+  CompletedBy?: "Owner" | "Agent";
   Historical: boolean;
   Archived: boolean;
   Tags: string[];

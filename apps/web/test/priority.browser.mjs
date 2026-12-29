@@ -99,7 +99,9 @@ export async function checkPriority(page, projects, rows, mobile){
     const grip=page.getByRole("button",{name:"移动 "+task.Key,exact:true});
     await click(grip);
     await page.locator(".move-dialog[open] select").first().selectOption("1");
+    await page.locator(".move-dialog[open]").getByText("移到进行中并由我负责").waitFor();
     await click(button("取消"));
+    assert.equal(task.Assignee,"");
     assert.equal(moves.length,0);
     assert.ok(await grip.evaluate(e=>document.activeElement===e));
     await card.press("Alt+ArrowRight");
