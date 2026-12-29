@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -262,7 +263,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		call := func(action string, in remote.Request, want int) remote.Response {
 			t.Helper()
 			in.Native, in.Project = native.String(), q
-			if action != "manage" || in.Kind != "milestone_results" {
+			if action != "manage" || (in.Kind != "milestone_results" && in.Kind != "milestone_progress") {
 				in.Key = uuid.New()
 			}
 			return send(t, action, a.Hub[q], in, want)
@@ -296,6 +297,9 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			run := call("start", start, 200)
 			jobs = append(jobs, remote.Request{Ticket: child, Snapshot: *current.Snapshot, Version: run.Version, Execution: *run.Execution, Kind: "milestone_result", Summary: "unit ok", Evidence: map[string]string{"AC-1": "verified"}, Task: json.RawMessage(`{"result_commit":"cccccccccccccccccccccccccccccccccccccccc","changed_paths":["file"],"unit_tests":{"status":"passed","command":"go test","evidence":"ok"}}`)})
 		}
+		jobs[1].Task = bytes.ReplaceAll(jobs[1].Task, []byte("cccccccccccccccccccccccccccccccccccccccc"), []byte("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))
+		journey := progressJourney{t, call, id}
+		downstream := journey.create("general", jobs[0].Ticket, "")
 		provider := &integrationFixture{}
 		old := http.DefaultTransport
 		http.DefaultTransport = provider
@@ -307,10 +311,17 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			if json.Unmarshal(res.Context, &view) != nil || view.Current == nil || view.Current.Target != "ms/dev" {
 				t.Fatal(string(res.Context))
 			}
-			if index != 0 {
-				continue
+			if index == 0 {
+				journey.ready(downstream, false, "")
+			} else {
+				journey.progress(23, "pending_integration")
 			}
 			in := remote.Request{Ticket: job.Ticket, Snapshot: job.Snapshot, Version: view.Current.Version, Kind: "milestone_integrate", Task: json.RawMessage(`{"result_id":"` + view.Current.ID.String() + `","baseline_revision":1,"before":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","after":"dddddddddddddddddddddddddddddddddddddddd"}`)}
+			if index == 1 {
+				in.Task = bytes.ReplaceAll(in.Task, []byte("dddddddddddddddddddddddddddddddddddddddd"), []byte("ffffffffffffffffffffffffffffffffffffffff"))
+				in.Task = bytes.ReplaceAll(in.Task, []byte("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), []byte("dddddddddddddddddddddddddddddddddddddddd"))
+				provider.second = true
+			}
 			provider.reject = true
 			call("manage", in, 422)
 			provider.reject = false
@@ -321,6 +332,27 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			if json.Unmarshal(res.Context, &view) != nil || view.Status != "integrated" || view.Integration == nil || count == 0 || provider.calls != count {
 				t.Fatal(string(res.Context), count, provider.calls)
 			}
+			if index == 0 {
+				journey.ready(downstream, true, "dddddddddddddddddddddddddddddddddddddddd")
+				journey.submit(downstream)
+				for range 20 {
+					journey.submit(journey.create("general", uuid.Nil, ""))
+				}
+				journey.progress(22, "missing")
+			}
+		}
+		journey.progress(23, "")
+		for _, gate := range []string{"merged", "deployed"} {
+			journey.ready(journey.create("general", jobs[0].Ticket, gate), false, "")
+		}
+		inner := journey.create("milestone", uuid.Nil, "")
+		childScope := progressJourney{t, call, inner}
+		childScope.create("general", uuid.Nil, "")
+		if actual := journey.read(); actual.Total != 26 || actual.Implemented != 23 || actual.Ready {
+			t.Fatal(actual.Total, actual.Gaps)
+		}
+		if actual := childScope.read(); actual.Total != 1 || actual.Ready || !slices.Contains(actual.Gaps, "missing_goal") {
+			t.Fatal(actual.Total, actual.Gaps)
 		}
 	})
 	t.Run("result_handoff", func(t *testing.T) {

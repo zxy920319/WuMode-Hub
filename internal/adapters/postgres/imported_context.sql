@@ -53,7 +53,8 @@ SELECT w.state,w.row_version,
  AND NOT EXISTS(SELECT FROM cards ca JOIN ticket_work tw ON tw.workspace_id=$1 AND tw.project_id=$2 AND tw.id=(ca.t->>'id')::uuid WHERE ca.depth>0 AND (tw.state IN ('done','cancelled') OR coalesce((ca.original->>'archived')::boolean,false))) AND NOT p.archived AND
  EXISTS(SELECT FROM published WHERE kind='instruction') AND
  NOT EXISTS(SELECT FROM specs x WHERE NOT EXISTS(SELECT FROM published y WHERE y.id=x.id AND y.kind='spec')) AND
- NOT EXISTS(SELECT FROM deps WHERE state IS DISTINCT FROM 'done' OR completion_id IS NULL)
+ -- Milestone dependencies are resolved against exact local versions in Go.
+ (EXISTS(SELECT FROM milestones) OR NOT EXISTS(SELECT FROM deps WHERE state IS DISTINCT FROM 'done' OR completion_id IS NULL))
  )::text,
  CASE WHEN EXISTS(SELECT FROM board_links WHERE parent_ticket_id=w.id) THEN (
    SELECT encode(sha256(convert_to(json_agg(json_build_array(c.child_id,c.outcome,t.row_version) ORDER BY c.child_id)::text,'UTF8')),'hex')

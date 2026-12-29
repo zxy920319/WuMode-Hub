@@ -50,7 +50,7 @@ func entryScope(action, kind string) authority.Scope {
 			scope = authority.ExecutionComplete
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "change_log", "labels", "delivery_status", "delivery_gaps", "milestone_results", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+		case "change_log", "labels", "delivery_status", "delivery_gaps", "milestone_progress", "milestone_results", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
 		case "vault_status", "vault_history", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -426,7 +426,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		replyRead(err)
 		return
 	}
-	if action == "manage" && (in.Kind == "delivery_gaps" || in.Kind == "milestone_results") {
+	if action == "manage" && (in.Kind == "delivery_gaps" || in.Kind == "milestone_results" || in.Kind == "milestone_progress") {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if in.Ticket == uuid.Nil || in.Key != uuid.Nil || len(in.Task) != 0 {
 			w.WriteHeader(400)
@@ -435,6 +435,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		e := pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 			var err error
 			target := db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}
+			if in.Kind == "milestone_progress" {
+				progress, err := db.New(tx).MilestoneProgress(ctx, target)
+				if err != nil {
+					return err
+				}
+				out.Context, err = json.Marshal(progress)
+				out.Version = progress.Version
+				return err
+			}
 			if in.Kind == "milestone_results" {
 				view, err := db.New(tx).MilestoneResults(ctx, target)
 				if err != nil {

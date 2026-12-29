@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -72,6 +73,7 @@ const BoardEditable = `w.state IN ('todo','backlog') AND w.session_id IS NULL
  WHERE EXISTS(SELECT FROM edits WHERE ticket_id=parent.id AND ticket->>'board_archive'='true') OR parent.state IN ('cancelled','done') OR coalesce((lr.record->>'archived')::boolean,false))`
 
 type BoardPlan struct {
+	DependencyGates                   map[string]string      `json:",omitempty"`
 	Checks                            map[string]CheckTarget `json:",omitempty"`
 	Scope, OutOfScope, ResourceScopes []string
 	Type, WorkBranch, TargetBranch    string
@@ -443,6 +445,15 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 			}
 			definition[key], _ = json.Marshal(*ids)
 		}
+		if plan.DependencyGates != nil {
+			for id, gate := range plan.DependencyGates {
+				dep, err := uuid.Parse(id)
+				if err != nil || dep.String() != id || !slices.Contains(plan.Dependencies, dep) || (gate != "merged" && gate != "deployed") {
+					return Reply{}, nil, ErrInvalidCommand
+				}
+			}
+			definition["dependency_gates"], _ = json.Marshal(plan.DependencyGates)
+		}
 		kind := plan.Type
 		if kind == "" {
 			kind = captureType
@@ -689,7 +700,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	// Keep a separate monotone requirement version across tag and presentation edits.
 	for _, field := range changed {
 		switch field {
-		case "title", "description", "goal", "scope", "acceptance", "depends_on_ids", "spec_ids", "out_of_scope", "board_parent", "goal_source", "type":
+		case "title", "description", "goal", "scope", "acceptance", "depends_on_ids", "dependency_gates", "spec_ids", "out_of_scope", "board_parent", "goal_source", "type":
 			ticket["automation_requirement"], _ = json.Marshal(e.Version + 1)
 		}
 	}
