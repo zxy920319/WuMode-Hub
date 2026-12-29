@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -147,14 +148,22 @@ func TestDockerSetup(t *testing.T) {
 	if os.Getenv("WUMODE_TEST_LOCAL_HTTPS") == "1" {
 		t.Run("local-https", func(t *testing.T) { checkLocalHTTPS(t, ctx, i, secret) })
 	}
-	// Deliberately break permissions only on this disposable generation.
-	if _, err := docker(ctx, nil, "run", "--rm", "--network=none", "--pull=never",
-		"-v", i.name("keys")+":/keys", "--entrypoint", "chmod", i.Postgres,
-		"0444", "/keys/device/signing.key"); err != nil {
-		t.Fatal("could not prepare permission check")
+	// Change only the disposable fixture, never a user's installation.
+	setMode := func(mode string) {
+		t.Helper()
+		if _, err := docker(ctx, nil, "run", "--rm", "--network=none", "--pull=never",
+			"-v", i.name("keys")+":/keys", "--entrypoint", "chmod", i.Postgres,
+			mode, "/keys/device/signing.key"); err != nil {
+			t.Fatal("could not prepare permission check")
+		}
 	}
-	if err := install(ctx, dir, nil); err == nil || !strings.Contains(err.Error(), "private key permissions") {
+	setMode("0444")
+	if err := install(ctx, dir, nil); !errors.Is(err, errUnsafeDeviceKeys) {
 		t.Fatalf("unsafe key mode not refused: %v", err)
+	}
+	setMode("0400")
+	if err := install(ctx, dir, nil); err != nil || keys() != before {
+		t.Fatalf("original keys not preserved after permission recovery: %v", err)
 	}
 	remove("keys")
 	removedKeys = true

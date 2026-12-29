@@ -108,7 +108,7 @@ export function Navigation({
     ["projects", t("Projects", "项目"), Layers, "#projects"],
     ["ideas", t("Ideas", "想法"), Lightbulb, "#ideas" + params],
     ["reviews", t("Reviews", "复盘"), ScrollText, "#board?reviews=1"],
-    ["waza", t("Waza", "招式"), WandSparkles, "#waza"],
+    ["waza", t("Prompt library","提示词库"), WandSparkles, "#waza"],
     ["automation", t("Automation","自动化"), Workflow, "#automation"],
     ["calendar", t("Calendar", "日历"), CalendarDays, "#calendar" + params],
     ["board", recentBoard?t("Recent board","最近看板"):t("Board", "看板"), Columns3, recentBoard?.href||"#board" + params],
@@ -222,7 +222,7 @@ export function Navigation({
               aria-label={rail.expanded ? t("Collapse sidebar","收起侧栏") : t("Expand sidebar","展开侧栏")}
               aria-expanded={rail.expanded} aria-controls="board-sidebar"><PanelLeft size={18} aria-hidden /></button>}
             <img src={logo} alt="" />
-            <a href="#projects">{t("Projects", "项目")}</a>
+            {page==="reviews"?<b aria-current="page">{t("Reviews","复盘")}</b>:<a href="#projects">{t("Projects", "项目")}</a>}
             {projectName && <>
               <ChevronRight size={15} aria-hidden />
               <span title={projectName}>{projectName}</span>

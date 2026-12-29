@@ -234,7 +234,7 @@ export function Home({
       remember(session, project, id);
       edit("");
       hold("");
-      say([t("Task added", "已添加待办"), saved.Key].filter(Boolean).join(" · "));
+      say([t("Task added", "已添加任务"), saved.Key].filter(Boolean).join(" · "));
       reload((v) => v + 1);
     } catch (error) {
       if (!submitted) {
@@ -339,7 +339,7 @@ export function Home({
           <div className="next-heading">
             <h1>{t("Today","今天")}</h1>
             <a href={"#calendar?view=0&day="+today}><CalendarDays size={16}/>{new Date(today+"T12:00").toLocaleDateString(language(),{month:"long",day:"numeric",weekday:"short"})}</a>
-            <button type="button" className="next-capture" onClick={()=>document.getElementById("quick-task")?.focus()}><Plus size={17}/>{t("Quick task","快速记待办")}</button>
+            <button type="button" className="next-capture" onClick={()=>document.getElementById("quick-task")?.focus()}><Plus size={17}/>{t("Quick task","快速记任务")}</button>
           </div>
           <form className="home-capture"
             onSubmit={(e) => {
@@ -348,7 +348,7 @@ export function Home({
             }}
           >
             <input
-              id="quick-task" aria-label={t("New task", "新待办")}
+              id="quick-task" aria-label={t("New task", "新任务")}
               onKeyDown={e=>{
                 if(e.key==="Enter" && !e.nativeEvent.isComposing && !available && !pending){
                   e.preventDefault();
@@ -356,7 +356,7 @@ export function Home({
                   e.currentTarget.form?.querySelector("select")?.focus();
                 }
               }}
-              placeholder={t("Capture a task…", "记下一件待办…")}
+              placeholder={t("Capture a task…", "记下一项任务…")}
               maxLength={200}
               value={title}
               readOnly={busy || !!pending}
@@ -503,7 +503,7 @@ export function Home({
           <nav className="next-highlights" aria-label={t("Shortcuts","快捷入口")}>
             <a href="#ideas"><Lightbulb/><span><b>{t("Ideas","想法")}</b><small>{t("Capture or continue","记录灵感，继续思考")}</small></span><ArrowRight/></a>
             <a href="#board?reviews=1"><ScrollText/><span><b>{t("Reviews","复盘")}</b><small>{t("Revisit work and evidence","回顾成果与证据")}</small></span><ArrowRight/></a>
-            <a href="#waza"><WandSparkles/><span><b>{t("Waza","招式")}</b><small>{t("Prompts and combos","提示词与组合技")}</small></span><ArrowRight/></a>
+            <a href="#waza"><WandSparkles/><span><b>{t("Prompt library","提示词库")}</b><small>{t("Waza and combos","招式与组合技")}</small></span><ArrowRight/></a>
           </nav>
         </div>
       </main>

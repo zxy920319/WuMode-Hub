@@ -82,7 +82,19 @@ export async function checkDrafts(page, projects, mobile) {
     await page.evaluate(()=>location.hash="#ideas");
     await page.locator(".idea-title").first().click();
     await modal.getByText("续谈一次",{exact:true}).waitFor();
-    const meta=modal.locator('details').filter({hasText:"基本信息和原话"});
+    await modal.getByText("原文",{exact:true}).waitFor();
+    await button(modal,"转为任务").waitFor();
+    const advanced=modal.locator("summary").filter({hasText:"高级选项"});
+    await modal.getByLabel("内容",{exact:true}).fill("保留输入");
+    await advanced.click();
+    assert.equal(await modal.getByLabel("类型",{exact:true}).locator("option:checked").innerText(),"想法");
+    await modal.getByLabel("依据",{exact:true}).fill("参考");
+    await advanced.click();
+    assert.equal(await modal.getByLabel("内容",{exact:true}).inputValue(),"保留输入");
+    await advanced.click();
+    assert.equal(await modal.getByLabel("依据",{exact:true}).inputValue(),"参考");
+    await advanced.click();
+    const meta=modal.locator('details').filter({hasText:"基本信息"});
     await meta.locator("summary").click();
     const title=meta.locator('[name="title"]');
     await title.fill("新标题");
@@ -114,6 +126,7 @@ export async function checkDrafts(page, projects, mobile) {
     await button(review,"重试").click();
     await review.getByText(/还没有复盘/).waitFor();
     await review.locator(".review-new").waitFor();
+    await page.locator(".board-location [aria-current=page]").filter({hasText:"复盘"}).waitFor();
     assert.equal(await review.locator(".review-new").isDisabled(),true);
     await review.getByLabel("复盘归属项目（必选）").selectOption(projects[1].ID);
     await review.locator(".review-new").click();
@@ -191,6 +204,9 @@ export async function checkDrafts(page, projects, mobile) {
     await go(board);
     await button(page,"菜单").first().click();
     await button(page.locator(".pop"),"项目与文档").click();
+    await panel.getByText(/项目指令（Instructions）/).waitFor();
+    await panel.getByText(/需求规格（Spec）/).waitFor();
+    await panel.getByText(/保存草稿不会发布/).waitFor();
     const records=panel.locator("details").filter({has:page.locator("summary").filter({hasText:"资料、工具与复盘行动"})}).last();
     await records.locator(":scope > summary").click();
     const form=records.locator(":scope > fieldset");

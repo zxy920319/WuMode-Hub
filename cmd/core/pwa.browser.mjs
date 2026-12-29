@@ -114,10 +114,11 @@ export async function testApp(browser, origin, password,access,ticket) {
     await pocket.locator(".pocket .primary").click();
     await pocket.getByRole("button",{name:title,exact:true}).click();
     const detail=pocket.locator(".idea-detail");
+    await detail.locator("summary").filter({hasText:"Advanced"}).click();
     await detail.getByLabel("Section",{exact:true}).selectOption("resume");
     await detail.getByLabel("Note",{exact:true}).fill("**Continue here**");
     await detail.getByText("Save note",{exact:true}).click();
-    await detail.locator("strong").first().waitFor();
+    await detail.locator("strong").filter({hasText:"Continue here"}).waitFor();
     await detail.getByText("Timeline",{exact:true}).click();
     await detail.getByText("Compare",{exact:true}).last().click();
     await detail.locator("pre").first().waitFor();

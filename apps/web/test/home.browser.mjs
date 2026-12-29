@@ -958,7 +958,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
         await page.goto("https://fixture.invalid/app/#home");
         await page.getByText("Running 0-0",{exact:true}).waitFor();
         const loaded=performance.now();
-        const field=page.getByRole("textbox",{name:"新待办"});
+        const field=page.getByRole("textbox",{name:"新任务"});
         await field.fill("test");
         assert.equal(await field.inputValue(),"test");
         const typed=performance.now();
@@ -1035,7 +1035,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   await checkRail();
   // Count actual projection reads, including the fallback interval, under a virtual clock.
   await page.clock.runFor(400);
-  const field = page.getByRole("textbox", { name: "新待办" });
+  const field = page.getByRole("textbox", { name: "新任务" });
   await field.fill("未提交");
   const idle = homeReads;
   stream.send("vault");
@@ -1077,7 +1077,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   }
   await (await import("./notification.browser.mjs")).testNotices(page,projects[0].ID);
   const picker = page.getByRole("combobox",{name:"项目",exact:true});
-  const title = page.getByRole("textbox", { name: "新待办" });
+  const title = page.getByRole("textbox", { name: "新任务" });
   const add = page.getByRole("button", {name:"添加", exact:true});
   await picker.selectOption(projects[2].ID);
   await title.fill("保留标题");
@@ -1100,7 +1100,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   visibleProjects = projects;
   await page.reload();
   await picker.selectOption(projects[1].ID);
-  await page.getByRole("textbox", { name: "新待办" }).fill("整理资料");
+  await page.getByRole("textbox", { name: "新任务" }).fill("整理资料");
   const beforeSave = await add.boundingBox();
   let release;
   const slow = new Promise(resolve => { release = resolve; });
@@ -1136,7 +1136,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   visibleProjects = projects;
   await page.reload();
   await page.locator(".wh form").getByRole("button",{name:"重试"}).click();
-  await page.getByText("已添加待办").waitFor();
+  await page.getByText("已添加任务").waitFor();
   assert.equal(captures, 1);
   assert.equal(rows[1][1].Title, "整理资料");
   assert.equal(rows[1][1].ID, pendingID);

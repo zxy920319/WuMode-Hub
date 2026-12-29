@@ -1069,6 +1069,9 @@ export function WorkspacePanel({
                     disabled={p.archived || dirty}
                   />
                   <h3 data-area="docs">Instructions · Specs</h3>
+                  <p>{t("Instructions are ongoing project rules, such as running regression tests before a merge. Tasks use the published instructions.","项目指令（Instructions）写长期规则，例如「合并前运行回归测试」。任务按项目已发布的指令执行。")}</p>
+                  <p>{t("A Spec describes one requirement, such as file upload limits. Publish it, then link it to relevant tasks.","需求规格（Spec）写本次目标和验收条件，例如「一次可上传 10 个附件」。发布后，由相关任务引用。")}</p>
+                  <p>{t("Saving a draft does not publish it or replace the published version.","保存草稿不会发布，也不会替换已发布版本。")}</p>
                   {docs.map((doc) => (
                     <button
                       key={doc.id}

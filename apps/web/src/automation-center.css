@@ -92,3 +92,7 @@
   .automation-center nav button { padding: 8px 9px }
   .automation-center .auto-tools button { min-height: 44px }
 }
+
+.automation-center .auto-detail {min-width:0;overflow-wrap:anywhere}
+.automation-center .auto-detail :is(input:not([type=checkbox]),textarea,select){min-width:0;max-width:100%;box-sizing:border-box}
+.automation-center .auto-detail input:not([type=checkbox]){width:100%;padding:10px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px}

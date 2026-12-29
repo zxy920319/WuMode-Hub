@@ -99,7 +99,7 @@ export async function checkCollections(page, projects, mobile) {
     await click(page.locator(".entry-reminder summary"));
     await page.getByText(/手机是否显示未知/).waitFor();
     await click(page.locator(".undated summary"));
-    await page.getByLabel("搜索未排期工单").fill("规划 41");
+    await page.getByLabel("搜索未排期任务").fill("规划 41");
     assert.equal(await page.locator(".undated article").count(),1);
     await click(page.locator(".undated summary"));
     await page.evaluate(()=>window.scrollTo(0,0));

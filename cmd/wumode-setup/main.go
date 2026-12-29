@@ -28,6 +28,12 @@ import (
 //go:embed prepare.sh
 var prepare string
 
+// prepare.sh reserves this status for unsafe key metadata. Do not expose
+// arbitrary Docker output or change permissions on an existing installation.
+const unsafeDeviceKeysExit = 42
+
+var errUnsafeDeviceKeys = errors.New("unsafe device keys: verify the original key volume, private key permissions, ownership and file integrity")
+
 //go:embed roles.sql
 var roles string
 
@@ -207,6 +213,10 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 	}
 	_, err := docker(ctx, strings.NewReader(prepare), append(args, "--entrypoint", "sh", i.Postgres, "-s", "--", i.Workspace.String(), mode, strconv.FormatBool(i.Memory))...)
 	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == unsafeDeviceKeysExit {
+			return errUnsafeDeviceKeys
+		}
 		return errors.New("storage check failed: verify original database, Memory and key volumes, free space and permissions")
 	}
 	if i.Memory {

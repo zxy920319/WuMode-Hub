@@ -58,6 +58,8 @@ try {
   const select=()=>center.locator('[data-definition="'+managed+'"]').click();
   await select();
   const editor=center.getByLabel("Definition JSON");
+  const advanced=center.getByRole("button",{name:"Advanced JSON"});
+  if(await advanced.isVisible())await advanced.click();
   const value=JSON.parse(await editor.inputValue());
   value.title="CSV export";
   await editor.fill(JSON.stringify(value));
@@ -94,5 +96,5 @@ try {
   await center.getByText("Run · ",{exact:false}).first().waitFor();
   await page.goto(origin+"/app/#automation");
   await select();
-  await editor.waitFor();
+  await editor.or(advanced).waitFor();
 }finally{await browser.close()}

@@ -1,3 +1,4 @@
+import {CopyButton} from "./copy-button";
 import { useEffect, useRef, useState } from "react";
 import { useDraftGuard } from "./use-draft-guard";
 import { TaskFrom } from "./task-from";
@@ -64,6 +65,7 @@ const kinds = [
   "feedback",
   "candidate",
 ];
+const kindLabel=(kind:string)=>t(kind,({thought:"想法",fact:"事实",hypothesis:"假设",suggestion:"建议",dissent:"不同意见",feedback:"反馈",candidate:"候选方案",decision:"决定",withdraw:"撤回"} as Record<string,string>)[kind]||kind);
 const empty = {
   section: "insights",
   kind: "thought",
@@ -296,7 +298,10 @@ export function IdeaDetail({
     >
       <header>
         <button disabled={busy} onClick={exit}>{t("Close", "关闭")}</button>
+        <details><summary>{t("Copy options","复制选项")}</summary>
+        <CopyButton manual label={t("Copy idea ID","复制想法编号")} read={()=>id}/>
         <button onClick={() => share(true)}>{t("Copy", "复制")}</button>
+        </details>
         <button onClick={() => share(false)}>{t("Download Markdown","下载 Markdown")}</button>
       </header>
       <div role="status">{message}</div>
@@ -340,6 +345,8 @@ export function IdeaDetail({
       ) : (
         <>
           <h2>{v.title}</h2>
+          <strong>{t("Original","原话")}</strong>
+          <pre>{v.original}</pre>
           <TaskFrom csrf={csrf} label={t("Create task","转为任务")} disabled={busy||!!retry||!!fresh}
             title={v.title} project={scope} sourceVersion={v.version}
             description={async()=>[...new Set([v.original,v.summary].map(x=>x?.trim()).filter(x=>x&&x!==v.title.trim()))].join("\n\n")}
@@ -349,10 +356,7 @@ export function IdeaDetail({
                 return !!await save({link:{kind:"ticket",target:card.ID,label:card.Key+" · "+card.Title,address:""}},dest);
               }}/>
 
-          <Artifacts csrf={csrf} project={scope} idea={id} />
-          <small>
-            {id} · v{v.version}
-          </small>
+          <small> · v{v.version}</small>
           <nav>
             {tabs.map((x, i) => (
               <button key={x} aria-pressed={tab === i} onClick={() => show(i)}>
@@ -369,6 +373,21 @@ export function IdeaDetail({
                   save({ note: { ...draft, attribution: "user" } });
                 }}
               >
+                <label>{t("Add a thought","补充想法")}
+                <textarea
+                  ref={input}
+                  aria-label={t("Note", "内容")}
+                  placeholder={
+                    draft.kind === "withdraw"
+                      ? t("Reason", "撤回原因")
+                      : t("Add a thought…", "追加想法…")
+                  }
+                  value={draft.text}
+                  onChange={(e) => edit({ ...draft, text: e.target.value })}
+                />
+                </label>
+                <details>
+                  <summary>{t("Advanced","高级选项")} · {kindLabel(draft.kind)}</summary>
                 <footer>
                   <select
                     aria-label={t("Section", "分区")}
@@ -403,23 +422,13 @@ export function IdeaDetail({
                       ? [draft.kind]
                       : kinds
                     ).map((x) => (
-                      <option key={x}>{x}</option>
+                      <option key={x} value={x}>{kindLabel(x)}</option>
                     ))}
                   </select>
                 </footer>
-                <textarea
-                  ref={input}
-                  aria-label={t("Note", "内容")}
-                  placeholder={
-                    draft.kind === "withdraw"
-                      ? t("Reason", "撤回原因")
-                      : t("Add a thought…", "追加想法…")
-                  }
-                  value={draft.text}
-                  onChange={(e) => edit({ ...draft, text: e.target.value })}
-                />
                 <input
                   aria-label={t("Source", "依据")}
+                  onInvalid={e=>e.currentTarget.closest("details")!.open=true}
                   placeholder={t(
                     "Shared evidence · required for decisions",
                     "共享依据，确认决定必填",
@@ -428,6 +437,7 @@ export function IdeaDetail({
                   value={draft.source}
                   onChange={(e) => edit({ ...draft, source: e.target.value })}
                 />
+                </details>
                 <footer>
                   {!!draft.corrects && (
                     <button type="button" onClick={() => edit(empty)}>
@@ -444,9 +454,8 @@ export function IdeaDetail({
               </form>
               <details>
                 <summary>
-                  {t("Metadata and original", "基本信息和原话")}
+                  {t("Metadata", "基本信息")}
                 </summary>
-                <pre>{v.original}</pre>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -489,6 +498,7 @@ export function IdeaDetail({
                 </form>
               </details>
               </fieldset>
+              <Artifacts csrf={csrf} project={scope} idea={id} />
               {sections.map((s, i) => (
                 <section key={s}>
                   <h3>{names[i]}</h3>
@@ -498,7 +508,7 @@ export function IdeaDetail({
                     .map((n) => (
                       <div key={n.version}>
                         <small>
-                          {n.kind} · {n.attribution} · v{n.version}
+                          {kindLabel(n.kind)} · {n.attribution} · v{n.version}
                         </small>
                         <Safe text={n.text} />
                         <footer>

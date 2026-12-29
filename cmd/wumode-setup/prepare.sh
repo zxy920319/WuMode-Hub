@@ -32,11 +32,14 @@ if [ ! -e /keys/device ]; then
   chown -R nobody:nobody "$stage"
   mv "$stage" /keys/device
 fi
-[ "$(stat -c '%u:%a:%F' /keys/device)" = '65534:700:directory' ]
+# Exit 42 identifies unsafe device key metadata. Keep I/O failures separate.
+metadata=$(stat -c '%u:%a:%F' /keys/device)
+[ "$metadata" = '65534:700:directory' ] || exit 42
 [ "$(ls -A /keys/device | wc -l)" = 2 ]
 for key in verifier signing; do
   file="/keys/device/$key.key"
-  [ "$(stat -c '%u:%a:%h:%s:%F' "$file")" = '65534:400:1:32:regular file' ]
+  metadata=$(stat -c '%u:%a:%h:%s:%F' "$file")
+  [ "$metadata" = '65534:400:1:32:regular file' ] || exit 42
   if head -c 32 /dev/zero | cmp -s - "$file"; then exit 1; fi
 done
 if cmp -s /keys/device/verifier.key /keys/device/signing.key; then exit 1; fi
