@@ -17,6 +17,8 @@
 
 **发行限制**　[Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) 只有源码。缺少匹配的官方套件时，停止相关安装并报告缺少的附件。不要猜下载链接、临时构建替代或把本机套件当私服套件。[离线候选包说明](deploy/offline/README.md) 只适用于已独立核验的对应候选包。本版源码可构建内置本地 Git Memory 的普通套件，也可选含 Messenger 和 MQTT 的消息套件。下文是目标和检查方法，不能据此判定功能已交付。
 
+在提示词旁展开「核对文件与扫描报告」，按文件名、版本和 SHA-256 匹配。没有报告时无法确认扫描状态。发布者也可明确标注未扫描。仅在了解限制后决定是否继续。若报告失配、扫描失败或发现风险，停止安装并联系发布者。未检出仍有风险。Windows 预览版使用自签名证书，系统不信任时停止安装，保留防护设置。
+
 ### 服务器
 
 使用 Linux amd64 或 arm64、Bash 和本机 Docker Engine 及 Compose v2+。先核对官方 ZIP 的独立 SHA-256、匹配版本的 [setup-server.sh](deploy/install/setup-server.sh) 及来源，解压到独立目录并保留执行权限。AI 在服务器本地设置三个变量，分别指向解压目录、独立实例目录和当前机器的私有 IPv4。选择通知时才加最后的开关。
@@ -57,6 +59,8 @@ bash setup-server.sh "$kit" "$instance" "$ip" --notifications
 4. 保留脱敏记录，列明设备角色、版本、架构、实际完成的检查、失败原因和可继续项。分开记录本机或模拟、真实设备、安装成功、连接成功与真实 AI 接续结果。
 
 ## English
+
+Open **Review files and scans** beside the prompt. Match the filename, release tag and SHA-256. A missing report means the scan status is unknown. A publisher may also explicitly mark a file as unscanned. Review those limits before deciding whether to proceed. Stop on mismatches, errors or detections. A scan can miss threats. Windows previews use a self-signed certificate. Stop if untrusted and keep protections enabled.
 
 Choose where Hub runs, then select the services. Paste one complete prompt into an AI tool with access to each participating device. A chat without device access can only guide you. Enter passwords locally and review trust and device grants yourself.
 
@@ -100,6 +104,21 @@ Use the matching [preview manifest](deploy/install/preview.json). Only use asset
 Run the bundle command above at each download-page build. It reads public GitHub releases including prereleases and streams the assets for verification. Keep the previous directory on failure. Only select a bundle with a complete manifest. Use its guide and scripts together. Never pass form data as a manifest.
 
 Release publishers can declare compatibility by including an exact line `WuMode-Install: preview-v1` in the prerelease body. This contract requires support for the matching scripts, Windows signer, CLI pairing and current Hub protocol. The previously checked CLI 2026.12.28 and Deck 0.1.68 are also recognized by pinned hashes. Each repository needs a flat `SHA256SUMS.txt` with two spaces before each filename. Hub publishes four ZIPs with a common 12-character commit prefix, one per Linux architecture and messaging choice. Drafts, incomplete sets, incompatible releases and digest mismatches cannot replace an older verified preview. Verify signature trust on the installation device.
+
+### 扫描报告 · Scan reports
+
+维护者在签名和打包完成后，逐个核对 CLI EXE、Deck MSI 和四个 Hub ZIP 的最终字节。用批准的扫描器检查，保留工具原始记录。遇到扫描上限、跳过文件或未能读取时，记录 `error`。不要将容器归档的文件扫描当成镜像漏洞审计。不要上传个人资料或写入主机路径。
+
+每个发布附件可配一个同版本的 `<完整文件名>.scan.json`，上限 64 KiB，例如 `wumode.exe.scan.json`。报告来自发布者。清单构建程序只验证和展示报告，不能代替扫描。支持以下 UTF-8 JSON 字段。
+
+| 字段 | 记录要求 |
+| --- | --- |
+| `tag`、`file`、`sha256` | 精确的版本标签、附件名和该文件的 64 位小写十六进制摘要。重新签名、换包或换标签均需重新扫描。 |
+| `engine`、`version` | `Microsoft Defender Antivirus` 或 `ClamAV`，以及 2 至 5 段数字版本号。 |
+| `utc` | 扫描时间，UTC 整秒，格式为 `YYYY-MM-DDTHH:mm:ssZ`。 |
+| `result` | `no-detection` 本次未检出，`detected` 发现风险，`error` 扫描异常。明确未扫描用 `not-scanned`，省略工具、版本和时间。 |
+
+预览构建时校验 GitHub 报告附件的大小和摘要，再核对报告内的版本、文件名和安装包摘要。提示词列出报告地址和报告自身的 SHA-256。报告有误、扫描出错或发现风险时不提供安装命令。旧版无报告不补写检测结论。官网接入可按设备读取 `createPlan(...).steps[].reports`，把 `summary` 当纯文本，仅在 `url` 非空时显示报告链接。重新生成清单和页面后，在下载入口逐文件回读核验。
 
 ## Offline preview
 

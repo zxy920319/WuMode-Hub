@@ -1,5 +1,6 @@
 // Public metadata and downloads only. No credentials, execution or publication.
 import { createHash } from "node:crypto";
+import { scanStatus } from "./plan.mjs";
 
 const repos = { cli: "Cli", deck: "Deck", hub: "Hub" };
 const legacy = {
@@ -58,6 +59,22 @@ async function download(release, name, requestAsset, text = false) {
   return text ? Buffer.concat(parts).toString("utf8") : { name, url, sha256, size };
 }
 
+async function attachReport(release, file, tag, requestAsset) {
+  const name = file.name + ".scan.json";
+  const asset = release.assets.find(a => a.name === name);
+  if (!asset) return;
+  try {
+    const raw = await download(release, name, requestAsset, true);
+    const { file: filename, tag: revision, sha256, engine, version, utc, result } = JSON.parse(raw);
+    const scan = { file: filename, tag: revision, sha256, engine, version, utc, result, reportHash: asset.digest.slice(7) };
+    if (scanStatus({ ...file, scan }, tag) === "invalid" || Date.parse(utc) > Date.now()) throw Error("invalid");
+    file.scan = scan;
+  } catch {
+    // Keep the affected release visible. Never fall back to another report.
+    file.scan = { result: "invalid" };
+  }
+}
+
 async function verify(id, r, requestAsset) {
   const tag = r.tag_name;
   if (!legacy[tag] && !r.body?.split(/\r?\n/).includes("WuMode-Install: " + contract)) {
@@ -77,6 +94,7 @@ async function verify(id, r, requestAsset) {
     const lines = sums.split(/\r?\n/).filter(line => line.trim().split(/\s+/).at(-1) === name);
     if (lines.length !== 1 || lines[0] !== file.sha256 + "  " + name ||
         (legacy[tag] && file.sha256 !== legacy[tag])) throw Error("digest-mismatch");
+    await attachReport(release, file, tag, requestAsset);
     if (id === "hub") {
       const [, revision, arch, notifications] = name.match(kit);
       files.push({ ...file, revision, platform: "linux", arch, notifications: !!notifications,
