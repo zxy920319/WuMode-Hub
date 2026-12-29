@@ -8,6 +8,10 @@ export async function checkUploads(page, drop, ticket) {
     const body = r.request().postDataJSON();
     const {kind,object_id:file_id,task} = body;
     if(unavailable && kind==="list" && file_id)return r.fulfill({status:503,json:{code:"volume_unavailable"}});
+    if(kind==="list"&&task.name==="unavailable")return r.fulfill({status:503,json:{code:"volume_unavailable"}});
+    if(kind==="list"&&task.name==="page"&&!body.offset)return r.fulfill({json:{context:Array.from({length:50},(_,i)=>({
+      file_id:crypto.randomUUID(),version_id:crypto.randomUUID(),name:"file-"+i,mime:"text/plain",bytes:1,refs:[]
+    }))}});
     if (kind === "list") return r.fulfill({json:{context:versions.filter(v=>!file_id || v.file_id===file_id)}});
     if (kind !== "put") return r.fallback();
     requests.push(body);
@@ -21,6 +25,20 @@ export async function checkUploads(page, drop, ticket) {
   await page.route(path,handle);
   const shelf=drop.locator("xpath=ancestor::details[1]");
   const results=shelf.locator(".upload-results");
+  const search=shelf.getByLabel("搜索文件");
+  await search.fill("unavailable");
+  await shelf.getByRole("alert").waitFor();
+  assert.equal(await shelf.getByText(/尚未添加附件/).count(),0);
+  await search.fill("missing");
+  await shelf.getByText("清除文件筛选").click();
+  await shelf.getByText(/尚未添加附件/).waitFor();
+  await search.fill("page");
+  await shelf.getByText("下一页",{exact:true}).click();
+  await shelf.getByText("当前页没有文件。").waitFor();
+  await shelf.getByText("返回首页文件").click();
+  await shelf.getByText("下一页",{exact:true}).waitFor();
+  await search.fill("");
+  await shelf.getByText(/尚未添加附件/).waitFor();
   const file=name=>({name,mimeType:"text/plain",buffer:Buffer.from(name)});
   await drop.locator("input").setInputFiles([file("one.txt"),file("two.txt")]);
   await results.getByText(/成功 2 · 失败 0/).waitFor();
