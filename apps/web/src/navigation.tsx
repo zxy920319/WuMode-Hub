@@ -323,6 +323,11 @@ export function Navigation({
             ))}
           </section>
           {!results.length && <p role="status">{t("No matches here","当前范围无匹配项")}</p>}
+          {page!=="board" && query.trim() && <a className="directory-link" onClick={close}
+            href={"#board?"+new URLSearchParams({...project?{project}:{},q:query})}>
+            <Columns3 size={18} aria-hidden/>
+            <span style={{overflowWrap:"anywhere"}}>{t("Search board for “"+query+"”","在看板查找「"+query+"」")}</span>
+          </a>}
           {(!results.length || results.length > 40) && <a className="directory-link" href="#projects" onClick={close}>
               <Layers size={18} aria-hidden />{t("Search project directory","到项目目录查找")}
             </a>}
