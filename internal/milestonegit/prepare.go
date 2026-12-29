@@ -75,6 +75,17 @@ func (l local) clean() error {
 	return nil
 }
 
+// Git may expand an 8.3 temporary path or canonicalize its drive letter on
+// Windows. Match the directory identity rather than its spelling.
+func sameDirectory(a, b string) bool {
+	left, err := os.Stat(a)
+	if err != nil || !left.IsDir() {
+		return false
+	}
+	right, err := os.Stat(b)
+	return err == nil && os.SameFile(left, right)
+}
+
 // GitHub's create-ref endpoint fails for an existing ref, even if a normal
 // push would have fast-forwarded it. Never update a colliding branch.
 func Prepare(ctx context.Context, dir string, r Request) (Report, error) {
@@ -236,11 +247,11 @@ func (l local) prepare(r Request, create func(string) error) (Report, error) {
 			return zero, err
 		}
 		other, err := wt.git("", "rev-parse", "--path-format=absolute", "--git-common-dir")
-		if err != nil || common != other {
+		if err != nil || !sameDirectory(common, other) {
 			return zero, errors.New("checkout occupied by another repository")
 		}
 		here, err := wt.git("", "rev-parse", "--show-toplevel")
-		if err != nil || filepath.Clean(here) != r.Checkout {
+		if err != nil || !sameDirectory(here, r.Checkout) {
 			return zero, errors.New("checkout path mismatch")
 		}
 		actual, err := wt.git("", "symbolic-ref", "HEAD")
