@@ -1,5 +1,7 @@
 # Contributing
 
+For Hub web and PWA changes, read and follow the [interaction standard](docs/interaction-standard.zh-CN.md) during design, implementation and review. Report the affected scenarios, results and any verification gaps in the pull request.
+
 Read docs/README.md before selecting work. The current source precedence matters: historical tickets and OpenAPI include superseded assumptions.
 
 Use Go 1.26.8, Node.js 24 or 26 and Python 3. Run `npm ci --ignore-scripts` and `npm run check`. Keep behavior changes focused, include meaningful tests, and record any contract or migration change. For document changes, regenerate with `npm run docs:build` and validate with `npm run docs:check`.
