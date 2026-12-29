@@ -151,6 +151,35 @@ export async function checkUX(page,projects,rows,mobile) {
         await dialog.getByRole("heading",{name:item,exact:true}).waitFor();
         if(item==="已归档内容") await dialog.locator("fieldset").waitFor();
         await checkDialog(dialog);
+        if(item==="自定义字段"){
+          const field=dialog.getByLabel("字段名称"), type=dialog.getByLabel("字段类型");
+          const options=dialog.getByLabel("选项",{exact:true});
+          await field.fill("紧急程度");
+          await type.selectOption("select");
+          await options.fill("高，中，低");
+          await type.selectOption("text");
+          assert.equal(await options.count(),0);
+          await type.selectOption("multi");
+          assert.equal(await options.inputValue(),"高，中，低");
+          await type.selectOption("select");
+          assert.equal(await field.inputValue(),"紧急程度");
+          const attempts=[];
+          const save=r=>{
+            const body=r.request().postDataJSON();
+            if(!body.Data)return r.fallback();
+            attempts.push(body.Data.Fields.at(-1));
+            return r.fulfill({status:attempts.length===1 ? 409 : 204});
+          };
+          await page.route("**/app/board/properties",save);
+          await click(button("添加字段"));
+          await dialog.getByText(/内容已变化/).waitFor();
+          assert.equal(await options.inputValue(),"高，中，低");
+          await click(button("添加字段"));
+          await dialog.getByText("已添加",{exact:true}).waitFor();
+          assert.equal(await options.inputValue(),"");
+          assert.deepEqual(attempts[1],{Name:"紧急程度",Kind:"select",Options:["高","中","低"]});
+          await page.unroute("**/app/board/properties",save);
+        }
         await click(dialog.getByRole("button",{name:"关闭",exact:true}));
         await dialog.waitFor({state:"hidden"});
       }
