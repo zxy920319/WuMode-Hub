@@ -349,6 +349,7 @@ export function PropertiesPanel({
   const canLeave=()=>!busy && (!dirty || confirm(t("Discard unsaved fields?","放弃未保存的字段或标签？")));
   const [query, find] = useState(""),
     [selected, select] = useSelection(),
+    [includedIds, setIncludedIds] = useState(""),
     [name, pick] = useState("");
   const [busy, lock] = useState(false),
     [message, say] = useState(""),
@@ -394,6 +395,7 @@ export function PropertiesPanel({
     } catch (e) {
       say(count + " / " + list.length + " · " + String(e));
     } finally {
+      setIncludedIds("");
       lock(false);
       refresh();
     }
@@ -402,6 +404,13 @@ export function PropertiesPanel({
   const others = m.data.Labels.filter((x) => x.Name !== name);
   const search = query.toLowerCase();
   const visible = name ? cards.filter(c => (c.Key + " " + c.Title).toLowerCase().includes(search)) : [];
+  const chosen = cards.filter(c => selected.has(c.ID));
+  const visibleIds = new Set(visible.map(c => c.ID));
+  const visibleChosen = chosen.filter(c => visibleIds.has(c.ID));
+  const hidden = chosen.length - visibleChosen.length;
+  const hiddenIds = hidden ? chosen.filter(c => !visibleIds.has(c.ID)).map(c => c.ID).join(",") : "";
+  const includeHidden = hidden > 0 && includedIds === hiddenIds;
+  const targets = includeHidden ? chosen : visibleChosen;
   return (
     <dialog closedby={busy ? "closerequest" : "any"} aria-busy={busy}
       ref={dialog}
@@ -442,7 +451,10 @@ export function PropertiesPanel({
           <input
             type="search" aria-label={t("Search labels or tasks","搜索标签或任务")}
             value={query}
-            onChange={(e) => find(e.target.value)}
+            onChange={(e) => {
+              find(e.target.value);
+              setIncludedIds("");
+            }}
             placeholder={t("Search labels or tasks", "搜索标签或任务")}
           />
           <div className="property-list">
@@ -471,8 +483,11 @@ export function PropertiesPanel({
                           "#64748b"),
                     }}
                     onClick={() => {
-                      if(!canLeave())return;mark(false);pick(x);
-                    merge("");
+                      if(!canLeave())return;
+                      mark(false);
+                      pick(x);
+                      setIncludedIds("");
+                      merge("");
                     }}
                   >
                     {x} · {labels.get(x)!.cards.length}
@@ -566,28 +581,45 @@ export function PropertiesPanel({
               >
                 {target ? t("Merge", "合并") : t("Delete", "删除")}
               </button>
-              <h3>
-                {name} · {selected.size}
-              </h3>
+              <h3>{name}</h3>
+              <span role="status">
+                {t(`${chosen.length} selected, ${hidden} hidden`, `已选 ${chosen.length} 项，其中 ${hidden} 项已隐藏`)}
+              </span>
+              {!!chosen.length && <>
+                <button onClick={() => { select(); setIncludedIds(""); }}>
+                  {t("Clear selection", "清空选择")}
+                </button>
+                <details className="label-selection">
+                  <summary>{t("Review selected tasks", "查看已选任务")}</summary>
+                  <ul>
+                    {chosen.map(c => <li key={c.ID}>
+                      {c.Key} · {c.Title}
+                      {!visibleIds.has(c.ID) && <strong> · {t("Hidden", "已隐藏")}</strong>}
+                    </li>)}
+                  </ul>
+                </details>
+              </>}
+              {hidden > 0 && <>
+                <label>
+                  <input type="checkbox" checked={!includeHidden}
+                    onChange={e => setIncludedIds(e.target.checked ? "" : hiddenIds)} />
+                  {t("Only apply to visible tasks", "仅操作可见项")}
+                </label>
+                <small>
+                  {includeHidden
+                    ? t(`Changes will include ${hidden} hidden tasks.`, `本次操作将包含 ${hidden} 项隐藏任务。`)
+                    : t(`Changes apply to ${targets.length} visible selections.`, `本次只修改可见的 ${targets.length} 项已选任务。`)}
+                </small>
+              </>}
               <button
-                disabled={!selected.size}
-                onClick={() =>
-                  apply(
-                    cards.filter((c) => selected.has(c.ID)),
-                    (xs) => [...xs, name],
-                  )
-                }
+                disabled={!targets.length}
+                onClick={() => apply(targets, (xs) => [...xs, name])}
               >
                 {t("Add", "添加标签")}
               </button>
               <button
-                disabled={!selected.size}
-                onClick={() =>
-                  apply(
-                    cards.filter((c) => selected.has(c.ID)),
-                    (xs) => xs.filter((x) => x !== name),
-                  )
-                }
+                disabled={!targets.length}
+                onClick={() => apply(targets, (xs) => xs.filter((x) => x !== name))}
               >
                 {t("Remove", "移除标签")}
               </button>
@@ -597,7 +629,10 @@ export function PropertiesPanel({
                     <input
                       type="checkbox"
                       checked={selected.has(c.ID)}
-                      onChange={(e) => select(c.ID, e.target.checked)}
+                      onChange={(e) => {
+                        select(c.ID, e.target.checked);
+                        setIncludedIds("");
+                      }}
                     />
                     {c.Key} · {c.Title}
                   </label>

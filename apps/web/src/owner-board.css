@@ -1366,6 +1366,10 @@
 }
 .properties-dialog :is(label, small, form, .property-list, p, h3, input[type=search]) { width: 100% }
 .properties-dialog form > label { display: grid; gap: 8px; font-weight: 600 }
+.properties-dialog .label-selection { width: 100%; overflow-wrap: anywhere }
+.label-selection summary { cursor: pointer; padding-block: 12px; min-height: 44px }
+.label-selection ul { margin: 0; padding-inline-start: 24px; max-height: 12rem; overflow: auto }
+.label-selection li { margin-block: 6px }
 .properties-dialog form > :is(select, input[name=options]) { flex: 1 1 140px }
 .properties-dialog form.label-editor {
   display: grid;
