@@ -1649,6 +1649,7 @@ export function OwnerBoard({
       }
     >
       <Navigation page={reviewPanel || reviews.global ? "reviews" : "board"} projectName={projectName}
+        section={reviewPanel||reviews.global?t("Reviews","复盘"):overview?t("Overview","概况"):undefined}
         rail={{expanded:sidebar, toggle:()=>setSidebar(v=>!v),
           recent: recentProjects.length>0 && <div className="recent-boards">
             <small>{t("Recent projects","最近项目")}</small>

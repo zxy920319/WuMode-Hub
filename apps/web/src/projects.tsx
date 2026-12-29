@@ -264,7 +264,8 @@ export function Projects({
   const title = t("Projects", "项目");
   return (
     <div className="hub-shell collection-shell">
-      <HubRail links={active.map(p=>({label:p.name,href:open(p)}))} page="projects" csrf={offline?undefined:csrf} />
+      <HubRail links={active.map(p=>({label:p.name,href:open(p)}))} page="projects" csrf={offline?undefined:csrf}
+        recentBoard={history.map(id=>active.find(p=>p.id===id)).map(p=>p&&({label:p.name,href:open(p)})).find(Boolean)} />
       <main className="library">
         <header>
           <div>

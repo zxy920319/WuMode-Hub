@@ -291,7 +291,9 @@ export function Home({
   },[loading]);
   const queue=collect(items,presence,today);
   const releases=useReleases(projects,revision,!offline&&!failed,logout);
+  const lastBoard=recent.map(v=>projects.find(p=>p.ID===v.project)).find(Boolean);
   const navigation=<HubRail page={pendingPage?"pending":"home"} csrf={offline?undefined:csrf} attention={attention} presence={report}
+    recentBoard={lastBoard?{label:lastBoard.Name,href:link(lastBoard.ID)}:undefined}
     links={[...projects.map(p=>({label:p.Name,href:link(p.ID)})),...items.map(({p,c})=>({label:[c.Key,c.Title].filter(Boolean).join(" · "),context:p.Name,ticketKey:c.Key,href:link(p.ID,c.ID)}))]}/>;
   if(pendingPage)return <div className="hub-shell">
     {navigation}

@@ -268,7 +268,7 @@ export async function checkUX(page,projects,rows,mobile) {
         await click(dialog.getByRole("button",{name:"关闭",exact:true}));
         await dialog.waitFor({state:"hidden"});
       }
-      await click(menu);
+      await click(page.locator(".board-refine summary"));
       await page.getByLabel("按字段排序").selectOption("Size");
       await page.getByLabel("所有标签").selectOption("Alpha");
       await page.getByPlaceholder("筛选字段值").fill("XL");
