@@ -708,7 +708,7 @@ function Archive({
       version: String(c.Version),
       kind: parents.has(c.ID) ? "group" : "task",
       title: c.Key + " · " + c.Title,
-      archived: c.Archived,
+      archived: c.Archived ?? false,
       location: c.Parent
         ? map.get(c.Parent)?.Title
         : t("Project root", "项目根层"),
@@ -827,17 +827,19 @@ function Archive({
       {rows && !visible.length && <p>{t("No matches", "没有匹配项")}</p>}
       {visible.map((x) => {
         const key = x.kind + x.id;
+        const ineligible = map.has(x.id) && !["done","cancelled"].includes(map.get(x.id)!.State);
         return (
           <label key={key}>
             <input
               type="checkbox"
-              disabled={map.has(x.id) && !["done", "cancelled"].includes(map.get(x.id)!.State)}
+              disabled={ineligible}
               checked={selected.has(key)}
               onChange={(e) => select(key, e.target.checked)}
             />
             {t(x.kind, names[x.kind])} · {x.title}
             <small>
               {x.location} {x.at && new Date(x.at).toLocaleString()} {x.actor}
+              {ineligible && t(" · Complete or cancel this task before archiving.", " · 请先完成或取消此任务，再归档。")}
             </small>
           </label>
         );

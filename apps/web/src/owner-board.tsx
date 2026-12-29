@@ -266,7 +266,11 @@ export function OwnerBoard({
       wait(!cached);
     }
     (async () => {
-      const load = (id:string) => read("/"+id+"?index=1");
+      const load = async (id:string) => {
+        const index: Card[] = await read("/"+id+"?index=1");
+        // The compact index omits false boolean fields.
+        return index.map(card=>({...card,Archived:card.Archived ?? false}));
+      };
       // Settle speculative reads even if a project has just been archived.
       const [rows, first]: [Project[], {items?:Card[];error?:Error}] = await Promise.all([
         read(""), candidate ? load(candidate).then(items=>({items}),error=>({error})) : Promise.resolve({}),
