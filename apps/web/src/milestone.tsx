@@ -107,8 +107,11 @@ export function MilestonePanel({owner,card,view:p,retry}:{owner:Card;card:Card;v
       {p.total>0&&<progress value={p.implemented} max={p.total} aria-label={t("Implemented","已实现")}/>}
       <p>{role(mine?.responsibility??p.review?.responsibility)} · {mine?status(mine.status):t("Verify the overall goal","负责整体合验")}</p>
       {p.review&&<p>{p.review.summary}{p.review.entry&&" · "+p.review.entry}</p>}
-      <details>
-        <summary>{t("Gaps and evidence","缺项与证据")}</summary>
+    </>}
+    {/* Keep the disclosure mounted during live refresh without showing stale evidence. */}
+    <details key={owner.ID} hidden={typeof p==="string"}>
+      <summary>{t("Gaps and evidence","缺项与证据")}</summary>
+      {typeof p==="object" && <>
         {[...p.gaps,...p.delivery_gaps].map(key=>{
           const at=key.lastIndexOf(":");
           return <p key={key}>{at>=0?key.slice(0,at)+" · ":""}{status(key.slice(at+1))}</p>;
@@ -121,7 +124,7 @@ export function MilestonePanel({owner,card,view:p,retry}:{owner:Card;card:Card;v
           {Object.entries(x.result?.evidence??{}).map(([k,v])=><p key={k}>{k} · {v}</p>)}
           {x.integration&&<code>{x.integration.after}</code>}
         </details>)}
-      </details>
-    </>}
+      </>}
+    </details>
   </section>;
 }

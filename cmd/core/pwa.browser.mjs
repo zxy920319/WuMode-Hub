@@ -722,6 +722,12 @@ export async function testApp(browser, origin, password,access,ticket) {
       const summary=panel.locator("summary").first();
       await summary.focus();
       await summary.press("Enter");
+      // Re-reading the board must not detach the focused disclosure.
+      const progressRead=page.waitForResponse(r=>r.url().endsWith("/milestone") && r.ok());
+      await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+      await progressRead;
+      await panel.getByText(/Implemented 0.0/).waitFor();
+      assert.ok(await summary.evaluate(el=>el.parentElement.open));
       assert.ok(await summary.evaluate(el=>document.activeElement===el));
       assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await summary.press("Enter");

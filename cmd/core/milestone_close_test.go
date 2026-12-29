@@ -39,3 +39,38 @@ func (j progressJourney) closeVerified() {
 	}
 	j.t.Log("verified and reread 23 children and milestone")
 }
+
+func (j progressJourney) nestedValidation() {
+	j.t.Helper()
+	j.call("manage", remote.Request{Object: j.id, Kind: "task", Task: json.RawMessage(`{"Title":"outer","Tags":[],"Goal":"Read archive","Plan":{"Type":"milestone","Criteria":["Read"]}}`)}, 200)
+	inner := progressJourney{j.t, j.call, uuid.New()}
+	j.call("manage", remote.Request{Object: inner.id, Kind: "task", Task: json.RawMessage(`{"Title":"inner","Tags":[],"Goal":"Write archive","Move":true,"Parent":"` + j.id.String() + `","Plan":{"Type":"milestone","Criteria":["Write"]}}`)}, 200)
+	first := inner.create("general", uuid.Nil, "")
+	inner.submit(first)
+	second := inner.create("general", uuid.Nil, "")
+	inner.submit(second)
+	if p := j.read(); p.Total != 1 || p.Ready || p.Items[0].Status != "inner_validation" {
+		j.t.Fatal("premature validation", p.Gaps)
+	}
+	validate := func(scope progressJourney, step string) {
+		j.t.Helper()
+		p := scope.read()
+		c := scope.call("context", remote.Request{Ticket: scope.id}, 200)
+		s := db.GoalScenario{Criterion: "AC-1", Environment: "lab", Version: "v1", Expected: []string{step}, Observed: []string{step}, Passed: true, Evidence: "fixture"}
+		raw, _ := json.Marshal(db.GoalReview{Manifest: p.Manifest, Goal: p.Goal, Entry: "archive", Scenarios: []db.GoalScenario{s}})
+		scope.call("complete", remote.Request{Kind: "milestone_close", Ticket: scope.id, Version: c.Version, Snapshot: *c.Snapshot, Summary: step, Task: raw,
+			Evidence: map[string]string{"AC-1": step, "goal.result": step, "goal.status": "achieved", "goal.evidence": "fixture", "goal.gaps": "none"}}, 200)
+	}
+	validate(inner, "write")
+	p, child := j.read(), inner.read()
+	if child.State == "done" || child.Total != 2 || child.Review == nil || child.Review.Status != "validated" ||
+		!p.Ready || p.Implemented != 1 || p.Total != 1 || p.Items[0].InnerManifest != child.Manifest || child.Manifest == "" {
+		j.t.Fatal("lost nested proof", p.Gaps, child.State)
+	}
+	validate(j, "read")
+	for _, id := range []uuid.UUID{j.id, inner.id, first, second} {
+		if j.call("context", remote.Request{Ticket: id}, 200).State != "done" {
+			j.t.Fatal("unfinished nested scope", id)
+		}
+	}
+}

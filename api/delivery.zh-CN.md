@@ -130,6 +130,8 @@ Core 的 release-once 由受控执行机显式调用，不是后台任务。只�
 
 ## Milestone 子票成果交接
 
+从转换父卡到最终合验的简明步骤见[集中交付与复跑记录](../docs/implementation-records/2026-12-29-milestone.md)。`milestone_review` 和 `milestone_close` 的首次成功回执及原键重放均返回经认证的 `session_id`、`device_id`。网络中断后先读 `milestone_progress` 核对记录，保留原请求及请求键。
+
 有最近 Milestone 的叶子票由当前执行者使用 `POST /remote/v1/complete`，沿用 `execution:complete`、会话、项目、`ticket_id`、`request_id`、`execution_id`、`row_version` 与 `snapshot_id`。指定 `kind=milestone_result`、`summary` 和按本票验收编号填写的 `evidence`。显式运行检查与本人确认仍受原门禁约束。整体验收留在 Milestone，不要求提供 `goal.*`、最终 PR 或整套 E2E。禁止带入 `merges`。普通完成和非 Milestone 工单仍走已有门禁。
 
 一般票只交本票 AC。代码票还须在请求的 `task` 中交出以下信息。

@@ -1059,8 +1059,8 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		w.WriteHeader(503)
 	default:
-		if action == "manage" {
-			// Old idempotency records contain only the session, state and version.
+		if action == "manage" || action == "complete" && (in.Kind == "milestone_review" || in.Kind == "milestone_close") {
+			// Management and goal review receipts do not persist the device.
 			// Attach the authenticated device on both first delivery and replay.
 			var receipt remote.Response
 			if json.Unmarshal(reply.Body, &receipt) != nil || receipt.Session != sid {

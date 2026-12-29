@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -273,7 +274,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		created := write(parent, 0, `{"Title":"Transfer","Tags":[],"Goal":"Read on B","Plan":{"Type":"general","Criteria":["Same file"]}}`)
 		write(parent, created.Version, `{"Plan":{"Type":"milestone"}}`)
-		write(child, 0, `{"Title":"Upload","Tags":[],"Move":true,"Parent":"`+parent.String()+`","Plan":{"Type":"general"}}`)
+		write(child, 0, `{"Title":"Upload","Tags":[],"Move":true,"Parent":"`+parent.String()+`","Description":"Write file","Plan":{"Type":"general","Prepared":true,"Criteria":["Write A"]}}`)
 		got := read(other, original, "context", remote.Request{Ticket: child})
 		c := readMilestone(t, got.Context)
 		if got.Session == created.Session || c.Scope == nil || c.Scope.ID != parent || c.Scope.Source != parent ||
@@ -281,6 +282,107 @@ func TestBusinessSessionCLI(t *testing.T) {
 			c.Ancestors[0].Definition.Goal != "Read on B" || len(c.Ancestors[0].Definition.Acceptance) != 1 ||
 			c.Ancestors[0].Definition.Acceptance[0].Text != "Same file" {
 			t.Fatal("CLI handoff lost milestone context")
+		}
+		// Local checks alone can pass while the recipient still has no file.
+		source := filepath.Join(t.TempDir(), "sample")
+		dest := filepath.Join(t.TempDir(), "sample")
+		content := []byte("milestone\x00fixture")
+		must(os.WriteFile(source, content, 0600))
+		check := func(path string) {
+			t.Helper()
+			data, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(data, content) {
+				t.Fatal("file comparison failed", err)
+			}
+		}
+		check(source)
+		submit := func(session uuid.UUID, summary string) {
+			t.Helper()
+			view := read(session, original, "context", remote.Request{Ticket: child})
+			req := remote.Request{Ticket: child, Version: view.Version, Snapshot: *view.Snapshot, Key: uuid.New()}
+			req.Version = read(session, original, "claim", req).Version
+			req.Key, req.Workspace = uuid.New(), json.RawMessage(`{"checkout":"isolated"}`)
+			run := read(session, original, "start", req)
+			result := remote.Request{Ticket: child, Key: uuid.New(), Snapshot: req.Snapshot, Version: run.Version,
+				Execution: *run.Execution, Kind: "milestone_result", Summary: summary, Evidence: map[string]string{"AC-1": summary}}
+			if loseComplete.Load() {
+				command(session, original, "complete", result, false)
+			}
+			read(session, original, "complete", result)
+			read(session, original, "complete", result)
+		}
+		progress := func() db.MilestoneProgress {
+			t.Helper()
+			var p db.MilestoneProgress
+			must(json.Unmarshal(read(other, original, "manage", remote.Request{Kind: "milestone_progress", Ticket: parent}).Context, &p))
+			web := httptest.NewRecorder()
+			handler.Load().board(web, httptest.NewRequest("GET", boardPath+"/"+original.String()+"/"+parent.String()+"/milestone", nil), actor)
+			var board db.MilestoneProgress
+			if web.Code != 200 || json.Unmarshal(web.Body.Bytes(), &board) != nil || !reflect.DeepEqual(p, board) {
+				t.Fatalf("Web and CLI disagree, HTTP %d", web.Code)
+			}
+			return p
+		}
+		review := func(p db.MilestoneProgress, issue, observed string, ok bool) {
+			t.Helper()
+			view := read(other, original, "context", remote.Request{Ticket: parent})
+			in := remote.Request{Ticket: parent, Version: view.Version, Key: uuid.New(), Snapshot: *view.Snapshot}
+			v := db.GoalReview{Manifest: p.Manifest, Issue: issue}
+			if issue != "" {
+				v.Ticket = child
+				in.Kind, in.Summary = "milestone_review", "B missing file"
+			} else {
+				s := db.GoalScenario{Criterion: "AC-1", Environment: "temporary directories", Version: p.Items[0].Result.ID.String(),
+					Expected: []string{"write A", "read B", "equal bytes"}, Observed: []string{"write A", observed, "equal bytes"}, Passed: true, Evidence: "bytes.Equal"}
+				v.Goal, v.Entry, v.Scenarios = p.Goal, "sample", []db.GoalScenario{s}
+				in.Kind, in.Summary = "milestone_close", observed
+				in.Evidence = map[string]string{"AC-1": "equal bytes", "goal.status": "achieved", "goal.result": observed, "goal.evidence": "bytes.Equal", "goal.gaps": "none"}
+			}
+			in.Task, err = json.Marshal(v)
+			must(err)
+			if ok {
+				read(other, original, "complete", in)
+				read(other, original, "complete", in)
+			} else {
+				command(other, original, "complete", in, false)
+			}
+		}
+		loseComplete.Store(true)
+		submit(chat, "A local check passed")
+		first := progress()
+		if loseComplete.Load() || !first.Ready || first.Total != 1 || first.Items[0].Result == nil {
+			t.Fatal("missing handoff after interruption")
+		}
+		if _, err := os.Stat(dest); !os.IsNotExist(err) {
+			t.Fatal("expected B to be missing")
+		}
+		review(first, "", "read A", false)
+		if p := progress(); len(p.History) != 0 || p.State != "in_progress" {
+			t.Fatal("wrong observation accepted")
+		}
+		review(first, "ticket", "", true)
+		if p := progress(); p.Ready || p.Items[0].Status != "repair" {
+			t.Fatal("no repair requested")
+		}
+		data, err := os.ReadFile(source)
+		must(err)
+		must(os.WriteFile(dest, data, 0600))
+		submit(other, "A export passed")
+		check(dest)
+		second := progress()
+		if !second.Ready || second.Manifest == first.Manifest || second.Items[0].Result.ID == first.Items[0].Result.ID {
+			t.Fatal("repair did not renew handoff")
+		}
+		var results db.MilestoneResultView
+		must(json.Unmarshal(read(chat, original, "manage", remote.Request{Kind: "milestone_results", Ticket: child}).Context, &results))
+		if len(results.History) != 2 || results.Current == nil || results.Current.ID != second.Items[0].Result.ID {
+			t.Fatal("lost or duplicate handoff")
+		}
+		review(second, "", "read B", true)
+		restart()
+		if p := progress(); p.State != "done" || len(p.History) != 2 || p.Review == nil || p.Review.Status != "achieved" ||
+			read(chat, original, "context", remote.Request{Ticket: child}).State != "done" {
+			t.Fatal("closure did not survive restart")
 		}
 	})
 	if os.Getenv("WUMODE_TEST_TICKET_HOOK") == "1" {
