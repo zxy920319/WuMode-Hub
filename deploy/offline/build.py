@@ -35,9 +35,10 @@ def checksum(file):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def compile_go(dest, package, system, arch):
+def compile_go(dest, package, system, arch, revision=None):
     env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0")
-    run("go", "build", "-tags", "timetzdata", "-trimpath", "-o", dest,
+    flags = ["-ldflags", "-X main.kitRevision=" + revision] if revision else []
+    run("go", "build", "-tags", "timetzdata", "-trimpath", *flags, "-o", dest,
         "./cmd/" + package, env=env)
 
 
@@ -135,7 +136,7 @@ def package(arch, revision, dest, tmp, messenger):
     context.mkdir()
     shutil.copy("deploy/offline/Dockerfile", context)
     shutil.copytree("apps/web/calendar-dist", context / "calendar-dist")
-    compile_go(context / "core", "core", "linux", arch)
+    compile_go(context / "core", "core", "linux", arch, revision)
     # Only Git's built-ins and their runtime libraries. No shell, SSH or transport helpers.
     machine = {"amd64": "x86_64", "arm64": "aarch64"}[arch]
     for path in ("usr/bin/git", f"lib/ld-musl-{machine}.so.1", "usr/lib/libpcre2-8.so.0",

@@ -7,6 +7,12 @@
 .service-guide article [data-tone=check]{color:#885500}
 .service-guide article [data-tone=fault]{color:#a62336}
 .service-guide article p {width:100%;margin:0;font-size:14px}
+.service-guide .maintenance button {margin-left:auto;min-height:44px}
+.maintenance dl {width:100%;margin:8px 0;display:grid;grid-template-columns:fit-content(36%) 1fr;gap:8px 16px;font-size:14px}
+.maintenance dd {margin:0;min-width:0}
+.maintenance dt {font-weight:600}
+.maintenance details {width:100%}
+.maintenance details p+p {margin-top:8px}
 .mobile-recovery {overflow-wrap:anywhere; margin:16px 0; max-width:100%}
 .mobile-recovery summary {cursor:pointer;font-weight:600}
 .mobile-recovery img {display:block;max-width:100%;height:auto;margin:12px auto}
