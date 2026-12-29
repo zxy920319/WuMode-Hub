@@ -114,6 +114,7 @@ const keyOf = (r: Entry) => r.Occurrence || r.ID;
 type Adopt = (saved: Entry | null) => void;
 function Editor({
   pendingReminder,
+  defaultZone,
   scope,
   ticketProject,
   changed,
@@ -124,6 +125,7 @@ function Editor({
   busy,
 }: {
   scope: string;
+  defaultZone: string;
   pendingReminder: boolean;
   ticketProject: string;
   entry: Entry;
@@ -225,7 +227,7 @@ function Editor({
             <HubIcon name="X" />
           </button>
         </header>
-        {installed && <p>{t('Calendar scope','日历范围')} · {scope}</p>}
+        {installed && (ticket || slot) && <p>{t('Calendar scope','日历范围')} · {ticket || r.Project ? scope : t("Personal","个人")}</p>}
         {!r.Version && (
           <label>
             {t("Type", "类型")}
@@ -283,7 +285,19 @@ function Editor({
           </label>
         )}
         {!ticket && !slot && (
-          <div className="pair">
+          <>
+            <fieldset className="calendar-target">
+              <legend>{t("Save to","保存到")}</legend>
+              <label>
+                <input type="radio" name="destination" checked={!r.Project} onChange={()=>patch({Project:false})}/>
+                {t("Personal","个人")}
+              </label>
+              <label>
+                <input type="radio" name="destination" checked={r.Project} onChange={()=>patch({Project:true})}/>
+                {t("Project","项目")} · {scope}
+              </label>
+            </fieldset>
+            <div className="pair">
             <label>
               <input
                 type="checkbox"
@@ -292,15 +306,8 @@ function Editor({
               />
               {t("All day", "全天")}
             </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={r.Project}
-                onChange={(e) => patch({ Project: e.target.checked })}
-              />
-              {t("Project", "项目")}
-            </label>
-          </div>
+            </div>
+          </>
         )}
         {slot && canChange && (
           <label>
@@ -362,12 +369,14 @@ function Editor({
           <label>
             {t("Time zone", "时区")}
             <input
+              aria-label={t("Time zone", "时区")}
               required
               list="calendar-zones" ref={zone} aria-invalid={invalidZone} aria-describedby={invalidZone?"zone-error":undefined}
               value={r.Zone}
               onChange={(e) => patch({ Zone: e.target.value })}
             />
             <datalist id="calendar-zones">{zones.map(z=><option key={z} value={z}/>)}</datalist>
+            <small>{defaultZone ? t("Workspace default","工作区默认时区") : t("Browser default","浏览器默认时区")} · {defaultZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"}</small>
             {invalidZone && <span id="zone-error" role="alert">{t("Choose a valid time zone","请选择有效时区")}</span>}
           </label>
         )}
@@ -1186,7 +1195,7 @@ function Calendar() {
                 visit(day,view,filter,e.target.value)
               }
             >
-              <option value="">{t("Server default","服务端默认项目")}</option>
+              <option value="">{t("Default project","默认项目")}{!projectKey && resolvedProject ? " · "+scope : ""}</option>
               {projectKey && !choices.some(p=>p.ID===projectKey) && <option value={projectKey} disabled>{projectKey}</option>}
               {choices.map((p) => (
                 <option key={p.ID} value={p.ID}>
@@ -1375,7 +1384,7 @@ function Calendar() {
         </footer>
       </dialog>}
       {edit && (
-        <Editor scope={scope} ticketProject={ticketProject}
+        <Editor scope={scope} ticketProject={ticketProject} defaultZone={defaultZone}
           pendingReminder={installed && unconfirmed.has(reminderKey(edit))}
           key={editorRound.current}
           changed={() => { revision.current++; }}
