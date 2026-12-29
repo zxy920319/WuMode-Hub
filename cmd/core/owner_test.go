@@ -564,8 +564,9 @@ func TestOwnerSessions(t *testing.T) {
 				if original != "Edit original" {
 					t.Fatal("changed imported original")
 				}
-				// Four manual cancellation/archive round-trip edits in addition to the original six.
-				must(pool.QueryRow(ctx, "SELECT title FROM owner_captures c JOIN ticket_work w USING(workspace_id,project_id,id) WHERE c.project_id=$1 AND c.title='Nested capture' AND w.due_date='2026-12-15' AND w.row_version=11", projectID).Scan(&original))
+				// Two type conversions in addition to the previous 10 edits.
+				// The rejected writes and replay must not advance the version.
+				must(pool.QueryRow(ctx, "SELECT title FROM owner_captures c JOIN ticket_work w USING(workspace_id,project_id,id) WHERE c.project_id=$1 AND c.title='Nested capture' AND w.due_date='2026-12-15' AND w.row_version=13", projectID).Scan(&original))
 				var nid uuid.UUID
 				must(pool.QueryRow(ctx, "SELECT id FROM owner_captures WHERE project_id=$1 AND title='Nested capture'", projectID).Scan(&nid))
 				native, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: nid})

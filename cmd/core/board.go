@@ -390,6 +390,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		return
 	}
 	// Only fetch the full recorded evidence on explicit drill-down.
+	ticketPath, milestoneRead := strings.CutSuffix(ticketPath, "/milestone")
 	ticketPath, pageOffset, _ := strings.Cut(ticketPath, "/ideas/")
 	var ticket *uuid.UUID
 	if detail {
@@ -410,6 +411,25 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			return
 		}
 		ticket = &id
+	}
+	if ticket != nil && r.Method == "GET" && milestoneRead && pageOffset == "" {
+		w.Header().Set("Cache-Control", "private, no-store")
+		var view db.MilestoneProgress
+		err = pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			var readErr error
+			view, readErr = db.New(tx).MilestoneProgress(ctx, db.RemoteContextParams{WorkspaceID: workspace, ProjectID: project, ID: *ticket})
+			return readErr
+		})
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, db.ErrInvalidCommand) {
+			w.WriteHeader(404)
+			return
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(view)
+		return
 	}
 	if !detail && r.URL.Query().Has("index") {
 		s.boardIndex(w, r, project)

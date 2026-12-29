@@ -54,6 +54,7 @@ import {
 } from "./board-client";
 import { GoalReference } from "./goal-reference";
 import { useProperties, useSelection, PropertiesPanel, CardFields, FieldFilter } from "./board-properties";
+import { MilestonePanel, milestoneLabel, milestoneOf, useMilestones } from "./milestone";
 import { EditTicket } from "./ticket-editor";
 import { boardRoute } from "./board-route";
 type Prompt = Event & { prompt(): Promise<void> };
@@ -626,6 +627,8 @@ export function OwnerBoard({
   const loaded = record && record.ID === focus && record.Version === indexed?.Version ? record : null;
   // Index rows omit Criteria and may omit Tags. Never edit from that stub.
   const current = draft || loaded || (editing && record?.ID === focus ? record : null) || indexed;
+  const milestones=useMilestones(cards,project,!!offline);
+  const scopeOwner=current?milestoneOf(byID,current.ID):undefined;
   const trail = useMemo(() => cardTrail(byID, scope), [byID, scope]);
   function changePage(next:string){
     const currentPage=reviews.global?"global":reviewPanel?"reviews":overview?"overview":pageView;
@@ -1357,6 +1360,7 @@ export function OwnerBoard({
   function meta(c: Card, list = true) {
     return (
       <span className="card-meta">
+        {c.Type==="milestone" && <span className="badge milestone-badge">{t("Milestone","里程碑")} · {milestoneLabel(milestones.read(c.ID))}</span>}
         {completedBy(c) ? <span className="assignee">{t("Completed by","完成者")} · {completedBy(c)==="Owner"?t("Me","本人"):"Agent"}</span> : <span className="assignee">
           <span className={"avatar " + (!c.Assignee ? "unassigned" : "")}>
             {(c.Assignee || t("U", "未"))[0].toUpperCase()}
@@ -2522,6 +2526,7 @@ export function OwnerBoard({
             </div>}
             </>}
             childrenLink={<>
+            {!editing && scopeOwner && <MilestonePanel owner={scopeOwner} card={current} view={milestones.read(scopeOwner.ID)} retry={milestones.retry}/>}
             {!editing && directChildren.length > 0 && (
               <button type="button" className="subboard-link" onClick={() => openSubboard(current)}>
                 <HubIcon name="Columns3" />

@@ -37,3 +37,9 @@ GET /app/board/workspace/timeline/{项目 UUID} 返回最近 500 条项目事件
 3. 子票或里程碑用 manage `{"kind":"milestone_baseline_read","object_id":"本票ID"}` 读取最近里程碑的 context 和 row_version。代码子票没有显式目标时，将返回的 context 补充 baseline_revision（本次 row_version）、ticket_id、work_branch 和绝对路径 checkout，再交给本机程序。它从远端集成分支最新提交创建独立分支和工作树。将输出原样作为 start 的 workspace_report。Hub 校验绑定、版本、目标、integration_head 与 base_commit 一致性及其他执行的占用。显式目标沿用既有流程。规则、绑定或要求变化时由负责人复核并更新基线，已开工的分支不自动切换。
 
 类型存于现有版本化编辑快照，不改项目默认类型或历史捕获记录，无需表迁移。此阶段仅提供类型转换与归属上下文，里程碑本身不走普通叶子执行或普通父卡完成。子票现行合并要求保持有效。回退旧服务前应核对新增类型，旧客户端无法编辑时保留原记录。
+
+### 看板与实际进度
+
+在原任务的「验收条件与 AI 交接」里选择「里程碑」。已有卡片的类型转换单独保存，保留原字段与草稿。涉及归属变化的转换或移动可在提交前取消。子票详情展示最近里程碑的目标、负责方和证据。已实现数量与子看板中的已完成数量分别显示。
+
+登录后的看板通过 `GET /app/board/{project}/{ticket}/milestone` 读取与 `manage milestone_progress` 一致的只读视图。已实现 23/23 仍可能待集成、待合验或待发布。读取失败显示未知，不能用零替代。回执丢失时沿用原请求核对。
