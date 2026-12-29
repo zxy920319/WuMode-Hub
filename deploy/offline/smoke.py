@@ -143,8 +143,8 @@ def exercise(args, report):
             ids = docker("ps", "-q", "--filter", "label=com.docker.compose.project=" + project).splitlines()
             require(len(ids) == (4 if args.messaging else 2))
             containers = {item["Image"]: item for item in json.loads(docker("inspect", *ids))}
-            db = containers[manifest["Postgres"]]
-            core = containers[manifest["Core"]]
+            db = containers[record["Postgres"]]
+            core = containers[record["Core"]]
             require(db["HostConfig"]["NetworkMode"] == "none" and not db["HostConfig"]["PortBindings"])
             require(core["NetworkSettings"]["Ports"] == {
                 "9443/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]})
@@ -158,11 +158,11 @@ def exercise(args, report):
             if args.messaging:
                 stage("messenger_" + phase)
                 for image in ("Messenger", "Broker"):
-                    item = containers[manifest[image]]
+                    item = containers[record[image]]
                     require(item["HostConfig"]["NetworkMode"] == "container:" + core["Id"])
                     require(not item["NetworkSettings"]["Ports"])
                 if phase == "fresh":
-                    run("docker", "exec", "-i", containers[manifest["Messenger"]]["Id"], "python", "-B", "-",
+                    run("docker", "exec", "-i", containers[record["Messenger"]]["Id"], "python", "-B", "-",
                         data=Path(__file__).with_name("smoke-notice.py").read_bytes())
             stage("browser_" + phase)
             try:
@@ -204,8 +204,13 @@ def exercise(args, report):
             else:
                 run(exe, offline, home, data=password)
             record = json.loads((home / "instance.json").read_bytes())
-            require(record["Port"] == port and record["Core"] == manifest["Core"] and
-                    record["Postgres"] == manifest["Postgres"])
+            roles = ["Core", "Postgres"] + (["Messenger", "Broker"] if args.messaging else [])
+            configs = [manifest[key] for key in roles]
+            actual = [record[key] for key in roles]
+            require(record["Port"] == port and (actual == configs or
+                    actual == [manifest["ImageManifests"][config] for config in configs]))
+            report.update(core=record["Core"], postgres=record["Postgres"],
+                          image_identity="config" if actual == configs else "manifest")
             project = "wumode-" + str(UUID(record["Workspace"])) + "-local"
             original_cert = cert.read_bytes()
             visit("fresh")
