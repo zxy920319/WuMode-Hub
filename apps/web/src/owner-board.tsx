@@ -2795,7 +2795,7 @@ export function OwnerBoard({
               </section>
             )}
             </>}
-            activity={<>
+            activity={openScope=><>
           {!editing && <aside id="task-activity" className="task-activity">
             <h2><HubIcon name="Activity" />{t("Activity & execution", "活动与执行")}</h2>
             {!offline && !draft && !failed && <ExecutionReview key={"review-"+project+current.ID} project={project} ticket={current.ID} logout={logout}/>}
@@ -2818,7 +2818,7 @@ export function OwnerBoard({
             )}
             {!offline && !failed && !current.Archived && current.State === "todo" &&
               record?.ID === current.ID && record.Version === current.Version &&
-              <WorkEstimate key={current.ID} card={record} />}
+              <WorkEstimate key={current.ID} card={record} openScope={openScope} />}
             {!current.Archived && (
               <AssistantReview key={"assistant-"+project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
             )}
