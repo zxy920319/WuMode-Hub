@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Card, type Project, readBoard, url } from "./board-client";
 import { t, language } from "./pwa-language";
 import { HubRail } from "./hub-rail";
+import { NoticeSummary,type NoticeStatus } from "./inbox";
 import "./home.css";
 import { ControlCenter } from "./control-center";
 import { PersonalMemory } from "./personal-memory";
@@ -78,7 +79,7 @@ export function Home({
   const [presence, report]=useState<Row[]|null>(null);
   const drafts=useRef(new Map<string,string>());
   const [personal, showPersonal] = useState(false);
-  const [pendingNotices,attention]=useState(-1);
+  const [pendingNotices,attention]=useState<NoticeStatus>({});
   const [projects, list] = useState<Project[]>([]),
     [items, set] = useState<Item[]>([]),
     [events, agenda] = useState<EventRow[]>([]);
@@ -400,13 +401,12 @@ export function Home({
           <div className="wh-grid">
             <div>
               <section className="next-needs">
-                <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{loading || failed || offline ? "—":totalQueue}</small><ArrowRight size={17}/></a></h2>
+                <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{t("Project items","项目事项")} {loading || failed || offline ? "—":totalQueue}</small><ArrowRight size={17}/></a></h2>
                 {status(t("Pending","待处理"),loading,failed)}
                 {!presence&&<small>{t("Assistant status unavailable","暂未取得助手状态")}</small>}
                 {releases.needed.map(({project,attention})=><a className="wh-row" key={project.ID} href={"#board?project="+project.ID+"&release="}>{project.Name} · {attention.join(" · ")}</a>)}
                 {actionable.slice(0,3).map(item=><a key={item.key} className="wh-row" href={item.question?pendingLink(item):link(item.p.ID,item.c.ID)}><Caption item={item}/><ArrowRight size={16}/></a>)}
-                {!totalQueue&&!offline&&!loading&&!failed&&presence&&<small>{t("Nothing needs your attention","暂无需要你处理的事项")}</small>}
-                {pendingNotices!==0&&<button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>{t("Actionable notices","待处理通知")} · {pendingNotices<0?t("Unknown","待核对"):pendingNotices}</button>}
+                {!offline&&<NoticeSummary status={pendingNotices}/>}
               </section>
               <section className="next-projects">
                 <h2>{t("Projects", "项目")}</h2>

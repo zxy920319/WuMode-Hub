@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 export async function checkInbox(page,mobile) {
   await page.setViewportSize({width:mobile?390:1440,height:840});
+  await checkHomeNotices(page);
   const pattern="**/app/messenger/active";
   for (const [status,hint] of [[403,"没有通知访问权限"],[401,"登录已过期"],["off","通知未启用"],[503,"通知暂不可用"],["timeout","通知暂不可用"]]) {
     const handler=r=>status==="timeout"?r.abort("timedout"):r.fulfill(status==="off"?{status:503,headers:{"X-WuMode-Messenger":"disabled"}}:{status});
@@ -80,4 +81,35 @@ export async function checkInbox(page,mobile) {
     assert.deepEqual(calls,["history"]);
   }
   console.log("Independent inbox retries passed",mobile);
+}
+
+async function checkHomeNotices(page) {
+  const home="**/app/board/home/**",active="**/app/messenger/active";
+  let projectReads=0,broken=true;
+  const project=r=>{
+    projectReads++;
+    return r.fulfill({json:[{ID:"11111111-1111-4111-8111-111111111110",Name:"WuMode Hub",Cards:[
+      {ID:"11111111-1111-4111-8111-111111111119",Key:"WU-20",Title:"继续现有项目",State:"in_progress",Due:"",Activity:[],Tags:[]}
+    ]}]});
+  };
+  const notices=r=>r.fulfill(broken?{status:503}:{json:[]});
+  await page.route(home,project);
+  await page.route(active,notices);
+  await page.goto("https://fixture.invalid/app/#home");
+  const area=page.locator(".next-needs");
+  await area.getByText("项目事项 0").waitFor();
+  await area.getByText(/通知未能加载/).waitFor();
+  await page.getByRole("link",{name:/继续现有项目/}).first().waitFor();
+  await page.locator(".next-projects a").first().waitFor();
+  const before=projectReads;
+  broken=false;
+  await area.getByRole("button",{name:"重试通知"}).click();
+  await area.getByText("待处理通知 · 0").waitFor();
+  assert.equal(projectReads,before);
+  broken=true;
+  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await area.getByText(/上次核对.*待处理 0/).waitFor();
+  await page.goto("about:blank");
+  await page.unroute(home,project);
+  await page.unroute(active,notices);
 }
