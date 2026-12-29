@@ -1391,7 +1391,7 @@ async function vaultLive(page, stream) {
     };
   });
   await page.getByRole("button", {name:"菜单",exact:true}).click();
-  await page.getByRole("button", {name:"设置",exact:true}).click();
+  await page.locator("#project-menu").getByRole("button", {name:"设置",exact:true}).click();
   const settings = page.getByRole("dialog",{name:"设置"});
   const panel = settings.locator(".vault-panel");
   await panel.getByText(/设备管理/).waitFor();

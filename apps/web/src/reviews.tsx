@@ -53,6 +53,7 @@ export function useReviews(
   const [global, setGlobal] = useState(() =>
     new URLSearchParams(location.hash.split("?")[1]).has("reviews"),
   );
+  const [destination,chooseProject]=useState("");
   const [rows, setRows] = useState<Report[]>([]);
   const [draft, edit] = useState<Report>();
   const [slot, setSlot] = useState("");
@@ -95,7 +96,7 @@ export function useReviews(
     return () => ctrl.abort();
   }, [source, ready, refresh, panel]);
   useEffect(() => {
-    if (global || draft) dialog.current?.showModal();
+    if (!global && draft) dialog.current?.showModal();
   }, [global, draft?.id]);
   const latest = new Map<string, Report>();
   for (const r of rows) {
@@ -178,13 +179,14 @@ export function useReviews(
     if (canLeave()) { edit(undefined); mark(false); }
   }
   useDraftGuard(busy || (changed && !retained), canLeave);
-  function start(card?: Card) {
+  function start(card?: Card,target=project) {
+    if(!target||global&&!projects.some(p=>p.ID===target))return;
     const existing =
       card &&
       entries.find((r) => r.project === project && r.ticket === card.ID);
     begin(
       existing || {
-        project,
+        project:target,
         id: crypto.randomUUID(),
         title: card?.Title || "",
         body: "",
@@ -230,7 +232,7 @@ export function useReviews(
       }
       if (!res.ok) throw Error();
       forget();
-      dialog.current?.close();
+      closeReview();
       reload((v) => v + 1);
       const channel=new BroadcastChannel("witchup-memory-scope");channel.postMessage(draft.project);channel.close();
     } catch {
@@ -276,52 +278,30 @@ export function useReviews(
   const original =
     draft?.project === project && cards.find((c) => c.ID === draft.ticket);
   const bound = versions[0]?.ticket;
-  return {
-    global, title,
-    count: active ? visible.length : "—",
-    start,
-    active,
-    browse: (id="") => {filterBy(id);byKind("");search("");setGlobal(true)},
-    column: (
-      <>
-        <header>
-          <i className="stage-dot" />
-          <h3>{title}</h3>
-          <span className="badge">{active ? visible.length : "—"}</span>
-        </header>
-        <button
-          type="button"
-          className="review-new"
-          disabled={!active}
-          onClick={() => start(cards.find((c) => c.ID === scope))}
-        >
-          ＋ {t("Retrospective", "复盘")}
-        </button>
-        {ready && list(visible)}
-      </>
-    ),
-    modal: (
-      <dialog
-        ref={dialog}
-        closedby={busy?"closerequest":"any"} aria-busy={busy}
-        className="review-dialog"
-        aria-labelledby={headingId}
-        onCancel={(e) => {
-          if (!canLeave()) e.preventDefault();
-        }}
-        onClose={() => {
-          edit(undefined);
-          mark(false);
-          setConflict(false);
-          if(global && history.state?.reviewReturn && !history.state.boardDetail) history.back();
-          setGlobal(false);
-          warn("");
-          if (error) reload((v) => v + 1);
-        }}
-      >
+  function resetPage(open:boolean){
+    edit(undefined);mark(false);setConflict(false);warn("");chooseProject("");
+    setGlobal(open);
+  }
+  function closeReview(){
+    if(!global){dialog.current?.close();return}
+    if(history.state?.reviewReturn)history.back();
+    else {
+      history.replaceState({},"",boardRoute(project,{}));
+      resetPage(false);
+    }
+  }
+  useEffect(()=>{
+    if(!global)return;
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key==="Escape"&&!event.defaultPrevented&&!document.querySelector("dialog[open]")&&canLeave())closeReview();
+    };
+    window.addEventListener("keydown",escape);
+    return ()=>window.removeEventListener("keydown",escape);
+  });
+  const content=<>
         <header>
           <h2 id={headingId}>{draft ? name(draft.project) + " · " + title : title}</h2>
-          <button disabled={busy} onClick={() => { if (canLeave()) dialog.current?.close(); }}>
+          <button disabled={busy} onClick={() => { if (canLeave()) closeReview(); }}>
             {t("Close", "关闭")}
           </button>
         </header>
@@ -378,7 +358,7 @@ export function useReviews(
               <PromptFromReview key={draft.id+":"+draft.revision} csrf={csrf} title={draft.title} body={draft.body}/></>}
             </div>}
             {draft.ticket &&
-              (original ? (
+              (original&&!global ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -524,9 +504,17 @@ export function useReviews(
         ) : (
           global && (
             <>
-              {active&&<button type="button" className="review-new" onClick={()=>start()}>
-                ＋ {t("Write review","写复盘")} · {name(project)}
-              </button>}
+              {active&&<div className="review-create">
+                <label>{t("Destination project (required)","复盘归属项目（必选）")}
+                  <select value={destination} onChange={e=>chooseProject(e.target.value)}>
+                    <option value="">{t("Select a project","请选择项目")}</option>
+                    {projects.map(p=><option key={p.ID} value={p.ID}>{p.Name}</option>)}
+                  </select>
+                </label>
+                <button type="button" className="review-new" disabled={!name(destination)} onClick={()=>start(undefined,destination)}>
+                  ＋ {t("Write review","写复盘")}{name(destination)&&" · "+name(destination)}
+                </button>
+              </div>}
               <input
                 type="search"
                 aria-label={t("Search reports", "搜索复盘")}
@@ -573,6 +561,55 @@ export function useReviews(
             </>
           )
         )}
+  </>;
+  return {
+    global, title, resetPage, canLeave,
+    count: active ? visible.length : "—",
+    start,
+    active,
+    browse: (id="") => {
+      if(global)return;
+      history.pushState({reviewReturn:true},"",boardRoute(project,{reviews:true}));
+      filterBy(id);byKind("");search("");resetPage(true);
+    },
+    column: (
+      <>
+        <header>
+          <i className="stage-dot" />
+          <h3>{title}</h3>
+          <span className="badge">{active ? visible.length : "—"}</span>
+        </header>
+        <button
+          type="button"
+          className="review-new"
+          disabled={!active}
+          onClick={() => start(cards.find((c) => c.ID === scope))}
+        >
+          ＋ {t("Retrospective", "复盘")}
+        </button>
+        {ready && list(visible)}
+      </>
+    ),
+    modal: global?<section className="review-dialog review-page" aria-labelledby={headingId}>{content}</section>:(
+      <dialog
+        ref={dialog}
+        closedby={busy?"closerequest":"any"} aria-busy={busy}
+        className="review-dialog"
+        aria-labelledby={headingId}
+        onCancel={(e) => {
+          if (!canLeave()) e.preventDefault();
+        }}
+        onClose={() => {
+          edit(undefined);
+          mark(false);
+          setConflict(false);
+
+          setGlobal(false);
+          warn("");
+          if (error) reload((v) => v + 1);
+        }}
+      >
+        {content}
       </dialog>
     ),
   };

@@ -318,12 +318,14 @@ export function useDelivery(project: string, revision: number, csrf: string) {
 }
 type Delivery = ReturnType<typeof useDelivery>;
 export function DeliverySummary({
+  page=false,
   d,
   cards,
   open,
 }: {
   d: Delivery;
   cards: Card[];
+  page?:boolean;
   open: (c: Card) => void;
 }) {
   const [filter, choose] = useState("");
@@ -340,10 +342,10 @@ export function DeliverySummary({
   const matches = (kind: string) =>
     items.filter((x) => !kind || x.rows.some((r) => r.kind === kind));
   if (!d.book && d.error) return <details className="delivery-summary" open><summary>交付</summary><DeliveryFeedback d={d}/></details>;
-  if (!d.book) return null;
+  if (!d.book) return page?<p role="status">{t("Loading delivery records…","交付记录读取中…")}</p>:null;
   const inventory=d.book.Inventory||[];
   return (
-    <details className="delivery-summary">
+    <details className="delivery-summary" key={page?"page":"summary"} open={page||undefined}>
       <summary>
         {d.book.ProjectStage==="developing"?"开发中 · 项目成果":d.book.ProjectStage==="archived"?"已归档 · 交付历史":d.book.ProjectStage==="in_use"?"已投入使用 · 待发布":"待交付"} {inventory.length?(d.book.ProjectStage==="in_use"?pendingCount(inventory):inventory.reduce((n,r)=>n+(r.Main?.length||0),0)):items.length}　
         {[...kinds].map((k) => k + " " + matches(k).length).join(" · ")}
