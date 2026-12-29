@@ -160,6 +160,8 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	add("board.publication", "context", "publication", "context publication", true)
 	add("board.context-facts", "context-facts", "", "context-facts", true)
 	add("board.close_parent", "complete", "close_parent", "complete close_parent", true)
+	add("board.milestone_result", "complete", "milestone_result", "complete milestone_result", true)
+	add("board.milestone_results", "manage", "milestone_results", "manage milestone_results", true)
 	for _, kind := range []string{"continue_active", "continue_blocked"} {
 		key := "board." + kind
 		add(key, "start", kind, "start "+kind, true, authority.Claim)
