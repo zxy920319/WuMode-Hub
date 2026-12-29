@@ -57,6 +57,15 @@ const tabs = [
   t("Needs action", "待处理"),
   t("History", "历史"),
 ];
+export type NoticeIssue = "disabled" | "expired" | "denied" | "unknown";
+export function noticeHint(issue:NoticeIssue) {
+  switch(issue) {
+    case "disabled": return t("Notifications are off. Use the board for tasks or ask the administrator to enable Messenger for reminders.","通知未启用。可在看板查看任务，需要提醒时请联系管理员启用 Messenger。");
+    case "expired": return t("Session expired. Sign in to Hub again.","登录已过期，请重新登录 Hub。");
+    case "denied": return t("No notification access. Check your account or contact the administrator.","没有通知访问权限，请核对账号或联系管理员授权。");
+    default: return t("Notifications unavailable. Retry.", "通知暂不可用，请重试。");
+  }
+}
 export function Inbox({
   csrf,
   attention,
@@ -74,10 +83,11 @@ export function Inbox({
     [past, history] = useState<Notice[]>([]),
     [tab, view] = useState(0),
     [settings, configure] = useState(false),
-    [error, warn] = useState(""),
+    [issue, warn] = useState<NoticeIssue>(),
     [busy, wait] = useState(false),
     [names, projects] = useState<Record<string, string>>({});
   const [initial, preferences] = useState<Pref>();
+  const error = issue && noticeHint(issue);
   const [settingsError, settingsFailed] = useState(false);
   const [historyError, historyFailed] = useState(false);
   const historyVersion = useRef(0);
@@ -94,6 +104,7 @@ export function Inbox({
   const request: RequestJSON = async (name, body) => {
     const response = await fetch("/app/messenger/" + name, {
       method: body ? "POST" : "GET",
+      signal: AbortSignal.timeout(8000),
       cache: "no-store",
       redirect: "error",
       ...(body
@@ -106,7 +117,7 @@ export function Inbox({
           }
         : {}),
     });
-    if (!response.ok) throw Error(String(response.status));
+    if (!response.ok) throw Error(response.status===503 && response.headers.get("X-WuMode-Messenger")==="disabled" ? "disabled" : String(response.status));
     return response.json();
   };
   async function loadHistory() {
@@ -129,7 +140,7 @@ export function Inbox({
       if (!Array.isArray(rows)) throw Error();
       set(rows);mark(true);
       attention?.(grouped(rows.filter(pending)).length);
-      warn("");
+      warn(undefined);
       if (onlyActive) return;
       if (dialog.current?.open) {
         void loadHistory();
@@ -166,14 +177,16 @@ export function Inbox({
     } catch(e) {
       if(version!==generation.current)return;
       mark(false);
-      if(["401","403"].includes((e as Error).message)){
+      const code=(e as Error).message;
+      const reason=code==="401"?"expired":code==="403"?"denied":code==="disabled"?"disabled":"unknown";
+      if(reason!=="unknown"){
         historyVersion.current++;
         set([]);history([]);projects({});setRetry(undefined);report("");
       }
       // A stream refresh can fail while preferences are being edited.
       // Keep that independent form mounted until the user dismisses it.
       attention?.(-1);
-      warn(t("Notifications unavailable. Retry.", "通知暂不可用，请重试。"));
+      warn(reason);
       for (const entry of popups.current.values()) entry.popup.close();
       popups.current.clear();
     }
@@ -284,9 +297,8 @@ export function Inbox({
       await refresh();
       if(bad.length){
         setRetry({rows:bad,action,choice});
-        warn(t("Change unconfirmed. Check the latest state.","更改未确认，请核对最新状态。"));
       }
-      report(summary()+(bad.length?t(" · Verify "," · 待核对 ")+bad.map(n=>n.title).join("、"):"")+
+      report(summary()+(bad.length?t(" · Change unconfirmed. Check the latest state. "," · 更改未确认，请核对最新状态。 ")+bad.map(n=>n.title).join("、"):"")+
         (action==="respond"?t(" · A receipt alone does not confirm execution."," · 收到回执不代表业务执行成功。"):""));
     } finally {wait(false)}
   }
@@ -326,7 +338,7 @@ export function Inbox({
           year: "numeric",
         })
       : t("Earlier", "此前");
-  const count = grouped(unread).length;
+  const count = loaded ? grouped(unread).length : 0;
   const stale=!loaded||connection!=="connected";
   const status=!loaded?t("Notifications unconfirmed","通知待核对"):t("Live updates interrupted · showing last results","实时连接中断 · 当前为上次结果");
   return (
@@ -336,13 +348,13 @@ export function Inbox({
         ref={bell}
         className="notice-bell"
         onClick={() => open()}
-        title={stale?status:undefined} data-stale={stale}
+        title={error || (stale?status:undefined)} data-stale={stale}
         aria-label={t("Notifications", "通知") + (count ? " · " + count : "")}
         aria-haspopup="dialog"
       >
         <Bell size={19} aria-hidden="true" />
         {count > 0 && <b>{count}</b>}
-        {stale && <CircleAlert className="notice-warning" size={14} aria-hidden />}
+        {stale && issue!=="disabled" && <CircleAlert className="notice-warning" size={14} aria-hidden />}
       </button>
       {createPortal(
         <dialog closedby={busy ? "closerequest" : "any"} aria-busy={busy}
@@ -375,7 +387,7 @@ export function Inbox({
             ) : (
               <button
                 aria-label={t("Notification settings", "通知设置")}
-                disabled={busy}
+                disabled={busy || !!issue && issue!=="unknown"}
                 onClick={options}
               >
                 <Settings size={18} />
@@ -402,12 +414,12 @@ export function Inbox({
             {t("History unavailable","无法读取通知历史")}{" "}
             <button disabled={busy} onClick={()=>void loadHistory()}>{t("Retry","重试")}</button>
           </p>}
-          {!settings && tab!==3 && error && (
-            <p role="alert">
+          {!settings && (tab!==3 || issue!=="unknown") && error && (
+            <p role={issue==="disabled"?"status":"alert"}>
               {error}{" "}
-              <button onClick={() => void refresh(true)}>
+              {issue==="unknown" && <button onClick={() => void refresh(true)}>
                 {t("Retry", "重试")}
-              </button>
+              </button>}
             </p>
           )}
           {settings ? initial ? (

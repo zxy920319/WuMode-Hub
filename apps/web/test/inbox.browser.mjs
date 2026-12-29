@@ -2,6 +2,19 @@ import assert from "node:assert/strict";
 
 export async function checkInbox(page,mobile) {
   await page.setViewportSize({width:mobile?390:1440,height:840});
+  const pattern="**/app/messenger/active";
+  for (const [status,hint] of [[403,"没有通知访问权限"],[401,"登录已过期"],["off","通知未启用"],[503,"通知暂不可用"],["timeout","通知暂不可用"]]) {
+    const handler=r=>status==="timeout"?r.abort("timedout"):r.fulfill(status==="off"?{status:503,headers:{"X-WuMode-Messenger":"disabled"}}:{status});
+    await page.route(pattern,handler);
+    await page.goto("https://fixture.invalid/app/#home");
+    await page.locator(".notice-bell:visible").first().click();
+    const panel=page.locator(".notice-drawer[open]");
+    await panel.getByText(new RegExp(hint)).waitFor();
+    assert.equal(await panel.getByText("暂无通知").count(),0);
+    assert.equal(await panel.getByRole("button",{name:"重试"}).count(),hint==="通知暂不可用"?1:0);
+    await page.unroute(pattern,handler);
+    await page.goto("about:blank");
+  }
   const calls=[];
   let failure="preferences";
   await page.route("**/app/messenger/*",r=>{

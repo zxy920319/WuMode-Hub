@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 )
 
 const messengerPath = "/app/messenger/"
@@ -28,6 +30,11 @@ func messengerRoute(r *http.Request) bool {
 func serveMessenger(w http.ResponseWriter, r *http.Request) {
 	if !messengerRoute(r) {
 		w.WriteHeader(404)
+		return
+	}
+	if compat.Getenv("WUMODE_MESSENGER_ENABLED") == "false" {
+		w.Header().Set("X-WuMode-Messenger", "disabled")
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	var b []byte
