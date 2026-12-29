@@ -202,7 +202,7 @@ export function Home({
       const current: Project[] = await readBoard("", new AbortController().signal, logout);
       list(current);
       if (!current.some(p => p.ID === project)) {
-        say(t("Original project unavailable.", "原项目已不可用。"));
+        say(t("Original project unavailable. Your title is kept.", "原项目已不可用，标题已保留。"));
         return;
       }
       const data = {ID: id, Project: project, Title: title.trim()};
