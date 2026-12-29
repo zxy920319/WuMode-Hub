@@ -72,7 +72,10 @@ def drill(args, report):
         sock.bind(("127.0.0.1", 0))
         port = str(sock.getsockname()[1])
     env["WUMODE_INSTALL_PORT"] = port
-    origin = "https://127.0.0.1:" + port
+    env.pop("WUMODE_SERVER_IP", None)
+    if args.private_ip:
+        env["WUMODE_SERVER_IP"] = args.private_ip
+    report["private_clone"] = bool(args.private_ip)
     password = secrets.token_urlsafe(36).encode()
     with tempfile.TemporaryDirectory(prefix="local-recovery-") as tmp:
         root = Path(tmp)
@@ -131,6 +134,9 @@ def drill(args, report):
                         "--filter", "label=com.docker.compose.service=db")
             require(db and len(db.splitlines()) == 1)
             sql = ("exec", "-i", "--user", "nobody", db, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", "wumode")
+
+            host = args.private_ip if exe == arm and args.private_ip else "127.0.0.1"
+            origin = "https://" + host + ":" + port
 
             def browser(phase):
                 stage(name+"_browser")
@@ -209,7 +215,7 @@ def drill(args, report):
             call(arm, "--restore", original, archive, data=key, reject=b"empty directory")
             require(not list(target.iterdir()))
             stage("restore_arm")
-            call(arm, "--restore", target, archive, data=key)
+            call(arm, "--restore-private" if args.private_ip else "--restore", target, archive, data=key)
             require(identity(target) != identity(original))
             require((target/"local-cert.pem").read_bytes() != (original/"local-cert.pem").read_bytes())
             visit("arm", arm, target, False)
@@ -247,6 +253,7 @@ def drill(args, report):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--private-ip", help="explicit assigned private test interface for the emulated server only")
     parser.add_argument("--upgrade-from", nargs=2, metavar=("PRE103_ZIP", "SHA256"))
     for item in ("source", "target", "arm"):
         parser.add_argument(item, type=Path)
