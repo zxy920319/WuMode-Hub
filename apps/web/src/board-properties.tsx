@@ -215,6 +215,7 @@ export function CardFields({ model: m, id }: { model: Model; id: string }) {
 }
 export function FieldSetup({ m,lock,mark }: { m: Model;lock:(v:boolean)=>void;mark:(v:boolean)=>void }) {
   const [kind, pick] = useState("text");
+  const [options, setOptions] = useState("");
   const [message, say] = useState("");
   return (
     <form
@@ -245,7 +246,9 @@ export function FieldSetup({ m,lock,mark }: { m: Model;lock:(v:boolean)=>void;ma
             ...m.data,
             Fields: [...m.data.Fields, { Name, Kind: kind, Options }],
           });
-          form.reset();mark(false);
+          form.reset();
+          setOptions("");
+          mark(false);
           say(t("Added", "已添加"));
         } catch (e) {
           say(String(e));
@@ -271,6 +274,8 @@ export function FieldSetup({ m,lock,mark }: { m: Model;lock:(v:boolean)=>void;ma
       {["select", "multi"].includes(kind) && (
         <input
           name="options" aria-label={t("Options","选项")} aria-describedby="field-help"
+          value={options}
+          onChange={e => setOptions(e.target.value)}
           required
           placeholder={t("Comma-separated options", "选项用逗号分隔")}
         />
