@@ -1,0 +1,80 @@
+# WuMode installation prompts · AI 安装指南
+
+[中文](#中文) · [English](#english) · [Offline preview](#offline-preview)
+
+## 中文
+
+**先确定 Hub 在哪里运行，再选要用的服务。** 在每台参与安装的设备上，把该设备的整段提示词粘贴给有本机操作权限的 AI 一次。普通聊天工具没有设备访问权时，只能提供指导。安装过程中仍需本人输入密码、核对信任和批准授权。
+
+| 场景 | 在哪里粘贴 |
+| --- | --- |
+| 私有服务器 + 电脑 | 先服务器，验证成功后再电脑。选择私有局域网或已授权的 Tailscale 网络。 |
+| 全部在这台电脑 | 一段合并提示词。仅本机访问，复用同一套 Hub。 |
+| 已有 Hub | 只在电脑接入。只用浏览器时直接打开可信地址，不安装任何程序。 |
+| 独立桌面版 | 只在 Windows x64 安装 Deck，不创建或绑定 Hub。 |
+
+**发行限制**　[Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) 只有源码。缺少匹配的官方套件时，停止相关安装并报告缺少的附件。不要猜下载链接、临时构建替代或把本机套件当私服套件。[离线候选包说明](deploy/offline/README.md) 只适用于已独立核验的本机候选包。当前候选包没有默认启用 Git Memory，也没有打包 Messenger 和 MQTT。下文是目标和检查方法，不能据此判定功能已交付。
+
+### 服务器
+
+> 在这台私有 Linux 服务器上检查架构、Docker、Compose v2+、磁盘、端口和已有实例。按本指南的发行核验步骤，只用与架构和私有访问方式匹配的可信套件部署 Hub、PostgreSQL 和本地 Git Memory。复用已确认的实例，保留数据和授权，不开放公网。引导我在本机设置密码并核对证书。检查首个项目、Memory 的写入和索引状态。仅在授权的空测试实例中验证重启后按来源读回项目经验。将验证结果、私有 HTTPS 地址、版本和指纹核对方式交给我，不传密钥、令牌或配对凭据。失败时说明停在哪一步和如何恢复。
+
+选中通知与看板同步时，服务器提示词会额外要求配套的 Messenger 和 MQTT 容器，以及使用合成通知和看板变化验证两条路径。未选时不要安装它们。只安装服务器时取消电脑上的两项工具。
+
+### 电脑
+
+> 在这台 Windows x64 电脑接入我的已有 Hub。不要创建第二个实例或安装 Docker。先检查现有客户端和授权，按本指南核对官方 CLI、Deck 下载和签名，按选择安装。先验证私有 HTTPS 地址、证书指纹和版本，再引导我亲自确认设备和权限。不要把密码或令牌发到聊天中。核对项目身份和实际权限。连接 AI 时确认所使用工具、费用和外发数据，验证 CLI、Skills、首次读取项目及新会话接续。报告各项实际结果，未验证的步骤单列。
+
+可只选择 CLI 与 Skills，或只选择 Deck。不要把 Deck 的内置客户端当成外部 AI 已能调用的命令。分机时只在本机提供地址，不能使用服务器的 localhost。已有 Hub 无法连接时保留原绑定并排查网络和信任。
+
+### 发行核验与恢复
+
+1. 先查 [Hub 实际附件](https://github.com/zxy920319/WuMode-Hub/releases) 和同版指南。核对系统、架构、版本配套、独立 SHA-256 和适用的签名信任。缺附件、摘要不符或不兼容时，停止受影响步骤。不要关闭 TLS 校验、自动导入证书或自行批准设备。当前 Windows 预览版使用自签名证书。
+2. 有受支持的套件后，按对应版本说明初始化。重跑前先核对原目录、卷、实例标识和备份。只使用受支持的恢复命令，不能清卷重建或替换原绑定。服务就绪不能证明项目记忆可用。
+3. 配对前先检查现有路由。按 [CLI 接入说明](docs/external-agent-login.zh-CN.md) 核对身份、权限与目标。只有本人批准后才使用新授权。按 [Memory 验证说明](docs/memory-work.zh-CN.md) 核对写入回执、来源提交和索引。在第二个已授权会话检索唯一标记并核对原文，另用无权身份验证隔离。没有测试权限时记录缺口。
+4. 保留脱敏记录，列明设备角色、版本、架构、实际完成的检查、失败原因和可继续项。分开记录本机或模拟、真实设备、安装成功、连接成功与真实 AI 接续结果。
+
+## English
+
+Choose where Hub runs, then select the services. Paste one complete prompt into an AI tool with access to each participating device. A chat without device access can only guide you. Enter passwords locally and review trust and device grants yourself.
+
+- **Separate server and computer** — run the server prompt first on Linux amd64 or arm64. Use a private LAN or an authorized Tailscale network. Hand off only the reachable private HTTPS address, version and fingerprint verification method. Never hand off localhost or credentials. Deselect both computer tools for server-only setup.
+- **One computer** — use the combined prompt once. Keep the listener on loopback.
+- **Existing Hub** — connect from the computer only. For browser-only access, open the trusted address directly.
+- **Standalone desktop** — install Deck on Windows x64 with WebView2. Leave Hub unbound.
+
+**Availability** — [Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) shipped source only. The local candidate lacks default Git Memory and bundled messaging. A prompt describes requested checks and does not prove availability.
+
+### Server prompt
+
+> Inspect the OS, CPU architecture, Docker, Compose v2+, ports, storage and existing instances on this private server. Use only a verified official kit supporting this platform and access mode. Follow its matching guide to provision Hub, PostgreSQL and local Git Memory. Reuse an existing verified instance and preserve data. Never expose a public listener. Guide me through local password entry and trust checks. Verify the first project, Memory writability and index status. Test retrieval with source after restart only in an authorized fresh test instance. Give me the verified handoff details or explain the blocker and recovery.
+
+Selecting notifications also requests Messenger and MQTT containers, synthetic notification retrieval and a board refresh check. Otherwise omit both.
+
+### Computer prompt
+
+> Connect this Windows x64 computer to my existing Hub. Do not start a server or install Docker. Check existing clients and grants, verify the selected official client releases, and install only the requested tools. Verify private HTTPS reachability, certificate fingerprint and version. I approve new grants myself. Keep secrets out of chat. Verify project identity, permissions and workspace access. For AI, explain costs and data sharing, check CLI and Skills and read the first project in a fresh session. Separate verified results from blockers.
+
+### Verification and recovery
+
+Check [actual Hub assets](https://github.com/zxy920319/WuMode-Hub/releases), platform compatibility, independent SHA-256 and applicable signature trust before running anything. Stop affected steps for missing or untrusted artifacts. Do not substitute source builds, bypass TLS or automatically import certificates. The Windows previews below are self-signed. Preserve original directories, volumes, backups and bindings on retries. Distinguish readiness from authorized access. Check a unique lesson against its source commit from a second authorized session and verify denial separately. Report sanitized observations and unavailable tests.
+
+| Windows x64 preview | File | SHA-256 |
+| --- | --- | --- |
+| [CLI 2026.12.28](https://github.com/zxy920319/WuMode-Cli/releases/tag/cli-2026.12.28) | `wumode.exe` | `aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9` |
+| [Deck 0.1.68](https://github.com/zxy920319/WuMode-Deck/releases/tag/v0.1.68) | `WuMode-0.1.68-x64.msi` | `3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2` |
+
+## Offline preview
+
+从仓库根目录生成可单独打开的网页。此命令供维护者使用，用户打开已生成的 HTML 即可。页面不发起安装或网络请求。
+
+Maintainers can generate a self-contained HTML preview from the repository root. Open the resulting file directly. It makes no network requests and starts no installation. Use a new output path on each run.
+
+```sh
+node deploy/install/standalone.mjs ../WuMode.html
+node --test apps/web/test/install-prompts.test.mjs
+# With locked npm dependencies and Edge on Windows or Chrome on Linux
+node deploy/install/check.browser.mjs ../WuMode.html
+```
+
+[createPlan](deploy/install/plan.mjs) accepts `mode` (local, split, existing, desktop), `language` (zh, en), boolean `notifications`, `cli`, `deck`, and `network` (lan or tailscale for split, omitted or null otherwise). It returns ordered `steps` with `target`, `title`, `services` and plain `text`. Invalid combinations return an `error` with no steps. Never put hostnames, secrets or free-form installation commands into the selector.
