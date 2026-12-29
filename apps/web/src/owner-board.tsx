@@ -2545,7 +2545,7 @@ export function OwnerBoard({
                 </section>}
             </>}
             memory={<>
-                {!offline&&<TaskMemory standalone key={"memory-"+project+current.ID} project={project} csrf={csrf} task={current}/>}
+                {!offline&&<TaskMemory standalone key={"memory-"+project+current.ID} project={project} projectName={projects.find(p=>p.ID===project)?.Name} csrf={csrf} task={current}/>}
             </>}
             review={showSessions=><>
                 {current.CanStop && !current.Archived && !offline && ready && record?.ID===current.ID && (

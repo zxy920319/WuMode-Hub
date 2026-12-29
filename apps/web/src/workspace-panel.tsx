@@ -595,7 +595,7 @@ export function WorkspacePanel({
                 <>
                   <h3>{p.name}</h3>
                   {!p.archived && (
-                    <> <Memory compact key={"mem"+p.id} project={p.id} csrf={csrf}/> <ProjectCharter
+                    <> <Memory compact key={"mem"+p.id} project={p.id} projectName={p.name} csrf={csrf}/> <ProjectCharter
                       key={p.id}
                       project={p.id}
                       projects={projects}
