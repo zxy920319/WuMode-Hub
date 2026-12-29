@@ -142,6 +142,9 @@ func run(ctx context.Context, addr string) error {
 			if err := owner.resumeLocalMemory(ctx); err != nil {
 				slog.Warn("local Memory reconciliation pending; inspect memory-status before retrying memory-sync")
 			}
+			watchCtx, stopWatch := context.WithCancel(ctx)
+			defer stopWatch()
+			go owner.watchLocalMemory(watchCtx)
 		}
 		if path := compat.Getenv("WUMODE_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)

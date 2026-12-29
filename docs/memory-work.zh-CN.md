@@ -34,12 +34,20 @@ Agent 在原设备和项目参数下先运行 `memory status`，再向 `memory w
 ## 安装和演练
 
 1. 使用迁移 89 及以上。保留数据库独立备份。在 PI_ROOT 下创建仅服务账户可写的 memory-state 目录，文件 `.wumode-memory` 内容为工作区 UUID。叠加 deploy/pi/compose.personal.yaml，对应 WUMODE_MEMORY_STATE。该卷独立于数据库恢复点。每次忘记先持久化无正文的 forget-UUID 标记，恢复后在读取前重放。已绑定而缺卷时拒绝读取。恢复旧库时必须挂载最新标记集合，不能用早期快照覆盖它。删除不擦除离线备份或已经导出的文件。
-2. 共享切换前停用旧源同步作业，确认原生效提交、工作区、注册表、权限和当前索引。以同一提交在隔离目录创建完整 bare 仓库，去掉所有 remote，执行 `git fsck --full`。禁止外部写入、自动垃圾回收、指令分发和推送。服务账户独占 PI_ROOT/memory.git。仅本地 Git 版本使用 deploy/pi/Dockerfile.memory 构建，叠加 compose.memory-local.yaml 替换远端 Memory 配置。容器根目录保持只读。
+2. 共享切换前停用旧源同步作业，确认原生效提交、工作区、注册表、权限和当前索引。以同一提交在隔离目录创建完整 bare 仓库，去掉所有 remote，执行 `git fsck --full`。切换期间禁止外部写入。保持服务账户独占 PI_ROOT/memory.git，禁用自动垃圾回收、指令分发和自动推送。仅本地 Git 版本使用 deploy/pi/Dockerfile.memory 构建，叠加 compose.memory-local.yaml 替换远端 Memory 配置。容器根目录保持只读。
 3. WUMODE_MEMORY_GIT_DIR 为绝对路径。迁移已有库时保留原 WUMODE_MEMORY_REPOSITORY_ID 和 WUMODE_MEMORY_BRANCH 以维持映射。仅全新独立库可省略数字 ID。先用 `/core memory-budget` 检查，再运行 `/core memory-local-enable`。迁移基线与原索引不符会拒绝。用 `/core memory-status` 核对 Local.Head 与 Index.Active，验证旧读取、宪章及一次测试修订。
 4. 用 `/core memory-local-freeze` 停写并对账。保全完整 Git 对象、回执、权限、数据库和遗忘记录卷。将独立副本恢复到隔离路径，核对历史版本、成员和撤销记录，运行 `/core memory-rebuild`。禁止用备份中的旧授权覆盖新授权。未对账的提交不得清理。
 5. `/core memory-local-rollback` 在无新增时解除绑定，可恢复已核实的旧来源。有新增时维持当前完整链只读，禁止把落后来源覆盖上来。核对恢复副本全部新增提交后，再从该副本单独启用写入。不得直接降级丢弃有数据的表。
 
 验证入口见 cmd/core/memory_work_test.go、cmd/core/consent_test.go 和 cmd/core/pwa.browser.mjs。仅在一次性 PostgreSQL 上设置 WUMODE_TEST_POSTGRES。完整恢复演练另指定同一个临时容器 WUMODE_TEST_DRILL_CONTAINER。浏览器测试设置 WUMODE_TEST_OWNER_BROWSER 与 WUMODE_TEST_CALENDAR_BROWSER 为 1。
+
+## 直接维护本地 main
+
+已切换到本地 Git 的工作区以服务端受管分支为准。先查 `/core memory-status`。确认 Local.Writable 为真、Local.Pending 为空且 Local.GitHead、Local.Head 和 Index.Active 相同。不要以远端分支或工作站副本为基线。单向备份独立运行，无需在受管仓库配置 remote。
+
+有维护权限的操作者可以从本地最新提交修改静态资料或登记表。加入 Space 时核对 Hub 的项目 UUID、`registry/projects.yaml` 中的 spaces 和对应的 `data/projects/<slug>/project.md`。保留现有项目身份。使用比较并交换更新分支，父提交已变时从新版本重新核对差异。不要改写历史。受管经验目录 `data/**/lessons/` 的更新仍需走 Hub 写入和回执流程。
+
+Core 启动时和运行中每 30 秒检查一次已有绑定。需要立即更新时可执行 `/core memory-sync`。仅可写状态下的正常快进能通过，新版本仍需完整通过资料和项目校验。存在待发布经验时优先按原回执恢复，不能用独立提交覆盖它。冻结、分叉、回退或校验错误时不会确认新的提交。检查状态和提交差异，修复无效内容时在当前分支追加更正提交。不要手改数据库。待三处提交号一致后，用目标项目回读共享内容并检查私有边界。
 
 ## 多个会话编辑同一条项目经验
 

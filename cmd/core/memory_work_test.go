@@ -154,6 +154,89 @@ func TestMemoryWork(t *testing.T) {
 		t.Fatal("startup rebound rolled-back source")
 	}
 	must(s.localAdmin(ctx, "memory-local-enable"))
+	t.Run("owner main fast forward", func(t *testing.T) {
+		before, e := idx.Status(ctx)
+		must(e)
+		must(s.pollLocalMemory(ctx))
+		unchanged, e := idx.Status(ctx)
+		must(e)
+		if unchanged != before {
+			t.Fatal("idle poll changed index")
+		}
+		commit := func() {
+			git("add", ".")
+			git("-c", "user.name=Tests", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "owner edit")
+			git("push", bare, "main")
+		}
+		registry := filepath.Join(work, "registry/projects.yaml")
+		original, e := os.ReadFile(registry)
+		must(e)
+		must(os.WriteFile(registry, []byte(strings.Replace(string(original), "slug: peer", "slug: peer\n  spaces: [team]", 1)), 0600))
+		commit()
+		must(s.pollLocalMemory(ctx))
+		st, e := s.localProgress(ctx)
+		must(e)
+		after, e := idx.Status(ctx)
+		must(e)
+		if st.GitHead != st.Head || st.Head == before.Active || st.Head != after.Active {
+			t.Fatal("did not accept local edit")
+		}
+		view, e := idx.View(ctx, db.MemoryIdentity{Project: peer}, true)
+		must(e)
+		if _, ok := view.Documents["reference:playbook"]; !ok {
+			t.Fatal("missing space")
+		}
+		if _, ok := view.Documents["project:"+p.String()]; ok {
+			t.Fatal("private project visible")
+		}
+		must(os.WriteFile(registry, []byte("projects: ["), 0600))
+		commit()
+		if s.pollLocalMemory(ctx) == nil {
+			t.Fatal("invalid registry accepted")
+		}
+		bad, e := s.localProgress(ctx)
+		must(e)
+		if bad.Head != st.Head || bad.GitHead == bad.Head {
+			t.Fatal("bad edit confirmed")
+		}
+		must(os.WriteFile(registry, original, 0600))
+		commit()
+		must(s.localAdmin(ctx, "memory-sync"))
+		view, e = idx.View(ctx, db.MemoryIdentity{Project: peer}, true)
+		must(e)
+		if _, ok := view.Documents["reference:playbook"]; ok {
+			t.Fatal("old space retained")
+		}
+		good, e := s.localProgress(ctx)
+		must(e)
+		git("--git-dir="+bare, "update-ref", "refs/heads/main", st.Head, good.Head)
+		if s.pollLocalMemory(ctx) == nil {
+			t.Fatal("rewind accepted")
+		}
+		git("--git-dir="+bare, "update-ref", "refs/heads/main", good.Head, st.Head)
+		must(s.localAdmin(ctx, "memory-local-freeze"))
+		must(os.WriteFile(filepath.Join(work, "README.md"), []byte("docs"), 0600))
+		commit()
+		if s.localAdmin(ctx, "memory-sync") == nil {
+			t.Fatal("frozen advance accepted")
+		}
+		frozen, e := s.localProgress(ctx)
+		must(e)
+		if frozen.Head != good.Head || frozen.Writable {
+			t.Fatal("frozen state changed")
+		}
+		git("--git-dir="+bare, "update-ref", "refs/heads/main", good.Head, frozen.GitHead)
+		must(s.localAdmin(ctx, "memory-local-enable"))
+		file := filepath.Join(work, "data/projects/demo/lessons", uuid.NewString()+".md")
+		must(os.MkdirAll(filepath.Dir(file), 0700))
+		must(os.WriteFile(file, []byte("external"), 0600))
+		commit()
+		if s.pollLocalMemory(ctx) == nil {
+			t.Fatal("untracked lesson accepted")
+		}
+		git("--git-dir="+bare, "update-ref", "refs/heads/main", good.Head)
+		must(s.memoryReadiness(ctx, idx))
+	})
 	lesson := cmd("save")
 	lesson.Project = p
 	lesson.ID = uuid.New()
