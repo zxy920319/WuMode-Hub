@@ -146,7 +146,7 @@ python deploy/offline/smoke.py <arm64-zip> <sha256> --windows-local --simulate-a
 
 记录 `result`、`stage`、`revision`、架构、仿真与否、会话数、消息读回、保留身份和清理结果。模拟测试不能替代树莓派真机。虚拟私网测试不能证明物理设备或 Tailscale 可达。隔离验证不写入真实用户资料。
 
-**恢复。** 先保留原 ZIP、实例目录、版本、IP、端口和服务选择。使用同版启动器的 `--check-local`、`--down`、`--up` 加实例路径排查。首次可通过 `WUMODE_INSTALL_PORT` 选空闲端口。保留数据卸载使用 `--uninstall-keep-data`，重装沿用同一脚本参数和原目录。基础版五个外部卷为 db、keys、socket、tls、memory，消息版另有 messages、message-keys、message-config、broker-keys。缺卷、分叉、证书异常或版本冲突时停止写入，按原备份和[套件说明](../deploy/offline/README.md)恢复。保留卷不等于备份或撤销设备，换包重跑不能当作升级。
+**恢复。** 用户操作与脱敏报告见[安装与维护指南](install-guide.zh-CN.md)。 先保留原 ZIP、实例目录、版本、IP、端口和服务选择。使用同版启动器的 `--check-local`、`--down`、`--up` 加实例路径排查。首次可通过 `WUMODE_INSTALL_PORT` 选空闲端口。保留数据卸载使用 `--uninstall-keep-data`，重装沿用同一脚本参数和原目录。基础版六个外部卷为 db、keys、socket、tls、memory、files，消息版另有 messages、message-keys、message-config、broker-keys。缺卷、分叉、证书异常或版本冲突时停止写入，按原备份和[套件说明](../deploy/offline/README.md)恢复。保留卷不等于备份或撤销设备，换包重跑不能当作升级。
 
 ### 无 GitHub 的任务交付与代码门禁
 

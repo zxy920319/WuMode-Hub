@@ -35,6 +35,20 @@ def exercise(args, report):
         return subprocess.run(cmd, check=True, input=data, capture_output=True,
                               env=env, timeout=330).stdout.decode().strip()
 
+    def diagnose(phase):
+        stage("diagnose_" + phase)
+        p = subprocess.run([exe, "--diagnose", home], input=b"", capture_output=True, env=env, timeout=60)
+        item = json.loads(p.stdout)
+        expected = {"arch": arch, "build": manifest["Revision"][:12],
+                    "stage": "services_or_ports" if phase == "stopped" else "ready"}
+        if phase != "stopped":
+            require(p.returncode == 0 and isinstance(item["system_trust"], bool))
+            expected.update(system_trust=item["system_trust"], renew_within_14_days=False)
+        else:
+            require(p.returncode != 0)
+        require(item == expected)
+        report.setdefault("diagnosis", {})[phase] = item
+
     def docker(*cmd):
         return run("docker", *cmd)
 
@@ -139,6 +153,8 @@ def exercise(args, report):
                 windows_setup()
             else:
                 run(exe, "--up", home)
+            if args.diagnose:
+                diagnose(phase)
             stage("binding_" + phase)
             ids = docker("ps", "-q", "--filter", "label=com.docker.compose.project=" + project).splitlines()
             require(len(ids) == (4 if args.messaging else 2))
@@ -214,6 +230,8 @@ def exercise(args, report):
             project = "wumode-" + str(UUID(record["Workspace"])) + "-local"
             original_cert = cert.read_bytes()
             visit("fresh")
+            if args.diagnose:
+                diagnose("stopped")
             if args.windows_local:
                 stage("reinstall")
                 if args.windows_script:
@@ -252,6 +270,7 @@ def main():
     parser.add_argument("zip", type=Path)
     parser.add_argument("sha256", help="expected SHA-256 from the trusted distributor")
     parser.add_argument("--simulate-arm64", action="store_true")
+    parser.add_argument("--diagnose", action="store_true", help="check the shareable JSON allowlist on new kits")
     parser.add_argument("--messaging", action="store_true")
     parser.add_argument("--windows-script", action="store_true",
                         help="exercise setup.ps1 on an empty local Docker installation")

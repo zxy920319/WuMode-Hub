@@ -457,7 +457,7 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 
 func main() {
 	if len(os.Args) < 2 || len(os.Args) > 4 {
-		fmt.Fprintln(os.Stderr, "usage: wumode-setup [--offline|--up|--check-local|--down|--uninstall-keep-data] <installation-directory>, --verify, --new-backup-key <file>, or --backup|--backup-status|--restore|--restore-private <directory> <archive>")
+		fmt.Fprintln(os.Stderr, "usage: wumode-setup [--offline|--up|--check-local|--diagnose|--down|--uninstall-keep-data] <installation-directory>, --verify, --new-backup-key <file>, or --backup|--backup-status|--restore|--restore-private <directory> <archive>")
 		os.Exit(2)
 	}
 	parent, stop := signal.NotifyContext(context.Background(), os.Interrupt)

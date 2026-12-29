@@ -14,6 +14,18 @@ import (
 	"time"
 )
 
+func TestShareableDiagnosis(t *testing.T) {
+	k := kit{Arch: "amd64", Revision: strings.Repeat("a", 40)}
+	private := filepath.Join(t.TempDir(), "private-name")
+	var out strings.Builder
+	if err := k.diagnose(t.Context(), private, &out); err == nil || strings.Contains(err.Error(), private) {
+		t.Fatal("diagnosis missing or disclosed local data")
+	}
+	if strings.TrimSpace(out.String()) != `{"arch":"amd64","build":"aaaaaaaaaaaa","stage":"instance"}` {
+		t.Fatal("unexpected report content")
+	}
+}
+
 func TestLocalPublication(t *testing.T) {
 	for _, tc := range []struct {
 		raw string

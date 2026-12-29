@@ -6,6 +6,8 @@
 
 [自托管安装维护手册](self-hosted-install-maintenance.zh-CN.md) 串联官网接入、提示词与版本清单、离线套件构建、隔离部署、验收和恢复。
 
+[安装与维护指南](install-guide.zh-CN.md) 区分本机 ZIP 和私有服务器，说明配置、脱敏诊断、备份恢复与验收范围。
+
 [Docker 离线初始化与中断恢复](offline-setup.zh-CN.md) 说明新实例的输入、数据卷、首个 Owner 和验证范围。[发行物检查](distribution-audit.zh-CN.md) 记录个人环境隔离及跨组件边界。
 
 Current development starts with [Witchup Hub](../README.md), [Core and deployment contracts](../api/README.md), and [remote CLI access](external-agent-login.zh-CN.md). Current published requirements and task records live in Witchup.
