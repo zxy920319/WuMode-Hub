@@ -243,7 +243,7 @@ export function useReviews(
   }
   const name = (id: string) => projects.find((p) => p.ID === id)?.Name;
   function list(items: Report[]) {
-    if (!active) return <p>{error || t("Loading…", "加载中…")}</p>;
+    if (!active) return error?<p role="alert">{error} <button type="button" onClick={()=>reload(v=>v+1)}>{t("Retry","重试")}</button></p>:<p>{t("Loading…", "加载中…")}</p>;
     return items.length ? (
       items.map((r) => (
         <button
@@ -262,7 +262,10 @@ export function useReviews(
         </button>
       ))
     ) : (
-      <p className="empty">{t("No retrospectives", "暂无复盘")}</p>
+      global&&entries.length ? <div className="empty" role="status">
+        <p>{t("No matching reports","没有符合筛选条件的复盘")} · {filter?name(filter)||t("Unavailable project","项目不可用"):t("All projects","全部项目")} · {kinds[kind]||t("All types","全部类型")} {query.trim()}</p>
+        <button type="button" onClick={()=>{filterBy("");byKind("");search("")}}>{t("Clear filters","清除筛选")}</button>
+      </div>:<p className="empty">{global?t("Write your first review to record what worked and what to change.","还没有复盘。写下第一篇，记录哪些做法有效、下次如何改进。"):t("No reviews in this scope","当前范围内暂无复盘")}</p>
     );
   }
   const options = Object.entries(kinds).map(([v, label]) => (

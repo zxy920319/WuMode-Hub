@@ -32,7 +32,7 @@ export async function checkDrafts(page, projects, mobile) {
     }
     return r.fulfill({json:x.kind==="idea_search"?{total:1,items:[idea]}:x.kind==="idea_get"?idea:[]});
   });
-  await page.route("**/app/board/workspace/retrospectives**",r=>r.fulfill({json:reports}));
+  await page.route("**/app/board/workspace/retrospectives**",r=>reports?r.fulfill({json:reports}):r.fulfill({status:503}));
   await page.route("**/app/board/workspace/overview/*",r=>r.fulfill({json:{Principles:[],Spaces:[],Repository:{}}}));
   await page.route("**/app/board/memory",r=>r.fulfill({status:403}));
   await page.route("**/app/board/workspace/activity/*",r=>r.fulfill({json:{
@@ -105,6 +105,24 @@ export async function checkDrafts(page, projects, mobile) {
     await leave();
     await modal.waitFor({state:"detached"});
     console.log("ideas OK");
+    const original=reports;
+    reports=null;
+    await go(board+"&reviews=1");
+    await review.getByText(/加载复盘失败/).waitFor();
+    assert.equal(await review.locator(".empty").count(),0);
+    reports=[];
+    await button(review,"重试").click();
+    await review.getByText(/还没有复盘/).waitFor();
+    await review.locator(".review-new").waitFor();
+    reports=[...original,{...original[0],id:crypto.randomUUID(),project:projects[1].ID,kind:"success"}];
+    await go(board+"&reviews=1");
+    await review.getByLabel("按项目筛选复盘").selectOption(project);
+    await review.getByLabel("类型",{exact:true}).selectOption("success");
+    await review.getByText(/没有符合筛选条件的复盘/).waitFor();
+    assert.ok((await review.locator(".empty").innerText()).includes(projects[0].Name+" · 成功"));
+    await button(review,"清除筛选").click();
+    assert.equal(await review.locator(".review-item").count(),2);
+    reports=original;
     await go(board+"&reviews=1");
     await review.locator(".review-item").first().click();
     await review.getByRole("textbox",{name:"复盘内容"}).fill(text);
