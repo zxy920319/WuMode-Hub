@@ -25,13 +25,16 @@ func (i instance) prepareMessaging(ctx context.Context, mode string) error {
 	if err != nil {
 		return errors.New("Messenger storage check failed: verify the original four messaging volumes, permissions and disk space")
 	}
-	_, err = docker(ctx, nil, "run", "--rm", "--network=none", "--pull=never", "--read-only", "--user", "1883:1883", "--cap-drop=ALL", "-v", i.name("broker-keys")+":/private", "--entrypoint", "sh", i.Broker, "-ec", `
+	_, err = docker(ctx, nil, "run", "--rm", "--network=none", "--pull=never", "--read-only", "--user", "1883:1883",
+		"--tmpfs", "/tmp:mode=0700,uid=1883,gid=1883,noexec,nosuid,nodev,size=1m",
+		"--cap-drop=ALL", "-v", i.name("broker-keys")+":/private", "--entrypoint", "sh", i.Broker, "-ec", `
  cd /private
  umask 077
  if [ "$1" = new ] && [ ! -e passwords ]; then
-   cp initial .pending
-   chmod 600 .pending
-   mosquitto_passwd -U .pending
+   cp initial /tmp/passwords
+   chmod 600 /tmp/passwords
+   mosquitto_passwd -U /tmp/passwords
+   cp /tmp/passwords .pending
    chmod 400 .pending
    mv .pending passwords
  fi
