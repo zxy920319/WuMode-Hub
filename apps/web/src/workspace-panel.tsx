@@ -54,6 +54,82 @@ type Doc = {
   published: number | null;
   revisions: Revision[];
 };
+
+type DraftCopy = Pick<Doc, "title" | "body">;
+type RestoreStep = { before: DraftCopy; after: DraftCopy; wasDirty: boolean };
+
+// Scoped to the open document version. No draft text goes to persistent storage.
+function RestoreDraft({ doc, version, dirty, replace }: {
+  doc: Doc;
+  version: Revision;
+  dirty: boolean;
+  replace: (value: DraftCopy, dirty: boolean) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [steps, setSteps] = useState<RestoreStep[]>([]);
+  const [previewMode, setPreviewMode] = useState<"restore" | "undo">();
+  const undoing = previewMode === "undo";
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const last = steps.at(-1);
+  const target = undoing && last ? last.before : version;
+  const heading = undoing
+    ? t("Return to the previous draft", "取回上一个草稿")
+    : t(`Restore v${version.revision} as draft`, `恢复 v${version.revision} 为草稿`);
+  const changes = previewMode && publicationDiff(doc.body, target.body);
+  useEffect(() => {
+    if (previewMode) dialog.current?.showModal();
+  }, [previewMode]);
+  function close() {
+    dialog.current?.close();
+    setPreviewMode(undefined);
+  }
+  function apply() {
+    const before = { title: doc.title, body: doc.body };
+    const after = { title: target.title, body: target.body };
+    setSteps([...steps, { before, after, wasDirty: dirty }]);
+    replace(after, true);
+    close();
+    requestAnimationFrame(() => undoButton.current?.focus());
+  }
+  function undo(step: RestoreStep) {
+    if (doc.title !== step.after.title || doc.body !== step.after.body) {
+      // The user edited the restored copy. Protect these new edits as well.
+      setPreviewMode("undo");
+      return;
+    }
+    replace(step.before, step.wasDirty);
+    setSteps(steps.slice(0, -1));
+    requestAnimationFrame(() => (undoButton.current ?? restoreButton.current)?.focus());
+  }
+  return (
+    <>
+      <button ref={restoreButton} type="button" onClick={() => setPreviewMode("restore")}
+        disabled={doc.title === version.title && doc.body === version.body}>
+        {t("Use as draft", "恢复为草稿")}
+      </button>
+      {last && <div className="restore-notice">
+        <span role="status">{t("Draft replaced. Copy kept until saved or discarded.", "已替换草稿。保存或放弃前可取回副本。")}</span>
+        <button ref={undoButton} type="button" onClick={() => undo(last)}>{t("Undo restore", "撤销恢复")}</button>
+      </div>}
+      {changes && <Modal dialog={dialog} className="restore-draft" label={heading} heading={heading} onDismiss={close}
+        footer={<footer>
+          <button type="button" onClick={close}>{t("Cancel", "取消")}</button>
+          <button type="button" className="primary" onClick={apply}>{t("Keep a copy and replace", "保留副本并替换")}</button>
+        </footer>}>
+        <p>{t("Only your open draft changes. The published version stays intact. Undo before saving or discarding.", "只替换当前草稿，已发布版本不变。保存或放弃前可以撤销。")}</p>
+        <div className="restore-compare">
+          {[doc, target].map((value, i) => <section key={i}>
+            <h3>{i ? t("After replacement", "替换后") : t("Current draft", "当前草稿")}</h3>
+            {doc.kind !== "instruction" && <strong>{value.title || t("Untitled", "无标题")}</strong>}
+            <p>{changes.unchanged ? t("Body unchanged", "正文无变化") : t("Changed lines", "正文差异")}</p>
+            {!changes.unchanged && <pre>{(i ? changes.added : changes.removed).join("\n") || t("(empty)", "（空）")}</pre>}
+          </section>)}
+        </div>
+      </Modal>}
+    </>
+  );
+}
 function read<T>(path: string) {
   return getJSON<T>(base + path);
 }
@@ -1164,13 +1240,12 @@ export function WorkspacePanel({
                     <pre>{old.body}</pre>
                     <small>{old.sha256}</small>
                   </details>
-                  <button
-                    onClick={() =>
-                      edit({ ...d, body: old.body, title: old.title })
-                    }
-                  >
-                    {t("Use as draft", "恢复为草稿")}
-                  </button>
+                  <RestoreDraft key={p.id + "/" + d.id + "/" + d.row_version}
+                    doc={d} version={old} dirty={dirty}
+                    replace={(value, changed) => {
+                      open({ ...d, title: value.title, body: value.body });
+                      mark(changed);
+                    }} />
                   <pre>
                     <del>{diff.removed.join("\n")}</del>
                     {"\n"}
