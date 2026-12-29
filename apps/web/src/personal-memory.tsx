@@ -61,7 +61,7 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
         const result: Page = await r.json();
         if (!signal.aborted) display(result);
       } catch {
-        if (!signal.aborted) warn(t("Could not load memories.", "读取失败，请重试。"));
+        if (!signal.aborted) warn(t("Could not read My memories. Retry here. Project memory is checked separately.", "个人记忆读取失败，请在这里重试。项目记忆单独核对。"));
       }
     }, !historyID && query && !offset ? 150 : 0);
     return () => { clearTimeout(timer); controller.abort(); };

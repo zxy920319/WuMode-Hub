@@ -24,7 +24,12 @@ export async function checkMemoryAccess(page, project) {
     const entry={ID:"one",Title:"Protected lesson",Kind:"knowledge",Origin:project.ID,Path:"data/demo.md",Updated:"2026-12-17",Revision:"1"};
     return route.fulfill({json:{library:{Nodes:[entry],Edges:[]},snapshot:"active",commit:"a".repeat(40),markdown:"Private document",hits:["one"],local,source_url:Action==="document"?sourceURL:undefined}});
   });
-  await page.route("**/owner/personal-memory",route=>route.fulfill({json:{Settings:{Mode:"off",Preferences:false,Revision:0}}}));
+  const personal=[];
+  await page.route("**/owner/personal-memory",route=>{
+    const action=route.request().postDataJSON().Action;
+    personal.push(action);
+    return route.fulfill({json:{Items:[],Settings:{Mode:"off",Preferences:false,Revision:0}}});
+  });
   await page.goto("https://fixture.invalid/app/#board?project="+project.ID);
   await page.getByRole("button",{name:"菜单",exact:true}).click();
   await page.locator("#project-menu").getByRole("button",{name:"Memory",exact:true}).click();
@@ -52,6 +57,12 @@ export async function checkMemoryAccess(page, project) {
     state=next;
     await notify();
     await visible(message);
+    if(next==="down"){
+      await panel.getByText("检查项目记忆存储与索引").click();
+      await visible("/core memory-status");
+      await visible(/仍可编辑任务/);
+      assert.ok(!personal.includes("save"));
+    }
     assert.equal(await panel.getByText("Private document").count(),0);
     assert.equal(await enable.count(),0);
   }
@@ -85,5 +96,10 @@ export async function checkMemoryAccess(page, project) {
   await enable.waitFor();
   assert.equal(await panel.getByText("Protected lesson").count(),0);
   assert.deepEqual(outbound, []);
+  state="down";
+  await page.goto("https://fixture.invalid/app/#home");
+  await page.locator(".personal-entry button").click();
+  await page.getByText(/记下偏好、习惯/).waitFor();
+  assert.ok(personal.includes("list")&&!personal.includes("save"));
   console.log("Memory browser privacy, offline clearing, index lag, denial and recovery passed");
 }
