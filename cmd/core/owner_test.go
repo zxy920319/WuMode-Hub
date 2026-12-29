@@ -592,7 +592,18 @@ func TestOwnerSessions(t *testing.T) {
 				if closed != len(groups) || cascaded != 1 {
 					t.Fatal("group completion or owner audit missing", closed, cascaded)
 				}
-				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title=ANY($2)", projectID, groups)
+				// The separate manual promotion leaves its child in To do.
+				var promoted, untouched int
+				must(pool.QueryRow(ctx, `SELECT
+ count(*) FILTER (WHERE c.title='Manual group' AND w.state='in_progress' AND w.session_id IS NULL),
+ count(*) FILTER (WHERE c.title='Manual group member' AND w.state='todo' AND w.session_id IS NULL)
+ FROM owner_captures c JOIN ticket_work w USING(workspace_id,project_id,id)
+ WHERE c.project_id=$1`, projectID).Scan(&promoted, &untouched))
+				if promoted != 1 || untouched != 1 {
+					t.Fatal("manual promotion changed assignment or child state", promoted, untouched)
+				}
+				fixtures := append(groups, "Manual group", "Manual group member")
+				_, err = pool.Exec(ctx, "DELETE FROM owner_captures WHERE project_id=$1 AND title=ANY($2)", projectID, fixtures)
 				must(err)
 				// Release reservations only in this disposable downgrade fixture.
 				_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")

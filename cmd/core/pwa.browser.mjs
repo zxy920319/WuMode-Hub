@@ -1164,8 +1164,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await search.fill("");
   const destination=i=>page.locator(".column").nth(i);
   const verifyLane=async i=>destination(i).getByText("Confirm shipment",{exact:true}).waitFor();
-  for (const alreadyDone of [true, false]) {
-    const title = alreadyDone ? "Finished group" : "Open group";
+  for (const title of ["Finished group", "Open group", "Manual group"]) {
+    const alreadyDone = title === "Finished group";
     const subtask = title + " member";
     await page.getByLabel("New ticket").fill(title);
     await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -1176,6 +1176,28 @@ export async function testApp(browser, origin, password,access,ticket) {
     await destination(0).getByText(subtask, { exact: true }).waitFor();
     const drag = (name, lane) => page.locator(".cards .card")
       .filter({hasText:name}).dragTo(destination(lane), {targetPosition:{x:12,y:12}});
+    if (title === "Manual group") {
+      // Move the parent directly before any child or agent starts work.
+      await page.getByRole("button", { name: /Up one level/ }).click();
+      await destination(0).getByText(title, {exact:true}).waitFor();
+      const confirmGroup = page.waitForEvent("dialog").then(async dialog => {
+        assert.equal(dialog.type(), "confirm");
+        assert.match(dialog.message(), /Subtasks keep their states/);
+        await dialog.accept();
+      });
+      await drag(title, 1);
+      await confirmGroup;
+      await destination(1).getByText(title, {exact:true}).waitFor();
+      assert.equal(await page.locator("dialog[open], [role=dialog]:visible").count(), 0);
+      await page.reload();
+      await destination(1).getByText(title, {exact:true}).waitFor();
+      const states = await page.evaluate(async ({project,title,subtask}) => {
+        const cards = await (await fetch("/app/board/" + project)).json();
+        return [title,subtask].map(name => cards.find(c => c.Title === name)?.State);
+      }, {project:deliveryProject,title,subtask});
+      assert.deepEqual(states, ["in_progress","todo"]);
+      continue;
+    }
     await drag(subtask, 1);
     await destination(1).getByText(subtask, {exact:true}).waitFor();
     if (alreadyDone) {
