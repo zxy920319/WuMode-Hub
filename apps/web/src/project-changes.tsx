@@ -283,7 +283,7 @@ export function ProjectChanges({
                   {t("Draft spec from delivery", "从成果起草规格")}
                 </button>
               )}
-              <CopyButton
+              <CopyButton manual
                 label={t("Copy link", "复制链接")}
                 read={() => location.href.split("#")[0] + "#board?project=" + project + "&change=" + x.ID}
               />

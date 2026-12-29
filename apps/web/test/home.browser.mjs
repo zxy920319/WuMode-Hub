@@ -368,6 +368,14 @@ try {
             const entry=panel.locator("#change-pr-"+n);
             await entry.locator(":scope > summary").click();
             await button(entry,"复制链接").click();
+            if(n===2){
+              const manual=entry.getByRole("dialog",{name:"手动复制"});
+              const input=manual.locator("textarea");
+              await input.waitFor();
+              assert.equal(await input.inputValue(),base+"#board?project="+id+"&change=pr-2");
+              assert.ok(await input.evaluate(el=>document.activeElement===el&&el.selectionStart===0&&el.selectionEnd===el.value.length));
+              await button(manual,"关闭").click();
+            }
             await entry.getByText(n===1?"已复制":"复制失败，重试",{exact:true}).waitFor();
             assert.equal(await page.evaluate(()=>window.copied),base+"#board?project="+id+"&change=pr-1");
             await entry.locator(":scope > summary").click();
