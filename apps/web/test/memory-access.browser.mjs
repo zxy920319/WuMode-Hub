@@ -102,6 +102,17 @@ export async function checkMemoryAccess(page, project) {
     assert.ok(rect.width>=44 && rect.height>=44);
   }
   await panel.getByRole("button",{name:"全部知识",exact:true}).click();
+  assert.equal(await panel.locator(".mem-canvas").count(),0);
+  // A new scope result can arrive while a minimap draw is still queued.
+  await panel.getByRole("button",{name:"知识图谱",exact:true}).click();
+  await panel.locator(".mem-canvas canvas").first().waitFor();
+  state="changed";
+  await notify();
+  await visible(/快照已变化/);
+  assert.equal(await panel.locator(".mem-canvas").count(),0);
+  state="ready";
+  await panel.getByRole("button",{name:"重新加载记忆"}).click();
+  await visible("Protected lesson");
   await panel.getByRole("button",{name:/关闭本次浏览器会话读取/}).click();
   await enable.waitFor();
   assert.equal(await panel.getByText("Protected lesson").count(),0);

@@ -11,6 +11,7 @@ const colors: Record<string, string> = {
   project: "#506890",
   space: "#087f9b",
 };
+const minimapDelay = 64;
 type Props = {
   projects: { ID: string; Name: string }[];
   nodes: Item[];
@@ -137,6 +138,9 @@ export default function MemoryGraph({
   }
   useEffect(() => {
     if (!box.current || !visible.length) return;
+    const host = document.createElement("div");
+    Object.assign(host.style,{width:"100%",height:"100%",position:"relative"});
+    box.current.appendChild(host);
     let disposed = false,
       rendered = false;
     fail(false);
@@ -145,7 +149,7 @@ export default function MemoryGraph({
       .then(({ Graph, NodeEvent, EdgeEvent }) => {
         if (disposed || !box.current) return;
         const g = new Graph({
-          container: box.current,
+          container: host,
           autoResize: true,
           autoFit: "view",
           animation: false,
@@ -226,7 +230,7 @@ export default function MemoryGraph({
             { type: "brush-select", trigger: ["shift"] },
           ],
           plugins: [
-            { type: "minimap", size: [110, 78], position: "right-bottom" },
+            { type: "minimap", delay: minimapDelay, size: [110, 78], position: "right-bottom" },
           ],
         });
         graph.current = g;
@@ -289,8 +293,15 @@ export default function MemoryGraph({
       disposed = true;
       const g=graph.current;
       if(g && rendered) camera.current={scope:cameraScope,zoom:g.getZoom(),position:g.getPosition()};
-      g?.destroy();
       graph.current = null;
+      // Remove private content synchronously. G6's minimap debounces draws
+      // and does not cancel its pending callback in destroy(). Disconnect
+      // events first and let that last draw finish on the detached host.
+      host.remove();
+      if(g){
+        g.off();
+        window.setTimeout(()=>g.destroy(),minimapDelay+1);
+      }
     };
   }, [key]);
   useEffect(() => {
