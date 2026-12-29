@@ -355,6 +355,7 @@ export async function checkPriority(page, projects, rows, mobile){
   assert.equal(createdCount,1);
   console.log("Task receipt survived denied association and reload · one creation");
   await page.goto("about:blank");
+  task.Description="上传失败时保留的任务正文";
   await page.addInitScript(()=>{Object.defineProperty(window,"localStorage",{get(){throw new DOMException("Denied","SecurityError")}})});
   await page.goto(base+"#board?project="+project+"&ticket="+task.ID);
   const detail=page.locator("dialog[open]").last();
