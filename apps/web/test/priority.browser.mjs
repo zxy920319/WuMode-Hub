@@ -62,7 +62,11 @@ export async function checkPriority(page, projects, rows, mobile){
       await compare.getByText("PR #88").waitFor();
       await click(compare.getByText("准备部署"));
       const form=page.locator(".batch-editor");
-      await form.getByText(/必须包含上列变更/).waitFor();
+      assert.equal(await form.locator("textarea").inputValue(),"a".repeat(40));
+      await click(form.getByRole("button",{name:"请填写备份检查。"}));
+      assert.ok(await form.locator('[name=Backup]').evaluate(el=>el===document.activeElement));
+      await form.locator("textarea").fill("b".repeat(40));
+      await form.getByRole("button",{name:/必须包含上列变更/}).waitFor();
       assert.equal(await form.getByText("提交待授权").isDisabled(),true);
       await form.locator("textarea").fill("a".repeat(40));
       await click(form.getByText("保存草稿"));
