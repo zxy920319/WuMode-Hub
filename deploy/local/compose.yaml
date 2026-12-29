@@ -36,6 +36,7 @@ services:
         protocol: tcp
     environment:
       WUMODE_DOCKER_LOCAL: "1"
+      WUMODE_MESSENGER_ENABLED: "false"
       WUMODE_OWNER_ORIGIN: "https://127.0.0.1:${WUMODE_LOCAL_PORT}"
       WUMODE_OWNER_WORKSPACE: "${WUMODE_LOCAL_WORKSPACE}"
       WUMODE_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=wumode sslmode=disable"

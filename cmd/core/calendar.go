@@ -248,6 +248,18 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 			w.WriteHeader(403)
 			return
 		}
+		if v.token == "" && input.Action == "notify" {
+			// Only explicit configuration proves that notifications are disabled.
+			if compat.Getenv("WUMODE_MESSENGER_ENABLED") == "false" {
+				w.Header().Set("X-WuMode-Reminder", "disabled")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if _, e := os.Stat(producerFile); e != nil || !v.messengerRunning {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+		}
 		var saved db.CalendarItem
 		var receipt string
 		if input.RequestID != uuid.Nil && input.Action == "create" {
