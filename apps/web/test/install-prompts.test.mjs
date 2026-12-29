@@ -1,8 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createPlan } from "../../../deploy/install/plan.mjs";
+import preview from "../../../deploy/install/preview.json" with { type: "json" };
 
 const choices = [false, true];
+// Exercise the full command matrix with a compatible release, even before
+// the first public Hub kit exists. Live gaps are tested separately.
+const available = structuredClone(preview);
+available.components.hub = { selected: { tag: "hub-test", files: choices.flatMap(notifications =>
+  ["amd64","arm64"].map(arch => ({ arch, notifications, sha256: "a".repeat(64),
+    url: "https://example.invalid/" + arch + (notifications ? "-messages" : "") + ".zip" }))) } };
 
 for (const language of ["zh", "en"]) {
   test(language + " · one scoped prompt per participating device", () => {
@@ -10,7 +17,7 @@ for (const language of ["zh", "en"]) {
       for (const network of mode === "split" ? ["lan", "tailscale"] : [null]) {
         for (const cli of choices) for (const deck of choices) for (const notifications of choices) {
           const input = { language, mode, network, cli, deck, notifications };
-          const { steps, error } = createPlan(input);
+          const { steps, error } = createPlan(input, available);
           if ((mode === "desktop" && (cli || !deck || notifications)) ||
               (mode === "existing" && (notifications || !(cli || deck)))) {
             assert.ok(error);
@@ -48,7 +55,9 @@ for (const language of ["zh", "en"]) {
             assert.equal(text.includes("wumode.exe"), computer && cli);
             assert.equal(text.includes(".msi"), computer && deck);
             assert.equal(text.match(/SHA-256 [a-f0-9]{64}/g)?.length || 0,
-              computer ? Number(cli) + Number(deck) : 0);
+              (computer ? Number(cli) + Number(deck) : 0) + (host ? 2 : 0));
+            assert.equal(text.includes("arm64-messages.zip"), host && notifications);
+            assert.equal(text.includes("amd64.zip"), host && !notifications);
             assert.doesNotMatch(text, /Supervisor|--insecure|curl .*\|/i);
             assert.match(text, /TLS/);
             if (target === "computer" && mode !== "desktop") {

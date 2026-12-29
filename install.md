@@ -13,6 +13,8 @@
 | 已有 Hub | 只在电脑接入。只用浏览器时直接打开可信地址，不安装任何程序。 |
 | 独立桌面版 | 只在 Windows x64 安装 Deck，不创建或绑定 Hub。 |
 
+先看同版[内测清单](deploy/install/preview.json)。只使用所选组件的 `selected` 附件。`unavailable` 表示该项缺包或未通过核验，页面仅给出检查提示。已有 Hub 和独立 Deck 可单独选择。
+
 **发行限制**　[Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) 只有源码。缺少匹配的官方套件时，停止相关安装并报告缺少的附件。不要猜下载链接、临时构建替代或把本机套件当私服套件。[离线候选包说明](deploy/offline/README.md) 只适用于已独立核验的对应候选包。本版源码可构建内置本地 Git Memory 的普通套件，也可选含 Messenger 和 MQTT 的消息套件。下文是目标和检查方法，不能据此判定功能已交付。
 
 ### 服务器
@@ -87,12 +89,17 @@ Use `-CheckOnly` to inspect prerequisites. It may extract the local ZIP or probe
 
 ### Verification and recovery
 
-Check [actual Hub assets](https://github.com/zxy920319/WuMode-Hub/releases), platform compatibility, independent SHA-256 and applicable signature trust before running anything. Stop affected steps for missing or untrusted artifacts. Do not substitute source builds, bypass TLS or automatically import certificates. The Windows previews below are self-signed. Preserve original directories, volumes, backups and bindings on retries. Distinguish readiness from authorized access. Check a unique lesson against its source commit from a second authorized session and verify denial separately. Report sanitized observations and unavailable tests.
+Check [actual Hub assets](https://github.com/zxy920319/WuMode-Hub/releases), platform compatibility, independent SHA-256 and applicable signature trust before running anything. Stop affected steps for missing or untrusted artifacts. Do not substitute source builds, bypass TLS or automatically import certificates. The Windows previews are self-signed. Preserve original directories, volumes, backups and bindings on retries. Distinguish readiness from authorized access. Check a unique lesson against its source commit from a second authorized session and verify denial separately. Report sanitized observations and unavailable tests.
 
-| Windows x64 preview | File | SHA-256 |
-| --- | --- | --- |
-| [CLI 2026.12.28](https://github.com/zxy920319/WuMode-Cli/releases/tag/cli-2026.12.28) | `wumode.exe` | `aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9` |
-| [Deck 0.1.68](https://github.com/zxy920319/WuMode-Deck/releases/tag/v0.1.68) | `WuMode-0.1.68-x64.msi` | `3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2` |
+Use the matching [preview manifest](deploy/install/preview.json). Only use assets under `selected`. An unavailable service stops affected commands. An existing Hub connection or standalone Deck can still be selected separately.
+
+## Preview bundle · 内测清单
+
+维护者每次构建下载页前运行 `node deploy/install/bundle.mjs ../new-bundle`。输出到新目录，保留上次有效版本。网页、电脑脚本、服务器脚本、指南与 `deploy/install/preview.json` 配套交付。按清单中的 `sha256` 核对同版文件，不混用旧脚本。此命令只生成本地文件，不发布、不轮询。离线导出沿用随源码保存的快照。
+
+Run the bundle command above at each download-page build. It reads public GitHub releases including prereleases and streams the assets for verification. Keep the previous directory on failure. Only select a bundle with a complete manifest. Use its guide and scripts together. Never pass form data as a manifest.
+
+Release publishers can declare compatibility by including an exact line `WuMode-Install: preview-v1` in the prerelease body. This contract requires support for the matching scripts, Windows signer, CLI pairing and current Hub protocol. The previously checked CLI 2026.12.28 and Deck 0.1.68 are also recognized by pinned hashes. Each repository needs a flat `SHA256SUMS.txt` with two spaces before each filename. Hub publishes four ZIPs with a common 12-character commit prefix, one per Linux architecture and messaging choice. Drafts, incomplete sets, incompatible releases and digest mismatches cannot replace an older verified preview. Verify signature trust on the installation device.
 
 ## Offline preview
 

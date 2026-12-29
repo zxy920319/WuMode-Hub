@@ -1,0 +1,64 @@
+{
+  "contract": "preview-v1",
+  "guide": "install.md",
+  "components": {
+    "cli": {
+      "hosts": [
+        "Windows x64"
+      ],
+      "requires": [
+        "PowerShell 7"
+      ],
+      "rejected": [],
+      "selected": {
+        "tag": "cli-2026.12.28",
+        "files": [
+          {
+            "name": "wumode.exe",
+            "url": "https://github.com/zxy920319/WuMode-Cli/releases/download/cli-2026.12.28/wumode.exe",
+            "sha256": "aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9",
+            "size": 13137504,
+            "platform": "windows",
+            "arch": "x64"
+          }
+        ]
+      }
+    },
+    "deck": {
+      "hosts": [
+        "Windows x64"
+      ],
+      "requires": [
+        "PowerShell 7",
+        "WebView2"
+      ],
+      "rejected": [],
+      "selected": {
+        "tag": "v0.1.68",
+        "files": [
+          {
+            "name": "WuMode-0.1.68-x64.msi",
+            "url": "https://github.com/zxy920319/WuMode-Deck/releases/download/v0.1.68/WuMode-0.1.68-x64.msi",
+            "sha256": "3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2",
+            "size": 19079168,
+            "platform": "windows",
+            "arch": "x64"
+          }
+        ]
+      }
+    },
+    "hub": {
+      "hosts": [
+        "Windows x64 (local)",
+        "Linux amd64",
+        "Linux arm64"
+      ],
+      "requires": [
+        "Docker Linux",
+        "Compose >=2"
+      ],
+      "rejected": [],
+      "unavailable": "no-preview"
+    }
+  }
+}

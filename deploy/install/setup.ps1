@@ -9,8 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $signer = '75809A309210F8FA716BA6BA331E6A0A873075DD'
-$cliHash = 'aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9'
-$deckHash = '3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2'
+$preview = '{"cli":{"tag":"cli-2026.12.28","files":[{"name":"wumode.exe","url":"https://github.com/zxy920319/WuMode-Cli/releases/download/cli-2026.12.28/wumode.exe","sha256":"aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9","size":13137504,"platform":"windows","arch":"x64"}]},"deck":{"tag":"v0.1.68","files":[{"name":"WuMode-0.1.68-x64.msi","url":"https://github.com/zxy920319/WuMode-Deck/releases/download/v0.1.68/WuMode-0.1.68-x64.msi","sha256":"3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2","size":19079168,"platform":"windows","arch":"x64"}]}}' | ConvertFrom-Json
 
 function Assert-WuModeSignature([string]$Path) {
     $signature = Get-AuthenticodeSignature -LiteralPath $Path
@@ -38,7 +37,8 @@ function Install-WuModeCli {
         Write-Output "Reusing signed CLI at $path"
     } elseif ($CheckOnly) { Write-Output 'CLI missing. Would verify and install the pinned preview.'; return }
     else {
-        $download = Get-WuModeAsset 'Cli/releases/download/cli-2026.12.28' 'wumode.exe' $cliHash
+        $asset = $preview.cli.files[0]
+        $download = Get-WuModeAsset "Cli/releases/download/$($preview.cli.tag)" $asset.name $asset.sha256
         $null = New-Item -ItemType Directory -Path (Split-Path $path) -Force
         [IO.File]::Copy($download,$path,$false)
         Write-Output "CLI installed at $path. Use this full path if the directory is not on PATH."
@@ -59,13 +59,14 @@ function Install-WuModeDeck {
     if ($products.Count) {
         foreach ($product in $products) {
             $version = [version]$installer.ProductInfo($product,'VersionString')
-            if ($version -lt [version]'0.1.68') { throw 'Older Deck found. Review the upgrade and back up your profile before proceeding.' }
+            if ($version -lt [version]($preview.deck.tag.Substring(1))) { throw 'Older Deck found. Review the upgrade and back up your profile before proceeding.' }
             Write-Output "Reusing installed Deck $version. Verify application launch."
         }
         return
     }
     if ($CheckOnly) { Write-Output 'Deck missing. Would verify and open the pinned MSI wizard.'; return }
-    $msi = Get-WuModeAsset 'Deck/releases/download/v0.1.68' 'WuMode-0.1.68-x64.msi' $deckHash
+    $asset = $preview.deck.files[0]
+    $msi = Get-WuModeAsset "Deck/releases/download/$($preview.deck.tag)" $asset.name $asset.sha256
     $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList ('/i "' + $msi + '"') -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Deck installer exited with $($process.ExitCode). Check installation or restart requirements." }
     Write-Output 'Open Deck from Start and verify the chosen workspace or standalone mode.'
@@ -218,6 +219,8 @@ if ($Mode -ne 'Local' -and ($Kit -or $Sha256 -or $Notifications -or $OwnerPasswo
     throw 'Only Local accepts service settings.'
 }
 if ($Mode -ne 'Existing' -and ($Origin -or $Fingerprint)) { throw 'Only Existing accepts a server address.' }
+if ($Cli -and !$preview.cli) { throw 'No verified CLI preview in this bundle.' }
+if ($Deck -and !$preview.deck) { throw 'No verified Deck preview in this bundle.' }
 switch ($Mode) {
     Local { Invoke-WuModeLocal }
     Existing { Test-WuModeOrigin }
