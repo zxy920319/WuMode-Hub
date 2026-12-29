@@ -10,15 +10,15 @@ import (
 )
 
 func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery) error {
-	return q.closeGroup(ctx, a, expected, sid, summary, evidence, delivery, false)
+	return q.closeGroup(ctx, a, expected, sid, summary, evidence, delivery, false, false)
 }
 
 // CloseFinishedParent records status only, without certifying a parent PR.
 func (q *Queries) CloseFinishedParent(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string) error {
-	return q.closeGroup(ctx, a, expected, sid, "Parent closure · status only · "+summary, evidence, nil, true)
+	return q.closeGroup(ctx, a, expected, sid, "Parent closure · status only · "+summary, evidence, nil, true, false)
 }
 
-func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery, statusOnly bool) error {
+func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery, statusOnly, milestone bool) error {
 	if strings.TrimSpace(summary) == "" {
 		return ErrInvalidCommand
 	}
@@ -68,6 +68,8 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 		if delivery != nil {
 			return ErrInvalidCommand
 		}
+	} else if milestone && ticket.Type == "milestone" {
+		// Only finalizeScope can provide the verified collective receipt.
 	} else if ticket.Type == "code" && ticket.Gate == "merged" {
 		if delivery == nil || delivery.Repository <= 0 || delivery.BindingRevision == 0 || delivery.Snapshot != expected.SnapshotID.String() || delivery.Result == "" || len(delivery.Merges) == 0 {
 			return ErrInvalidCommand

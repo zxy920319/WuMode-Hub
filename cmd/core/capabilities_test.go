@@ -127,6 +127,8 @@ func TestCapabilitiesCoverage(t *testing.T) {
 		switch kind {
 		case "move_candidates":
 			return ops["board.move_candidates"].Entry == "status move_candidates"
+		case "milestone_close", "milestone_review":
+			return ops["board."+kind].Entry == "complete "+kind
 		case "milestone_result":
 			return ops["board.milestone_result"].Entry == "complete milestone_result"
 		case "continue_active", "continue_blocked", "publication", "close_parent":
