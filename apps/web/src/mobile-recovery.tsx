@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t } from "./pwa-language";
 
 type Issued = { project:string; link:string; origin:string; name:string; devices:string[];
@@ -8,11 +8,32 @@ export function MobileRecovery({csrf,projects,candidates}:{
   csrf:string; projects:{id:string;name:string}[]; candidates:string[];
 }) {
   const [project,select]=useState(projects[0]?.id || "");
-  const [card,display]=useState<Issued>();
+  const [card,display]=useState<Issued | "expired">();
   const [busy,wait]=useState(false);
   const [message,report]=useState("");
   const [address,edit]=useState("");
   const selected=projects.some(p=>p.id===project)?project:projects[0]?.id;
+  useEffect(()=>{
+    if(!card || card==="expired")return;
+    let timer:number;
+    function check(){
+      clearTimeout(timer);
+      const remaining=deadline-Date.now();
+      if(remaining>0)timer=window.setTimeout(check,Math.min(remaining,300000));
+      else display(current=>current===card?"expired":current);
+    }
+    const deadline=Date.parse(card.expires);
+    check();
+    document.addEventListener("visibilitychange",check);
+    window.addEventListener("pageshow",check);
+    window.addEventListener("focus",check);
+    return ()=>{
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange",check);
+      window.removeEventListener("pageshow",check);
+      window.removeEventListener("focus",check);
+    };
+  },[card]);
   async function issue() {
     wait(true);display(undefined);report("");
     try {
@@ -22,7 +43,7 @@ export function MobileRecovery({csrf,projects,candidates}:{
       if(!r.ok)throw Error();
       const data:Issued=await r.json();
       if(data.origin!==location.origin || data.project!==selected)throw Error();
-      display(data);
+      display(Date.parse(data.expires)>Date.now()?data:"expired");
     } catch {report(t("Check your session and project, then retry.","请核对登录和项目后重试。"))}
     finally {wait(false)}
   }
@@ -52,16 +73,22 @@ export function MobileRecovery({csrf,projects,candidates}:{
           {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
-      <button type="button" onClick={()=>void issue()}>{t("Generate recovery QR","生成恢复二维码")}</button>
+      {card==="expired" && <p role="status">{t("Recovery QR expired. Generate a new one to continue.","恢复二维码已过期，请重新生成。")}</p>}
+      <button type="button" onClick={()=>void issue()}>{card==="expired"?t("Regenerate recovery QR","重新生成恢复二维码"):t("Generate recovery QR","生成恢复二维码")}</button>
     </fieldset>}
-    {card && card.project===selected && <div>
+    {card && card!=="expired" && card.project===selected && <div>
       <strong>{card.origin} · {card.name}</strong>
       <p>{t("Workspace","工作区")} · {card.workspace}</p>
       <p>{t("Instance fingerprint","实例指纹")} · {card.fingerprint||t("Unavailable","不可用")}</p>
       <p>{t("Authorized devices","已授权设备")} · {card.devices.join(", ")||t("None","无")}</p>
       <img width="220" height="220" src={"data:image/png;base64,"+card.qr} alt={t("Single-use recovery QR","一次性恢复二维码")}/>
       <p>{t("Expires","到期时间")} · {new Date(card.expires).toLocaleTimeString()}</p>
-      <a download="wumode-move.json" href={"data:application/json;charset=utf-8,"+encodeURIComponent(JSON.stringify(card.link))}>{t("Download recovery file","下载恢复配置")}</a>
+      <a download="wumode-move.json" onClick={event=>{
+        if(!(Date.parse(card.expires)>Date.now())){
+          event.preventDefault();
+          display("expired");
+        }
+      }} href={"data:application/json;charset=utf-8,"+encodeURIComponent(JSON.stringify(card.link))}>{t("Download recovery file","下载恢复配置")}</a>
     </div>}
     <label>{t("Import recovery file on this Hub","在本站导入恢复配置")}
       <input type="file" accept=".json,application/json" onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void read(file)}}/>
