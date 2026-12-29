@@ -133,6 +133,25 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		if e != nil {
 			return e
 		}
+		if selected.PrivateIP != "" {
+			previous, fresh, e := load(dir)
+			if e != nil {
+				return e
+			}
+			if !fresh {
+				if previous.Core != k.Core || previous.Postgres != k.Postgres || previous.PrivateIP != selected.PrivateIP ||
+					previous.Messaging != selected.Messaging || previous.Messenger != selected.Messenger || previous.Broker != selected.Broker {
+					return errors.New("keep the original kit, private address and messaging selection")
+				}
+				running, e := docker(ctx, nil, "ps", "-q", "--filter", "label=com.docker.compose.project="+previous.name("local"))
+				if e != nil {
+					return errors.New("cannot inspect this Docker project")
+				}
+				if running != "" {
+					return previous.checkLocal(ctx, dir, k.Revision)
+				}
+			}
+		}
 		if err = k.loadImages(ctx, root); err != nil {
 			return err
 		}
@@ -145,6 +164,12 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		}
 		if err = i.localTLS(ctx, dir); err != nil {
 			return err
+		}
+		if selected.PrivateIP != "" {
+			if err = kitCommand(ctx, []string{"--up", dir}, nil); err != nil {
+				return err
+			}
+			return i.checkLocal(ctx, dir, k.Revision)
 		}
 		fmt.Println("Offline setup complete. Inspect local-cert.pem before trusting it. HTTPS and business access have not been checked.")
 		return nil
@@ -206,7 +231,9 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 				docker(stop, nil, append(flags, "down")...)
 				return errors.New("unexpected host publication: verify the stack is stopped")
 			}
-			fmt.Println("HTTPS ready at https://" + host + "/owner/ — verify client trust and sign in separately.")
+			if i.PrivateIP == "" {
+				fmt.Println("HTTPS ready at https://" + host + "/owner/ — verify client trust and sign in separately.")
+			}
 		} else if args[0] == "--uninstall-keep-data" {
 			remaining, e := docker(ctx, nil, "ps", "-aq", "--filter", "label=com.docker.compose.project="+i.name("local"))
 			if e != nil || remaining != "" {

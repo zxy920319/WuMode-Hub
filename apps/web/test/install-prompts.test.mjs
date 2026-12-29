@@ -26,6 +26,8 @@ for (const language of ["zh", "en"]) {
           for (const { target, services, text } of steps) {
             const computer = target !== "server";
             const host = target !== "computer";
+            assert.equal(text.includes("bash setup-server.sh"), target === "server");
+            assert.equal(text.includes(" --notifications"), target === "server" && notifications);
             const command = text.split("\n").find(line => line.startsWith(".\\setup.ps1 "));
             assert.equal(!!command, computer);
             if (computer) {
