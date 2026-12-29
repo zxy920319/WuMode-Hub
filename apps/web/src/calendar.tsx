@@ -113,6 +113,7 @@ function fresh(day: string): Entry {
 const keyOf = (r: Entry) => r.Occurrence || r.ID;
 type Adopt = (saved: Entry | null) => void;
 function Editor({
+  pendingReminder,
   scope,
   ticketProject,
   changed,
@@ -123,6 +124,7 @@ function Editor({
   busy,
 }: {
   scope: string;
+  pendingReminder: boolean;
   ticketProject: string;
   entry: Entry;
   changed: () => void;
@@ -415,14 +417,15 @@ function Editor({
             <button
               type="button"
               disabled={busy}
-              onClick={() => save(installed ? "notify" : "remind", entry)}
+              onClick={() => save(pendingReminder ? "checkReminder" : installed ? "notify" : "remind", entry)}
             >
-              {installed ? t("Notify me privately at saved start","按已保存时间发送私人通知") : t(
+              {pendingReminder ? t("Check reminder","核对提醒") : installed ? t("Notify me privately at saved start","按已保存时间发送私人通知") : t(
                 "Queue test reminder at saved start",
                 "按已保存时间加入测试提醒队列",
               )}
             </button>
           )}
+        {entry.Delivery && entry.DeliveryDetail?.channel==="messenger" && <p role="status">{t("Event saved. Reminder record found. See the calendar for delivery status.","日程已保存，已查到提醒记录。可在日历查看投递状态。")}</p>}
         {busy && <p role="status">{t("Saving…","正在保存…")}</p>}
         {error && <p role="alert">{error}</p>}
         <footer>
@@ -770,6 +773,8 @@ function Calendar() {
       });
     return () => ctrl.abort();
   }, [first, token, reload, updates, session, offline, onBoard, projectKey, route]);
+  const [unconfirmed, trackReminder] = useState<Set<string>>(new Set());
+  const reminderKey=(row:Entry)=>[session?.current,projectKey,row.ID,row.Version,row.Occurrence,row.SlotVersion].join("/");
   async function save(Action: string, Row: Entry, adopt?: Adopt) {
     reportSaved("");
     const round = editorRound.current;
@@ -853,7 +858,24 @@ function Calendar() {
     }
     wait(true);
     warn("");
+    const reminder = Action==="notify" || Action==="checkReminder";
+    const unresolved=()=>{
+      trackReminder(old=>new Set(old).add(reminderKey(Row)));
+      warn(t("Event saved. Reminder unconfirmed. Check the original entry before taking further action.","日程已保存。暂时无法确认提醒是否设置成功，请核对原日程。"));
+    };
     try {
+      if(Action==="checkReminder"){
+        const check=await fetch("/app/data/"+first,{cache:"no-store",redirect:"error",headers:projectKey?{"X-WuMode-Project":projectKey}:{}});
+        if(!check.ok) throw Error();
+        const rows: Entry[]=await check.json();
+        if(!current())return;
+        const match=rows.find(item=>reminderKey(item)===reminderKey(Row));
+        if(!match?.Delivery || match.DeliveryDetail?.channel!=="messenger")return unresolved();
+        trackReminder(old=>{const next=new Set(old);next.delete(reminderKey(Row));return next});
+        setEdit({...Row,Delivery:match.Delivery,DeliveryDetail:match.DeliveryDetail});
+        refresh(n=>n+1);
+        return;
+      }
       const res = await fetch(installed ? "/app/data" : "/calendar/data", {
         method: "POST",
         headers: {
@@ -871,6 +893,14 @@ function Calendar() {
         if (RequestID && (res.ok || res.status === 422)) clearPending();
         if (res.ok || res.status === 409) refresh(n => n + 1);
         return;
+      }
+      if(reminder && !res.ok){
+        if(res.headers.get("X-WuMode-Reminder")==="disabled")
+          return warn(t("Event saved. Notifications are disabled in this workspace. No reminder was set.","日程已保存。此工作区未启用通知，未设置提醒。"));
+        if(res.status===422)return warn(t("Event saved. Check that the reminder time is still in the future.","日程已保存。请检查提醒时间是否已过。"));
+        if(res.status===403)return warn(t("Event saved. Check your notification permissions.","日程已保存，请核对通知权限。"));
+        if(res.status===409)return warn(t("The event changed. Reopen it to check the reminder.","日程已变化，请重新打开核对提醒。"));
+        return unresolved();
       }
       if (res.status === 409) {
         warn(
@@ -898,7 +928,7 @@ function Calendar() {
       else if (draft && edit === draft.row && Action === draft.action) discard();
       if (revision.current === submitted) {
         finishEditing();
-        reportSaved(Action==="due"
+        reportSaved(reminder?t("Event saved. Reminder queued.","日程已保存，提醒已加入队列。"):Action==="due"
           ? Row.Start ? t("Due date saved · ", "已设置截止日期 · ")+Row.Start : t("Due date removed", "已移除截止日期")
           : Action==="complete"?t("Completed. Personal tasks can be reopened in this list.","已完成。个人任务可在列表中重新打开。"):Action==="reopen"?t("Reopened","已重新打开"):t("Saved","已保存"));
       }
@@ -921,6 +951,7 @@ function Calendar() {
       refresh((n) => n + 1);
     } catch {
       if (!current()) return;
+      if (reminder) return unresolved();
       warn(
         t(
           "Save not confirmed. Reload before retrying.",
@@ -1345,6 +1376,7 @@ function Calendar() {
       </dialog>}
       {edit && (
         <Editor scope={scope} ticketProject={ticketProject}
+          pendingReminder={installed && unconfirmed.has(reminderKey(edit))}
           key={editorRound.current}
           changed={() => { revision.current++; }}
           entry={edit}

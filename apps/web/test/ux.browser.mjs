@@ -135,6 +135,11 @@ export async function checkUX(page,projects,rows,mobile) {
     {...event(3,"ticket.edit","one"),role:"agent"}, {...event(3,"ticket.changed","two"),role:"agent"},
   ]}));
   const c={...task,ID:crypto.randomUUID(),Key:"WU-81",Title:"第三个任务"};
+  const archived={...task,ID:crypto.randomUUID(),State:"done",Archived:true,Key:"WU-82",Title:"归档样本"};
+  const done={...task,ID:crypto.randomUUID(),State:"done",Key:"WU-83",Title:"缺省样本"};
+  delete done.Archived;
+  rows[0].push(archived,done);
+  b.Archived=false;
   b.Dependencies=[c.ID];task.Dependencies=[b.ID];
   rows[0].push(b,c);
   for(const other of [b,c])await page.route("**/app/board/"+id+"/"+other.ID,r=>r.fulfill({json:[other]}));
@@ -165,7 +170,18 @@ export async function checkUX(page,projects,rows,mobile) {
           assert.equal(await list.first().locator("code:visible").count(),3);
           await list.first().locator("summary").click();
         }
-        if(item==="已归档内容") await dialog.locator("fieldset").waitFor();
+        if(item==="已归档内容") {
+          const filter=dialog.getByLabel("归档状态");
+          const row=key=>dialog.locator("label").filter({hasText:key});
+          await row("WU-82").waitFor();
+          assert.equal(await row("WU-83").count(),0);
+          await filter.selectOption("false");
+          assert.equal(await row("WU-82").count(),0);
+          assert.ok(await row("WU-80").locator("input").isDisabled());
+          assert.match(await row("WU-80").textContent(),/请先完成或取消/);
+          await row("WU-83").locator("input").check();
+          await dialog.getByText("归档 · 1",{exact:true}).waitFor();
+        }
         await checkDialog(dialog);
         if(item==="自定义字段"){
           const field=dialog.getByLabel("字段名称"), type=dialog.getByLabel("字段类型");
@@ -210,7 +226,7 @@ export async function checkUX(page,projects,rows,mobile) {
       await click(button("清除筛选 (2)"));
       await page.locator("[data-card]").first().waitFor({state:"attached"});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-      const card=page.locator("[data-card]").first();
+      const card=page.locator('[data-card="'+task.ID+'"]').first();
       await card.evaluate(c=>c.click());
       const detail=page.locator("dialog.detail[open]");
       await detail.waitFor();

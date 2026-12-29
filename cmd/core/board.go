@@ -78,6 +78,7 @@ type boardCard struct {
 	ClosedAsIs                                                      bool
 	Restorable, Manual, CanStop                                     bool
 	Scope                                                           json.RawMessage
+	CompletionMove                                                  json.RawMessage `json:",omitempty"`
 }
 
 func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
@@ -476,7 +477,10 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  CASE WHEN $3::uuid IS NOT NULL THEN coalesce(
  (SELECT jsonb_build_object('closed',true,'items',st.criteria,'at',st.at,'note',st.note) FROM owner_stops st WHERE (st.workspace_id,st.project_id,st.ticket_id,st.version)=(w.workspace_id,w.project_id,w.id,`+joinedStateVersion+`)),
  CASE WHEN w.state NOT IN ('done','cancelled') THEN jsonb_build_object('closed',false,'items',coalesce(`+db.StopCriteria+`,'[]'::jsonb)) END
- ) END
+ ) END,
+ CASE WHEN w.state='done' THEN (SELECT jsonb_build_object('at',m.at,'owner',a.role='owner','note',m.note)
+ FROM owner_board_moves m JOIN actors a ON (a.workspace_id,a.id)=(m.workspace_id,m.actor_id)
+ WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+joinedStateVersion+`,w.state)) END
  FROM ticket_work w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id) JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN edits ed ON ed.ticket_id=w.id `+db.PositionJoin+`
  LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'

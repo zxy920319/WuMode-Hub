@@ -266,7 +266,11 @@ export function OwnerBoard({
       wait(!cached);
     }
     (async () => {
-      const load = (id:string) => read("/"+id+"?index=1");
+      const load = async (id:string) => {
+        const index: Card[] = await read("/"+id+"?index=1");
+        // The compact index omits false boolean fields.
+        return index.map(card=>({...card,Archived:card.Archived ?? false}));
+      };
       // Settle speculative reads even if a project has just been archived.
       const [rows, first]: [Project[], {items?:Card[];error?:Error}] = await Promise.all([
         read(""), candidate ? load(candidate).then(items=>({items}),error=>({error})) : Promise.resolve({}),
@@ -474,7 +478,14 @@ export function OwnerBoard({
   }
   useEffect(()=>{
     if(!project || !synced) return;
-    restoreView(savedView.current);
+    const term=initial.current.get("q");
+    const origin=initial.current.get("project");
+    if(term?.trim() && (!origin || origin===project)){
+      search(term);
+      setScope("");
+      setCapturing(false);
+    } else restoreView(savedView.current);
+    initial.current.delete("q");
     savedView.current=null;
   },[project,!!synced]);
   useEffect(()=>{
@@ -915,6 +926,7 @@ export function OwnerBoard({
     inspect(c.ID);
     detail.current?.querySelectorAll(".modal-content, .task-main, .task-activity").forEach(el => el.scrollTo(0, 0));
   }
+  const completedBy = (c: Card) => c.State==="done" && (c.CompletedBy || (byID.get(c.ID)?.Version===c.Version && byID.get(c.ID)?.CompletedBy));
   const name = (c: Card) =>
     c.Assignee === "Owner"
       ? t("Owner", "本人")
@@ -1071,6 +1083,13 @@ export function OwnerBoard({
     setAnchor(at);
     explain(reason);
     if (!dialog.current?.open) dialog.current?.showModal();
+  }
+  function responsibility(c:Card, i:number) {
+    if (i===1 && laneOf(c)!==1 && (!c.Assignee || c.Historical))
+      return t("Move to In progress and assign to me","移到进行中并由我负责");
+    if (i===2 && c.Assignee==="Owner" && !c.Historical)
+      return t("Completing releases your assignment and records you as the finisher.","完成后解除当前负责关系，保留本人为完成者。");
+    return "";
   }
   function requestMove(c: Card, i: number, at: string) {
     void reorder(c, i, at);
@@ -1301,12 +1320,12 @@ export function OwnerBoard({
   function meta(c: Card, list = true) {
     return (
       <span className="card-meta">
-        <span className="assignee">
+        {completedBy(c) ? <span className="assignee">{t("Completed by","完成者")} · {completedBy(c)==="Owner"?t("Me","本人"):"Agent"}</span> : <span className="assignee">
           <span className={"avatar " + (!c.Assignee ? "unassigned" : "")}>
             {(c.Assignee || t("U", "未"))[0].toUpperCase()}
           </span>
           {name(c)}
-        </span>
+        </span>}
         {(list || editing) && <span
           className={
             "badge card-state " + (!stages.some(state=>state===c.State) ? "exception " : "") +
@@ -1870,6 +1889,10 @@ export function OwnerBoard({
                     })}
                   </details>
                 )}
+                {query.trim() && !visible.length && results.ids && !results.pending && !results.failed &&
+                  <p role="status">{t("No matches in this board scope.","当前看板范围内没有匹配的任务。")}{" "}
+                    <button onClick={clearFilters}>{t("Clear search and filters","清除搜索和筛选")}</button>
+                  </p>}
                 <div className="stages" role="group" aria-label={t("Board columns","看板分栏")}>
                   {stages.map((s, i) => (
                     <button
@@ -1910,6 +1933,7 @@ export function OwnerBoard({
                   </small>
                 )}
                 {movable && <small id="move-help">{t("Select the grip to move. On a card, Alt + ↑/↓ reorders and Alt + ←/→ changes columns.", "点按卡片把手移动。聚焦卡片后，Alt + ↑/↓ 排序，Alt + ←/→ 换列。")}</small>}
+                {movable && <small>{t("Moving an unassigned task to In progress assigns it to you. Completing it keeps your name in history.","未分配的任务移入进行中后由本人负责，完成后保留完成者记录。")}</small>}
                 <div className="columns">
                   {lanes.map((lane, i) => (
                     <section
@@ -2298,6 +2322,7 @@ export function OwnerBoard({
           >
             <h2 id="move-title">{t("Move task", "移动任务")}</h2>
             <p>{moving.Title}</p>
+            {responsibility(moving,destination) && <p role="status">{responsibility(moving,destination)}</p>}
             <label>
               {t("Destination", "目标列")}
               <select
@@ -2407,7 +2432,7 @@ export function OwnerBoard({
         {current && (
           <TaskLayout
             key={project + current.ID}
-            card={current}
+            card={current.State==="done" && indexed?.Version===current.Version ? {...current,CompletedAt:indexed.CompletedAt} : current}
             projectName={projectName || ""}
             editing={editing}
             offline={offline}
@@ -2655,7 +2680,7 @@ export function OwnerBoard({
                   t("Project integration branch", "项目整合分支")}
               </p>
             )}
-            {!draft && current.Native && (
+            {!draft && current.Native && current.State!=="done" && (
               <p>
                 {current.Prepared
                   ? t(

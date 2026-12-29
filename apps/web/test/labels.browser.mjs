@@ -47,6 +47,20 @@ export async function checkLabels(page, project, cards) {
       assert(await button("添加标签").isDisabled());
       await button("清空选择").click();
       await dialog.getByText("已选 0 项，其中 0 项已隐藏").waitFor();
+      await dialog.getByLabel("搜索标签或任务").fill("");
+      await button("新建标签").click();
+      const input=dialog.getByLabel("名称",{exact:true});
+      await input.fill("待校对");
+      await button("保存").click();
+      await dialog.getByText("请使用不重复的标签名").waitFor();
+      await input.fill("新标签");
+      await button("保存").click();
+      await dialog.getByText("已创建标签「新标签」").waitFor();
+      await dialog.getByRole("button",{name:/^待校对 ·/}).click();
+      await input.fill("已校对");
+      await button("保存").click();
+      await dialog.getByText("已将「待校对」重命名为「已校对」 · 已更新任务 1").waitFor();
+      assert.equal(await dialog.getByText(/已创建标签|请使用不重复/).count(),0);
     }
     console.log("Label selection passed",width);
   }

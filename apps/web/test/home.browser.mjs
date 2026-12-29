@@ -521,6 +521,13 @@ try {
     await browser.close();
     process.exit(0);
   }
+  if (process.env.WUMODE_INBOX_TEST) {
+    const {checkInbox}=await import("./inbox.browser.mjs");
+    await checkInbox(page,process.env.WUMODE_INBOX_TEST==="mobile");
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_P1_TEST) {
   const {checkPriority} = await import("./priority.browser.mjs");
   await checkPriority(page, projects, rows, process.env.WUMODE_P1_TEST === "mobile");
@@ -781,6 +788,27 @@ if (process.env.WUMODE_DRAFT_TEST) {
     });
     await page.goto("https://fixture.invalid/app/#ideas?project="+projects[0].ID);
     await page.locator(".pocket p").first().waitFor();
+    const item=rows[0][0];
+    Object.assign(item,{Key:"QT-001",Title:"检查 中文内容",State:"todo"});
+    for (const term of ["QT-001","检查 中文内容","受限 任务 & #?"]) {
+      await page.keyboard.press("Control+k");
+      await page.locator("dialog[open] input[type=search]").fill(term);
+      await page.getByText("在看板查找「"+term+"」",{exact:true}).click();
+      const field=page.locator(".project-board .search input");
+      await field.waitFor({state:"attached"});
+      await page.waitForFunction(t=>document.querySelector(".project-board .search input")?.value===t,term);
+      if(term.startsWith("受限")){
+        await page.getByText(/当前看板范围内没有匹配/).waitFor();
+        assert.equal(await page.locator("[data-card]").count(),0);
+        await page.getByText("清除搜索和筛选").click();
+        assert.equal(await field.inputValue(),"");
+      }else{
+        await page.locator('[data-card="'+item.ID+'"]').waitFor({state:"attached"});
+        assert.ok(new URL(page.url()).hash.includes(projects[0].ID));
+      }
+      await page.goto("https://fixture.invalid/app/#ideas?project="+projects[0].ID);
+      await page.locator(".pocket p").first().waitFor();
+    }
     const input=page.locator(".pocket textarea");
     const destination = page.locator(".idea-destination select");
     const list=page.locator(".pocket .filters select");

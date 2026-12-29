@@ -369,6 +369,7 @@ export function PropertiesPanel({
     list: Card[],
     transform: (tags: string[]) => string[],
     labels?: Label[],
+    savedName?: string,
   ) {
     lock(true);
     say("");
@@ -396,7 +397,12 @@ export function PropertiesPanel({
         pick("");
         merge("");
       }
-      mark(false);say(t("Updated tasks", "已更新任务") + " · " + count);
+      mark(false);
+      say(!savedName ? t("Updated tasks", "已更新任务") + " · " + count :
+        !name ? t("Created label “"+savedName+"”","已创建标签「"+savedName+"」") :
+        name===savedName ? t("Updated label “"+name+"”","已更新标签「"+name+"」") :
+        t("Renamed “"+name+"” to “"+savedName+"” · Tasks updated: "+count,
+          "已将「"+name+"」重命名为「"+savedName+"」 · 已更新任务 "+count));
     } catch (e) {
       say(count + " / " + list.length + " · " + String(e));
     } finally {
@@ -490,7 +496,7 @@ export function PropertiesPanel({
                     onClick={() => {
                       if(!canLeave())return;
                       mark(false);
-                      pick(x);
+                      say("");pick(x);
                       setIncludedIds("");
                       merge("");
                     }}
@@ -506,9 +512,10 @@ export function PropertiesPanel({
               "勾选多个标签，看板只显示同时包含它们的任务",
             )}
           </small>
-          <button onClick={() => {if(canLeave()){mark(false);pick("")}}}>{t("New label", "新建标签")}</button>
+          <button onClick={() => {if(canLeave()){say("");mark(false);pick("")}}}>{t("New label", "新建标签")}</button>
           <form className="label-editor"
-            key={name}
+            key={name+":"+m.data.Labels.length}
+            onInput={e=>{say("");(e.target as HTMLElement).removeAttribute("aria-invalid")}}
             onSubmit={(e) => {
               e.preventDefault();
               const d = new FormData(e.currentTarget),
@@ -530,6 +537,7 @@ export function PropertiesPanel({
                     Description: String(d.get("description")),
                   },
                 ],
+                Name,
               );
             }}
           >
@@ -708,7 +716,7 @@ function Archive({
       version: String(c.Version),
       kind: parents.has(c.ID) ? "group" : "task",
       title: c.Key + " · " + c.Title,
-      archived: c.Archived,
+      archived: c.Archived ?? false,
       location: c.Parent
         ? map.get(c.Parent)?.Title
         : t("Project root", "项目根层"),
@@ -827,17 +835,19 @@ function Archive({
       {rows && !visible.length && <p>{t("No matches", "没有匹配项")}</p>}
       {visible.map((x) => {
         const key = x.kind + x.id;
+        const ineligible = map.has(x.id) && !["done","cancelled"].includes(map.get(x.id)!.State);
         return (
           <label key={key}>
             <input
               type="checkbox"
-              disabled={map.has(x.id) && !["done", "cancelled"].includes(map.get(x.id)!.State)}
+              disabled={ineligible}
               checked={selected.has(key)}
               onChange={(e) => select(key, e.target.checked)}
             />
             {t(x.kind, names[x.kind])} · {x.title}
             <small>
               {x.location} {x.at && new Date(x.at).toLocaleString()} {x.actor}
+              {ineligible && t(" · Complete or cancel this task before archiving.", " · 请先完成或取消此任务，再归档。")}
             </small>
           </label>
         );

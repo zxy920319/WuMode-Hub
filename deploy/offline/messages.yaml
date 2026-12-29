@@ -1,6 +1,8 @@
 # Share only this kit's network namespace. Neither sidecar publishes ports.
 services:
   core:
+    environment:
+      WUMODE_MESSENGER_ENABLED: "true"
     volumes:
       - message-keys:/run/messenger:ro
   broker:
