@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {Monitor,Search,X,Folder,ChevronDown} from "lucide-react";
 import {t} from "./pwa-language";
 import {AssistantReview} from "./assistant-review";
+import {DeckHandoff} from "./deck-handoff";
 import "./assistant-status.css";
 
 import { presenceRows, type Row } from "./assistant-presence";
@@ -11,6 +12,7 @@ export function DeckHeader({close}:{close:()=>void}){
 export function AssistantStatus({csrf,project,manage,onPresence}:{onPresence?:(rows:Row[]|null)=>void;csrf?:string;project?:string;manage?:()=>void}){
  const [rows,setRows]=useState<Row[]|null>(null);
  const [open,setOpen]=useState(false);
+ const [manual,keepManual]=useState(false);
  const [browsing,browse]=useState(false);
  const [query,search]=useState("");
  const [chosen,choose]=useState("");
@@ -39,6 +41,10 @@ export function AssistantStatus({csrf,project,manage,onPresence}:{onPresence?:(r
  },[csrf]);
  useEffect(()=>onPresence?.(rows),[rows,onPresence]);
  const scope=project?rows?.filter(r=>r.project===project):rows;
+ useEffect(()=>{
+   if(!open)keepManual(false);
+   else if(scope?.length===0)keepManual(true);
+ },[open,scope?.length]);
  const selected=scope?.find(r=>{try{return localStorage.getItem("assistant-device:"+r.project)===r.device}catch{return false}});
  const online=project&&selected?selected.online:scope?.some(r=>r.online);
  const ready=project&&selected?selected.online&&selected.model:scope?.some(r=>r.online&&r.model);
@@ -59,7 +65,8 @@ export function AssistantStatus({csrf,project,manage,onPresence}:{onPresence?:(r
    </button>
    {(!manage||open||needs.length>0)&&<dialog closedby="any" className="wa-devices deck-dialog" ref={dialog} onClose={()=>{setOpen(false);browse(false);search("");choose("")}} aria-label="WuMode Deck">
      <DeckHeader close={()=>dialog.current?.close()}/>
-     {!scope?<p role="status">{t("Status unavailable","暂时无法获取状态")}</p>:!scope.length?<p>{t("Check Device connection in WuMode Deck settings.","请在 WuMode Deck 设置中检查设备连接。")}</p>:open&&
+     {open&&manual&&scope&&<DeckHandoff empty={!scope.length} project={project} refresh={()=>window.dispatchEvent(new Event("assistant-changed"))}/>}
+     {!scope?<p role="status">{t("Status unavailable","暂时无法获取状态")}</p>:scope.length>0&&open&&
      <div className="deck-body" data-browsing={browsing}>
        <button className="deck-switch-project" type="button" aria-expanded={browsing} onClick={()=>browse(!browsing)}>
          <Folder size={17} aria-hidden/><strong>{active?.[1]}</strong><span>{browsing?t("Back","返回"):t("Switch","切换")}</span><ChevronDown size={16} aria-hidden/>

@@ -13,6 +13,7 @@ import (
 	a "github.com/zxy920319/WuMode-Hub/internal/core/automation"
 	"net/http"
 	"strings"
+	"time"
 )
 
 const codexReviewModel = "Codex (OpenAI)"
@@ -55,19 +56,21 @@ type assistantInput struct {
 	Capabilities                                        []string
 }
 type assistantDevice struct {
-	BudgetVersion     int       `json:"budgetVersion,omitempty"`
-	CanTransfer       bool      `json:"canTransfer"`
-	SummaryRead       bool      `json:"summaryRead"`
-	SummaryVersion    int64     `json:"summaryVersion"`
-	DevelopmentAgents []string  `json:"developmentAgents"`
-	CanDeliver        bool      `json:"canDeliver"`
-	Computer          string    `json:"computer"`
-	Workspace         bool      `json:"workspace"`
-	Development       bool      `json:"development"`
-	DeviceID          uuid.UUID `json:"deviceId"`
-	LeaseID           uuid.UUID `json:"leaseId"`
-	Model             string    `json:"model"`
-	Available         bool      `json:"available"`
+	BudgetVersion     int        `json:"budgetVersion,omitempty"`
+	CanTransfer       bool       `json:"canTransfer"`
+	SummaryRead       bool       `json:"summaryRead"`
+	SummaryVersion    int64      `json:"summaryVersion"`
+	DevelopmentAgents []string   `json:"developmentAgents"`
+	CanDeliver        bool       `json:"canDeliver"`
+	Computer          string     `json:"computer"`
+	Workspace         bool       `json:"workspace"`
+	Development       bool       `json:"development"`
+	DeviceID          uuid.UUID  `json:"deviceId"`
+	LeaseID           uuid.UUID  `json:"leaseId"`
+	Model             string     `json:"model"`
+	Available         bool       `json:"available"`
+	Online            bool       `json:"online"`
+	LastReport        *time.Time `json:"lastReport,omitempty"`
 }
 
 const assistantLive = "revoked_at IS NULL AND expires_at>clock_timestamp() AND model<>''"
@@ -138,7 +141,8 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
    WHERE d.workspace_id=assistant_devices.workspace_id AND d.id=assistant_devices.transfer_client
      AND d.revoked_at IS NULL),computer),
  workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),
- device_id,coalesce(lease_id,$3),model,coalesce(`+assistantLive+`,false)
+ device_id,coalesce(lease_id,$3),model,coalesce(`+assistantLive+`,false),
+ coalesce(expires_at>clock_timestamp(),false),expires_at-interval '30 seconds'
  FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id`, ws, p, uuid.Nil)
 		if e != nil {
 			w.WriteHeader(503)

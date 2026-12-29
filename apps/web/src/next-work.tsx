@@ -44,9 +44,10 @@ function Presets({summary,save}:{summary:Summary;save:(ticket:string)=>Promise<v
 export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:Props) {
   const key="wumode.next."+project;
   const [initial]=useState(()=>{try{return localStorage.getItem(key)}catch{return null}});
-  const [collapsed,fold]=useState(initial==="skip");
+  const [handoff]=useState(()=>new URLSearchParams(location.hash.split("?")[1]).get("handoff")==="1");
+  const [collapsed,fold]=useState(!handoff&&initial==="skip");
   const [selected,select]=useState(initial==="skip"?"":initial||"");
-  const [method,choose]=useState("record");
+  const [method,choose]=useState(handoff?"manual":"record");
   const [summary,set]=useState<Summary>();
   const [result,display]=useState<Card>();
   const [message,tell]=useState("");

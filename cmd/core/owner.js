@@ -852,9 +852,18 @@ function renderDevices(data,csrf,workspace) {
   document.getElementById('add-agent').hidden = data.can_issue === false;
   bindTrace(projects,csrf);
   devices.replaceChildren();
-  if (!data.devices.length) devices.append(element('p', data.can_issue === false
-    ? t('Device connections are unavailable on this service.', '当前服务未启用设备接入。')
-    : t('Add a device to authorize an agent.', '添加设备后即可授权 Agent。'), 'empty-devices'));
+  if (!data.devices.length) {
+    const empty=element('div',null,'empty-devices');
+    empty.append(element('p',t('No authorized devices here. You can still record tasks or copy read-only instructions.','此处暂无已授权设备。仍可在网页记录任务、复制只读核对要求。')));
+    if(data.can_issue===false) empty.append(element('p',t('Issuing a new agent code is disabled here.','此服务未启用新 Agent 授权码。')));
+    const guide=element('details');
+    guide.append(element('summary',t('Connect an existing computer or install Deck','连接已有电脑或查看安装指南')),
+      element('p',t('On the target computer, install an approved WuMode Deck package if needed. Open Settings → Device connection, pair with this Hub and confirm the project permissions separately.','如需安装，请在目标电脑使用管理员提供的 WuMode Deck 安装包。在 Deck 设置 → 设备连接中配对此 Hub，再单独确认项目权限。')));
+    empty.append(guide);
+    for(const [id,name] of projects) empty.append(linkTo('/app/#board?project='+encodeURIComponent(id)+'&overview=1&handoff=1',t('Choose task and copy · ','选择任务并复制 · ')+name),element('br'));
+    if(!projects.size)empty.append(linkTo('/app/#projects',t('View projects','查看项目')));
+    devices.append(empty);
+  }
   renderAgents(data,csrf,projects);
   if (!data.devices.length && workspace)
     devices.querySelector('.empty-devices')?.append(' ',linkTo('/app/#home',t('Return to workspace','返回工作区')));
