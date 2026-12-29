@@ -5,6 +5,7 @@ import { labels, readBoard, type Card } from "./board-client";
 import { t } from "./pwa-language";
 import "./next-work.css";
 import { ProjectHealth } from "./project-health";
+import { readOnlyRequirements } from "./task-requirements";
 
 type Summary = {project_id:string; repository:{full_name:string}|null; policy:{ticket:string; delivery:string; revision:number}|null};
 type Props = { project:string; csrf:string; recorded:string; code:boolean; cards:Card[]; capture:React.ReactNode; show:(card:Card)=>void; logout:()=>void };
@@ -72,9 +73,7 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
   },[project,current?.ID,current?.Version,current?.State]);
   const card=result?.ID===current?.ID && result ? result : current;
   const outcome=card?.Outcomes?.[0];
-  const requirements=card && [card.Key+" · "+card.Title,card.Goal,card.Description,...(card.Criteria||[]),
-    t("Read only. Report findings, evidence and next steps. Do not edit or deploy.","仅做只读核对，给出发现、证据位置和接续办法。不要修改或部署。"),
-    location.origin+"/app/#board?project="+project+"&ticket="+card.ID].filter(Boolean).join("\n");
+  const requirements=result && card===result ? readOnlyRequirements(project,result) : undefined;
   return <div className="next-work">
     <header><h2>{t("Next step","下一步")}</h2>
       <button aria-expanded={!collapsed} onClick={()=>{remember(collapsed?selected:"skip");fold(!collapsed)}}>
