@@ -113,6 +113,7 @@ func (q *Queries) ReclaimImported(ctx context.Context, a RemoteContextParams, ve
 }
 
 type Requirements struct {
+	Milestone     *MilestoneScope
 	GoalReference *struct{ Applicable bool } `json:"goal_reference"`
 	Inherited     string                     `json:"inherited_target"`
 	Ready         *bool

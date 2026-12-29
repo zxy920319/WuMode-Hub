@@ -30,4 +30,10 @@ GET /app/board/workspace/timeline/{项目 UUID} 返回最近 500 条项目事件
 
 在同一快照的 ticket 或 ancestors 按 ID 和版本读取 definition.acceptance 及 definition.goal。parent_id 为外层最近的里程碑。原始 Goal 可以来自该里程碑或它明确引用且仍在本树中的上级。缺失时 goal_available 为 false，来源及版本为 null，不回退到其他目标。移动后重新读取，已有执行的固定目标不随归属改变。
 
+### 共享开工基线
+
+1. 负责人读取里程碑 context。无代码时直接登记要求、接口合约、验证路径、环境和已知缺口。代码仓在本机运行 `go build ./cmd/milestone-git` 构建的程序，在干净的项目 checkout 以 JSON 标准输入提供 `{"milestone_id":"M","github_id":42,"repository":"owner/repo","branch":"milestone/M","target_branch":"main"}`。嵌套时 target_branch 用上层已登记的对应集成分支。程序核对 HTTPS origin、gh 返回的仓库 ID、分支规则和目标最新提交，通过 GitHub 创建引用，仅用本机同一 Git 公共目录中的持久预留记录恢复。失败先查远端，再用相同参数重试，同名无主分支不覆盖。保护规则不可读时暂停该仓准备。protection 为 direct 或 pr，rules_hash 记录规则指纹，实际写入仍须服从远端保护。
+2. 使用 manage 写入 `{"kind":"milestone_baseline","object_id":"M","snapshot_id":"S","row_version":0,"request_id":"R","task":{"requirements":"要求版本","contract":"接口约定","verification":"E2E 路径","environment":"测试环境","gaps":[]}}`。代码范围将上一步输出的 github_id、repository、branch、target_branch、base_commit、protection、rules_hash 一起放入 task。额外仓库放入 additional 数组，必须匹配本里程碑已登记交付目标。首次 row_version 为 0，后续修订用回读的基线版本，保留原记录。
+3. 子票或里程碑用 manage `{"kind":"milestone_baseline_read","object_id":"本票ID"}` 读取最近里程碑的 context 和 row_version。代码子票没有显式目标时，将返回的 context 补充 baseline_revision（本次 row_version）、ticket_id、work_branch 和绝对路径 checkout，再交给本机程序。它从远端集成分支最新提交创建独立分支和工作树。将输出原样作为 start 的 workspace_report。Hub 校验绑定、版本、目标、integration_head 与 base_commit 一致性及其他执行的占用。显式目标沿用既有流程。规则、绑定或要求变化时由负责人复核并更新基线，已开工的分支不自动切换。
+
 类型存于现有版本化编辑快照，不改项目默认类型或历史捕获记录，无需表迁移。此阶段仅提供类型转换与归属上下文，里程碑本身不走普通叶子执行或普通父卡完成。子票现行合并要求保持有效。回退旧服务前应核对新增类型，旧客户端无法编辑时保留原记录。
