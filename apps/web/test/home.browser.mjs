@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+// Catch stale bundles even when no switch is visible in the rendered page.
+for (const asset of ["index.html","calendar.css","assets/calendar.js","sw.js"]) {
+  const built=readFileSync(new URL("../calendar-dist/"+asset, import.meta.url),"utf8");
+  assert.ok(!/\/app\/classic\b|\bview-swap\b|\bnotice-summary\b|\bmobile-brand\b/.test(built),asset);
+}
 const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome", headless: true });
 try {
   const page = await browser.newPage({

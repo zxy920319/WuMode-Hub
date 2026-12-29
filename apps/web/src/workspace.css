@@ -686,8 +686,7 @@
     --side: 0px;
     --bar: 56px;
   }
-  .hub-next .next-rail.hub-rail,
-  .hub-next .project-board .mobile-brand {
+  .hub-next .next-rail.hub-rail {
     display: none;
   }
   .hub-next .hub-shell,
@@ -769,9 +768,6 @@
   }
   .next-overview {
     grid-template-columns: 1fr;
-  }
-  .hub-next .project-board .topbar {
-    padding-inline: 14px;
   }
 }
 @media (max-width: 760px) {

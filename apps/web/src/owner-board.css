@@ -884,44 +884,6 @@
   font-weight: bold;
 }
 
-.project-board .workspace-panel fieldset,
-.project-board .workspace-panel label {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  min-width: 0;
-  border: 0;
-  padding: 0;
-}
-.project-board .workspace-panel fieldset {
-  gap: 16px;
-  margin-block: 20px;
-}
-.project-board .workspace-panel :is(input, textarea, select, button) {
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  min-width: 0;
-  max-width: 100%;
-  font-size: 16px;
-}
-.project-board .workspace-panel pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.project-board .workspace-panel del {
-  background: #ffdfdf;
-}
-.project-board .workspace-panel ins {
-  background: #ddf6e5;
-}
-.project-board .workspace-panel [role="alert"] {
-  position: sticky;
-  top: 0;
-  background: #fff2de;
-  padding: 12px;
-}
-
 .board-page .vault-panel {
   margin: 12px 0;
   border: 1px solid var(--line);
