@@ -120,6 +120,10 @@ export async function checkSetup(page,fixture,mobile){
   assert.equal(await env.isVisible(),false);
   assert.equal(await editor.locator('[name="automatic"]').isVisible(),false);
   assert.equal(await next.getByLabel("工作方式").count(),0);
+  await next.locator(".project-health > summary").click();
+  await next.getByLabel("核对内容").selectOption("manual");
+  await button("记录工作目标").click();
+  assert.ok(await next.getByLabel("工作目标").evaluate(e=>e===document.activeElement));
   await next.getByLabel("工作目标").fill("核对 README 安装步骤");
   await button("记录目标").click();
   await button("核对并重试").click();
@@ -137,6 +141,14 @@ export async function checkSetup(page,fixture,mobile){
   await next.getByLabel("工作方式").selectOption("dispatch");
   await next.getByText(/缺少授权/).waitFor();
   await next.getByText(/暂无可用电脑/).waitFor();
+  assert.equal(await next.getByRole("link",{name:"连接电脑"}).getAttribute("href"),"/owner/#access");
+  assert.equal(await next.getByText(/DEVICE_LEASE/).isVisible(),false);
+  await next.getByLabel("核对内容").selectOption("hook");
+  await next.getByText(/CLI Hook 上报/).waitFor();
+  await next.getByLabel("核对内容").selectOption("manual");
+  await button("预览核对要求").click();
+  await next.locator(".work-result details[open] p").waitFor();
+  assert.equal(await next.getByLabel("工作方式").inputValue(),"manual");
   await next.getByLabel("核对内容").selectOption("repository");
   await next.getByText(/目标分支未保护/).waitFor();
   await next.getByText(/未知.*核对规则读取权限/).waitFor();
@@ -180,6 +192,28 @@ export async function checkSetup(page,fixture,mobile){
   await page.locator(".setup-bar button").click();
   const panel=page.locator(".mobile-recovery");
   await panel.locator("summary").click();
+  const address=panel.getByLabel("新 Hub 地址");
+  const checkAddress=panel.getByRole("button",{name:"核对地址"});
+  const previews=[];
+  const preview=async dialog=>{previews.push(dialog.message());await dialog.dismiss()};
+  page.on("dialog",preview);
+  const originalURL=page.url();
+  for(const entry of ["http://hub.example","https://u:p@hub.example","https://hub.example/a","https://hub.example/a/..","https://hub.example?","https://hub.example/#x"]){
+    await address.fill(entry);
+    await checkAddress.click();
+    await panel.getByRole("alert").waitFor();
+  }
+  assert.equal(previews.length,0);
+  for(const entry of ["https://hub.example","https://hub.example/"]){
+    await address.fill(entry);
+    await checkAddress.click();
+    assert.equal(page.url(),originalURL);
+  }
+  page.off("dialog",preview);
+  assert.equal(previews.length,2);
+  assert.equal(previews[0],previews[1]);
+  assert.ok(previews[0].endsWith("https://hub.example"));
+  assert.equal(await panel.getByRole("alert").count(),0);
   const generate=panel.getByRole("button",{name:/生成恢复二维码/});
   const link=panel.locator("a[download]");
   async function checkExpired(count){

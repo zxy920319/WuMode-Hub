@@ -188,3 +188,6 @@
 
 .capture-options {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-block:8px}
 .capture-options a {color:var(--accent)}
+.wh .capture-project label {display:grid;gap:6px;margin-block:14px}
+.wh .capture-project :is(input,select) {width:100%;max-width:100%;min-height:44px;border:1px solid var(--stroke,#aaa);border-radius:8px;font-size:16px}
+.wh .capture-project button {min-height:44px}

@@ -1,10 +1,11 @@
 import { postJSON } from "./post-json";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Copy, Plus } from "lucide-react";
 import { labels, readBoard, type Card } from "./board-client";
 import { t } from "./pwa-language";
 import "./next-work.css";
 import { ProjectHealth } from "./project-health";
+import { readOnlyRequirements } from "./task-requirements";
 
 type Summary = {project_id:string; repository:{full_name:string}|null; policy:{ticket:string; delivery:string; revision:number}|null};
 type Props = { project:string; csrf:string; recorded:string; code:boolean; cards:Card[]; capture:React.ReactNode; show:(card:Card)=>void; logout:()=>void };
@@ -50,6 +51,8 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
   const [result,display]=useState<Card>();
   const [message,tell]=useState("");
   const [manualCopy,expandCopy]=useState(false);
+  const choice=useRef<HTMLSelectElement>(null);
+  const resultPane=useRef<HTMLElement>(null);
   const available=collapsed ? [] : cards.filter(c=>!c.Archived && !c.Historical);
   const current=available.find(c=>c.ID===selected);
   function remember(id:string){try{localStorage.setItem(key,id)}catch{/* The board remains authoritative. */}}
@@ -72,9 +75,7 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
   },[project,current?.ID,current?.Version,current?.State]);
   const card=result?.ID===current?.ID && result ? result : current;
   const outcome=card?.Outcomes?.[0];
-  const requirements=card && [card.Key+" · "+card.Title,card.Goal,card.Description,...(card.Criteria||[]),
-    t("Read only. Report findings, evidence and next steps. Do not edit or deploy.","仅做只读核对，给出发现、证据位置和接续办法。不要修改或部署。"),
-    location.origin+"/app/#board?project="+project+"&ticket="+card.ID].filter(Boolean).join("\n");
+  const requirements=result && card===result ? readOnlyRequirements(project,result) : undefined;
   return <div className="next-work">
     <header><h2>{t("Next step","下一步")}</h2>
       <button aria-expanded={!collapsed} onClick={()=>{remember(collapsed?selected:"skip");fold(!collapsed)}}>
@@ -87,13 +88,13 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
           <option value="manual">{t("Open AI myself","我自己打开 AI")}</option>
           <option value="dispatch">{t("Dispatch from WuMode","从 WuMode 派发")}</option>
         </select>}
-        {!!available.length&&<select aria-label={t("Existing task","复用已有任务")} value={current?.ID||""} onChange={e=>pick(e.target.value)}>
+        {!!available.length&&<select ref={choice} aria-label={t("Existing task","复用已有任务")} value={current?.ID||""} onChange={e=>pick(e.target.value)}>
           <option value="">{t("New goal or select a task","新目标或选择已有任务")}</option>
           {available.map(c=><option value={c.ID} key={c.ID}>{c.Key} · {c.Title}</option>)}
         </select>}
       </div>
       {!card ? <>{capture}<p>{t("Record a goal without connecting Git or a computer. No AI will run.","无需 Git 或电脑。记录目标不会启动 AI。")}</p></> :
-        <section className="work-result">
+        <section className="work-result" ref={resultPane}>
           <button onClick={()=>show(current!)}>{card.Key} · {card.Title} <ArrowRight size={16}/></button>
           <p>{labels[card.State]} · {outcome?.Summary||card.Progress||card.Goal||t("Goal recorded. Open the task to add a result.","目标已记录，打开任务可补充成果。")}</p>
           {(outcome||card.Evidence?.length||card.Commit)&&<p>{t("Evidence","证据")} · {card.Commit||card.Evidence?.[0]||t("Open task → Delivery","打开任务 → 交付")}</p>}
@@ -112,7 +113,13 @@ export function NextWork({project,csrf,code,cards,show,recorded,capture,logout}:
         editor.scrollIntoView({block:"start"});
       }}>{t("Set defaults for installation or release (optional)","设置默认安装或发布位置（可跳过）")} <ArrowRight size={16}/></button>
       {!card && message && <p role="status">{message}</p>}
-      <ProjectHealth project={project} csrf={csrf} inspect={inspectProject} dispatch={!!card && method==="dispatch"} />
+      <ProjectHealth project={project} csrf={csrf} inspect={inspectProject} dispatch={!!card && method==="dispatch"}
+        selected={!!card} hasTasks={!!available.length}
+        onChoose={()=> (choice.current || document.querySelector<HTMLInputElement>(".next-work .goal-entry input"))?.focus()}
+        onManual={()=>{
+          choose("manual");expandCopy(true);
+          requestAnimationFrame(()=>resultPane.current?.querySelector("summary")?.focus());
+        }}/>
       {(code||summary?.repository)&& (summary?<Presets summary={summary} save={async ticket=>{
         const s=await inspectProject(project,csrf,"savePolicy",{requestId:crypto.randomUUID(),policy:{revision:summary.policy?.revision||0,ticket,delivery:ticket==="optional"?"inherit":"pull_request"}});
         if(s.project_id!==project||s.policy?.ticket!==ticket)throw Error();

@@ -217,4 +217,25 @@ export async function checkTaskReader(page, project, rows, mobile) {
     assert.equal(await blocker.count(),0);
     console.log("Task reader",width,"memory y",y,"stable, loading, retry, revoke, tabs, live activity passed");
   }
+  for(const card of [task,full]) Object.assign(card,{State:"todo",Prepared:false,Assignee:"",Description:"",Goal:"",Criteria:[]});
+  const actions=[];
+  await page.route("**/owner/assistant",r=>{
+    const {action}=r.request().postDataJSON();actions.push(action);
+    return r.fulfill({json:action==="list"?[]:{reviews:[],version:"v1",ready:false}});
+  });
+  await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copied=text}}}));
+  await page.reload();
+  const next=dialog.locator(".reader-next");
+  await next.getByText("复制核对要求").click();
+  assert.equal(await page.evaluate(()=>window.copied),undefined);
+  const preview=await next.locator("section p").textContent();
+  assert.ok(preview.includes(task.Key+" · "+task.Title+"\n仅做只读核对")&&preview.endsWith(hash));
+  await next.getByText("复制要求",{exact:true}).click();
+  assert.equal(await page.evaluate(()=>window.copied),preview);
+  page.once("dialog",d=>d.dismiss());
+  await next.getByText("我来做").click();
+  assert.ok(!actions.includes("history"));
+  await next.getByText("从 Hub 派发").click();
+  await dialog.getByText(/当前任务尚不满足派发条件/).waitFor();
+  assert.ok(actions.every(a=>["presence","history","list","project-summary"].includes(a)),JSON.stringify(actions));
 }

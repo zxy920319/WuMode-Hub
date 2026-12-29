@@ -13,7 +13,7 @@ try {
     browsers.push(browser);
     const page = await browser.newPage({locale:width===390?"zh-CN":"en-GB",ignoreHTTPSErrors:true,viewport:{width,height:820},hasTouch:width<600});
     page.setDefaultTimeout(6000);
-    await page.goto(url);
+    await page.goto(url+'#access');
     await page.locator('#password').waitFor();
     if (shots) await page.screenshot({path:shots+'/login-'+width+'.png'});
     await page.route(url+'login',route=>route.fulfill({status:401}),{times:1});

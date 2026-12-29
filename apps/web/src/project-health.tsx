@@ -37,7 +37,11 @@ const messages:Record<string,string>={
  recheck:t("Check again on the computer","在电脑上重新检查"),
 };
 type Inspect = (project:string,csrf:string,action:string,data:object,signal:AbortSignal)=>Promise<any>;
-export function ProjectHealth({project,csrf,inspect,dispatch}:{project:string;csrf:string;inspect:Inspect;dispatch:boolean}){
+type HealthProps = {
+ project:string; csrf:string; inspect:Inspect; dispatch:boolean;
+ selected:boolean; hasTasks:boolean; onChoose:()=>void; onManual:()=>void;
+};
+export function ProjectHealth({project,csrf,inspect,dispatch,selected,hasTasks,onChoose,onManual}:HealthProps){
  const [open,toggle]=useState(false);
  const [mode,choose]=useState("repository");
  const [device,pick]=useState("");
@@ -87,10 +91,19 @@ export function ProjectHealth({project,csrf,inspect,dispatch}:{project:string;cs
      <button onClick={()=>reload(v=>v+1)}>{t("Refresh checks","重新核对")}</button>
    </div>
    <p role="status">{note}</p>
+   {mode!=="repository" && <div>
+     {!selected && <button onClick={onChoose}>{hasTasks?t("Choose a task or record a goal","选择任务或记录目标"):t("Record a goal","记录工作目标")}</button>}
+     {mode==="development" && <p>{t("Managed development requires an authorized computer.","受管开发需要已授权的电脑。")} <a href="/owner/#access">{t("Connect a computer","连接电脑")}</a></p>}
+     {mode==="hook" && <p>{t("The CLI Hook reports session events from your computer for automatic discovery. Check the Hook on that computer. Manual handoff still works.","自动发现依靠电脑上的 CLI Hook 上报会话事件。请在运行会话的电脑上检查 Hook，也可以手动接入。")}</p>}
+     {mode==="manual" && <><p>{t("No Hook required. Copy read-only instructions and bring evidence back to this task.","无需 Hook。复制只读核对要求，将结果和证据带回原任务。")}</p>
+       {selected && <button onClick={onManual}>{t("Preview instructions","预览核对要求")}</button>}</>}
+   </div>}
    {current?.checks.map(c=><div key={c.code} className="check-result">
-     <strong>{names[c.code]}</strong>
-     <span>{messages[c.reason]} · {messages[c.next_action]}</span>
-     <small>{c.source} · {c.scope==="device"?t("Device","设备"):c.scope} · {new Date(c.observed_at*1000).toLocaleString()} · v{c.revision} · {c.code}</small>
+     <strong>{names[c.code]||t("Check","核对项")}</strong>
+     <span>{messages[c.reason]||messages.unknown}{c.next_action!=="manual" && messages[c.next_action] && " · "+messages[c.next_action]}</span>
+     <details><summary>{t("Technical details","技术详情")}</summary>
+       <small>{c.source} · {c.scope==="device"?t("Device","设备"):c.scope} · {new Date(c.observed_at*1000).toLocaleString()} · v{c.revision} · {c.code} · {c.reason}</small>
+     </details>
    </div>)}
  </details>
 }
