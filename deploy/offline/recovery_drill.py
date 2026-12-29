@@ -15,6 +15,7 @@ from uuid import UUID
 import zipfile
 
 from smoke import require
+from memory_drill import verify_library
 
 HERE = Path(__file__).parent
 VERIFY = """
@@ -124,11 +125,23 @@ def drill(args, report):
             record = json.loads((home / "instance.json").read_bytes())
             return str(UUID(record.get("Storage", record["Workspace"])))
 
+        sessions = set()
+
         def visit(name, exe, home, active):
             select(exe)
             stage(name+"_up")
             call(exe, "--up", home)
             require(json.loads(call(exe, "--check-local", home))["ready"])
+            if args.memory_history:
+                host = args.private_ip if exe == arm and args.private_ip else "127.0.0.1"
+                digest, session = verify_library("https://" + host + ":" + port, home/"local-cert.pem",
+                                                  password, name == "fresh", lambda step: stage(name+"_"+step))
+                require(report.setdefault("history_digest", digest) == digest and session not in sessions)
+                sessions.add(session)
+                report["checked_sessions"] = len(sessions)
+                stage(name+"_down")
+                call(exe, "--down", home)
+                return
             project = "wumode-" + identity(home) + "-local"
             db = docker("ps", "-q", "--filter", "label=com.docker.compose.project="+project,
                         "--filter", "label=com.docker.compose.service=db")
@@ -210,6 +223,8 @@ def drill(args, report):
             damaged[-1] ^= 1
             bad.write_bytes(damaged)
             target = allocate("clone", arm)
+            if args.memory_history:
+                call(arm, "--restore", target, root/"missing.wmb", data=key, reject=b"archive")
             call(arm, "--restore", target, archive, data=secrets.token_bytes(32), reject=b"authentication")
             call(arm, "--restore", target, bad, data=key, reject=b"authentication")
             call(arm, "--restore", original, archive, data=key, reject=b"empty directory")
@@ -253,6 +268,7 @@ def drill(args, report):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--memory-history", action="store_true", help="use two versioned projects instead of the SQL fixture (current kits only)")
     parser.add_argument("--private-ip", help="explicit assigned private test interface for the emulated server only")
     parser.add_argument("--upgrade-from", nargs=2, metavar=("PRE103_ZIP", "SHA256"))
     for item in ("source", "target", "arm"):
