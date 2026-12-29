@@ -194,6 +194,8 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			add(area+"."+kind, "manage", kind, entry, kind != "capabilities" && kind != "labels" && kind != "calendar" && kind != "vault_status", extra...)
 		}
 	}
+	add("board.milestone_baseline", "manage", "milestone_baseline", "manage milestone_baseline", true)
+	add("board.milestone_baseline_read", "manage", "milestone_baseline_read", "manage milestone_baseline_read", false)
 	add("vault.history", "manage", "vault_history", "manage vault_history", true)
 	if !a.business {
 		op := ops["vault.history"]

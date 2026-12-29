@@ -44,6 +44,9 @@ func (q *Queries) resolveContext(ctx context.Context, arg RemoteContextParams, m
 	}
 	if milestone != nil {
 		r.CanonicalJson = strings.TrimSuffix(r.CanonicalJson, "}") + `,"milestone":` + *milestone + "}"
+		if err = q.inheritMilestoneBranch(ctx, arg, &r); err != nil {
+			return r, err
+		}
 	}
 	r.CanonicalJson, err = goalContext(r.CanonicalJson)
 	if err != nil {
@@ -113,6 +116,7 @@ func (q *Queries) ReclaimImported(ctx context.Context, a RemoteContextParams, ve
 }
 
 type Requirements struct {
+	Milestone     *MilestoneScope
 	GoalReference *struct{ Applicable bool } `json:"goal_reference"`
 	Inherited     string                     `json:"inherited_target"`
 	Ready         *bool

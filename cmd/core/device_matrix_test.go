@@ -217,6 +217,27 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: primary.Device, Revision: settings.Revision, Changes: []db.AccessChange{delta}}))
 		status(t, old, p, native.String())
 	})
+	t.Run("milestone baseline", func(t *testing.T) {
+		id, child := uuid.New(), uuid.New()
+		call := func(action string, in remote.Request, want int) remote.Response {
+			in.Native, in.Project = native.String(), p
+			return send(t, action, a.Hub[p], in, want)
+		}
+		call("manage", remote.Request{Object: id, Key: uuid.New(), Kind: "task", Task: json.RawMessage(`{"Title":"baseline","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
+		call("manage", remote.Request{Object: child, Key: uuid.New(), Kind: "task", Task: json.RawMessage(`{"Title":"noncode","Tags":[],"Move":true,"Parent":"` + id.String() + `"}`)}, 200)
+		current := call("context", remote.Request{Ticket: id}, 200)
+		write := remote.Request{Object: id, Key: uuid.New(), Kind: "milestone_baseline", Snapshot: *current.Snapshot,
+			Task: json.RawMessage(`{"requirements":"r1","contract":"api","verification":"e2e","environment":"test","gaps":["offline"]}`)}
+		call("manage", write, 200)
+		call("manage", write, 200)
+		write.Key = uuid.New()
+		call("manage", write, 409)
+		read := call("manage", remote.Request{Kind: "milestone_baseline_read", Object: child}, 200)
+		var got db.MilestoneBaseline
+		if json.Unmarshal(read.Context, &got) != nil || read.Version != 1 || got.MilestoneID != id || got.Contract != "api" || len(got.Gaps) != 1 || got.GitHubID != 0 {
+			t.Fatal(string(read.Context))
+		}
+	})
 	t.Run("milestone", func(t *testing.T) {
 		testMilestoneTree(t, p, native, func(action string, in remote.Request, want int) remote.Response {
 			return send(t, action, a.Hub[p], in, want)

@@ -42,7 +42,7 @@ func entryScope(action, kind string) authority.Scope {
 		switch kind {
 		case "activity_observe":
 			scope = authority.ExecutionReport
-		case "requirement_view", "activity_snapshot", "memory_read", "capabilities":
+		case "milestone_baseline_read", "requirement_view", "activity_snapshot", "memory_read", "capabilities":
 			scope = authority.Read
 		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
 			scope = authority.ProjectManage
@@ -440,6 +440,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		replyRead(e)
+		return
+	}
+	if action == "manage" && in.Kind == "milestone_baseline_read" {
+		out.Context, out.Version, err = q.ReadMilestoneBaseline(ctx, workspace, in.Project, in.Object)
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
+		replyRead(err)
 		return
 	}
 	if action == "manage" && in.Kind == "delivery_status" {

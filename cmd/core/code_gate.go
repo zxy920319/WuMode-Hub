@@ -190,6 +190,9 @@ func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.
 			return nil, db.ErrInvalidCommand
 		}
 		if action == "start" {
+			if r.Milestone != nil && r.Ticket.Target == "" {
+				return nil, q.CheckMilestoneCheckout(ctx, t, r, b, raw)
+			}
 			return nil, nil
 		}
 	}
