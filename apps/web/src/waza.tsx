@@ -151,7 +151,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
       <HubRail page="waza" csrf={offline ? undefined : csrf} />
       <main className="pocket waza-library">
         <header>
-          <h1>{t("Waza","招式")}</h1>
+          <h1>{t("Prompt library","提示词库")}</h1>
         </header>
         <nav>
           {[false, true].map((value) => (
@@ -170,11 +170,11 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                 refresh((v) => v + 1);
               }}
             >
-              {value ? t("Combo", "组合技 Combo") : t("Waza", "招式 Waza")}
+              {value ? t("Combo", "组合技") : t("Waza", "招式")}
             </button>
           ))}
         </nav>
-        <small className="waza-help">{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","将常用提示词存为招式，例如“整理会议决定”。")}</small>
+        <small className="waza-help">{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","一条招式就是一条可复用的提示词。组合技把多条招式按顺序放在一起。")}</small>
         {offline ? (
           <p role="status">
             {t("Reconnect to access prompts.", "恢复连接后可管理提示词。")}
@@ -213,6 +213,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                     });
                 }}
               >
+                <label>{t("Title","标题")}
                 <input
                   style={{ width: "100%" }}
                   required
@@ -224,6 +225,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                   value={draft.title}
                   onChange={(e) => edit({ ...draft, title: e.target.value })}
                 />
+                </label>
                 {combo ? (
                   <Steps
                     choices={choices}
@@ -232,6 +234,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                     update={(steps) => edit({ ...draft, steps })}
                   />
                 ) : (
+                  <label>{t("Prompt","提示词正文")}
                   <textarea
                     required
                     rows={12}
@@ -241,7 +244,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                     disabled={!!pending}
                     value={draft.body}
                     onChange={(e) => edit({ ...draft, body: e.target.value })}
-                  />
+                  /></label>
                 )}
                 <footer>
                   <button

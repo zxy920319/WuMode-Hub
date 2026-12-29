@@ -104,7 +104,7 @@ export function Navigation({
     ["projects", t("Projects", "项目"), Layers, "#projects"],
     ["ideas", t("Ideas", "想法"), Lightbulb, "#ideas" + params],
     ["reviews", t("Reviews", "复盘"), ScrollText, "#board?reviews=1"],
-    ["waza", t("Waza", "招式"), WandSparkles, "#waza"],
+    ["waza", t("Prompt library","提示词库"), WandSparkles, "#waza"],
     ["automation", t("Automation","自动化"), Workflow, "#automation"],
     ["calendar", t("Calendar", "日历"), CalendarDays, "#calendar" + params],
     ["board", t("Board", "看板"), Columns3, "#board" + params],

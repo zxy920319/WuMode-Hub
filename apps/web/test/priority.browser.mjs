@@ -309,6 +309,17 @@ export async function checkPriority(page, projects, rows, mobile){
   });
   await page.goto("https://fixture.invalid/app/#waza");
   const waza=page.locator(".pocket");
+  await waza.getByText("提示词库",{exact:true}).waitFor();
+  await click(waza.locator(".primary"));
+  await waza.getByLabel("标题",{exact:true}).fill("保留标题");
+  await waza.getByLabel("提示词正文").fill("示例");
+  await waza.locator("label").filter({hasText:"提示词正文"}).waitFor();
+  await page.goto("https://fixture.invalid/app/#home");
+  await page.locator("#quick-task").waitFor();
+  await page.goto("https://fixture.invalid/app/#waza");
+  assert.equal(await waza.getByLabel("标题",{exact:true}).inputValue(),"保留标题");
+  page.once("dialog", d=>d.accept());
+  await click(waza.getByText("取消",{exact:true}));
   await click(waza.locator("nav button").last());
   await click(waza.locator(".primary"));
   await waza.locator("form input").fill("组合测试");
