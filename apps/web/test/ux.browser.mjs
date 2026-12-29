@@ -3,6 +3,21 @@ export async function checkUX(page,projects,rows,mobile) {
   const task=rows[0][0], id=projects[0].ID;
   const click=async target=>mobile?target.tap():target.click();
   const button=name=>page.getByRole("button",{name,exact:true});
+  const checkDialog=async dialog=>{
+    await dialog.waitFor();
+    assert.deepEqual(await dialog.evaluate(el=>{
+      const problems=[];
+      if(el.scrollWidth>el.clientWidth+1) problems.push("overflow");
+      for(const field of el.querySelectorAll("button,select,input:not([type=checkbox])")){
+        const box=field.getBoundingClientRect();
+        const style=getComputedStyle(field);
+        if(box.width && style.color===style.backgroundColor) problems.push("invisible text");
+        if(box.width && (box.height<43.9 || box.left<0 || box.right>innerWidth+1))
+          problems.push([field.outerHTML.slice(0,90),box.width,box.height]);
+      }
+      return problems;
+    }),[]);
+  };
   task.Tags=["Alpha"];
   await page.route("**/app/board/properties",r=>r.fulfill({json:{Version:1,Data:{
     Labels:[], Fields:[{Name:"Size",Kind:"text"}],Values:{[task.ID]:{Size:"medium"}}
@@ -129,6 +144,16 @@ export async function checkUX(page,projects,rows,mobile) {
           if(box) assert.ok(box.width>=43.9 && box.height>=43.9,JSON.stringify([await target.getAttribute("class"),box]));
         }
       }
+      for(const item of ["项目动态","设置","标签管理","自定义字段","已归档内容"]){
+        await click(menu);
+        await click(page.locator("#project-menu").getByRole("button",{name:item,exact:true}));
+        const dialog=page.locator("dialog.settings-dialog[open]");
+        await dialog.getByRole("heading",{name:item,exact:true}).waitFor();
+        if(item==="已归档内容") await dialog.locator("fieldset").waitFor();
+        await checkDialog(dialog);
+        await click(dialog.getByRole("button",{name:"关闭",exact:true}));
+        await dialog.waitFor({state:"hidden"});
+      }
       await click(menu);
       await page.getByLabel("按字段排序").selectOption("Size");
       await page.getByLabel("所有标签").selectOption("Alpha");
@@ -155,7 +180,7 @@ export async function checkUX(page,projects,rows,mobile) {
       await heading.filter({hasText:task.Title}).waitFor();
       await detail.getByText("移动或排序",{exact:true}).evaluate(e=>e.click());
       const move=page.locator(".move-dialog[open]");
-      await move.waitFor();
+      await checkDialog(move);
       const locked=()=>page.evaluate(()=>getComputedStyle(document.documentElement).overflowY==="hidden");
       assert.ok(await locked());
       await page.keyboard.press("Escape");

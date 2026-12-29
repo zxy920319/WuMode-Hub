@@ -1017,7 +1017,7 @@
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
 }
-.board-page .move-dialog :is(select, textarea) {
+.board-page .move-dialog :is(input, select, textarea) {
   min-height: 44px;
   width: 100%;
   padding: 8px;
@@ -1275,13 +1275,130 @@
   .subboard-count { text-align: right; }
   .subboard-link progress { grid-row: 2; grid-column: 1 / -1; }
 }
-.board-page .properties-dialog {width:min(580px,94vw);overflow:auto}
-.properties-dialog fieldset,.properties-dialog form {display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:0;padding:8px 0;min-width:0}
-.properties-dialog :is(label,small,form,.property-list) {width:100%}
-.properties-dialog label {display:block;padding:6px 0}
-.properties-dialog input:not([type=checkbox],[type=color]),.properties-dialog select {min-width:0;max-width:100%;padding:7px}
-.property-list {max-height:14rem;overflow:auto;display:flex;gap:6px;flex-wrap:wrap}
-.property-list button[aria-pressed=true] {outline:2px solid currentColor;outline-offset:-2px}
+/* Keep the Deck's separate header and device controls out of the board forms. */
+.board-page .settings-dialog:not(.deck-dialog)[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: clamp(16px, 3vw, 24px);
+  overflow: auto;
+  background: var(--paper);
+  box-shadow: 0 20px 72px #21183438;
+}
+.board-page :is(.settings-dialog:not(.deck-dialog), .move-dialog)::backdrop {
+  backdrop-filter: blur(3px);
+}
+.settings-dialog:not(.deck-dialog) > header {
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-dialog:not(.deck-dialog) h2, .move-dialog h2 { font-size: 20px }
+.board-page .settings-dialog:not(.deck-dialog) :where(button, input:not([type=checkbox]), select) {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 9px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 15px;
+}
+.board-page .settings-dialog:not(.deck-dialog) button {
+  color: var(--accent);
+  font-weight: 600;
+}
+.board-page .settings-dialog:not(.deck-dialog) button:enabled:hover {
+  background: var(--well);
+}
+.board-page .settings-dialog:not(.deck-dialog) header button {
+  flex: none;
+  border-color: transparent;
+  background: var(--well);
+}
+.settings-dialog:not(.deck-dialog) :is(button, input, select, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.settings-dialog:not(.deck-dialog) :is(small, p) {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.settings-dialog:not(.deck-dialog) p[role=status]:empty { display: none }
+.settings-dialog[aria-labelledby=board-settings-title] > button { text-align: start }
+.settings-dialog[aria-labelledby=board-settings-title] > details { margin: 0; padding: 0 12px }
+.settings-dialog[aria-labelledby=board-settings-title] > details > summary {
+  min-height: 44px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.board-page :is(.activity-dialog, .properties-dialog) { width: min(580px, 94vw) }
+.activity-filters, .properties-dialog .archive-filter {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.activity-filters input { width: 100% }
+.activity-dialog .activity-log { list-style: none; margin: 0; padding: 0 }
+.activity-dialog .activity-log li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 12px;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+}
+.activity-dialog summary { padding-block: 12px; cursor: pointer; color: var(--muted) }
+.activity-dialog [role=status], .properties-dialog .archive-filter > p {
+  background: var(--well);
+  padding: 14px;
+  border-radius: 9px;
+}
+.properties-dialog fieldset, .properties-dialog form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.properties-dialog :is(label, small, form, .property-list, p, h3, input[type=search]) { width: 100% }
+.properties-dialog form > label { display: grid; gap: 8px; font-weight: 600 }
+.properties-dialog form > :is(select, input[name=options]) { flex: 1 1 140px }
+.properties-dialog form.label-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.board-page .properties-dialog form.label-editor input[type=color] { padding: 4px; width: 100%; cursor: pointer }
+.board-page .settings-dialog.properties-dialog form > button:last-of-type,
+.board-page .settings-dialog.properties-dialog .archive-filter > button:last-of-type {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
+.board-page .settings-dialog.properties-dialog :is(form, .archive-filter) > button:last-of-type:enabled:hover {
+  background: #4b3298;
+}
+.properties-dialog .archive-filter > :is(button:last-of-type, p, small, label) { grid-column: 1 / -1 }
+.properties-dialog .archive-filter label, .properties-dialog .property-list label {
+  display: block;
+  min-height: 44px;
+  padding: 10px 0;
+}
+.properties-dialog input[type=checkbox] { width: 18px; height: 18px; vertical-align: middle; accent-color: var(--accent) }
+.property-list { max-height: 14rem; overflow: auto; display: flex; gap: 6px; flex-wrap: wrap }
+.property-list:empty { display: none }
+.property-list button[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: -2px }
+@media (max-width: 480px) {
+  .activity-filters :is(input[type=date], input[type=search]),
+  .properties-dialog .archive-filter > input { grid-column: 1 / -1 }
+  .properties-dialog .archive-filter > input { grid-row: 1 }
+  .properties-dialog .archive-filter > button:first-of-type { grid-column: 1 / -1 }
+}
 
 .assistant-review .development-start {margin-top:12px;padding-top:12px;border-top:1px solid color-mix(in srgb,currentColor 15%,transparent)}
 .assistant-review .development-question {display:grid;align-items:stretch;margin-top:12px;padding:12px;border-inline-start:3px solid #d9901b;background:color-mix(in srgb,#d9901b 8%,transparent)}

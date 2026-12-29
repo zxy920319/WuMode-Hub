@@ -339,6 +339,10 @@ try {
           await button(nav,"项目设置").click();
           const name=panel.getByLabel("项目名称");
           await name.waitFor();
+          await button(nav,"文档").click();
+          await panel.locator("[data-area=docs]").waitFor();
+          assert.equal(await panel.locator(".project-fields").isVisible(),false);
+          assert.equal(await panel.getByText("归档项目",{exact:true}).isVisible(),false);
           await button(nav,"交付记录").click();
           await panel.locator(".project-changes").waitFor();
           const log=panel.locator(".change-timeline");

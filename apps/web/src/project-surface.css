@@ -226,6 +226,7 @@
 .hub-next .workspace-panel [data-area]:focus {outline:none}
 .hub-next .workspace-panel [data-area]:focus-visible {outline:2px solid var(--accent)}
 .hub-next .workspace-panel fieldset[data-panel=settings] > :not(.project-fields),
+.hub-next .workspace-panel fieldset[data-panel=docs] > :not([data-area=docs], [data-area=docs] ~ *),
 .hub-next .workspace-panel fieldset[data-panel=about] > :not([data-area=about]),
 .hub-next .workspace-panel fieldset[data-panel=changes] > :not([data-area=changes]) {display:none}
 .hub-next .workspace-panel .project-fields h3[data-area] {margin:0; padding:0; border:0}
