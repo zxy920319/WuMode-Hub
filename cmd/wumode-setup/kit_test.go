@@ -18,11 +18,28 @@ func TestShareableDiagnosis(t *testing.T) {
 	k := kit{Arch: "amd64", Revision: strings.Repeat("a", 40)}
 	private := filepath.Join(t.TempDir(), "private-name")
 	var out strings.Builder
-	if err := k.diagnose(t.Context(), private, &out); err == nil || strings.Contains(err.Error(), private) {
+	if err := k.diagnose(t.Context(), private, &out, io.Discard); err == nil || strings.Contains(err.Error(), private) || !strings.Contains(err.Error(), "original kit") {
 		t.Fatal("diagnosis missing or disclosed local data")
 	}
 	if strings.TrimSpace(out.String()) != `{"arch":"amd64","build":"aaaaaaaaaaaa","stage":"instance"}` {
 		t.Fatal("unexpected report content")
+	}
+}
+
+func TestDiagnosticAdvice(t *testing.T) {
+	for _, stage := range []string{"instance", "docker", "volumes", "services_or_ports", "certificate", "https_or_protocol"} {
+		if (diagnosis{Stage: stage}).advice() == "" {
+			t.Errorf("no guidance for %s", stage)
+		}
+	}
+	trusted := false
+	d := diagnosis{Stage: "ready", SystemTrust: &trusted}
+	if !strings.Contains(d.advice(), "fingerprint") {
+		t.Fatal("untrusted certificate must not look ready for a client")
+	}
+	trusted = true
+	if d.advice() != "" || (diagnosis{Stage: "unknown-private-text"}).advice() != "" {
+		t.Fatal("unexpected warning or disclosure")
 	}
 }
 
