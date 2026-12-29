@@ -28,10 +28,10 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByText("Open board").click();
   async function history() {
-    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator(".board-refine summary").click();
     await page.getByLabel("Archived & cancelled").check();
     await page.getByLabel("Include descendants").check();
-    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator(".board-refine summary").click();
     await page.locator(".stages button").nth(2).click();
   }
   await page.getByText("Parent item", { exact: true }).waitFor();
