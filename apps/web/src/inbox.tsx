@@ -58,6 +58,20 @@ const tabs = [
   t("History", "历史"),
 ];
 export type NoticeIssue = "disabled" | "expired" | "denied" | "unknown";
+export type NoticeStatus = {count?:number; checked?:number; issue?:NoticeIssue; retry?:()=>void};
+export function NoticeSummary({status}:{status:NoticeStatus}) {
+  const {count,checked,issue,retry}=status;
+  if(issue==="disabled")return null;
+  if(issue==="unknown")return <div role="status">
+    {t("Could not load notifications","通知未能加载")}{" "}
+    <button onClick={retry}>{t("Retry notifications","重试通知")}</button>
+    {checked && <small>{t("Last checked","上次核对")} · {new Date(checked).toLocaleString(language())} · {t("Needs action","待处理")} {count}</small>}
+  </div>;
+  if(issue)return <small>{noticeHint(issue)}</small>;
+  return <button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>
+    {t("Actionable notices","待处理通知")} · {count ?? t("Checking…","正在核对…")}
+  </button>;
+}
 export function noticeHint(issue:NoticeIssue) {
   switch(issue) {
     case "disabled": return t("Notifications are off. Use the board for tasks or ask the administrator to enable Messenger for reminders.","通知未启用。可在看板查看任务，需要提醒时请联系管理员启用 Messenger。");
@@ -71,7 +85,7 @@ export function Inbox({
   attention,
 }: {
   csrf: string;
-  attention?: (n: number) => void;
+  attention?: (status:NoticeStatus) => void;
 }) {
   const connection=useConnection();
   const [loaded,mark]=useState(false),[batch,report]=useState(""), [failed,setRetry]=useState<{rows:Notice[];action:string;choice?:string|number}>();
@@ -93,6 +107,7 @@ export function Inbox({
   const [historyLoaded, historyReady] = useState(false);
   const [loadingHistory, readingHistory] = useState(false);
   const historyVersion = useRef(0);
+  const lastChecked=useRef<NoticeStatus>({});
   const returnScroll = useRef<number | null>(null);
   // The dialog opens before its async rows exist. Restore once the drawer
   // has rendered the refreshed list, history and project names.
@@ -147,7 +162,8 @@ export function Inbox({
       if (!Array.isArray(rows)) throw Error();
       service.current();
       set(rows);mark(true);
-      attention?.(grouped(rows.filter(pending)).length);
+      lastChecked.current={count:grouped(rows.filter(pending)).length,checked:Date.now()};
+      attention?.(lastChecked.current);
       warn(undefined);
       if (onlyActive) return;
       if (dialog.current?.open) {
@@ -195,7 +211,8 @@ export function Inbox({
       }
       // A stream refresh can fail while preferences are being edited.
       // Keep that independent form mounted until the user dismisses it.
-      attention?.(-1);
+      if(reason!=="unknown")lastChecked.current={};
+      attention?.({...lastChecked.current,issue:reason,retry:()=>void refresh(true)});
       warn(reason);
       for (const entry of popups.current.values()) entry.popup.close();
       popups.current.clear();
@@ -210,7 +227,8 @@ export function Inbox({
     return true;
   }
   useEffect(() => {
-    mark(false);set([]);history([]);report("");setRetry(undefined);attention?.(-1);
+    lastChecked.current={};
+    mark(false);set([]);history([]);report("");setRetry(undefined);attention?.({});
     let stopped=false, socket: WebSocket | undefined, retry=0, handshake=0, failures=0, streamFailures=0;
     const visible=()=>!stopped && !document.hidden && navigator.onLine;
     function disconnect(){

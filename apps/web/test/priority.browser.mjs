@@ -219,7 +219,11 @@ export async function checkPriority(page, projects, rows, mobile){
     if(mobile) await page.setViewportSize({width:320,height:410});
     await click(button("新建日程"));
     const editor=page.locator("dialog[open]").last();
-    await editor.getByText(/日历范围.*WuMode Hub/).waitFor();
+    const personalTarget=editor.getByRole("radio",{name:"个人"});
+    const projectTarget=editor.getByRole("radio",{name:/项目.*WuMode Hub/});
+    await projectTarget.waitFor();
+    assert.ok(await personalTarget.isChecked());
+    await editor.getByText(/默认时区/).waitFor();
     await editor.getByLabel("标题",{exact:true}).fill("保留会议");
     const times=editor.locator('input[type="datetime-local"]');
     const allDay=editor.getByLabel("全天");
@@ -258,6 +262,35 @@ export async function checkPriority(page, projects, rows, mobile){
     assert.equal(await editor.getByLabel("重复规则").inputValue(),"FREQ=WEEKLY");
     page.once("dialog", d=>d.accept());
     await click(editor.getByRole("button",{name:"关闭",exact:true}));
+    let created;
+    await page.route(endpoint,route=>{
+      assert.equal(route.request().headers()["x-wumode-project"],project);
+      created={...route.request().postDataJSON().Row,ID:crypto.randomUUID(),Version:1};
+      return route.fulfill({status:204});
+    });
+    await page.route(events,r=>r.fulfill({json:created?[created]:[]}));
+    for (const isProject of [false,true]) {
+      await click(button("新建日程"));
+      const title=isProject?"项目归属校验":"个人归属校验";
+      await editor.getByLabel("标题",{exact:true}).fill(title);
+      await (isProject?projectTarget:personalTarget).check();
+      assert.equal(await editor.getByRole("radio",{checked:true}).count(),1);
+      const zone=editor.getByLabel("时区",{exact:true});
+      await zone.fill("Asia/Shanghai");
+      const start=await times.first().inputValue();
+      await times.last().fill(start.slice(0,10)+"T10:00");
+      await click(editor.getByRole("button",{name:"保存",exact:true}));
+      await click(page.getByText(title,{exact:true}));
+      assert.equal(created.Project,isProject);
+      await click(page.locator(".calendar-preview").getByRole("button",{name:"编辑"}));
+      await zone.waitFor();
+      assert.equal(await zone.inputValue(),"Asia/Shanghai");
+      assert.equal(await times.first().inputValue(),start);
+      assert.ok(await (isProject?projectTarget:personalTarget).isChecked());
+      await click(editor.getByRole("button",{name:"关闭",exact:true}));
+    }
+    await page.unroute(endpoint);
+    await page.unroute(events);
     await click(page.getByRole("button",{name:"月",exact:true}));
     await page.locator('.month button[aria-label*="打开后新建"]').first().waitFor();
     assert.equal(await page.locator(".month button").count(),42);

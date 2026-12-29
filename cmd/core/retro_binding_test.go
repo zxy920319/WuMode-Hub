@@ -32,10 +32,40 @@ func TestRetroBindingPostgres(t *testing.T) {
 	must(err)
 	s := ownerServer{store: db.Owners{Pool: pool, Workspace: ws}, app: &installedCalendar{project: p}}
 	t.Run("project timeline isolates events", func(t *testing.T) {
+		id := uuid.New()
+		tx, err := pool.Begin(ctx)
+		must(err)
+		defer tx.Rollback(ctx)
+		_, err = tx.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES ($1,$2,$3)", ws, p, id)
+		must(err)
+		_, err = tx.Exec(ctx, "INSERT INTO owner_captures(workspace_id,project_id,id,owner_id,title) VALUES ($1,$2,$3,$4,'Captured')", ws, p, id, owner)
+		must(err)
+		must(tx.Commit(ctx))
+		_, err = pool.Exec(ctx, `WITH moved AS (UPDATE ticket_work SET state='in_progress',row_version=row_version+1
+ WHERE workspace_id=$1 AND project_id=$2 AND id=$3 RETURNING row_version)
+ INSERT INTO owner_board_moves(workspace_id,project_id,ticket_id,version,actor_id,previous_state,state,note)
+ SELECT $1,$2,$3,row_version,$4,'todo','in_progress','private-needle' FROM moved`, ws, p, id, owner)
+		must(err)
 		rec := httptest.NewRecorder()
 		s.workspacePanel(rec, httptest.NewRequest("GET", boardPath+"/workspace/timeline/"+p.String(), nil), owner)
 		if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte(ticket.String())) || bytes.Contains(rec.Body.Bytes(), []byte(foreign.String())) {
 			t.Fatalf("timeline %d %s", rec.Code, rec.Body.String())
+		}
+		var rows []struct {
+			Action, Ticket string
+			Batch          int
+		}
+		must(json.Unmarshal(rec.Body.Bytes(), &rows))
+		byAction := map[string]int{}
+		for _, row := range rows {
+			if row.Ticket == id.String() {
+				byAction[row.Action] = row.Batch
+			}
+		}
+		if len(byAction) != 4 || byAction["ticket.capture"] != byAction["ticket.registered"] ||
+			byAction["ticket.changed"] != byAction["ticket.move"] || byAction["ticket.move"] == byAction["ticket.capture"] ||
+			bytes.Contains(rec.Body.Bytes(), []byte("private-needle")) {
+			t.Fatal(byAction)
 		}
 	})
 	save := func(c panelCommand) int {

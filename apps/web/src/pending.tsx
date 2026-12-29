@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
-  Inbox,
   TriangleAlert,
   CalendarClock,
   MessageCircleQuestion, Clock3, ShieldCheck, RefreshCw,
@@ -12,6 +11,7 @@ import { boardRoute } from "./board-route";
 import type { Project } from "./board-client";
 import type { Row } from "./assistant-presence";
 import { t } from "./pwa-language";
+import { NoticeSummary,type NoticeStatus } from "./inbox";
 
 import { collect, needsAction } from "./pending-action";
 export { collect } from "./pending-action";
@@ -74,7 +74,7 @@ export function Pending({
   failed: boolean;
   loading: boolean;
   reload: () => void;
-  notices: number;
+  notices: NoticeStatus;
   drafts: Map<string, string>;
 }) {
   const [scope, filter] = useState("");
@@ -170,12 +170,7 @@ export function Pending({
           {t("Needs my attention", "需要我处理")} · {failed || loading ? "—" : filtered.filter(needsAction).length+missing.length+batches.length}
           {" / "}{t("All matching","符合筛选")} · {failed || loading ? "—" : filtered.length+missing.length+batches.length}
         </span>
-        <button
-          onClick={() => window.dispatchEvent(new Event("witchup-pending"))}
-        >
-          <Inbox size={16} />
-          {t("Actionable notices", "待处理通知")} · {notices<0?t("Unknown","待核对"):notices}
-        </button>
+        <NoticeSummary status={notices}/>
       </div>
       <ReleaseGroups groups={batches}/>
       {scope && <a href={boardRoute(scope,{})}>{t("Project requests, connections and acceptance","项目待决定、连接与验收提醒")}</a>}
