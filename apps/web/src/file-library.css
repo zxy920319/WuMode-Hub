@@ -19,6 +19,11 @@
   border: 1px dashed currentColor;
   border-radius: 10px;
 }
+.file-drop[data-dragging=true] { border-color: var(--accent); background: var(--accent-pale) }
+.upload-results ul { list-style: none; padding: 0; max-height: 14rem; overflow: auto }
+.upload-results li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0 }
+.upload-results li span { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere }
+.upload-results button { min-height: 44px }
 .file-library section {
   padding-block: 12px;
   border-top: 1px solid #83979755;
