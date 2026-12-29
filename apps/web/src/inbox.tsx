@@ -80,6 +80,8 @@ export function Inbox({
   const [initial, preferences] = useState<Pref>();
   const [settingsError, settingsFailed] = useState(false);
   const [historyError, historyFailed] = useState(false);
+  const [historyLoaded, historyReady] = useState(false);
+  const [loadingHistory, readingHistory] = useState(false);
   const historyVersion = useRef(0);
   const returnScroll = useRef<number | null>(null);
   // The dialog opens before its async rows exist. Restore once the drawer
@@ -111,14 +113,18 @@ export function Inbox({
   };
   async function loadHistory() {
     const version=++historyVersion.current;
+    readingHistory(true);
     try {
       const archive=await request("history");
       if(version!==historyVersion.current)return;
       if(!Array.isArray(archive))throw Error();
       history(archive);
+      historyReady(true);
       historyFailed(false);
     } catch {
-      if(version===historyVersion.current){history([]);historyFailed(true)}
+      if(version===historyVersion.current){history([]);historyReady(false);historyFailed(true)}
+    } finally {
+      if(version===historyVersion.current)readingHistory(false);
     }
   }
   async function refresh(onlyActive=false) {
@@ -168,6 +174,7 @@ export function Inbox({
       mark(false);
       if(["401","403"].includes((e as Error).message)){
         historyVersion.current++;
+        historyReady(false);readingHistory(false);historyFailed(false);
         set([]);history([]);projects({});setRetry(undefined);report("");
       }
       // A stream refresh can fail while preferences are being edited.
@@ -400,7 +407,7 @@ export function Inbox({
           </p>}
           {!settings && tab===3 && historyError && <p role="alert">
             {t("History unavailable","无法读取通知历史")}{" "}
-            <button disabled={busy} onClick={()=>void loadHistory()}>{t("Retry","重试")}</button>
+            <button disabled={busy||loadingHistory} onClick={()=>void loadHistory()}>{t("Retry","重试")}</button>
           </p>}
           {!settings && tab!==3 && error && (
             <p role="alert">
@@ -426,7 +433,10 @@ export function Inbox({
                   <button
                     key={i}
                     aria-pressed={tab === i}
-                    onClick={() => view(i)}
+                    onClick={() => {
+                      view(i);
+                      if(i===3 && !loadingHistory && !historyError && !historyLoaded)void loadHistory();
+                    }}
                   >
                     {name}
                   </button>
@@ -437,7 +447,8 @@ export function Inbox({
                   {t("Mark all read", "全部已读")}
                 </button>
               )}
-              {loaded && !items.length && !error && !(tab===3 && historyError) && (
+              {tab===3 && !historyLoaded && !historyError && loadingHistory && <p role="status">{t("Loading history…","正在读取通知历史…")}</p>}
+              {(tab===3 ? historyLoaded && !historyError : loaded && !error) && !items.length && (
                 <div className="notice-empty" role="status">
                   <InboxIcon size={28} aria-hidden />
                   <p>{t("No notifications here", "暂无通知")}</p>

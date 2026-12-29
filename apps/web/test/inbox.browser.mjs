@@ -47,5 +47,24 @@ export async function checkInbox(page,mobile) {
   await button("重试").click();
   await drawer.getByText("暂无通知").waitFor();
   assert.deepEqual(calls,["history"]);
+  const sample={id:"sample",revision:1,source:"test",type:"ticket.progress",priority:"normal",actions:[],title:"当前通知样本",message:"已保存",read:1,updated:1};
+  for(const rows of [[],[sample]]){
+    await button("关闭通知").click();
+    failure="history";
+    await page.route("**/app/messenger/active",r=>r.fulfill({json:rows}));
+    await open();
+    await button("历史").click();
+    await drawer.getByText(/无法读取通知历史/).waitFor();
+    assert.equal(await drawer.getByText("暂无通知").count(),0);
+    await button("全部").click();
+    await drawer.getByText(rows.length?"当前通知样本":"暂无通知",{exact:true}).waitFor();
+    assert.equal(await drawer.getByText(/无法读取通知历史/).count(),0);
+    calls.length=0;
+    await button("历史").click();
+    failure="";
+    await button("重试").click();
+    await drawer.getByText("暂无通知").waitFor();
+    assert.deepEqual(calls,["history"]);
+  }
   console.log("Independent inbox retries passed",mobile);
 }
