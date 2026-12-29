@@ -2522,13 +2522,13 @@ export function OwnerBoard({
             memory={<>
                 {!offline&&<TaskMemory standalone key={"memory-"+project+current.ID} project={project} csrf={csrf} task={current}/>}
             </>}
-            review={<>
+            review={showSessions=><>
                 {current.CanStop && !current.Archived && !offline && ready && record?.ID===current.ID && (
-                  <CloseAsIs key={"stop"+current.ID} ticket={record} csrf={csrf} project={project}
+                  <CloseAsIs key={"stop"+current.ID} ticket={record} csrf={csrf} project={project} showSessions={showSessions}
                     closed={next=>{
                       setRecord(next);
                       setHistory(true);
-                      setLaterEdit(t("Closed as-is, not verified. See history for details.","已按现状关闭，未视为验收通过。可在历史中核对。"));
+                      setLaterEdit(t("Task cancelled. Records retained without acceptance. See history for details.","任务已取消，记录已保留，不计为验收通过。可在历史中核对。"));
                       reload(v=>v+1);
                     }} />
                 )}
@@ -2783,7 +2783,7 @@ export function OwnerBoard({
     </div>
   );
 }
-function CloseAsIs({ticket,csrf,project,closed}:{ticket:Card;csrf:string;project:string;closed:(card:Card)=>void}) {
+function CloseAsIs({ticket,csrf,project,closed,showSessions}:{ticket:Card;csrf:string;project:string;closed:(card:Card)=>void;showSessions:()=>void}) {
   const [note,write]=useState(""), [busy,wait]=useState(false), [error,warn]=useState("");
   const remaining=ticket.Scope?.items?.filter(x=>!x.evidence) ?? [];
   const [version]=useState(ticket.Version);
@@ -2803,15 +2803,20 @@ function CloseAsIs({ticket,csrf,project,closed}:{ticket:Card;csrf:string;project
     finally {wait(false)}
   }
   return <details className="detail-review">
-    <summary>{t("Close as-is","按现状关闭")}</summary>
+    <summary>{t("Cancel task and keep records","取消任务并保留记录")}</summary>
     <strong>{ticket.Key} · {ticket.Title}</strong>
     <p>{t("Cancel this task only. Checks are preserved, not passed. Hub tracking stops, external processes may continue.","仅取消此任务，保留已有记录，不计为验收通过。仅停止 Hub 执行记录，外部进程可能仍在运行。")}</p>
+    {!!ticket.Sessions?.length && <button type="button" disabled={busy} onClick={showSessions}>{t("View linked sessions","查看关联会话")}</button>}
     <p>{t("Still unverified","尚未核验")} · {remaining.length}</p>
     <ul>{remaining.map(x=><li key={x.id}>{x.text||x.id}</li>)}</ul>
     <label>{t("Note (optional)","说明（选填）")}<textarea value={note} disabled={busy} onChange={e=>write(e.target.value)}/></label>
     {error && <p role="alert">{error}</p>}
     {version!==ticket.Version && <p role="alert">{t("Changed. Reopen this task.","任务已变化，请重新打开详情。")}</p>}
-    <button className="danger" disabled={busy || version!==ticket.Version} onClick={stop}>{busy?t("Checking…","核对中…"):t("Confirm closure","确认按现状关闭")}</button>
-    <button disabled={busy} onClick={e=>e.currentTarget.closest("details")!.open=false}>{t("Cancel","取消")}</button>
+    <button type="button" className="danger" disabled={busy || version!==ticket.Version} onClick={stop}>{busy?t("Checking…","核对中…"):t("Cancel task and keep records","取消任务并保留记录")}</button>
+    <button type="button" disabled={busy} onClick={e=>{
+      const panel=e.currentTarget.closest("details")!;
+      panel.open=false;
+      panel.querySelector("summary")?.focus();
+    }}>{t("Return to task","返回任务")}</button>
   </details>
 }

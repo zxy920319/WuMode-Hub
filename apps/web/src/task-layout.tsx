@@ -7,11 +7,12 @@ import "./task-layout.css";
 
 type Slots = Record<
   | "parents" | "properties" | "childrenLink" | "editor" | "notice" | "fields"
-  | "goal" | "description" | "memory" | "review" | "criteria" | "files"
+  | "goal" | "description" | "memory" | "criteria" | "files"
   | "move" | "sibling" | "background" | "actions" | "delivery" | "warnings" | "references"
   | "contributions" | "outcomes" | "activity", ReactNode
 >;
 type Props = Slots & {
+  review: (showSessions: () => void) => ReactNode;
   card: Card;
   record: Card | null;
   projectName: string;
@@ -166,7 +167,7 @@ function Reader(p: Props) {
               </div>
               <Excerpt text={latest}/>
             </section>}
-            {p.review}
+            {p.review(showSessions)}
             {p.background}
             {p.parents}
             <div className="reader-references">{p.references}</div>
