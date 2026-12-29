@@ -504,7 +504,7 @@ function Calendar() {
   }, []);
   const [token, login] = useState("");
   const [session, identify] = useState<Session | null>(null);
-  const [offline, disconnect] = useState(!navigator.onLine);
+  const [offline, disconnect] = useState(false);
   const [defaultZone, setZone] = useState("");
   useEffect(() => {
     if (!session || offline || catalog) return;
@@ -687,7 +687,9 @@ function Calendar() {
     let lastSession = "";
     async function connect() {
       try {
-        const res = await fetch("/owner/sessions");
+        const res = await fetch("/owner/sessions", {
+          cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
+        });
         if (res.status === 401) return void endSession(true);
         if (!res.ok) throw Error();
         const active: Session = await res.json();
@@ -727,7 +729,9 @@ function Calendar() {
     const online = () => void connect();
     window.addEventListener("offline", down);
     window.addEventListener("online", online);
-    if (navigator.onLine) void connect();
+    // A loopback or LAN Hub can be reachable without an internet connection.
+    // Always check the session once. Only automatic retries need the online hint.
+    void connect();
     return () => {
       clearTimeout(retry);
 

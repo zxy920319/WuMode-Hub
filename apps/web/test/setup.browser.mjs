@@ -1,4 +1,62 @@
 import assert from "node:assert/strict";
+
+// An isolated host can reach its own Hub even with no default network route.
+export async function checkLocalSetup(page) {
+  const root = "https://fixture.invalid/app/";
+  await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { value: false }));
+  const projects = [];
+  let probes = 0, setups = 0;
+  await page.route("**/owner/sessions", route => {
+    probes++;
+    return route.fallback();
+  });
+  await page.route("**/owner/setup", route => {
+    setups++;
+    return route.fulfill({ json: {
+      preferences: { version: 0 }, authentication: "local", has_projects: projects.length > 0,
+    } });
+  });
+  await page.route("**/app/board/workspace/catalog", route => route.fulfill({ json: projects }));
+  await page.route("**/app/board", route => route.fulfill({
+    json: projects.map(p => ({ ID: p.id, Name: p.name })),
+  }));
+  await page.route(/\/app\/board\/[a-f0-9-]{36}$/, route => route.fulfill({ json: [] }));
+  await page.route("**/app/board/workspace", route => {
+    const { Project, Name, Key } = route.request().postDataJSON();
+    projects.push({ id: Project, name: Name, project_key: Key, row_version: 1 });
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto(root + "#board");
+  const panel = page.locator(".workspace-setup");
+  await panel.getByLabel("项目名称", { exact: true }).fill("本机验证");
+  assert.equal(new URL(page.url()).hash, "#projects");
+  await panel.getByRole("button", { name: "创建项目", exact: true }).click();
+  await panel.getByText("打开看板", { exact: true }).waitFor();
+  assert.deepEqual(projects.map(p => p.name), ["本机验证"]);
+
+  await page.evaluate(() => sessionStorage.clear());
+  await page.route("**/owner/sessions", route => route.abort(), { times: 1 });
+  await page.goto("about:blank");
+  await page.goto(root + "#board");
+  const retry = page.getByRole("button", { name: "重试", exact: true });
+  await retry.waitFor();
+  assert.equal(await panel.count(), 0);
+  const checked = page.waitForResponse(r => r.url().endsWith("/owner/setup"));
+  await retry.click();
+  await checked;
+  await retry.waitFor({ state: "hidden" });
+  await page.waitForURL(root + "#board?project=" + projects[0].id);
+  assert.equal(await panel.count(), 0);
+  assert.ok(probes >= 2);
+
+  const before = setups;
+  await page.route("**/owner/sessions", route => route.fulfill({ status: 401 }), { times: 1 });
+  await page.reload();
+  await page.waitForURL(/\/owner\/#return=/);
+  assert.equal(setups, before);
+  assert.equal(projects.length, 1);
+}
+
 export async function checkSetup(page,fixture,mobile){
   const root="https://fixture.invalid/app/";
   const projects=[], cards=[], writes=[], actions=[];

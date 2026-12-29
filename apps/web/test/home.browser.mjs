@@ -226,6 +226,14 @@ try {
     await browser.close();
     process.exit(0);
   }
+  if (process.env.WUMODE_SETUP_TEST === "local") {
+    const {checkLocalSetup}=await import("./setup.browser.mjs");
+    await checkLocalSetup(page);
+    assert.deepEqual(errors, []);
+    console.log("Local Hub session and first project passed");
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_SETUP_TEST) {
     const {checkSetup}=await import("./setup.browser.mjs");
     await checkSetup(page, rows[0][0],process.env.WUMODE_SETUP_TEST==="mobile");
