@@ -166,6 +166,9 @@ export async function checkDrafts(page, projects, mobile) {
     await go(board);
     await button(page,"菜单").first().click();
     await button(page.locator(".pop"),"项目与文档").click();
+    await panel.getByText(/项目指令（Instructions）/).waitFor();
+    await panel.getByText(/需求规格（Spec）/).waitFor();
+    await panel.getByText(/保存草稿不会发布/).waitFor();
     const records=panel.locator("details").filter({has:page.locator("summary").filter({hasText:"资料、工具与复盘行动"})}).last();
     await records.locator(":scope > summary").click();
     const form=records.locator(":scope > fieldset");
