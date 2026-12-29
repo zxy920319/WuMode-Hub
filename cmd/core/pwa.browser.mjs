@@ -13,7 +13,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   const app = origin + "/app/";
   page.setDefaultTimeout(9000);
   page.on("pageerror", (e) => console.error(e.message));
-  await page.goto(origin + "/owner/");
+  await page.goto(origin + "/owner/#access");
   assert.equal(
     await page.evaluate(async () => (await fetch("/app/board")).status),
     401,
@@ -1315,7 +1315,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     viewport: { width: 1440, height: 920 },
   });
   other.setDefaultTimeout(6000);
-  await other.goto(origin + "/owner/");
+  await other.goto(origin + "/owner/#access");
   await other.getByLabel("Owner password").fill(password);
   await other.getByRole("button", { name: "Sign in" }).click();
   await other.getByText("Open board").click();

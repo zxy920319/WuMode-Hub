@@ -143,7 +143,7 @@ function confirmSession(title, target, impact, action) {
   });
 }
 let checkingSession = false;
-async function load() {
+async function load(afterLogin=false) {
   const response = await request('sessions');
   if (response.status === 401) return expired();
   if (!response.ok) throw Object.assign(Error(), {status:response.status});
@@ -152,6 +152,14 @@ async function load() {
   window.addEventListener('hashchange', onMoveLink);
   if (location.hash === '#move-start') return location.replace('/app/#projects');
   if (location.hash.startsWith('#move=')) return showMobileMove(data.csrf);
+  if (data.calendar && ((afterLogin && !location.hash) || location.hash.startsWith('#return='))) {
+    let target='';
+    try { target=decodeURIComponent(location.hash.slice(8)); } catch {}
+    // Only a fragment on this Hub. The app still verifies project access.
+    if (!/^#(home|pending|projects|ideas|waza|automation|calendar|board|notifications|install)(\?[^#\s]*)?$/.test(target))
+      target='#home';
+    return location.replace('/app/'+target);
+  }
   sessions.replaceChildren();
   sessionList.replaceChildren();
   const remaining = data.sessions.filter(s => s.id !== data.current);
@@ -240,7 +248,7 @@ async function load() {
     document.getElementById('trace-status').textContent = reason;
   } else {
     currentAccess = await settings.json();
-    renderDevices(currentAccess,data.csrf);
+    renderDevices(currentAccess,data.csrf,data.calendar);
   }
   if (login) login.hidden = true;
   account.hidden = false;
@@ -256,11 +264,32 @@ async function load() {
     const current = linkTo('/owner/', t('Access management','访问管理'), 'hub-account');
     current.setAttribute('aria-current','page');
     links.append(document.querySelector('#hub-wordmark'));
-    [linkTo('/app/#home', t('Home','首页')), linkTo('/app/#board', t('Open board','看板')),
-      linkTo('/app/#calendar', t('Open calendar','日历')), current].forEach((link, i) => {
-        link.prepend(icons[i].cloneNode(true));
-        links.append(link);
-      });
+    const destinations = [
+      ['home',t('Home','首页'),0],
+      ['pending',t('Pending','待处理'),'M4 4h16l2 11v5H2v-5z M3 14h5l2 3h4l2-3h5'],
+      ['projects',t('Projects','项目'),'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5'],
+      ['ideas',t('Ideas','想法'),'M9 17c0-3-4-4-4-9a7 7 0 0 1 14 0c0 5-4 6-4 9z M10 21h4'],
+      ['board?reviews=1',t('Reviews','复盘'),'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4'],
+      ['waza',t('Waza','招式'),'M4 16L16 4l4 4L8 20z M12 8l4 4 M4 3v6 M1 6h6'],
+      ['automation',t('Automation','自动化'),'M3 3h7v7H3z M14 14h7v7h-7z M6 10v7h8'],
+      ['calendar',t('Open calendar','日历'),2],
+      ['board',t('Open board','看板'),1],
+    ];
+    for (const [route,name,shape] of destinations) {
+      const link=linkTo('/app/#'+route,name);
+      if (typeof shape==='number') link.prepend(icons[shape].cloneNode(true));
+      else {
+        const svg=icons[0].cloneNode(false);
+        svg.setAttribute('class','lucide');
+        const path=document.createElementNS(svg.namespaceURI,'path');
+        path.setAttribute('d',shape);
+        svg.append(path);
+        link.prepend(svg);
+      }
+      links.append(link);
+    }
+    current.prepend(icons[3].cloneNode(true));
+    links.append(current);
     account.classList.add('hub-shell');
     account.parentElement.classList.add('with-rail');
     const content = account.querySelector('.account-content');
@@ -377,7 +406,7 @@ if (login) login.onsubmit = event => {
         password.setAttribute('aria-invalid', 'true');
         loginError.textContent = t('Sign-in failed. Check your password and try again.','登录失败，请核对口令后重试。');
       } else if (!result.ok) throw Object.assign(Error(), {status:result.status});
-      else await load();
+      else await load(true);
     } finally {
       password.disabled = false;
       if (!login.hidden) password.focus();
@@ -816,7 +845,7 @@ function renderAgents(data, csrf, projects) {
   }
 }
 
-function renderDevices(data,csrf) {
+function renderDevices(data,csrf,workspace) {
   document.getElementById('workspace-status').textContent = workspaceLabel(data) +
     t(' · Checked ', ' · 上次核对 ') + stamp(Date.now());
   const projects = new Map(data.projects.map(p => [p.id,p.key + ' · ' + p.name]));
@@ -827,6 +856,8 @@ function renderDevices(data,csrf) {
     ? t('Device connections are unavailable on this service.', '当前服务未启用设备接入。')
     : t('Add a device to authorize an agent.', '添加设备后即可授权 Agent。'), 'empty-devices'));
   renderAgents(data,csrf,projects);
+  if (!data.devices.length && workspace)
+    devices.querySelector('.empty-devices')?.append(' ',linkTo('/app/#home',t('Return to workspace','返回工作区')));
   filterDevices();
   const challenge=/^#connect=([a-f0-9]{64})$/.exec(location.hash)?.[1];
   if(challenge || location.hash.startsWith('#grant=')) switchView('agents');

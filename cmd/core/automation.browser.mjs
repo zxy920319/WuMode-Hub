@@ -7,7 +7,7 @@ const browser=await chromium.launch({channel:process.platform==="win32"?"msedge"
 try {
   const page=await browser.newPage({locale:"en-GB",ignoreHTTPSErrors:true,viewport:{width:1440,height:840}});
   page.setDefaultTimeout(9000);
-  await page.goto(origin+"/owner/");
+  await page.goto(origin+"/owner/#access");
   await page.getByLabel("Owner password").fill(password);
   await page.getByRole("button",{name:"Sign in"}).click();
   await page.getByText("This browser",{exact:false}).first().waitFor();

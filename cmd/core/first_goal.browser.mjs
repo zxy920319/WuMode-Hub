@@ -28,7 +28,7 @@ try {
     if (r.url() === origin+"/owner/assistant") commands.push(r.postDataJSON().action);
   });
   const button = name => page.getByRole("button", {name,exact:true});
-  await page.goto(origin+"/owner/");
+  await page.goto(origin+"/owner/#access");
   await page.getByLabel("Owner password").fill(password);
   await button("Sign in").click();
   await page.getByText("Open board",{exact:true}).click();

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import {checkLogin} from "./login-target.browser.mjs";
 import { readFileSync } from "node:fs";
 
 export async function checkAccess(page, projects, mobile) {
   const owner = "https://fixture.invalid/owner/";
+  await checkLogin(page,owner,projects[0].ID,mobile);
   const core = name => readFileSync(new URL("../../../cmd/core/" + name, import.meta.url), "utf8");
   const html = core("owner.html").replace("/* hub-theme */", core("hub.css"))
     .replace(/<form hidden id="login"[\s\S]*?<\/form>/, "");

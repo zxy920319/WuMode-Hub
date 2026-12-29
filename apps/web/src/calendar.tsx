@@ -666,7 +666,8 @@ function Calendar() {
     }
     drafts.clear(session?.current || drafts.current());
     await clearShell();
-    location.replace("/owner/");
+    // Keep the intended Hub route in the fragment, never in the login request.
+    location.replace("/owner/#return="+encodeURIComponent(location.hash || "#home"));
   }
   useEffect(() => {
     if (!installed) return;
