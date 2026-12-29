@@ -5,9 +5,10 @@ import { t, zh } from "./pwa-language";
 import { suggestProject } from "./project-setup";
 import "./workspace-setup.css";
 import { MobileRecovery } from "./mobile-recovery";
+import { ServiceGuide, type Services } from "./service-guide";
 
 type Preferences = { name: string; language: string; zone: string; version: number };
-type Setup = { move_candidates?: string[]; preferences: Preferences; authentication: string; has_projects: boolean };
+type Setup = { services?:Services; move_candidates?: string[]; preferences: Preferences; authentication: string; has_projects: boolean };
 type Draft = { preferences?: Preferences; project?: { id: string; name: string; key: string } };
 
 export function readSetup(signal: AbortSignal) {
@@ -26,7 +27,14 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
   const key = "witchup-draft::" + session + ":setup";
   const [draft, setDraft] = useState<Draft>(() => restore(key));
   const [setup, setSetup] = useState<Setup>();
-  const [show, toggle] = useState(empty);
+  const linked=location.hash==="#projects?settings=services";
+  const [show, toggle] = useState(empty||linked);
+  useEffect(()=>{
+    if(linked) {
+      toggle(true);
+      document.querySelector(".workspace-setup")?.scrollIntoView({block:"start"});
+    }
+  },[linked]);
   const [revision, retry] = useState(0);
   const [busy, wait] = useState(false);
   const [notice, report] = useState("");
@@ -39,6 +47,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
   useEffect(() => {
     const controller = new AbortController();
     fail(false);
+    setSetup(undefined);
     readSetup(controller.signal).then(result => {
       if (!controller.signal.aborted) setSetup(result);
     }).catch(() => { if (!controller.signal.aborted) fail(true); });
@@ -119,9 +128,14 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
     <div className="setup-bar">
       <strong>{saved?.name || (show ? title : t("Workspace", "工作区"))}</strong>
       <button type="button" aria-expanded={show} disabled={busy || (storageError && show)}
-        onClick={() => toggle(!show)}>{show ? t("Close for now", "暂时关闭") : title}</button>
+        onClick={() => {
+          if(show&&linked)location.hash="#projects";
+          toggle(!show);
+        }}>{show ? t("Collapse settings", "收起设置") : title}</button>
     </div>
     {show && <>
+      <ServiceGuide csrf={csrf} flags={setup?.services} linked={linked} failed={failed}
+        refresh={()=>retry(v=>v+1)} busy={busy} revision={revision}/>
       {failed ? <p role="alert">{t("Settings unavailable.", "无法读取设置。")}{" "}
         <button onClick={() => retry(v => v + 1)}>{t("Retry", "重试")}</button></p> :
         !setup ? <p role="status">{t("Loading…", "加载中…")}</p> : <>
@@ -136,7 +150,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
             <label>{t("Workspace name", "工作区名称")}
               <input required maxLength={100} value={prefs.name} onChange={e => update({ ...draft, preferences: { ...prefs, name: e.target.value } })}/>
             </label>
-            <label>{t("Language", "语言")}
+            <label>{t("Workspace default language", "工作区默认语言")}
               <select value={prefs.language} onChange={e => update({ ...draft, preferences: { ...prefs, language: e.target.value } })}>
                 <option value="zh">简体中文</option><option value="en">English</option>
               </select>
@@ -148,6 +162,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
             <datalist id="setup-zones">{["UTC", ...Intl.supportedValuesOf("timeZone")].map(z => <option key={z} value={z}/>)}</datalist>
             <button type="submit" disabled={!!stale}>{t("Save settings", "保存设置")}</button>
           </fieldset>
+          <p>{t("Saving applies this language to this browser too. Change this browser alone in Access.","保存时也会应用到当前浏览器。仅调整此浏览器请前往访问管理。")}</p>
           {saved && stale && <p>{t("Saved", "当前设置")} · {saved.name} · {saved.language} · {saved.zone}{" "}
             <button type="button" onClick={() => update({ ...draft, preferences: { ...prefs, version: saved.version } })}>
               {t("Keep draft and review", "保留草稿，继续核对")}</button>{" "}

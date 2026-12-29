@@ -210,6 +210,19 @@ async function checkActivity(page, center, projects, rows, currentID, pc) {
           : { service: source },
     });
   });
+  const savedSessions=observations.splice(0);
+  source="disabled";
+  await center.getByRole("button", { name: "Agent 会话" }).click();
+  await health.getByText("未接入",{exact:true}).waitFor();
+  await panel.getByText(/尚未收到会话观察/).waitFor();
+  assert.equal(await health.getByText(/关机|故障/).count(),0);
+  await center.getByRole("button", { name:"圆屏模拟器" }).click();
+  const neutral=center.locator(".badge-dial");
+  await neutral.getByText("HA · 未接入").waitFor();
+  assert.equal(await neutral.getAttribute("data-tone"),"normal");
+  await neutral.getByText("总览").waitFor();
+  observations.push(...savedSessions);
+  source="up";
   await center.getByRole("button", { name: "Agent 会话" }).click();
   await health.getByText("CPU 13%").waitFor();
   const refreshHealth = health.getByRole("button", { name: "刷新健康状态" });

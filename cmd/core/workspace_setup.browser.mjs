@@ -23,7 +23,7 @@ try {
   const field = name => panel.getByLabel(name, { exact: true });
   await field("Workspace name").fill("Studio");
   await field("Project name").fill("First project");
-  await button("Close for now").click();
+  await button("Collapse settings").click();
   await button("Set up your workspace").click();
   await page.reload();
   assert.equal(await field("Project name").inputValue(), "First project");

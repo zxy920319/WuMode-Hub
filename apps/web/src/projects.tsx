@@ -293,9 +293,10 @@ export function Projects({
         ) : !rows ? (
           <p role="status">{t("Loading projects…", "正在读取项目…")}</p>
         ) : null}
+        {!offline && (rows || location.hash==="#projects?settings=services") &&
+          <WorkspaceSetup projects={all.filter(p=>!p.archived)} session={session} csrf={csrf} empty={!!rows&&!all.length} changed={() => reload(v => v + 1)} />}
         {rows && !offline && (
           <>
-            <WorkspaceSetup projects={all.filter(p=>!p.archived)} session={session} csrf={csrf} empty={!all.length} changed={() => reload(v => v + 1)} />
             <div className="project-tools catalog-filters">
               <Search aria-hidden size={17} />
               <input

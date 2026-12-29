@@ -17,6 +17,7 @@ import {
   Workflow,
   WandSparkles,
   ShieldCheck,
+  Settings,
   X,
 } from "lucide-react";
 import { t } from "./pwa-language";
@@ -162,10 +163,15 @@ export function Navigation({
     </a>
   ));
   const account = (
+    <>
+    <a href="#projects?settings=services" onClick={close}>
+      <Settings size={18} aria-hidden />{t("Workspace settings","工作区设置")}
+    </a>
     <a href="/owner/" onClick={close}>
       <ShieldCheck size={18} aria-hidden />
       {accessLabel}
     </a>
+    </>
   );
   const group = t("Pages", "页面");
   const results = searching ? matches(query, [

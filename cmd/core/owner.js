@@ -24,7 +24,9 @@ if (zh) {
 document.documentElement.lang = zh ? 'zh-CN' : 'en';
 const language = document.querySelector('#language');
 language.value = zh ? 'zh' : 'en';
-language.setAttribute('aria-label', t('Language','语言'));
+language.setAttribute('aria-label', t('Browser language','浏览器语言'));
+language.title=t('This browser only','仅此浏览器');
+language.before(element('small',t('Browser language','浏览器语言')));
 language.onchange = () => {
   try {
     localStorage.setItem('witchup-language', language.value);
@@ -101,7 +103,7 @@ function signedOut() {
   account.parentElement.prepend(document.querySelector('#hub-wordmark'));
   account.querySelector('.hub-rail')?.remove();
   account.querySelector('.account-content > a[href="/app/#install"]')?.remove();
-  account.querySelector('.account-content > a[href="/app/#projects"]')?.remove();
+  account.querySelector('.account-content > a[href="/app/#projects?settings=services"]')?.remove();
   account.classList.remove('hub-shell');
   if (login) login.hidden = false;
   if (password) {
@@ -295,7 +297,7 @@ async function load(afterLogin=false) {
     const content = account.querySelector('.account-content');
     if (!matchMedia('(display-mode: standalone)').matches && !navigator.standalone)
       content.append(linkTo('/app/#install', t('Install WuMode Hub','安装 WuMode Hub')));
-    content.append(linkTo('/app/#projects', t('Workspace settings','工作区设置')));
+    content.append(linkTo('/app/#projects?settings=services', t('Workspace settings','工作区设置')));
     account.prepend(links);
   }
   return currentAccess;

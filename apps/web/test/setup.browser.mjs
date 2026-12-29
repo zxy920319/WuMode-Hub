@@ -207,6 +207,28 @@ export async function checkSetup(page,fixture,mobile){
   assert.ok(actions.every(a=>["presence","project-summary","list","projectHealth"].includes(a)),JSON.stringify(actions));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.route("**/owner/setup",r=>r.fulfill({json:{preferences:{version:0},authentication:"tailnet",has_projects:true}}));
+  await page.route("**/app/board/home-health",r=>r.fulfill({json:{service:"disabled"}}));
+  await page.route("**/owner/assistant",r=>r.fulfill({json:[]}));
+  await page.goto(root+"#projects?settings=services");
+  await page.reload();
+  const guide=page.locator(".service-guide");
+  await guide.getByText("暂无可见设备").waitFor();
+  assert.equal(await guide.locator("article").count(),10);
+  await guide.getByText("未接入",{exact:true}).waitFor();
+  await page.route("**/owner/setup",r=>r.fulfill({json:{preferences:{version:0},authentication:"tailnet",has_projects:true,
+    services:{git:true,reminders:false,mqtt:true,files:false,memory:true}}}),{times:1});
+  await guide.getByText("刷新状态").click();
+  await guide.getByText("提醒未启用").waitFor();
+  await guide.locator("article").filter({hasText:"Git"}).getByText(/已配置，访问待核对/).waitFor();
+  await guide.locator("article").filter({hasText:"文件存储"}).getByText("未配置").waitFor();
+  await page.getByLabel("工作区默认语言").waitFor();
+  await page.route("**/owner/setup",r=>r.fulfill({status:403}),{times:1});
+  await guide.getByText("刷新状态").click();
+  await guide.getByText(/仅展示说明/).waitFor();
+  assert.equal(await page.locator(".workspace-setup form").count(),0);
+  await page.getByText("收起设置",{exact:true}).click();
+  await page.waitForURL("**/#projects");
+  assert.equal(await guide.count(),0);
   let issued=0;
   const start=Date.now();
   await page.clock.install({time:start});
