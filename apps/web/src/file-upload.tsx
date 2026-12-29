@@ -10,8 +10,18 @@ export type Upload = {
   base?: string;
 };
 type State = "queued" | "sending" | "saved" | "failed" | "unknown" | "checking" | "oversize";
-type Item = { upload: Upload; state: State };
+type Item = { upload: Upload; state: State; code?: string };
 const maxBytes = 8 * 1024 * 1024;
+const storageHelp = new Map([
+  ["volume_unavailable", t("Check the server file directory or NAS connection.", "请管理员检查服务器文件目录或 NAS 连接。")],
+  ["volume_not_writable", t("Check the Hub service's write permission.", "请管理员检查 Hub 对存储目录的写入权限。")],
+  ["volume_full", t("Check available disk space.", "请管理员检查存储空间是否已满。")],
+  ["digest_mismatch", t("Ask the administrator to check file integrity before retrying.", "文件校验失败，请管理员检查文件完整性后再试。")],
+]);
+function errorCode(error: unknown) {
+  const code = error instanceof Error ? error.message : "";
+  return storageHelp.has(code) || /^[45]\d\d$/.test(code) ? code : "unconfirmed";
+}
 
 export function useFileUploads(options: {
   disabled: boolean;
@@ -30,8 +40,10 @@ export function useFileUploads(options: {
     return () => { mounted.current = false; };
   }, []);
 
-  function update(upload: Upload, state: State) {
-    setItems(rows => rows.map(row => row.upload === upload ? {upload, state} : row));
+  function update(upload: Upload, state: State, code?: string) {
+    setItems(rows => rows.map(row => row.upload === upload
+      ? {upload, state, code: state === "saved" ? undefined : code ?? row.code}
+      : row));
   }
   async function run(batch: Upload[], checkOnly = false) {
     if (running.current || options.disabled || !batch.length) return;
@@ -59,9 +71,9 @@ export function useFileUploads(options: {
           }
           changed = true;
           update(upload, "saved");
-        } catch {
+        } catch (error) {
           // Losing a response does not imply the server rejected the write.
-          update(upload, "unknown");
+          update(upload, "unknown", errorCode(error));
         }
       }
     } finally {
@@ -101,6 +113,8 @@ export function FileUpload({queue}: {queue: ReturnType<typeof useFileUploads>}) 
   };
   const count = (state: State) => items.filter(row => row.state === state).length;
   const saved = count("saved"), failed = count("failed") + count("oversize"), unknown = count("unknown");
+  const pending = items.filter(row=>row.state==="unknown");
+  const hints = [...new Set(items.flatMap(({code})=>code && storageHelp.has(code) ? [storageHelp.get(code)] : []))];
   return <>
     <label className="file-drop" data-dragging={dragging} tabIndex={0} role="button" onKeyDown={e=>{
       if(e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
@@ -121,8 +135,23 @@ export function FileUpload({queue}: {queue: ReturnType<typeof useFileUploads>}) 
         `${items.length} files · ${saved} uploaded · ${failed} failed · ${unknown} unconfirmed`,
         `共 ${items.length} 份 · 成功 ${saved} · 失败 ${failed} · 待核对 ${unknown}`,
       )}</p>
-      <ul>{items.map(({upload,state}) => <li key={upload.request}>
+      {!!hints.length && <details>
+        <summary>{t("Check storage", "检查存储")}</summary>
+        {hints.map(hint=><p key={hint}>{hint}</p>)}
+        <p>{t("Checking results reads file records only. It cannot confirm write access.", "核对结果只读取文件记录，无法确认存储是否可写。")}</p>
+      </details>}
+      {!!unknown && <p role="alert">
+        {hints.length ? t("File storage unavailable. Upload unconfirmed.", "文件存储暂不可用，上传未确认。") :
+          t("Upload unconfirmed. Check your connection and access.", "上传未确认，请检查网络和访问权限。")}
+        {t("Keep this page open. Check results before retrying missing files. Uploaded files will not be resent.",
+          "请保持页面打开，恢复后先核对结果，再重试未查到的文件。已上传的文件不会重传。")}
+      </p>}
+      {unknown>1 && <button type="button" onClick={()=>void run(pending.map(row=>row.upload),true)}>
+        {t("Check all unconfirmed files","核对全部待确认文件")}
+      </button>}
+      <ul>{items.map(({upload,state,code}) => <li key={upload.request}>
         <span>{upload.file.name} · {labels[state]}</span>
+        {code && <details><summary>{t("Technical details","技术详情")}</summary><code>{code}</code></details>}
         {state === "unknown" && <button type="button" onClick={()=>void run([upload], true)}>{t("Check result","核对结果")}</button>}
         {state === "failed" && <button type="button" onClick={()=>void run([upload])}>{t("Retry","重试")}</button>}
       </li>)}</ul>
