@@ -28,6 +28,8 @@
 3. 核对 --check-local 返回的来源、版本和证书摘要。电脑端独立核验证书后，按[已有服务接入](../install.md)访问同一来源的 /owner/。再核对登录、首个项目、任务和重启后读回。网络连通、系统信任和本人批准设备是三项独立检查。
 4. 将套件和实例目录分别保存。重跑保持地址、端口、版本和消息选项一致。停止用 --down，启动用 --up，保留数据卸载用 --uninstall-keep-data，均传原实例目录。不要删除卷。恢复到私网须明确设置 WUMODE_SERVER_IP 并使用 --restore-private。具体命令、限制和回退见[备份说明](../deploy/offline/README.md#本机备份升级与回退)。
 
+5. 确保数据盘先于 Docker 挂载。私服按 Docker 的 `unless-stopped` 策略恢复。主机重启后等待原私网地址和 Docker 就绪，执行 --check-local，核对首个任务和经验。无法恢复时按[服务器重启说明](../deploy/offline/README.md#服务器重启后)检查卷和服务，不要重新初始化。
+
 ## 已有 Pi 专用部署
 
 以下仅适用于原有 deploy/pi 方案，不与离线套件混用。使用受信渠道交付的 ARM64 Core 镜像、PostgreSQL 17 Alpine 镜像和同一版本的 deploy/pi 文件。请勿使用本机 ZIP 的 Compose。以下步骤用于准备全新实例，已有服务按[服务器维护说明](../deploy/pi/README.md)另行核对升级。

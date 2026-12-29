@@ -294,7 +294,7 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		}
 		var mounts *strings.Reader
 		if args[0] == "--up" {
-			mounts, err = fileMounts()
+			mounts, err = composeOverrides(i.PrivateIP != "")
 			if err != nil {
 				return err
 			}
@@ -347,9 +347,9 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 	}
 }
 
-// Optional operator grants, supplied locally to the launcher. No arbitrary
-// Compose document or browser-provided mount is accepted.
-func fileMounts() (*strings.Reader, error) {
+// Only private installations follow the server's Docker lifecycle. Optional
+// operator mounts come from the local launcher, never from browser input.
+func composeOverrides(privateServer bool) (*strings.Reader, error) {
 	env := map[string]string{}
 	var mounts []map[string]any
 	for _, name := range []string{"CUSTOM", "NAS"} {
@@ -366,9 +366,20 @@ func fileMounts() (*strings.Reader, error) {
 		env[key], env[key+"_VOLUME"], env[key+"_HOST"] = target, volume, path
 		mounts = append(mounts, map[string]any{"type": "bind", "source": path, "target": target, "bind": map[string]bool{"create_host_path": false}})
 	}
-	if len(mounts) == 0 {
+	if !privateServer && len(mounts) == 0 {
 		return nil, nil
 	}
-	raw, err := json.Marshal(map[string]any{"services": map[string]any{"core": map[string]any{"environment": env, "volumes": mounts}}})
+	core := map[string]any{}
+	services := map[string]any{"core": core}
+	if privateServer {
+		// The engine can start Core before PostgreSQL after an interruption.
+		// Keep retrying without overriding an operator's explicit stop.
+		core["restart"] = "unless-stopped"
+		services["db"] = map[string]string{"restart": "unless-stopped"}
+	}
+	if len(mounts) != 0 {
+		core["environment"], core["volumes"] = env, mounts
+	}
+	raw, err := json.Marshal(map[string]any{"services": services})
 	return strings.NewReader(string(raw)), err
 }
