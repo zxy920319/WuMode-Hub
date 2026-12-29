@@ -33,7 +33,15 @@
 
 用 `Get-Command witchup -All` 核对 PATH。日常已安装程序在 Desktop 采用新版本前仍是 `witchup.exe`，因此 PATH 命令仍写 `witchup skill list`、`witchup skill sync` 和 `witchup skill sync witchup-tasks`。从 WuMode-Cli 源码构建时使用 `wumode skill list` 与 `wumode skill sync`；基础入口为 wumode，其他可选项为 wumode-tasks、wumode-ideas、wumode-review、wumode-memory、wumode-desktop。已安装的旧客户端仍识别 witchup、witchup-tasks、witchup-ideas、witchup-review、witchup-memory、witchup-desktop。宿主可按需读取各目录的 guide.md。遇到 protected 时先核对本机修改，保留备份，不能自动覆盖。安装不会授予业务权限或改变项目要求。
 
-只有首次接入且本人要求时，在真实 Codex 会话运行 `witchup connect <HTTPS来源> <分支>`。核对指纹后，在 Hub 选择项目、产品、权限与期限。无需手动登记、签发令牌或传递配对码。
+## 从空设备连接私有 Hub
+
+1. 在服务器核对安装器报告的 HTTPS 来源和证书摘要。在运行 Agent 的电脑上确认网络可达、证书匹配并且受信任。不要把服务器的本地目录当作电脑的工作目录。
+2. 在浏览器打开该来源的 `/owner/` 并登录。只访问根路径 `/` 可能得到 404。换到手机时还需要能访问该私网并独立登录，电脑上的确认窗口不会跟过去。不要将包含配对信息的完整链接发给别人。
+3. 只有首次接入且本人要求时，在真实 Codex 会话运行 `wumode connect <HTTPS来源> [分支]`。来源只包含协议、主机和可选端口，不加 `/owner/`。指定分支时从电脑上的目标目录运行。不指定时保持未绑定。终端和浏览器显示的 12 位配对指纹必须一致。它与网站证书的摘要用途不同。核对工作区、设备名称和页面列出的授权范围后由本人决定。取消、指纹不一致或授权过期时停止本次接入。
+4. 按上文核对 `projects --access`、`status` 和实际项目权限。在同一前缀下用 `{}` 查询 `overview` 和 `history`。首次建项目后先看有没有已发布的项目指令（`instruction_revision`）。记录想法可以先存标题。准备正式可执行任务时，若缺少项目指令，应由有权的人确认内容并发布，再读回版本。空项目直接提交 `Plan.Prepared=true` 可能返回 HTTP 400。先查原对象和历史，确认失败原因，不要重复建票。
+5. 已有执行换会话按下文接续。回读新执行编号，核对首次报告、要求变化和交付证据，最后从本机打开实际文件。Hub 保存的报告不能替代文件。客户端断网时先保留原始请求和幂等键，恢复后先对账。
+
+工具、账号和资料边界需要单独说明。CLI 和技能不会提供模型订阅。使用已登录的 Codex 会消耗该账号的额度。只让模型读取获准发送的任务和材料，不把口令、连接凭据或整份工作目录交给模型。CLI 的 `skill list` 检查本机文件，`skill sync` 会写入当前用户的技能目录。只有获准安装时才执行同步。
 
 ## 使用 Memory Space 产品宪章
 
