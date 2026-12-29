@@ -10,12 +10,18 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 )
 
 // Only opaque invalidations cross the socket. Each read of actual content
 // still requires a new authenticated owner request.
 func (s *ownerServer) noticeStream(w http.ResponseWriter, r *http.Request, token string) {
+	if compat.Getenv("WUMODE_MESSENGER_ENABLED") == "false" {
+		w.Header().Set("X-WuMode-Messenger", "disabled")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	client := http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	streamNotices(w, r, s.origin, func(ctx context.Context, cursor string) (string, error) {
 		key, err := os.ReadFile("/run/messenger/owner")

@@ -13,7 +13,7 @@ try {
   const page = await browser.newPage({
     locale: "zh-CN",
     timezoneId: "Asia/Shanghai",
-    hasTouch: (process.env.WUMODE_PANEL_TEST || process.env.WUMODE_UX_TEST || process.env.WUMODE_SETUP_TEST || process.env.WUMODE_ACCESS_TEST || process.env.WUMODE_COLLECTION_TEST || process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
+    hasTouch: (process.env.WUMODE_STREAM_TEST || process.env.WUMODE_INBOX_TEST || process.env.WUMODE_PANEL_TEST || process.env.WUMODE_UX_TEST || process.env.WUMODE_SETUP_TEST || process.env.WUMODE_ACCESS_TEST || process.env.WUMODE_COLLECTION_TEST || process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
     serviceWorkers: "block",
   });
   page.setDefaultTimeout(4000);
@@ -517,6 +517,13 @@ try {
       assert.deepEqual(writes,[tasks.at(-1).ID]);
       console.log("Long column drag submitted the pressed task");
     }
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
+  if (process.env.WUMODE_STREAM_TEST) {
+    const {checkNoticeStream}=await import("./notice-stream.browser.mjs");
+    await checkNoticeStream(page,process.env.WUMODE_STREAM_TEST==="mobile");
     assert.deepEqual(errors,[]);
     await browser.close();
     process.exit(0);
