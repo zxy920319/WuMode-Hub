@@ -6,7 +6,7 @@ import { type Card, url, readBoard } from "./board-client";
 import { t } from "./pwa-language";
 
 type Label = { Name: string; Color: string; Description: string };
-type Field = { Name: string; Kind: string; Options: string[] };
+type Field = { Name: string; Kind: string; Options?: string[] | null };
 type Values = Record<string, string>;
 type Data = {
   Labels: Label[];
@@ -137,7 +137,7 @@ function Input({
         }
       >
         {!multi && <option value="">—</option>}
-        {f.Options.map((x) => (
+        {f.Options?.map((x) => (
           <option key={x}>{x}</option>
         ))}
       </select>
@@ -254,14 +254,14 @@ export function FieldSetup({ m,lock,mark }: { m: Model;lock:(v:boolean)=>void;ma
     >
       {m.data.Fields.map((f) => (
         <p key={f.Name}>
-          {f.Name} · {t(f.Kind, kinds[f.Kind])} {f.Options.join(" / ")}
+          {f.Name} · {t(f.Kind, kinds[f.Kind])} {f.Options?.join(" / ")}
         </p>
       ))}
       <label>
         {t("Field name", "字段名称")}
         <input name="name" required aria-describedby="field-help" maxLength={60} />
       </label>
-      <select value={kind} onChange={(e) => pick(e.target.value)}>
+      <select aria-label={t("Field type","字段类型")} value={kind} onChange={(e) => pick(e.target.value)}>
         {Object.entries(kinds).map(([v, n]) => (
           <option key={v} value={v}>
             {t(v, n)}
@@ -270,7 +270,7 @@ export function FieldSetup({ m,lock,mark }: { m: Model;lock:(v:boolean)=>void;ma
       </select>
       {["select", "multi"].includes(kind) && (
         <input
-          name="options" aria-describedby="field-help"
+          name="options" aria-label={t("Options","选项")} aria-describedby="field-help"
           required
           placeholder={t("Comma-separated options", "选项用逗号分隔")}
         />
@@ -440,7 +440,7 @@ export function PropertiesPanel({
       ) : (
         <fieldset disabled={busy}>
           <input
-            type="search"
+            type="search" aria-label={t("Search labels or tasks","搜索标签或任务")}
             value={query}
             onChange={(e) => find(e.target.value)}
             placeholder={t("Search labels or tasks", "搜索标签或任务")}
@@ -487,7 +487,7 @@ export function PropertiesPanel({
             )}
           </small>
           <button onClick={() => {if(canLeave()){mark(false);pick("")}}}>{t("New label", "新建标签")}</button>
-          <form
+          <form className="label-editor"
             key={name}
             onSubmit={(e) => {
               e.preventDefault();
@@ -514,7 +514,7 @@ export function PropertiesPanel({
             }}
           >
             <input
-              name="name" aria-describedby="label-help"
+              name="name" aria-label={t("Name","名称")} aria-describedby="label-help"
               required
               maxLength={40}
               defaultValue={name}
@@ -527,7 +527,7 @@ export function PropertiesPanel({
               defaultValue={label?.Color || "#487663"}
             />
             <input
-              name="description"
+              name="description" aria-label={t("Description","描述")}
               placeholder={t("Description", "描述")}
               defaultValue={label?.Description}
             />
@@ -535,7 +535,7 @@ export function PropertiesPanel({
           </form>
           {name && (
             <>
-              <select value={target} onChange={(e) => merge(e.target.value)}>
+              <select aria-label={t("Merge into","合并到")} value={target} onChange={(e) => merge(e.target.value)}>
                 <option value="">{t("Merge into…", "合并到…")}</option>
                 {names
                   .filter((x) => x !== name)
@@ -745,9 +745,9 @@ function Archive({
     <p role="alert">{message} <button onClick={()=>{say("");reload(n=>n+1)}}>{t("Retry","重试")}</button></p>:
     <p role="status">{t("Loading archive…","正在读取归档…")}</p>;
   return (
-    <fieldset disabled={busy || !rows}>
+    <fieldset className="archive-filter" disabled={busy || !rows}>
       <select
-        value={String(archived)}
+        aria-label={t("Archive status","归档状态")} value={String(archived)}
         onChange={(e) => {
           view(e.target.value === "true");
           select();
@@ -757,12 +757,12 @@ function Archive({
         <option value="false">{t("Active", "未归档")}</option>
       </select>
       <input
-        type="search"
+        type="search" aria-label={t("Search", "搜索")}
         placeholder={t("Search", "搜索")}
         value={query}
         onChange={(e) => find(e.target.value)}
       />
-      <select value={kind} onChange={(e) => pick(e.target.value)}>
+      <select aria-label={t("Type","类型")} value={kind} onChange={(e) => pick(e.target.value)}>
         <option value="">{t("All types", "所有类型")}</option>
         {Object.entries(names).map(([v, n]) => (
           <option key={v} value={v}>
@@ -784,7 +784,7 @@ function Archive({
         )}
       </small>
       <p role="status">{message}</p>
-      {rows && !visible.length && t("No matches", "没有匹配项")}
+      {rows && !visible.length && <p>{t("No matches", "没有匹配项")}</p>}
       {visible.map((x) => {
         const key = x.kind + x.id;
         return (

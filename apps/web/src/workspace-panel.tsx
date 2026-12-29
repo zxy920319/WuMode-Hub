@@ -1071,32 +1071,35 @@ export function WorkspacePanel({
                   onChange={(e) => edit({ ...d, body: e.target.value })}
                 />
               </label>
-              <input
-                aria-label={t("Import Markdown", "导入 Markdown")}
-                type="file"
-                accept=".md,.txt"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  if (file.size > 1048576) {
-                    warn(t("Maximum 1 MiB", "最大 1 MiB"));
-                    return;
-                  }
-                  wait(true);
-                  try {
-                    const body = await file.text();
-                    if (d.body && d.body !== body && !confirm(t(
-                      "Replace the current Markdown with ", "用以下文件替换当前 Markdown 正文？\n"
-                    ) + file.name)) return;
-                    edit({ ...d, body });
-                  } catch {
-                    warn(t("Import failed. Original text kept.", "导入失败，原正文已保留。"));
-                  } finally {
-                    wait(false);
-                  }
-                }}
-              />
+              <span className="project-upload">
+                {t("Import Markdown", "导入 Markdown")} · .md / .txt · 1 MiB
+                <input
+                  aria-label={t("Import Markdown", "导入 Markdown")}
+                  type="file"
+                  accept=".md,.txt"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    if (file.size > 1048576) {
+                      warn(t("Maximum 1 MiB", "最大 1 MiB"));
+                      return;
+                    }
+                    wait(true);
+                    try {
+                      const body = await file.text();
+                      if (d.body && d.body !== body && !confirm(t(
+                        "Replace the current Markdown with ", "用以下文件替换当前 Markdown 正文？\n"
+                      ) + file.name)) return;
+                      edit({ ...d, body });
+                    } catch {
+                      warn(t("Import failed. Original text kept.", "导入失败，原正文已保留。"));
+                    } finally {
+                      wait(false);
+                    }
+                  }}
+                />
+              </span>
               <button
                 disabled={!dirty || p.archived || d.archived}
                 onClick={() => save()}

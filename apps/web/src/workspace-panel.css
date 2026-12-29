@@ -77,7 +77,7 @@ dialog.workspace-panel [role="alert"] {
   color: var(--accent-dark); background: var(--paper);
 }
 .workspace-panel .project-upload:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
-.workspace-panel .project-upload input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; height: 100% }
+.workspace-panel .project-upload input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100% }
 .hub-next dialog.workspace-panel :is(.project-fields,.project-idea) small {
   color: var(--muted); font-weight: 400; line-height: 1.5; font-size: 13px;
 }
