@@ -229,7 +229,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(await page.evaluate(async id=>(await (await fetch("/app/board/"+id+"/delivery")).json()).Revision,deliveryProject),2);
   await page.reload();
   await page.locator(".card-title").filter({hasText:"Parent item"}).first().waitFor();
-  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   const propertyPanel = page.locator("dialog.properties-dialog[open]");
   for (const [label, expected] of [["Labels", "Proof label · 0"], ["Custom fields", "Proof field · text"], ["Archived items", "No matches"], ["Project activity", ""]]) {
     await page.locator(".pop").getByText(label, {exact:true}).click();
@@ -981,7 +981,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     };
     window.dispatchEvent(event);
   });
-  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("button", { name: "Install WuMode Hub" }).click();
   await page.getByRole("button", { name: "Add task" }).click();
   await page.waitForFunction(
@@ -1176,17 +1176,23 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.setViewportSize({width:390,height:844});
   const touch = await page.context().newCDPSession(page);
   await shipment.scrollIntoViewIfNeeded();
-  const grip = await page.getByRole("button",{name:"Move "+shipmentKey,exact:true}).boundingBox();
-  const tab = await page.locator(".stages button").nth(1).boundingBox();
+  const grip = await shipment.boundingBox();
   const sendTouch=(type,box)=>touch.send("Input.dispatchTouchEvent",{type,touchPoints:box?[{x:box.x+box.width/2,y:box.y+box.height/2}]:[]});
   await sendTouch("touchStart",grip);
-  await sendTouch("touchMove",tab);
+  await sendTouch("touchMove",{...grip,x:grip.x-105});
   await sendTouch("touchEnd");
+  await page.locator('.stages button[aria-pressed=true]').filter({hasText:"In progress"}).waitFor();
+  await page.locator(".stages button").first().click();
+  await verifyLane(0);
+  await page.getByRole("button",{name:"Card menu "+shipmentKey,exact:true}).click();
+  await page.locator(".card-sheet").getByText("Move",{exact:true}).click();
+  await page.locator(".move-dialog select").first().selectOption("1");
+  await page.locator(".move-dialog button.primary").click();
   await verifyLane(1);
   await touch.detach();
   await shipment.press("Alt+ArrowLeft");
   await verifyLane(0);
-  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("button", { name: "Install WuMode Hub" }).click();
   await page.locator(".pop .steps").waitFor();
   assert.equal(

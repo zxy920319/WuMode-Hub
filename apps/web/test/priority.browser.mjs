@@ -96,8 +96,29 @@ export async function checkPriority(page, projects, rows, mobile){
     await page.getByText("搜索中…").waitFor();
     assert.ok(await card.isVisible());
     await search.fill("");
-    const grip=page.getByRole("button",{name:"移动 "+task.Key,exact:true});
+    const grip=button((mobile?"卡片菜单 ":"移动 ")+task.Key);
+    if(mobile){
+      assert.equal(await button("移动 "+task.Key).count(),0);
+      assert.ok((await grip.boundingBox()).height>=44);
+      const lane=()=>page.locator(".column[data-active]").getAttribute("data-lane");
+      const swipe=async(dx,dy=0)=>{
+        const area=page.locator(".column[data-active]");
+        await area.evaluate((el,[dx,dy])=>{
+          for(const [type,x,y] of [["touchstart",180,300],["touchmove",180+dx,300+dy],["touchend",180+dx,300+dy]]){
+            const touch=new Touch({identifier:1,target:el,clientX:x,clientY:y});
+            el.dispatchEvent(new TouchEvent(type,{bubbles:true,touches:type==="touchend"?[]:[touch],changedTouches:[touch]}));
+          }
+        },[dx,dy]);
+      };
+      await swipe(100);assert.equal(await lane(),"0");
+      await swipe(-90,130);assert.equal(await lane(),"0");
+      await swipe(-110);assert.equal(await lane(),"1");
+      await swipe(-110);await swipe(-110);assert.equal(await lane(),"2");
+      await swipe(110);await swipe(110);assert.equal(await lane(),"0");
+      assert.equal(moves.length,0);
+    }
     await click(grip);
+    if(mobile)await click(button("移动"));
     await page.locator(".move-dialog[open] select").first().selectOption("1");
     await page.locator(".move-dialog[open]").getByText("移到进行中并由我负责").waitFor();
     await click(button("取消"));

@@ -1428,6 +1428,16 @@
   padding:0; border:0; background:transparent; display:grid; place-items:center;
 }
 .board-page .card-actions .grip:hover { background:var(--line) }
+.board-page .move-tips summary {cursor:pointer;line-height:44px}
+.board-page .work .card-actions .card-options,.board-page .work .by-state {display:none}
+@media(max-width:660px){
+  .board-page .work .columns {touch-action:pan-y pinch-zoom}
+  .board-page .work .card-actions .grip,.board-page .work .wide-columns {display:none}
+  .board-page .work .by-state {display:inline}
+  .board-page .work .card-actions .card-options {position:absolute;inset:2px 2px auto auto;display:grid;place-items:center;min-width:44px;min-height:44px;padding:0}
+  .card-sheet[open]{display:grid;gap:12px;width:min(88vw,360px);padding:20px;overflow-wrap:anywhere}
+  .card-sheet button{min-height:44px}
+}
 #move-help { display:block; margin-block:6px; color:var(--muted) }
 
 .board-filters {display:flex;flex-wrap:wrap;gap:6px;margin-block:8px}
