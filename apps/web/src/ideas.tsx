@@ -62,10 +62,10 @@ export function Ideas({
   const position=useRef<number|undefined>(prior?.scroll);
   const selected=new URLSearchParams(location.hash.split("?")[1]).get("id") || "";
   const [project,setProject]=useState<string>(prior?.project ?? initial),
-    [attach,setAttach]=useState<boolean>(prior?.attach ?? !!initial),
+    [destination,setDestination]=useState<string>(prior?.destination ?? (prior?.attach === false ? "" : prior?.project ?? initial)),
     [projects,setProjects]=useState<Project[]>([]);
   const keyFor=(id:string)=>"ideas:"+session+":"+id;
-  const storage=keyFor(attach?project:"");
+  const storage=keyFor(destination);
   const localDrafts=useRef(new Map<string,string>());
   function readDraft(key:string){
     if(localDrafts.current.has(key)) return localDrafts.current.get(key)!;
@@ -95,14 +95,14 @@ export function Ideas({
       viewport?.removeEventListener("resize", fitComposer);
     };
   }, []);
-  function changeTarget(id:string,linked:boolean){
-    const target=keyFor(linked?id:"");
+  function changeTarget(id:string){
+    const target=keyFor(id);
     if(target!==storage && draft && !confirm(t("Keep this draft with its original project and switch drafts?", "保留草稿原归属并切换到另一份草稿？")))return;
     if(target!==storage) {
       setDraft(readDraft(target));
       say("");
     }
-    setProject(id);setAttach(linked);page(0);
+    setDestination(id);
   }
   const [query, search]=useState<string>(prior?.query || ""),
     [status,filter]=useState<string>(prior?.status || ""),
@@ -117,7 +117,7 @@ export function Ideas({
   const [pending, retry] = useState<object>(),
     [oldest, sort] = useState<boolean>(!!prior?.oldest);
   function openIdea(id:string){
-    const ideas={session,project,attach,query,status,tag,offset,oldest,scroll:window.scrollY};
+    const ideas={session,project,destination,query,status,tag,offset,oldest,scroll:window.scrollY};
     history.replaceState({...history.state,ideas},"",location.href);
     const params=new URLSearchParams(location.hash.split("?")[1]);
     if(id) params.set("id",id);else params.delete("id");
@@ -223,12 +223,12 @@ export function Ideas({
                 kind: "idea_write",
                 object_id: crypto.randomUUID(),
                 request_id: crypto.randomUUID(),
-                project_id: attach && project ? project : undefined,
+                project_id: destination || undefined,
                 task: {
                   original: draft,
                   link:
-                    attach && project
-                      ? { kind: "project", target: project }
+                    destination
+                      ? { kind: "project", target: destination }
                       : undefined,
                 },
               },
@@ -237,7 +237,16 @@ export function Ideas({
           }}
         >
           <div className="idea-destination" id="idea-destination">
-            <strong>{attach && project ? t("Project idea", "项目想法") : t("Independent idea", "独立想法")}</strong>
+            <label>
+              {t("Save to", "保存到")}
+              <select value={destination} disabled={busy || !!pending}
+                onChange={e => changeTarget(e.target.value)}>
+                <option value="">{t("Independent idea","独立想法")}</option>
+                {destination && !projects.some(p=>p.ID===destination) &&
+                  <option value={destination}>{t("Original project","原项目")}</option>}
+                {projects.map(p=><option key={p.ID} value={p.ID}>{p.Name}</option>)}
+              </select>
+            </label>
             {!!draft.trim() && <span>{pending ? t("Unconfirmed", "待核对") : t("Draft", "草稿")}</span>}
           </div>
           <textarea
@@ -256,21 +265,8 @@ export function Ideas({
                 e.currentTarget.form?.requestSubmit();
             }}
           />
-          <small>{project
-            ? t("Ctrl or ⌘ + Enter to save. Uncheck to keep this idea independent.", "Ctrl 或 ⌘ + Enter 保存。取消勾选可记录独立想法。")
-            : t("Ctrl or ⌘ + Enter to save without a project.", "Ctrl 或 ⌘ + Enter 保存，不关联项目。")}</small>
+          <small>{t("Ctrl or ⌘ + Enter to save. Filtering the list keeps this destination.", "Ctrl 或 ⌘ + Enter 保存。筛选列表不会改变保存位置。")}</small>
           <footer>
-            {project && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={attach}
-                  disabled={!!pending || busy}
-                  onChange={(e) => changeTarget(project,e.target.checked)}
-                />{" "}
-                {name(project)}
-              </label>
-            )}
             {pending && (
               <button
                 type="button"
@@ -289,7 +285,9 @@ export function Ideas({
               disabled={!draft.trim() || busy || offline}
             >
               <Plus size={16} />
-              {pending ? t("Retry", "重试") : t("Capture", "记录")}
+              {pending ? t("Retry", "重试") : destination
+                ? t("Save to ", "记到 ") + (projects.find(p=>p.ID===destination)?.Name ?? t("original project","原项目"))
+                : t("Save independent idea", "记录独立想法")}
             </button>
           </footer>
         </form>
@@ -332,7 +330,8 @@ export function Ideas({
             value={project}
             disabled={busy || !!pending}
             onChange={(e) => {
-              changeTarget(e.target.value,!!e.target.value);
+              setProject(e.target.value);
+              page(0);
             }}
           >
             <option value="">{t("All projects", "所有项目")}</option>
