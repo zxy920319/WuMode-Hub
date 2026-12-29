@@ -260,13 +260,18 @@ func TestDeviceTicketMatrix(t *testing.T) {
 	}
 	t.Run("milestone code checkout", func(t *testing.T) {
 		id := uuid.New()
+		var secondTicket uuid.UUID
 		call := func(action string, in remote.Request, want int) remote.Response {
 			t.Helper()
 			in.Native, in.Project = native.String(), q
 			if in.Key == uuid.Nil && (action != "manage" || (in.Kind != "milestone_results" && in.Kind != "milestone_progress")) {
 				in.Key = uuid.New()
 			}
-			return send(t, action, a.Hub[q], in, want)
+			token := a.Hub[q]
+			if secondTicket != uuid.Nil && in.Ticket == secondTicket && action != "manage" {
+				token = b.Hub[q]
+			}
+			return send(t, action, token, in, want)
 		}
 		call("manage", remote.Request{Object: id, Kind: "task", Task: json.RawMessage(`{"Title":"baseline","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
 		deliveryConfig := func(raw string) {
@@ -289,6 +294,9 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		var jobs []remote.Request
 		for i, branch := range []string{"feature/a", "feature/b"} {
 			child := uuid.New()
+			if i == 1 {
+				secondTicket = child
+			}
 			call("manage", remote.Request{Object: child, Kind: "task", Task: json.RawMessage(`{"Title":"code","Tags":[],"Move":true,"Parent":"` + id.String() + `","Description":"code","Plan":{"Type":"code","Prepared":true,"WorkBranch":"` + branch + `","Criteria":["unit"]}}`)}, 200)
 			current = call("context", remote.Request{Ticket: child}, 200)
 			var r db.Requirements
@@ -308,6 +316,9 @@ func TestDeviceTicketMatrix(t *testing.T) {
 				start.Workspace = report("/b", "direct")
 			}
 			run := call("start", start, 200)
+			if run.Device != []uuid.UUID{a.Device, b.Device}[i] {
+				t.Fatal("wrong contributor")
+			}
 			jobs = append(jobs, remote.Request{Ticket: child, Snapshot: *current.Snapshot, Version: run.Version, Execution: *run.Execution, Kind: "milestone_result", Summary: "unit ok", Evidence: map[string]string{"AC-1": "verified"}, Task: json.RawMessage(`{"result_commit":"cccccccccccccccccccccccccccccccccccccccc","changed_paths":["file"],"unit_tests":{"status":"passed","command":"go test","evidence":"ok"}}`)})
 		}
 		jobs[1].Task = bytes.ReplaceAll(jobs[1].Task, []byte("cccccccccccccccccccccccccccccccccccccccc"), []byte("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))
@@ -374,6 +385,17 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			t.Fatal(actual.Total, actual.Gaps)
 		}
 	})
+	t.Run("milestone nested validation", func(t *testing.T) {
+		j := progressJourney{t, func(action string, in remote.Request, want int) remote.Response {
+			t.Helper()
+			in.Native, in.Project = native.String(), q
+			if in.Key == uuid.Nil && in.Kind != "milestone_progress" {
+				in.Key = uuid.New()
+			}
+			return send(t, action, a.Hub[q], in, want)
+		}, uuid.New()}
+		j.nestedValidation()
+	})
 	t.Run("milestone recovery", func(t *testing.T) {
 		token := a.Hub[q]
 		j := progressJourney{t, func(action string, in remote.Request, want int) remote.Response {
@@ -390,6 +412,23 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		child := childScope.create("general", uuid.Nil, "")
 		childScope.submit(child)
 		c := j.call("context", remote.Request{Ticket: j.id}, 200)
+		// A second operator must see the routing decision without reassigning
+		// the original work or mistaking a scope proposal for an approval.
+		for _, tc := range []struct{ issue, status, owner string }{
+			{"contract", "repair", "milestone"},
+			{"omission", "repair", "milestone"},
+			{"addition", "scope_decision", "owner"},
+			{"release", "pending_release", "milestone"},
+		} {
+			raw, _ := json.Marshal(db.GoalReview{Manifest: j.read().Manifest, Issue: tc.issue})
+			j.call("complete", remote.Request{Kind: "milestone_review", Summary: tc.issue, Task: raw, Ticket: j.id, Version: c.Version, Snapshot: *c.Snapshot}, 200)
+			token = b.Hub[q]
+			p := j.read()
+			if p.Review == nil || p.Review.Issue != tc.issue || p.Review.Status != tc.status || p.Review.Responsibility != tc.owner || p.State == "done" || p.Total != 1 {
+				t.Fatal(tc.issue, p.Review, p.State)
+			}
+			token = a.Hub[q]
+		}
 		review := db.GoalReview{Manifest: j.read().Manifest, Issue: "ticket", Ticket: child}
 		issue, _ := json.Marshal(review)
 		j.call("complete", remote.Request{Kind: "milestone_review", Summary: "download failed", Task: issue, Ticket: j.id, Version: c.Version, Snapshot: *c.Snapshot}, 200)
@@ -411,7 +450,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		}
 		proof.Groups = map[string]map[string]string{group.String(): {"AC-1": "reviewed"}}
 		close(200)
-		if p := j.read(); p.State != "done" || len(p.History) != 2 || len(p.Deliveries) != 0 {
+		if p := j.read(); p.State != "done" || len(p.History) != 6 || len(p.Deliveries) != 0 {
 			t.Fatal(p.State, p.History)
 		}
 	})
