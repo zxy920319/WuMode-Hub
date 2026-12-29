@@ -78,6 +78,9 @@ export function Inbox({
     [busy, wait] = useState(false),
     [names, projects] = useState<Record<string, string>>({});
   const [initial, preferences] = useState<Pref>();
+  const [settingsError, settingsFailed] = useState(false);
+  const [historyError, historyFailed] = useState(false);
+  const historyVersion = useRef(0);
   const returnScroll = useRef<number | null>(null);
   // The dialog opens before its async rows exist. Restore once the drawer
   // has rendered the refreshed list, history and project names.
@@ -106,7 +109,19 @@ export function Inbox({
     if (!response.ok) throw Error(String(response.status));
     return response.json();
   };
-  async function refresh() {
+  async function loadHistory() {
+    const version=++historyVersion.current;
+    try {
+      const archive=await request("history");
+      if(version!==historyVersion.current)return;
+      if(!Array.isArray(archive))throw Error();
+      history(archive);
+      historyFailed(false);
+    } catch {
+      if(version===historyVersion.current){history([]);historyFailed(true)}
+    }
+  }
+  async function refresh(onlyActive=false) {
     const version = ++generation.current;
     try {
       const rows = await request("active");
@@ -115,21 +130,19 @@ export function Inbox({
       set(rows);mark(true);
       attention?.(grouped(rows.filter(pending)).length);
       warn("");
+      if (onlyActive) return;
       if (dialog.current?.open) {
-        const [archive, available] = await Promise.all([
-          request("history"),
-          fetch("/app/board", { cache: "no-store" }).then((r) => r.json()),
-        ]);
-        if (version !== generation.current) return;
-        history(archive);
-        projects(
-          Object.fromEntries(
-            available.map((p: { ID: string; Name: string }) => [p.ID, p.Name]),
-          ),
-        );
+        void loadHistory();
+        void fetch("/app/board", { cache: "no-store" }).then(r=>r.ok?r.json():[])
+          .then(available=>{
+            if(version===generation.current)projects(Object.fromEntries(
+              available.map((p: { ID: string; Name: string }) => [p.ID, p.Name]),
+            ));
+          }).catch(()=>{if(version===generation.current)projects({})});
       }
       if (globalThis.Notification?.permission === "granted") {
-        const notices: Notice[] = await request("desktop");
+        const notices: Notice[] = await request("desktop").catch(()=>[]);
+        if(!Array.isArray(notices))return;
         if (version !== generation.current) return;
         for (const [id, entry] of popups.current)
           if (!notices.some((n) => n.id === id && n.revision === entry.rev)) {
@@ -154,14 +167,11 @@ export function Inbox({
       if(version!==generation.current)return;
       mark(false);
       if(["401","403"].includes((e as Error).message)){
+        historyVersion.current++;
         set([]);history([]);projects({});setRetry(undefined);report("");
       }
       // A stream refresh can fail while preferences are being edited.
       // Keep that independent form mounted until the user dismisses it.
-      if (!settingsGuard.current) {
-        preferences(undefined);
-        configure(false);
-      }
       attention?.(-1);
       warn(t("Notifications unavailable. Retry.", "通知暂不可用，请重试。"));
       for (const entry of popups.current.values()) entry.popup.close();
@@ -245,6 +255,7 @@ export function Inbox({
     return () => {
       stopped = true;window.removeEventListener("popstate",restore);
       generation.current++;
+      historyVersion.current++;
       window.removeEventListener("witchup-notice-settings", openSettings);
       window.removeEventListener("witchup-pending", show);
       window.removeEventListener("online", resync);
@@ -284,12 +295,15 @@ export function Inbox({
     (failed.action!=="acknowledged"||!n.acknowledged)))||[];
   async function options() {
     wait(true);
+    configure(true);
+    settingsFailed(false);
+    if(!settingsGuard.current)preferences(undefined);
     try {
       const prefs = await request("preferences");
+      if(!prefs || typeof prefs!=="object" || Array.isArray(prefs))throw Error();
       preferences(prefs);
-      configure(true);
     } catch {
-      warn(t("Settings unavailable", "无法读取设置"));
+      settingsFailed(true);
     } finally {
       wait(false);
     }
@@ -380,15 +394,23 @@ export function Inbox({
             if(failed.action==="respond"&&!confirm(retryRows[0].title+" · "+retryRows[0].message+" · "+failed.choice+" · "+t("Resubmit this decision?","再次提交决定？")))return;
             void act(retryRows,failed.action,failed.choice);
           }}>{t("Retry unconfirmed","仅重试未确认项")} · {retryRows.length}</button>}
-          {error && (
+          {settings && settingsError && <p role="alert">
+            {t("Settings unavailable", "无法读取设置")}{" "}
+            <button disabled={busy} onClick={options}>{t("Retry","重试")}</button>
+          </p>}
+          {!settings && tab===3 && historyError && <p role="alert">
+            {t("History unavailable","无法读取通知历史")}{" "}
+            <button disabled={busy} onClick={()=>void loadHistory()}>{t("Retry","重试")}</button>
+          </p>}
+          {!settings && tab!==3 && error && (
             <p role="alert">
               {error}{" "}
-              <button onClick={() => void refresh()}>
+              <button onClick={() => void refresh(true)}>
                 {t("Retry", "重试")}
               </button>
             </p>
           )}
-          {settings && initial ? (
+          {settings ? initial ? (
             <Preferences
               ref={settingsGuard}
               initial={initial}
@@ -397,7 +419,7 @@ export function Inbox({
               events={[...new Set([...active, ...past].map((n) => n.type))]}
               saved={() => void refresh()}
             />
-          ) : (
+          ) : busy && <p role="status">{t("Loading settings…","正在读取设置…")}</p> : (
             <>
               <nav>
                 {tabs.map((name, i) => (
@@ -415,7 +437,7 @@ export function Inbox({
                   {t("Mark all read", "全部已读")}
                 </button>
               )}
-              {loaded && !items.length && !error && (
+              {loaded && !items.length && !error && !(tab===3 && historyError) && (
                 <div className="notice-empty" role="status">
                   <InboxIcon size={28} aria-hidden />
                   <p>{t("No notifications here", "暂无通知")}</p>

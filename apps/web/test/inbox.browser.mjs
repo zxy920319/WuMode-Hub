@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+
+export async function checkInbox(page,mobile) {
+  await page.setViewportSize({width:mobile?390:1440,height:840});
+  const calls=[];
+  let failure="preferences";
+  await page.route("**/app/messenger/*",r=>{
+    const name=r.request().url().split("/").at(-1);
+    calls.push(name);
+    if(failure===name)return r.fulfill({status:503});
+    return r.fulfill({json:name==="preferences"?{channels:["inbox"]}:[]});
+  });
+  await page.goto("https://fixture.invalid/app/#home");
+  const drawer=page.locator(".notice-drawer[open]");
+  const button=name=>drawer.getByRole("button",{name,exact:true});
+  const open=()=>page.locator(".notice-bell:visible").first().click();
+  await open();
+  await drawer.getByText("暂无通知").waitFor();
+  await button("通知设置").click();
+  await drawer.getByText(/无法读取设置/).waitFor();
+  calls.length=0;
+  failure="";
+  await button("重试").click();
+  await drawer.locator(".notice-settings").waitFor();
+  assert.deepEqual(calls.filter(n=>n!=="push"),["preferences"]);
+  await drawer.getByLabel("延迟提醒").check();
+  await drawer.getByLabel("开始",{exact:true}).fill("21:15");
+  failure="active";
+  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  await page.waitForFunction(()=>document.querySelector(".notice-bell")?.dataset.stale==="true");
+  assert.equal(await drawer.getByLabel("开始",{exact:true}).inputValue(),"21:15");
+  page.once("dialog",d=>d.accept());
+  await button("返回").click();
+  await drawer.getByText(/通知暂不可用/).waitFor();
+  calls.length=0;
+  failure="";
+  await button("重试").click();
+  await drawer.getByText("暂无通知").waitFor();
+  assert.deepEqual(calls,["active"]);
+  failure="history";
+  await button("关闭通知").click();
+  await open();
+  await button("历史").click();
+  await drawer.getByText(/无法读取通知历史/).waitFor();
+  calls.length=0;
+  failure="";
+  await button("重试").click();
+  await drawer.getByText("暂无通知").waitFor();
+  assert.deepEqual(calls,["history"]);
+  console.log("Independent inbox retries passed",mobile);
+}
