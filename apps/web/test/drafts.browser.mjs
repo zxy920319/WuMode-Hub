@@ -265,6 +265,23 @@ export async function checkDrafts(page, projects, mobile) {
     assert(await save.isDisabled());
     assert.equal(prefsData.quiet.start,"22:00");
     assert.equal(prefsData.quiet.end,"08:30");
+    await prefs.getByLabel("桌面",{exact:true}).first().check();
+    await end.fill("09:15");
+    await save.click();
+    await button(prefs,"返回编辑").click();
+    assert.equal(await end.inputValue(),"09:15");
+    assert.equal(prefsData.quiet.end,"08:30");
+    await save.click();
+    await button(prefs,"关闭桌面通知并保存其余设置").click();
+    await prefs.getByText("已保存",{exact:true}).waitFor();
+    assert.deepEqual(prefsData.channels,["phone"]);
+    assert.equal(prefsData.quiet.end,"09:15");
+    await button(page,"关闭通知").click();
+    await page.locator(".notice-bell:visible").first().click();
+    await button(page,"通知设置").click();
+    await end.waitFor();
+    assert.equal(await end.inputValue(),"09:15");
+    assert.ok(!await prefs.getByLabel("桌面",{exact:true}).isChecked());
     assert(prompts>0);
     console.log("preferences OK");
   }
