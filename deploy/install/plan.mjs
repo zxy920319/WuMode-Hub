@@ -1,14 +1,9 @@
 // No host names, credentials or arbitrary instructions from form fields.
 // A website can consume the returned strings as plain text, or snapshot the
 // examples at build time. The server and PC never share an agent session.
-const clients = {
-  cli: ["Cli", "cli-2026.12.28", "wumode.exe",
-    "aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9"],
-  deck: ["Deck", "v0.1.68", "WuMode-0.1.68-x64.msi",
-    "3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2"],
-};
+import preview from "./preview.json" with { type: "json" };
 
-export function createPlan(input) {
+export function createPlan(input, catalog = preview) {
   const { mode, language, notifications, cli, deck, network } = input;
   const t = (zh, en) => language === "zh" ? zh : en;
   const error = message => ({ error: message, steps: [] });
@@ -33,18 +28,26 @@ export function createPlan(input) {
       "Select CLI or Deck. For web access only, open the existing Hub without installing anything."));
   }
 
+  const { hub, cli: agent, deck: desktop } = catalog.components;
+  const missing = [hosting && !hub.selected && "Hub", cli && !agent.selected && "CLI",
+    deck && !desktop.selected && "Deck"].filter(Boolean);
+  const notice = missing.length ? missing.join(" / ") +
+    t(" 缺少已核验的预发布包。仅检查环境和可用项，暂停相关安装。",
+      " has no verified preview. Check prerequisites and available components only. Pause affected installs.") : "";
   const steps = [];
   function step(target, actions) {
+    const script = "deploy/install/" + (target === "server" ? "setup-server.sh" : "setup.ps1");
     const title = {
       server: t("服务器", "Server"), computer: t("电脑", "Computer"),
       local: t("这台电脑", "This computer"),
     }[target];
     const parts = [
-      t("请在当前设备完成以下 WuMode 配置，仅处理列出的服务和必要依赖。先检查现有安装，保留数据、凭据和有效授权，遇到冲突先停下说明。",
+      notice || t("请在当前设备完成以下 WuMode 配置，仅处理列出的服务和必要依赖。先检查现有安装，保留数据、凭据和有效授权，遇到冲突先停下说明。",
         "Set up WuMode on this device only. Work only on the listed services and their prerequisites. Inspect existing installations first. Preserve data, credentials and valid grants. Stop on conflicts."),
       t("执行前核对官方发行来源、系统、架构、版本兼容性、SHA-256 和适用的签名信任。缺包、校验失败或无权时停止相关步骤，说明原因和可继续项。禁止跳过 TLS、提权或替我授权。密码和密钥只由我在本机受保护的入口输入。",
         "Before execution verify the official release, OS, architecture, compatibility, SHA-256 and applicable signature trust. Stop affected steps for missing artifacts, failed checks or missing access. Explain what can continue. Never bypass TLS, elevate privileges or approve access for me. I enter secrets locally in a protected prompt."),
       ...actions,
+      ...(catalog.sha256 ? ["install.md", script].map(name => name + " · SHA-256 " + catalog.sha256[name]) : []),
       t("最后逐项报告实际版本、验证结果、受阻原因和下一步。隐去敏感信息，区分已安装、已连接和已验证。",
         "Report versions, checks, blockers and next steps per service. Redact sensitive details. Distinguish installed, connected and verified."),
     ];
@@ -71,15 +74,23 @@ export function createPlan(input) {
           "Check the local Docker Linux engine, Compose v2+, architecture, disk, ports and persistent storage. Bind to loopback only."));
     host.push(t("检查 https://github.com/zxy920319/WuMode-Hub/releases 的实际附件和同版 install.md。只用明确支持此部署方式的已校验套件。只有源码时报告缺包，不自行构建、不猜下载地址。若发现现有 Hub，先核对身份，不新建第二套。",
       "Check actual assets at https://github.com/zxy920319/WuMode-Hub/releases and the matching install.md. Use only a verified kit supporting this mode. If only source is available, report a missing kit. Do not build or guess URLs. Verify any existing Hub before proceeding and never create a duplicate."));
-    host.push(t("按同版指南部署 Hub Core、PostgreSQL 和本地 Git Memory。引导我完成首次设置。验证首个项目、Memory 可写状态和索引一致性。仅在获准的新测试实例验证保存经验、重启、新会话按来源读回；未测请标明。",
+    if (notice) host.push(t("只核对 Hub、PostgreSQL 和本地 Git Memory 的先决条件，保留现有实例。",
+      "Check prerequisites for Hub, PostgreSQL and local Git Memory only. Preserve existing instances."));
+    else host.push(t("按同版指南部署 Hub Core、PostgreSQL 和本地 Git Memory。引导我完成首次设置。验证首个项目、Memory 可写状态和索引一致性。仅在获准的新测试实例验证保存经验、重启、新会话按来源读回；未测请标明。",
       "Follow the matching guide for Hub Core, PostgreSQL and local Git Memory. Guide me through first setup. Verify the first project, Memory writability and index consistency. Only on an authorized fresh test instance verify a lesson survives restart and can be retrieved with its source in a new session. Flag untested steps."));
-    if (notifications) host.push(t("同时部署容器化 Messenger 和 MQTT Broker。使用配套的内部网络和独立凭据，不向公网发布端口。用合成数据验证通知读回与看板刷新，不向真实收件人发送消息。",
+    if (notifications && notice) host.push(t("另核对 Messenger 与 MQTT 的容器要求。", "Also check container requirements for Messenger and MQTT."));
+    else if (notifications) host.push(t("同时部署容器化 Messenger 和 MQTT Broker。使用配套的内部网络和独立凭据，不向公网发布端口。用合成数据验证通知读回与看板刷新，不向真实收件人发送消息。",
       "Also deploy Messenger and the MQTT broker in containers. Use their private network and separate credentials without public ports. Test notice retrieval and board refresh with synthetic data only. Do not message real recipients."));
+    if (hub.selected) {
+      host.push("Hub " + hub.selected.tag + " · " + catalog.contract + "\n" +
+        hub.selected.files.filter(f => f.notifications === notifications)
+          .map(f => f.arch + " · " + f.url + "\nSHA-256 " + f.sha256).join("\n"));
+    }
     if (mode === "split") {
-      host.push(t("核验同版服务器脚本与套件摘要，解压后将目录、实例路径和本机私网 IPv4 填入下列变量。仅在受信私网并核对防火墙后执行。\n",
+      if (!missing.length) host.push(t("核验同版服务器脚本与套件摘要，解压后将目录、实例路径和本机私网 IPv4 填入下列变量。仅在受信私网并核对防火墙后执行。\n",
         "Verify the matching server script and kit hash. Extract the kit and set the directory, instance path and assigned private IPv4 locally. Check firewall policy before use on a trusted network.\n") +
         'bash setup-server.sh "$kit" "$instance" "$ip"' + (notifications ? " --notifications" : ""));
-      host.push(t("只在验证成功后交给我电脑可访问的私有 HTTPS 地址、版本和证书指纹核对方式。不能给出 localhost、密钥或配对凭据。电脑连通性由电脑端另验。",
+      if (!notice) host.push(t("只在验证成功后交给我电脑可访问的私有 HTTPS 地址、版本和证书指纹核对方式。不能给出 localhost、密钥或配对凭据。电脑连通性由电脑端另验。",
         "Only after verification, hand me the private HTTPS address reachable from the computer, version and how to verify the certificate fingerprint. Never hand off localhost, keys or pairing credentials. The computer must test connectivity independently."));
       step("server", host);
     }
@@ -91,7 +102,7 @@ export function createPlan(input) {
       : mode === "desktop" ? "-Mode Desktop" : "-Mode Existing -Origin $origin -Fingerprint $fingerprint";
     const command = ".\\setup.ps1 " + options + (cli ? " -Cli" : "") + (deck ? " -Deck" : "") +
       (mode === "local" && notifications ? " -Notifications" : "");
-    pc.push(t("按同版 install.md 核验 deploy/install/setup.ps1。将下列变量在本机设为已核对的值，有了可信脚本后用 PowerShell 7 x64 执行。已有兼容组件请复用，不调整系统执行策略。\n",
+    if (!missing.length) pc.push(t("按同版 install.md 核验 deploy/install/setup.ps1。将下列变量在本机设为已核对的值，有了可信脚本后用 PowerShell 7 x64 执行。已有兼容组件请复用，不调整系统执行策略。\n",
       "Verify deploy/install/setup.ps1 using the matching install.md. Set the variables locally from verified inputs. Use PowerShell 7 x64, reuse compatible components and preserve execution policy.\n") + command);
   }
   if (mode === "split" && (cli || deck)) {
@@ -107,13 +118,15 @@ export function createPlan(input) {
     pc.push(t("以下为 Windows x64 预览版。优先复用已兼容的组件，不降级。自签名不受信时停止并报告，不能自动导入证书。",
       "These previews target Windows x64. Reuse compatible components and never downgrade. Stop on an untrusted self-signature. Never auto-import certificates."));
     for (const id of [cli && "cli", deck && "deck"].filter(Boolean)) {
-      const [repo, tag, file, hash] = clients[id];
-      pc.push((id === "cli" ? t("安装外部 AI 使用的 CLI", "Install CLI for the external AI")
+      const release = catalog.components[id].selected;
+      if (!release) continue;
+      const file = release.files[0];
+      pc.push((notice ? t("仅核对附件", "Check asset only") : id === "cli" ? t("安装外部 AI 使用的 CLI", "Install CLI for the external AI")
         : t("检查 WebView2，安装 Deck 并验证启动", "Check WebView2, install Deck and verify launch")) +
-        " · https://github.com/zxy920319/WuMode-" + repo + "/releases/tag/" + tag +
-        "\n" + file + "\nSHA-256 " + hash);
+        " · " + release.tag + " · " + file.url + "\nSHA-256 " + file.sha256);
     }
-    if (mode !== "desktop") {
+    if (notice) pc.push(t("保留现有配置，暂不安装、改绑或配对。", "Preserve settings. Do not install, rebind or pair."));
+    else if (mode !== "desktop") {
       pc.push(t("仅在 Hub 已验证可达时接入。由我核对指纹、设备和授权范围并亲自批准新授权。不要重复配对。",
         "Connect only after verifying Hub reachability. I check the fingerprint, device and scope and approve any new grant myself. Avoid duplicate pairing."));
       if (cli) pc.push(t("检测已选 AI 工具，说明费用及外发范围。按授权配置 Skills，用 wumode projects --access 核对路由，按项目验证 status、capabilities 和首个项目读取，再用新会话复查。未接入真实 AI 时不要报告通过。",
@@ -125,5 +138,5 @@ export function createPlan(input) {
   }
   if (mode === "local") step("local", [...host, ...pc]);
   else if (pc.length) step("computer", pc);
-  return { steps, error: null };
+  return { steps, error: null, notice };
 }

@@ -124,8 +124,8 @@ function render() {
   el("status").textContent = plan.error || (count === 2
     ? t("先在服务器执行。拿到可访问的 HTTPS 地址后，再到电脑接入。", "Start on the server. Once you have its reachable HTTPS address, connect the computer.")
     : t("只需在下方标出的设备执行。", "Run only on the indicated device."));
-  el("notice").hidden = !hosting;
-  set("notice", "预览 · 已核对的 Hub 2026.12.28 仅发布源码。AI 会先核验发行附件，缺包时暂停相关安装。", "Preview · Hub 2026.12.28 shipped source only. The AI must check release assets and pause affected steps if a kit is missing.");
+  el("notice").hidden = !plan.notice;
+  el("notice").textContent = plan.notice || "";
   el("cards").replaceChildren();
   plan.steps.forEach(({title, text, services}, i) => {
     const card = document.createElement("article");
