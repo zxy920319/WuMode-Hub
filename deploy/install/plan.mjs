@@ -1,0 +1,118 @@
+// No host names, credentials or arbitrary instructions from form fields.
+// A website can consume the returned strings as plain text, or snapshot the
+// examples at build time. The server and PC never share an agent session.
+const clients = {
+  cli: ["Cli", "cli-2026.12.28", "wumode.exe",
+    "aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9"],
+  deck: ["Deck", "v0.1.68", "WuMode-0.1.68-x64.msi",
+    "3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2"],
+};
+
+export function createPlan(input) {
+  const { mode, language, notifications, cli, deck, network } = input;
+  const t = (zh, en) => language === "zh" ? zh : en;
+  const error = message => ({ error: message, steps: [] });
+  if (!["zh", "en"].includes(language) ||
+      !["local", "split", "existing", "desktop"].includes(mode) ||
+      [notifications, cli, deck].some(value => typeof value !== "boolean") ||
+      Object.keys(input).some(k => !["mode", "language", "notifications", "cli", "deck", "network"].includes(k))) {
+    return error(t("请重新选择设备和服务。", "Check the device and service choices."));
+  }
+  const hosting = mode === "local" || mode === "split";
+  if (mode === "split" ? !["lan", "tailscale"].includes(network) : network != null) {
+    return error(t("仅分机部署需要选择局域网或 Tailscale。", "Choose LAN or Tailscale only for a separate server."));
+  }
+  if (!hosting && notifications) {
+    return error(t("通知服务只能在部署 Hub 时添加。", "Add notifications on the machine hosting a new Hub."));
+  }
+  if (mode === "desktop" && (cli || !deck)) {
+    return error(t("独立桌面模式只安装 Deck。", "Standalone desktop requires Deck only."));
+  }
+  if (mode === "existing" && !cli && !deck) {
+    return error(t("请选择 CLI 或 Deck。只看网页可直接访问原 Hub，无需安装。",
+      "Select CLI or Deck. For web access only, open the existing Hub without installing anything."));
+  }
+
+  const steps = [];
+  function step(target, actions) {
+    const title = {
+      server: t("服务器", "Server"), computer: t("电脑", "Computer"),
+      local: t("这台电脑", "This computer"),
+    }[target];
+    const parts = [
+      t("请在当前设备完成以下 WuMode 配置，仅处理列出的服务和必要依赖。先检查现有安装，保留数据、凭据和有效授权，遇到冲突先停下说明。",
+        "Set up WuMode on this device only. Work only on the listed services and their prerequisites. Inspect existing installations first. Preserve data, credentials and valid grants. Stop on conflicts."),
+      t("执行前核对官方发行来源、系统、架构、版本兼容性、SHA-256 和适用的签名信任。缺包、校验失败或无权时停止相关步骤，说明原因和可继续项。禁止跳过 TLS、提权或替我授权。密码和密钥只由我在本机受保护的入口输入。",
+        "Before execution verify the official release, OS, architecture, compatibility, SHA-256 and applicable signature trust. Stop affected steps for missing artifacts, failed checks or missing access. Explain what can continue. Never bypass TLS, elevate privileges or approve access for me. I enter secrets locally in a protected prompt."),
+      ...actions,
+      t("最后逐项报告实际版本、验证结果、受阻原因和下一步。隐去敏感信息，区分已安装、已连接和已验证。",
+        "Report versions, checks, blockers and next steps per service. Redact sensitive details. Distinguish installed, connected and verified."),
+    ];
+    const services = [];
+    if (target !== "computer") {
+      services.push("Hub + Memory");
+      if (notifications) services.push("Messenger + MQTT");
+    }
+    if (target !== "server") {
+      if (cli) services.push("CLI + Skills");
+      if (deck) services.push("Deck");
+    }
+    steps.push({ target, title, services, text: parts.map((p, i) => (i + 1) + ". " + p).join("\n\n") });
+  }
+
+  const host = [];
+  if (hosting) {
+    host.push(mode === "split"
+      ? t("这是私有服务器。检查 Linux amd64 或 arm64、Docker、Compose v2+、磁盘、端口和持久目录。仅通过",
+          "This is my private server. Check Linux amd64 or arm64, Docker, Compose v2+, disk, ports and persistent storage. Allow access only over ") +
+        (network === "lan" ? t("私有局域网", "my private LAN") : "Tailscale") +
+        t(" 访问，不开放公网。", ". Never expose a public listener.")
+      : t("在本机检查 Docker Linux 引擎、Compose v2+、架构、磁盘、端口和持久目录。仅绑定本机回环地址。",
+          "Check the local Docker Linux engine, Compose v2+, architecture, disk, ports and persistent storage. Bind to loopback only."));
+    host.push(t("检查 https://github.com/zxy920319/WuMode-Hub/releases 的实际附件和同版 install.md。只用明确支持此部署方式的已校验套件。只有源码时报告缺包，不自行构建、不猜下载地址。若发现现有 Hub，先核对身份，不新建第二套。",
+      "Check actual assets at https://github.com/zxy920319/WuMode-Hub/releases and the matching install.md. Use only a verified kit supporting this mode. If only source is available, report a missing kit. Do not build or guess URLs. Verify any existing Hub before proceeding and never create a duplicate."));
+    host.push(t("按同版指南部署 Hub Core、PostgreSQL 和本地 Git Memory。引导我完成首次设置。验证首个项目、Memory 可写状态和索引一致性。仅在获准的新测试实例验证保存经验、重启、新会话按来源读回；未测请标明。",
+      "Follow the matching guide for Hub Core, PostgreSQL and local Git Memory. Guide me through first setup. Verify the first project, Memory writability and index consistency. Only on an authorized fresh test instance verify a lesson survives restart and can be retrieved with its source in a new session. Flag untested steps."));
+    if (notifications) host.push(t("同时部署容器化 Messenger 和 MQTT Broker。使用配套的内部网络和独立凭据，不向公网发布端口。用合成数据验证通知读回与看板刷新，不向真实收件人发送消息。",
+      "Also deploy Messenger and the MQTT broker in containers. Use their private network and separate credentials without public ports. Test notice retrieval and board refresh with synthetic data only. Do not message real recipients."));
+    if (mode === "split") {
+      host.push(t("只在验证成功后交给我电脑可访问的私有 HTTPS 地址、版本和证书指纹核对方式。不能给出 localhost、密钥或配对凭据。电脑连通性由电脑端另验。",
+        "Only after verification, hand me the private HTTPS address reachable from the computer, version and how to verify the certificate fingerprint. Never hand off localhost, keys or pairing credentials. The computer must test connectivity independently."));
+      step("server", host);
+    }
+  }
+
+  const pc = [];
+  if (mode === "split" && (cli || deck)) {
+    pc.push(network === "lan"
+      ? t("从私有局域网验证服务器交接的地址。", "Verify the server handoff address over the private LAN.")
+      : t("通过已授权的 Tailscale 网络验证服务器交接的地址。", "Verify the server handoff address over the authorized Tailscale network."));
+  }
+  if (mode === "existing" || (mode === "split" && (cli || deck))) {
+    pc.push(t("仅接入已有 Hub，不安装或启动服务器，不要求 Docker。复用已核实的连接；缺少地址时请我在本机提供私有 HTTPS 地址，核对实例、证书指纹和版本。不接受回环地址作为远程服务器地址。连接失败时保留原绑定，不自动改绑。",
+      "Connect to the existing Hub only. Do not install or start a server or require Docker. Reuse a verified connection or ask me locally for its private HTTPS address. Check the instance, certificate fingerprint and version. Reject loopback for a remote server. Preserve the binding on failure and never silently rebind."));
+  }
+  if (cli || deck) {
+    pc.push(t("以下为 Windows x64 预览版。优先复用已兼容的组件，不降级。自签名不受信时停止并报告，不能自动导入证书。",
+      "These previews target Windows x64. Reuse compatible components and never downgrade. Stop on an untrusted self-signature. Never auto-import certificates."));
+    for (const id of [cli && "cli", deck && "deck"].filter(Boolean)) {
+      const [repo, tag, file, hash] = clients[id];
+      pc.push((id === "cli" ? t("安装外部 AI 使用的 CLI", "Install CLI for the external AI")
+        : t("检查 WebView2，安装 Deck 并验证启动", "Check WebView2, install Deck and verify launch")) +
+        " · https://github.com/zxy920319/WuMode-" + repo + "/releases/tag/" + tag +
+        "\n" + file + "\nSHA-256 " + hash);
+    }
+    if (mode !== "desktop") {
+      pc.push(t("仅在 Hub 已验证可达时接入。由我核对指纹、设备和授权范围并亲自批准新授权。不要重复配对。",
+        "Connect only after verifying Hub reachability. I check the fingerprint, device and scope and approve any new grant myself. Avoid duplicate pairing."));
+      if (cli) pc.push(t("检测已选 AI 工具，说明费用及外发范围。按授权配置 Skills，用 wumode projects --access 核对路由，按项目验证 status、capabilities 和首个项目读取，再用新会话复查。未接入真实 AI 时不要报告通过。",
+        "Check the selected AI tool, costs and data sharing. Configure Skills within scope. Verify routing with wumode projects --access, then status, capabilities and first-project access for the selected project. Recheck in a fresh session. Do not claim real AI access without testing it."));
+      if (deck) pc.push(t("在 Deck 核对连接到同一工作区。", "Verify Deck opens the same workspace."));
+    } else {
+      pc.push(t("只验证独立桌面功能，不创建或绑定 Hub。", "Check standalone desktop functions only. Do not create or bind a Hub."));
+    }
+  }
+  if (mode === "local") step("local", [...host, ...pc]);
+  else if (pc.length) step("computer", pc);
+  return { steps, error: null };
+}

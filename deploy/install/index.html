@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WuMode · 安装提示词</title>
+<style>
+*{box-sizing:border-box}
+:root{color:#18283b;background:#f4f6fb;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;--blue:#234ed2;--line:#dce2ed}
+body{margin:0} header,main{max-width:1130px;margin:auto;padding:0 28px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:80px;border-bottom:1px solid var(--line)}
+.brand{font-size:21px;letter-spacing:-.7px;display:flex;align-items:center;gap:10px}
+svg{color:var(--blue)}h1{font-size:clamp(28px,4.2vw,42px);line-height:1.24;letter-spacing:-.04em;margin:40px 0 8px}
+h2,h3,p{margin:0}p,small{color:#51617a}h2{font-size:19px}h3{font-size:17px}
+main{padding-bottom:40px}
+.grid{display:grid;grid-template-columns:minmax(290px, .82fr) minmax(0,1.3fr);gap:32px;margin:32px 0;align-items:start}
+form,article{background:white;border:1px solid var(--line);border-radius:16px;padding:24px}
+article{margin-top:14px;box-shadow:0 4px 12px #203c7510}
+fieldset{padding:0 0 18px;border:0;border-bottom:1px solid var(--line);margin:0 0 20px;min-width:0}
+fieldset:last-child{padding-bottom:0;border-bottom:0;margin:0}
+legend{font-weight:700;font-size:15px;margin-bottom:10px;padding:0}
+select,button,textarea{font:inherit;color:inherit}
+select,button{background:#fff;border:1px solid #cdd6e6;border-radius:9px;padding:10px 14px;cursor:pointer}
+select{width:100%;font-size:15px}
+button{font-weight:600;font-size:14px;min-height:44px}
+button:hover{background:#edf2ff}
+article button{background:var(--blue);color:white;border-color:transparent;min-width:98px}
+article button:hover{background:#173fae}
+:focus-visible{outline:3px solid #e99718;outline-offset:3px}
+label{cursor:pointer;display:flex;gap:12px;align-items:flex-start;padding:10px 0}
+input{width:19px;height:19px;accent-color:var(--blue);margin:3px 0 0;flex-shrink:0}
+label b,small{display:block}small{font-size:14px;line-height:1.5;margin-top:3px}
+#network{margin-top:12px}
+#notice{background:#fff5df;color:#714408;padding:12px 16px;font-size:14px;border-radius:10px;margin-top:16px}
+#status{font-size:14px;color:#425874;margin-top:6px}
+textarea{width:100%;resize:vertical;display:block;font:14px/1.75 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere;border:0;border-top:1px solid var(--line);margin-top:16px;padding:14px 6px 0 0;background:white;min-height:155px}
+h3 span{color:var(--blue);margin-right:10px;font-variant-numeric:tabular-nums}
+[hidden]{display:none}
+@media(max-width:750px){.grid{grid-template-columns:1fr;gap:22px;margin-top:22px}header,main{padding-inline:16px}header{height:66px}h1{margin-top:26px}form,article{padding:18px}}
+</style>
+<header>
+  <b class="brand"><svg aria-hidden="true" width="36" height="32" viewBox="0 0 36 32"><path d="M3 6l8 20 7-14 7 14 8-20" stroke="currentColor" fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg>WuMode</b>
+  <button id="language" type="button" lang="en">English</button>
+</header>
+<main>
+  <h1 id="headline"></h1>
+  <p id="intro"></p>
+  <div class="grid">
+    <form id="choices" autocomplete="off">
+      <fieldset>
+        <legend id="where"></legend>
+        <select id="mode" aria-labelledby="where">
+          <option value="split"></option><option value="local"></option>
+          <option value="existing"></option><option value="desktop"></option>
+        </select>
+        <div id="network">
+          <label for="access" id="via"></label>
+          <select id="access"><option value="lan"></option><option value="tailscale">Tailscale</option></select>
+        </div>
+      </fieldset>
+      <fieldset id="hosting">
+        <legend id="hostTitle"></legend>
+        <b>Hub + Memory</b><small id="included"></small>
+        <label><input id="notifications" type="checkbox"><span><b id="messages"></b><small>Messenger + MQTT</small></span></label>
+      </fieldset>
+      <fieldset>
+        <legend id="pcTitle"></legend>
+        <label id="ai"><input id="cli" type="checkbox" checked><span><b id="agent"></b><small id="cliHint"></small></span></label>
+        <label id="deckChoice"><input id="deck" type="checkbox" checked><span><b id="desktopTitle"></b><small id="deckHint"></small></span></label>
+        <b id="standalone">Deck · Windows x64 + WebView2</b>
+      </fieldset>
+    </form>
+    <section aria-labelledby="output">
+      <h2 id="output"></h2>
+      <p id="status" role="status"></p>
+      <p id="notice"></p>
+      <div id="cards"></div>
+    </section>
+  </div>
+  <small id="privacy"></small>
+</main>
+<script type="module">
+import { createPlan } from "./plan.mjs";
+
+const el = id => document.getElementById(id);
+let language = "zh";
+const t = (zh, en) => language === "zh" ? zh : en;
+const set = (id, zh, en) => { el(id).textContent = t(zh, en); };
+
+function render() {
+  const mode = el("mode").value;
+  const hosting = mode === "local" || mode === "split";
+  const standalone = mode === "desktop";
+  document.documentElement.lang = t("zh-CN", "en");
+  document.title = t("WuMode · 安装提示词", "WuMode · Installation prompts");
+  el("language").lang = t("en", "zh-CN");
+  set("language", "English", "中文");
+  set("headline", "选择服务，生成安装提示词", "Choose services for your setup");
+  set("intro", "在对应设备上，把提示词交给你使用的 AI。每台设备粘贴一次。", "Paste each prompt once into your AI tool on the indicated device.");
+  set("where", "在哪里使用 Hub？", "Where will Hub run?");
+  const modes = t(["私有服务器 + 电脑", "全部装在这台电脑", "连接已有 Hub", "只用独立桌面版"],
+    ["Private server + computer", "All on this computer", "Connect to an existing Hub", "Standalone desktop only"]);
+  Array.from(el("mode").options).forEach((option, i) => { option.textContent = modes[i]; });
+  el("hosting").hidden = !hosting;
+  el("network").hidden = mode !== "split";
+  el("ai").hidden = standalone;
+  el("deckChoice").hidden = standalone;
+  el("standalone").hidden = !standalone;
+  set("via", "电脑如何访问服务器？", "How will the computer connect?");
+  el("access").options[0].textContent = t("私有局域网", "Private LAN");
+  set("hostTitle", mode === "local" ? "本机服务" : "服务器上的服务", mode === "local" ? "Local services" : "Server services");
+  set("included", "包含项目看板、PostgreSQL 和本地 Git 记忆。", "Includes the board, PostgreSQL and local Git memory.");
+  set("messages", "通知与看板同步", "Notifications and board sync");
+  set("pcTitle", "电脑上的工具", "Tools on your computer");
+  set("agent", "连接我的 AI", "Connect my AI");
+  set("cliHint", "Windows x64 的 CLI 和 Skills，配合你已有的 AI 工具。", "Windows x64 CLI and Skills for your own AI tool.");
+  set("desktopTitle", "Deck 桌面应用", "Deck desktop app");
+  set("deckHint", "Windows x64 预览版，需要 WebView2。", "Windows x64 preview. Requires WebView2.");
+  set("privacy", "此页面只在本机生成文字，不会启动安装。请勿在提示词中添加密码、令牌或私钥。", "This page generates text locally. It never starts an installation. Keep passwords, tokens and private keys out of prompts.");
+  const plan = createPlan({ mode, language, network: mode === "split" ? el("access").value : null,
+    notifications: hosting && el("notifications").checked, cli: !standalone && el("cli").checked, deck: standalone || el("deck").checked });
+  const count = plan.steps.length;
+  set("output", "安装提示词 · " + count, "Installation prompts · " + count);
+  el("status").textContent = plan.error || (count === 2
+    ? t("先在服务器执行。拿到可访问的 HTTPS 地址后，再到电脑接入。", "Start on the server. Once you have its reachable HTTPS address, connect the computer.")
+    : t("只需在下方标出的设备执行。", "Run only on the indicated device."));
+  el("notice").hidden = !hosting;
+  set("notice", "预览 · 已核对的 Hub 2026.12.28 仅发布源码。AI 会先核验发行附件，缺包时暂停相关安装。", "Preview · Hub 2026.12.28 shipped source only. The AI must check release assets and pause affected steps if a kit is missing.");
+  el("cards").replaceChildren();
+  plan.steps.forEach(({title, text, services}, i) => {
+    const card = document.createElement("article");
+    const row = document.createElement("div");
+    row.className = "row";
+    const heading = document.createElement("h3");
+    const number = document.createElement("span");
+    number.textContent = "0" + (i + 1);
+    heading.append(number, title);
+    const summary = document.createElement("small");
+    summary.textContent = services.join("  ·  ");
+    const field = document.createElement("textarea");
+    field.readOnly = true;
+    field.rows = count === 1 ? 15 : 7;
+    field.value = text;
+    field.setAttribute("aria-label", title + t("提示词", " prompt"));
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = t("复制提示词", "Copy prompt");
+    copy.setAttribute("aria-label", t("复制", "Copy ") + field.getAttribute("aria-label"));
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        if (!card.isConnected) return;
+        copy.textContent = t("已复制", "Copied");
+        el("status").textContent = title + t("提示词已复制。", " prompt copied.");
+      } catch {
+        if (!card.isConnected) return;
+        field.focus();
+        field.select();
+        set("status", "已选中文字，请手动复制。", "Text selected. Copy it manually.");
+      }
+    };
+    row.append(heading, copy);
+    card.append(row, summary, field);
+    el("cards").append(card);
+  });
+}
+el("language").onclick = () => { language = t("en", "zh"); render(); };
+el("choices").onchange = render;
+render();
+</script>
+</html>
