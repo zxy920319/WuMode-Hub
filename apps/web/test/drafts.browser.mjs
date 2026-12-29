@@ -258,7 +258,7 @@ export async function checkDrafts(page, projects, mobile) {
     assert(await prefs.isVisible());
     await save.click();
     assert(await prefs.getByLabel("延迟提醒").isDisabled());
-    assert(await prefs.locator("select").isDisabled());
+    assert(await prefs.getByLabel("通知时区").isDisabled());
     await page.keyboard.press("Escape");
     assert(await prefs.isVisible());
     await prefs.getByText("已保存",{exact:true}).waitFor();
@@ -266,6 +266,18 @@ export async function checkDrafts(page, projects, mobile) {
     assert.equal(prefsData.quiet.start,"22:00");
     assert.equal(prefsData.quiet.end,"08:30");
     assert(prompts>0);
+    await prefs.getByLabel("通知时区").selectOption("America/New_York");
+    await prefs.getByLabel(/每日定时摘要/).check();
+    await prefs.getByLabel("摘要时间").fill("09:15");
+    await save.click();
+    await prefs.getByText("已保存",{exact:true}).waitFor();
+    await button(page,"关闭通知").click();
+    await page.locator(".notice-bell:visible").first().click();
+    await button(page,"通知设置").click();
+    await prefs.getByText(/下次计划摘要.*09:15 America\/New_York/).waitFor();
+    assert.equal(prefsData.digest_zone,"America/New_York");
+    assert.equal(prefsData.quiet.zone,prefsData.digest_zone);
+    assert.equal(prefsData.digest,555);
     console.log("preferences OK");
   }
 }

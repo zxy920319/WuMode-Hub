@@ -2,6 +2,7 @@ import { type Ref, useImperativeHandle, useEffect, useState } from "react";
 import { useDraftGuard } from "./use-draft-guard";
 import type { RequestJSON } from "./inbox";
 import { t } from "./pwa-language";
+import { localDigest, nextDigest } from "./notice-time";
 
 export type Pref = {
   channels?: string[];
@@ -9,6 +10,7 @@ export type Pref = {
   projects?: string[];
   events?: Record<string, string[]>;
   digest?: number;
+  digest_zone?: string;
   inbox?: boolean;
   quiet?: {
     zone: string;
@@ -204,7 +206,24 @@ export function Preferences({
       wait(false);
     }
   }
-  const digest = p.digest ?? 540;
+  const zone = p.quiet?.zone ?? p.digest_zone ?? (p.digest===undefined ? Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC");
+  const zones = new Set([zone, "UTC", ...Intl.supportedValuesOf("timeZone")]);
+  const legacy=p.digest!==undefined && !p.digest_zone;
+  const [now,tick]=useState(Date.now);
+  useEffect(()=>{
+    const timer=setInterval(()=>tick(Date.now()),30000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const preview=p.digest===undefined ? "" : localDigest(nextDigest(p.digest,p.digest_zone ?? "UTC",now),zone);
+  const digestTime=legacy ? preview.slice(-5) : new Date((p.digest??540)*60000).toISOString().slice(11,16);
+  function changeZone(value:string) {
+    const [hour,minute]=digestTime.split(":").map(Number);
+    update({
+      quiet:p.quiet && {...p.quiet,zone:value},
+      digest:p.digest===undefined ? undefined : hour*60+minute,
+      digest_zone:p.digest===undefined ? undefined : value,
+    });
+  }
   return (
     <fieldset className="notice-settings" disabled={busy} aria-busy={busy}>
       <h3>Web Push</h3>
@@ -320,6 +339,12 @@ export function Preferences({
         </>
       )}
       <h3>{t("Quiet hours", "免打扰")}</h3>
+      {(p.quiet || p.digest!==undefined) && <label>
+        {t("Quiet hours and digest time zone","免打扰和摘要时区")}
+        <select aria-label={t("Notification time zone","通知时区")} value={zone} onChange={e=>changeZone(e.target.value)}>
+          {[...zones].map(z=><option key={z}>{z}</option>)}
+        </select>
+      </label>}
       <label>
         <input
           type="checkbox"
@@ -329,7 +354,7 @@ export function Preferences({
               quiet: p.quiet
                 ? undefined
                 : {
-                    zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                    zone,
                     start: "22:00",
                     end: "07:00",
                   },
@@ -361,24 +386,31 @@ export function Preferences({
           type="checkbox"
           checked={p.digest !== undefined}
           onChange={() =>
-            update({ digest: p.digest === undefined ? 540 : undefined })
+            update({ digest: p.digest === undefined ? 540 : undefined, digest_zone:p.digest===undefined ? zone : undefined })
           }
         />
         {t(
-          "Daily summary instead of instant delivery (UTC)",
-          "每日定时摘要，关闭则即时投递（UTC）",
+          "Daily summary instead of instant delivery",
+          "每日定时摘要，关闭则即时投递",
         )}
       </label>
       {p.digest !== undefined && (
         <input
           type="time"
           aria-label={t("Digest time", "摘要时间")}
-          value={new Date(digest * 60000).toISOString().slice(11, 16)}
+          value={digestTime}
           onChange={(e) => {
-            if (Number.isFinite(e.target.valueAsNumber)) update({ digest: e.target.valueAsNumber / 60000 });
+            if (Number.isFinite(e.target.valueAsNumber)) update({ digest: e.target.valueAsNumber / 60000, digest_zone:zone });
           }}
         />
       )}
+      {preview && <p aria-live="polite">
+        {t("Next scheduled summary","下次计划摘要")} · {preview} {zone}
+        {p.quiet && <small>{t(" Quiet hours may delay delivery."," 免打扰时段内可能延后投递。")}</small>}
+      </p>}
+      {legacy && <p>{t("Existing schedule follows UTC. The next local time is shown.","旧设置按 UTC 运行，当前显示下一次的当地时间。")}
+        <button type="button" onClick={()=>changeZone(zone)}>{t("Keep this local time","固定此当地时间")}</button>
+      </p>}
       <footer>
         <button disabled={busy || !dirty} onClick={save}>
           {t("Save settings", "保存设置")}
