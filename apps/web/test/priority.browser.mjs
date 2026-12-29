@@ -22,7 +22,9 @@ export async function checkPriority(page, projects, rows, mobile){
     const v=r.request().postDataJSON();
     if(v.Action==="stop"){
       stops.push(v);
-      return r.fulfill({status:403});
+      if(stops.length===1)return r.fulfill({status:403});
+      Object.assign(task,{State:"cancelled",Version:task.Version+1,CanStop:false,Scope:{...task.Scope,closed:true}});
+      return r.fulfill({status:204});
     }
     if(v.Action!=="review")return r.fallback();
     writes.push(v);
@@ -82,7 +84,7 @@ export async function checkPriority(page, projects, rows, mobile){
     assert.equal(writes.length,1);
     assert.equal(await modal.getByText("相关记忆",{exact:true}).count(),1);
     await page.goto("about:blank");
-    Object.assign(task,{State:"todo",CanStop:true,Scope:{items:[{id:"one",text:"尚需验证"}]}});
+    Object.assign(task,{State:"todo",CanStop:true,Sessions:[{ID:task.ID,Ended:true,Provider:"codex"}],Scope:{items:[{id:"one",text:"尚需验证"}]}});
     await page.goto(base);
     await click(page.locator(".next-tabs").getByText("看板",{exact:true}));
     const card=page.locator("[data-card]").first();
@@ -107,14 +109,30 @@ export async function checkPriority(page, projects, rows, mobile){
     await page.locator('[data-lane="1"] [data-card]').first().waitFor();
     await page.waitForFunction(()=>document.activeElement?.matches('[data-lane="1"] [data-card]'));
     await click(card);
-    await click(modal.getByText("按现状关闭",{exact:true}));
+    const cancelSummary=modal.locator("summary").filter({hasText:"取消任务并保留记录"});
+    const confirmCancel=modal.locator("button.danger").filter({hasText:"取消任务并保留记录"});
+    await click(cancelSummary);
+    await modal.getByText(/保留已有记录，不计为验收通过.*外部进程可能仍在运行/).waitFor();
+    await click(button("查看关联会话"));
+    await modal.locator("#task-activity details.session-list[open]").waitFor();
+    await click(modal.locator("#tab-overview"));
+    await click(button("返回任务"));
+    assert.ok(await confirmCancel.isHidden());
+    assert.equal(stops.length,0);
+    assert.equal(task.State,"in_progress");
+    await click(cancelSummary);
     await modal.getByText("尚需验证",{exact:true}).first().waitFor();
     const note=modal.getByLabel("说明（选填）");
     await note.fill("保留说明");
-    await click(button("确认按现状关闭"));
+    await click(confirmCancel);
     await modal.getByText("无权关闭任务").waitFor();
     assert.equal(await note.inputValue(),"保留说明");
     assert.equal(stops.length,1);
+    await click(confirmCancel);
+    await modal.getByText(/任务已取消，记录已保留，不计为验收通过/).waitFor();
+    assert.equal(stops.length,2);
+    assert.equal(stops[1].Note,"保留说明");
+    assert.equal(task.State,"cancelled");
     await page.goto("about:blank");
     console.log(path, mobile?"touch":"desktop", "board, delivery, receipt, move and closure passed");
   }
