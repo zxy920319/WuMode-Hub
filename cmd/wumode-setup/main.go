@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
+	"github.com/zxy920319/WuMode-Hub/migrations"
 )
 
 //go:embed prepare.sh
@@ -47,6 +48,7 @@ var imageID = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
 
 type instance struct {
 	Workspace      uuid.UUID
+	Storage        uuid.UUID `json:",omitzero"` // Restores keep business IDs but never reuse the source volumes.
 	Port           int
 	Core, Postgres string
 	Files          bool   `json:",omitempty"`
@@ -57,7 +59,14 @@ type instance struct {
 	Broker         string `json:",omitempty"`
 }
 
-func (i instance) name(part string) string { return "wumode-" + i.Workspace.String() + "-" + part }
+func (i instance) storageID() string {
+	if i.Storage != uuid.Nil {
+		return i.Storage.String()
+	}
+	return i.Workspace.String()
+}
+
+func (i instance) name(part string) string { return "wumode-" + i.storageID() + "-" + part }
 
 // Keep Docker output private. It may contain absolute paths or host configuration.
 func docker(ctx context.Context, input io.Reader, args ...string) (string, error) {
@@ -184,6 +193,21 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 			return errors.New("check installation directory permissions")
 		}
 	}
+	if err := i.prepareStorage(ctx, mode); err != nil {
+		return err
+	}
+	if mode == "new" {
+		if err := os.Link(pending, final); err != nil {
+			return errors.New("cannot finalize instance.json: check directory permissions and retry")
+		}
+		if err := os.Remove(pending); err != nil {
+			return errors.New("check installation directory permissions and retry")
+		}
+	}
+	return nil
+}
+
+func (i instance) prepareStorage(ctx context.Context, mode string) error {
 	parts := []string{"db", "keys", "socket"}
 	if i.Files {
 		parts = append(parts, "files")
@@ -240,14 +264,6 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 			return err
 		}
 	}
-	if mode == "new" {
-		if err := os.Link(pending, final); err != nil {
-			return errors.New("cannot finalize instance.json: check directory permissions and retry")
-		}
-		if err := os.Remove(pending); err != nil {
-			return errors.New("check installation directory permissions and retry")
-		}
-	}
 	return nil
 }
 
@@ -270,7 +286,7 @@ func (i instance) runCore(ctx context.Context, input io.Reader, action string) e
 	return err
 }
 
-func (i instance) setup(ctx context.Context, input io.Reader) (result error) {
+func (i instance) withDB(ctx context.Context, work func(string) error) (result error) {
 	// The socket has no persistent authority. Never publish PostgreSQL on TCP.
 	id, err := docker(ctx, nil, "run", "--rm", "--pull=never", "-d", "--network=none", "--name", i.name("setup"),
 		"-v", i.name("db")+":"+dbPath, "-v", i.name("socket")+":"+socket, "--user", "postgres", "--entrypoint", "postgres", i.Postgres,
@@ -294,13 +310,29 @@ func (i instance) setup(ctx context.Context, input io.Reader) (result error) {
 		}
 		time.Sleep(time.Second)
 	}
+	return work(id)
+}
+
+func (i instance) setup(ctx context.Context, input io.Reader) error {
+	return i.withDB(ctx, func(id string) error { return i.provision(ctx, id, input, nil) })
+}
+
+func (i instance) provision(ctx context.Context, id string, input io.Reader, dump []byte) error {
 	sql := func(q string) (string, error) {
 		return docker(ctx, strings.NewReader(q), "exec", "-i", "--user", "postgres", id, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", "postgres")
 	}
-	if _, err = sql(roles); err != nil {
+	if _, err := sql(roles); err != nil {
 		return errors.New("database role check failed: verify this dedicated cluster and restricted role")
 	}
-	if err = i.runCore(ctx, nil, "migrate"); err != nil {
+	if dump != nil {
+		if _, e := docker(ctx, bytes.NewReader(dump), "exec", "-i", "--user", "nobody", id, "pg_restore", "--single-transaction", "--exit-on-error", "--no-owner", "--no-acl", "-d", "wumode"); e != nil {
+			return errors.New("cannot restore into empty PostgreSQL 17 database")
+		}
+		if ok, e := dbQuery(ctx, id, `SELECT max(version_id)<=`+strconv.FormatInt(migrations.LatestVersion(), 10)+` AND NOT EXISTS (SELECT FROM file_versions) AND NOT EXISTS (SELECT FROM attachments) FROM goose_db_version WHERE is_applied`); e != nil || ok != "t" {
+			return errors.New("cannot restore newer schemas or external file references with this kit")
+		}
+	}
+	if err := i.runCore(ctx, nil, "migrate"); err != nil {
 		return errors.New("migration failed: verify image compatibility, disk space and database permissions before retrying")
 	}
 	check := func() (string, error) {
@@ -424,8 +456,8 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 }
 
 func main() {
-	if len(os.Args) < 2 || len(os.Args) > 3 {
-		fmt.Fprintln(os.Stderr, "usage: wumode-setup [--offline|--up|--check-local|--down|--uninstall-keep-data] <installation-directory> or wumode-setup --verify")
+	if len(os.Args) < 2 || len(os.Args) > 4 {
+		fmt.Fprintln(os.Stderr, "usage: wumode-setup [--offline|--up|--check-local|--down|--uninstall-keep-data] <installation-directory>, --verify, --new-backup-key <file>, or --backup|--backup-status|--restore|--restore-private <directory> <archive>")
 		os.Exit(2)
 	}
 	parent, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -436,7 +468,7 @@ func main() {
 	if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice == 0 {
 		input = os.Stdin
 	}
-	if len(os.Args) == 3 || strings.HasPrefix(os.Args[1], "--") {
+	if len(os.Args) >= 3 || strings.HasPrefix(os.Args[1], "--") {
 		if err := kitCommand(ctx, os.Args[1:], input); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

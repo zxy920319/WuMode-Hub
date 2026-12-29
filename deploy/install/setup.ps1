@@ -179,7 +179,7 @@ function Invoke-WuModeLocal {
     if ((Test-Path -LiteralPath $record) -or (Test-Path -LiteralPath $pending)) {
         $source = if (Test-Path -LiteralPath $record) { $record } else { $pending }
         $state = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
-        $ws = [guid]$state.Workspace
+        $ws = [guid]($state.Storage ?? $state.Workspace)
         if ([bool]$state.Messaging -ne [bool]$Notifications) { throw 'Keep the original notification selection when retrying.' }
         $roles = @('Core','Postgres')
         if ($Notifications) { $roles += 'Messenger','Broker' }
@@ -221,7 +221,8 @@ function Invoke-WuModeLocal {
     $info = $result | ConvertFrom-Json
     if (!$info.ready -or !$info.docker_loopback_only -or $info.revision -ne $manifest.Revision) { throw 'Unexpected Hub identity.' }
     if ([bool]$info.messaging -ne [bool]$Notifications) { throw 'Unexpected messaging state.' }
-    $ws = [guid](Get-Content -LiteralPath $record -Raw | ConvertFrom-Json).Workspace
+    $installedState = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
+    $ws = [guid]($installedState.Storage ?? $installedState.Workspace)
     $core = docker.exe ps -q --filter "label=com.docker.compose.project=wumode-$ws-local" --filter 'label=com.docker.compose.service=core'
     if ($LASTEXITCODE -or @($core).Count -ne 1) { throw 'Expected one Core service.' }
     $memory = docker.exe exec $core /core memory-status | ConvertFrom-Json
