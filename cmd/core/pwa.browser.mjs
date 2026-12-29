@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 import {request} from "playwright-core";
 import {randomUUID} from "node:crypto";
 export async function testApp(browser, origin, password,access,ticket) {
@@ -518,6 +519,24 @@ export async function testApp(browser, origin, password,access,ticket) {
       await row.waitFor({state:"detached"});
     }
     await page.locator(".file-cover").waitFor({state:"detached"});
+    await shelf.locator(".file-drop").evaluate(el=>{
+      const data=new DataTransfer();
+      data.items.add(new File(["first"],"batch-first.txt"));
+      data.items.add(new File([new Uint8Array(8388609)],"too-large.bin"));
+      data.items.add(new File(["second"],"batch-second.txt"));
+      el.dispatchEvent(new DragEvent("drop",{bubbles:true,dataTransfer:data}));
+    });
+    await shelf.getByText("3 files · 2 uploaded · 1 failed · 0 unconfirmed").waitFor();
+    for (const word of ["first","second"]) {
+      const row=shelf.locator("section").filter({hasText:"batch-"+word+".txt"});
+      await row.getByText("Preview / download",{exact:true}).click();
+      const link=row.locator("a[download]");
+      const [copy]=await Promise.all([page.waitForEvent("download"),link.click()]);
+      assert.equal(copy.suggestedFilename(),"batch-"+word+".txt");
+      assert.equal(await readFile(await copy.path(),"utf8"),word);
+      await row.getByText("Unlink",{exact:true}).click();
+      await row.waitFor({state:"detached"});
+    }
     for(const [name,bytes,selector] of [
       ["manual.pdf","%PDF-1.4\n%%EOF","iframe"],
       ["video.webm","\x1a\x45\xdf\xa3","video"],
