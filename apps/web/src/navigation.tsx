@@ -76,6 +76,8 @@ export function Navigation({
   page,
   project,
   projectName,
+  section,
+  recentBoard,
   rail,
   children,
   links = [],
@@ -85,6 +87,8 @@ export function Navigation({
   page: Page;
   project?: string;
   projectName?: string;
+  section?:string;
+  recentBoard?:Destination;
   rail?: { expanded: boolean; toggle: () => void; recent: ReactNode };
   children: ReactNode;
   links?: Destination[];
@@ -107,7 +111,7 @@ export function Navigation({
     ["waza", t("Waza", "招式"), WandSparkles, "#waza"],
     ["automation", t("Automation","自动化"), Workflow, "#automation"],
     ["calendar", t("Calendar", "日历"), CalendarDays, "#calendar" + params],
-    ["board", t("Board", "看板"), Columns3, "#board" + params],
+    ["board", recentBoard?t("Recent board","最近看板"):t("Board", "看板"), Columns3, recentBoard?.href||"#board" + params],
   ] as const;
   const close = () => {
     finder.current?.close();
@@ -147,7 +151,8 @@ export function Navigation({
       key={id}
       href={href}
       data-dest={id}
-      aria-current={page === id ? "page" : undefined}
+      aria-current={(section&&page==="board" ? "projects" : page) === id ? "page" : undefined}
+      title={id==="board"?recentBoard?.label:undefined}
       onClick={(event) => {
         close();
         const open =
@@ -159,7 +164,7 @@ export function Navigation({
       }}
     >
       <Icon aria-hidden size={18} strokeWidth={1.75} />
-      {label}
+      {id==="board"&&recentBoard?<span className="recent-target">{label}<small>{recentBoard.label}</small></span>:label}
     </a>
   ));
   const account = (
@@ -219,7 +224,9 @@ export function Navigation({
             <a href="#projects">{t("Projects", "项目")}</a>
             {projectName && <>
               <ChevronRight size={15} aria-hidden />
-              <span aria-current="page" title={projectName}>{projectName}</span>
+              <span title={projectName}>{projectName}</span>
+              <ChevronRight size={15} aria-hidden />
+              <b aria-current="page">{section||t("Board","看板")}</b>
             </>}
           </nav>
         ) : <strong>

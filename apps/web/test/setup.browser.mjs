@@ -94,6 +94,9 @@ export async function checkSetup(page,fixture,mobile){
   await page.locator(".work:visible .columns").waitFor();
   assert.ok(!page.url().includes("overview"));
   await page.getByRole("button",{name:"概况",exact:true}).click();
+  await page.locator('.board-location [aria-current="page"]').filter({hasText:"概况"}).waitFor({state:"attached"});
+  assert.equal(await page.locator(".board-location span").textContent(),projects[0].name);
+  assert.equal(await page.locator(".next-rail [aria-current=page]").getAttribute("data-dest"),"projects");
   assert.equal(projects.length,1);
   assert.equal(projects[0].repository.URL,"");
   const next=page.locator(".next-work");

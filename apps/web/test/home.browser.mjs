@@ -1219,7 +1219,10 @@ if (process.env.WUMODE_DRAFT_TEST) {
   const quick = page.locator(".capture input");
   await quick.fill("未提交草稿");
   await page.locator('.rail a[href="#home"]').click();
-  await page.locator('.hub-rail a[href="#board"]').click();
+  const recentLink=page.locator('.hub-rail a[data-dest="board"]');
+  await recentLink.getByText("最近看板",{exact:false}).waitFor();
+  assert.ok((await recentLink.getAttribute("href")).includes("project="));
+  await recentLink.click();
   await page.waitForFunction(
     () => document.querySelector(".capture input")?.value === "未提交草稿",
   );
