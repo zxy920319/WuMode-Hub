@@ -1,5 +1,23 @@
 # WuMode 本机 Docker 离线候选包
 
+## 私有服务器与可选消息
+
+本机模式默认只绑定 127.0.0.1。私服模式仅在明确指定地址时启用。按对应发行版的 install.md 核对同版外部脚本和 ZIP，使用独立空目录。已安装的实例请保持原包、目录、端口、IP 和服务选择。私服仅接受服务器已有的 RFC1918 IPv4 或 tailscale0 上的 100.64.0.0/10 地址。先核对防火墙与 Docker 转发配置，不允许公网访问。Tailscale 仅提供私网连接，Hub 仍需登录及设备授权。
+
+解压后将已验证的脚本放在套件目录旁边。以下示例中 kit 表示套件目录，instance 表示独立数据目录，ip 表示绑定地址。默认端口为 9443，首次可用 WUMODE_INSTALL_PORT 指定。
+
+```bash
+bash setup-server.sh "$kit" "$instance" "$ip"
+```
+
+选通知时使用文件名以 `-messages.zip` 结尾的套件。在上述命令后加 `--notifications`，或在电脑本机入口加 `-Notifications`。额外的 Messenger 与 MQTT 只监听容器网络命名空间内的回环地址。无需宿主机安装 Python 或 OpenSSL。消息保存在 messages 卷，另有 message-keys、message-config 和 broker-keys 三个受保护卷。保留数据卸载时四者都保留，恢复时与原有五个卷、实例目录配套还原。不能只替换其中一个。不要将密钥放到聊天或日志。没有外部投递目标，消息仅供 Hub 内部读取。
+
+私服指令检查实例和服务健康、TLS、数据库隔离、Memory 写入状态和索引，再输出结果。不可用时根据错误中的服务名检查原卷、空间、端口与证书日期。Hub 自签叶证书有效期三个月，内部 MQTT 证书一年，未提供自动续期。使用原包的 `wumode-setup --down`、`--up`、`--check-local` 或 `--uninstall-keep-data` 加实例路径操作，私服会沿用原 IP。自检时 system_trust 仅代表当前机器。本人在另一台电脑独立核对指纹与信任后再登录。
+
+构建消息版时，按 messaging.py 的 BROKER、BASE 映射拉取对应摘要，在下文构建命令后加 `--messenger <WuMode-Messenger 仓库路径>`。构建仅从指定提交导出 Dockerfile、requirements.txt、messenger 目录。镜像构建需联网安装容器内依赖。普通版不依赖该仓库。两个版本分别输出到不同的新目录。
+
+## 本机模式
+
 仅供独立新实例试用。需要本机 Linux 容器引擎、Docker CLI 和 Compose v2 或更高版本。安装机无需源码、GitHub 帐号、Go、Node 或联网拉镜像。请在有权限使用 Docker 的本地用户下运行，切勿连接已有 Hub 或使用其他实例的卷。用 `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'` 选择 linux/amd64 或 linux/arm64。Windows x64 使用包中的 exe，Linux 使用同架构二进制。不要设置 DOCKER_HOST、DOCKER_DEFAULT_PLATFORM 或指向远端的上下文。
 
 ## 校验并启动

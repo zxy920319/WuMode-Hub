@@ -48,7 +48,7 @@ def image_id(ref, platform):
     return identity
 
 
-def package(arch, revision, dest, tmp):
+def package(arch, revision, dest, tmp, messenger):
     platform = "linux/" + arch
     print("Packaging", platform, revision, flush=True)
     pg = image_id(PG[arch], platform)
@@ -82,24 +82,42 @@ def package(arch, revision, dest, tmp):
                  "deploy/offline/README.md", "deploy/offline/memory.yaml"):
         shutil.copy(name, kit)
     compile_go(kit / "wumode-setup", "wumode-setup", "linux", arch)
+    # Leave the legacy compose recipe loopback-only. Only kit launchers
+    # validate and set the persisted private address.
+    compose = kit / "compose.yaml"
+    text = compose.read_text()
+    if text.count("127.0.0.1") != 3:
+        raise ValueError("review local compose bindings")
+    text = text.replace("host_ip: 127.0.0.1", 'host_ip: "${WUMODE_LOCAL_IP:?missing bind address}"')
+    text = text.replace("https://127.0.0.1:", "https://${WUMODE_LOCAL_IP}:")
+    text = text.replace('WUMODE_DOCKER_LOCAL: "1"', 'WUMODE_DOCKER_LOCAL: "1"\n      WUMODE_DOCKER_PRIVATE: "${WUMODE_LOCAL_PRIVATE:-}"')
+    compose.write_text(text, newline="\n")
     shutil.copy(tmp / "wumode-setup.exe", kit)
     images = kit / "images.tar"
-    run("docker", "image", "save", "--output", images, core, pg)
+    services = {}
+    configs = [core, pg]
+    if messenger:
+        from messaging import build_services
+        services = build_services(messenger, arch, tmp, image_id)
+        shutil.copy("deploy/offline/messages.yaml", kit)
+        configs.extend([services["Messenger"], services["Broker"]])
+    run("docker", "image", "save", "--output", images, *configs)
     with tarfile.open(images) as archive:
         entries = json.load(archive.extractfile("manifest.json"))
-        if any(e.get("RepoTags") for e in entries) or len(entries) != 2:
-            raise ValueError("expected two untagged images")
+        if any(e.get("RepoTags") for e in entries) or len(entries) != len(configs):
+            raise ValueError("expected only untagged images")
         ids = {"sha256:" + hashlib.file_digest(archive.extractfile(e["Config"]),
                                                "sha256").hexdigest() for e in entries}
-        if ids != {core, pg}:
-            raise ValueError("archive does not contain both pinned configs")
+        if ids != set(configs):
+            raise ValueError("archive does not match pinned configs")
     manifest = dict(Schema=1, Revision=revision, Arch=arch, Core=core, Postgres=pg,
                     PostgresSource=PG[arch], PostgresVersion="17.12-alpine", GitSource=GIT[arch],
-                    WebRoot="/web/calendar/", WindowsLauncher="amd64",
+                    WebRoot="/web/calendar/", WindowsLauncher="amd64", Messaging=bool(services), **services,
                     Migrations=sorted(p.name for p in Path("migrations").glob("*.sql")),
                     Files={p.name: checksum(p) for p in kit.iterdir()})
     (kit / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-    path = dest / f"wumode-{revision[:12]}-linux-{arch}.zip"
+    suffix = "-messages" if services else ""
+    path = dest / f"wumode-{revision[:12]}-linux-{arch}{suffix}.zip"
     with zipfile.ZipFile(path, "x", zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
         for file in sorted(kit.iterdir()):
             info = zipfile.ZipInfo.from_file(file, file.name)
@@ -111,7 +129,7 @@ def package(arch, revision, dest, tmp):
     return checksum(path) + "  " + path.name + "\n"
 
 
-def main(dest):
+def main(dest, messenger=None):
     os.chdir(ROOT)
     if os.getenv("DOCKER_HOST") or not output("docker", "context", "inspect", "--format",
             "{{.Endpoints.docker.Host}}").startswith(("npipe://", "unix://")):
@@ -130,11 +148,17 @@ def main(dest):
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
         compile_go(tmp / "wumode-setup.exe", "wumode-setup", "windows", "amd64")
-        sums = "".join(package(a, revision, dest, tmp) for a in PG)
+        sums = "".join(package(a, revision, dest, tmp, messenger) for a in PG)
     verify_source()
     (dest / "SHA256SUMS").write_text(sums, encoding="ascii", newline="\n")
     print(sums)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve())
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dest", type=Path)
+    parser.add_argument("--messenger", type=Path)
+    args = parser.parse_args()
+    sys.dont_write_bytecode = True
+    main(args.dest.resolve(), args.messenger.resolve() if args.messenger else None)

@@ -199,6 +199,7 @@ function Invoke-WuModeLocal {
     if ($LASTEXITCODE) { throw 'Local checks failed. Preserve the instance and inspect its services.' }
     $info = $result | ConvertFrom-Json
     if (!$info.ready -or !$info.docker_loopback_only -or $info.revision -ne $manifest.Revision) { throw 'Unexpected Hub identity.' }
+    if ([bool]$info.messaging -ne [bool]$Notifications) { throw 'Unexpected messaging state.' }
     $ws = [guid](Get-Content -LiteralPath $record -Raw | ConvertFrom-Json).Workspace
     $core = docker.exe ps -q --filter "label=com.docker.compose.project=wumode-$ws-local" --filter 'label=com.docker.compose.service=core'
     if ($LASTEXITCODE -or @($core).Count -ne 1) { throw 'Expected one Core service.' }

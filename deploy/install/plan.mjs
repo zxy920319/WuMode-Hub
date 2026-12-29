@@ -76,6 +76,9 @@ export function createPlan(input) {
     if (notifications) host.push(t("同时部署容器化 Messenger 和 MQTT Broker。使用配套的内部网络和独立凭据，不向公网发布端口。用合成数据验证通知读回与看板刷新，不向真实收件人发送消息。",
       "Also deploy Messenger and the MQTT broker in containers. Use their private network and separate credentials without public ports. Test notice retrieval and board refresh with synthetic data only. Do not message real recipients."));
     if (mode === "split") {
+      host.push(t("核验同版服务器脚本与套件摘要，解压后将目录、实例路径和本机私网 IPv4 填入下列变量。仅在受信私网并核对防火墙后执行。\n",
+        "Verify the matching server script and kit hash. Extract the kit and set the directory, instance path and assigned private IPv4 locally. Check firewall policy before use on a trusted network.\n") +
+        'bash setup-server.sh "$kit" "$instance" "$ip"' + (notifications ? " --notifications" : ""));
       host.push(t("只在验证成功后交给我电脑可访问的私有 HTTPS 地址、版本和证书指纹核对方式。不能给出 localhost、密钥或配对凭据。电脑连通性由电脑端另验。",
         "Only after verification, hand me the private HTTPS address reachable from the computer, version and how to verify the certificate fingerprint. Never hand off localhost, keys or pairing credentials. The computer must test connectivity independently."));
       step("server", host);
