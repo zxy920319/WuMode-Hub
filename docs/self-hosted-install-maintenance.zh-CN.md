@@ -148,6 +148,20 @@ python deploy/offline/smoke.py <arm64-zip> <sha256> --windows-local --simulate-a
 
 **恢复。** 先保留原 ZIP、实例目录、版本、IP、端口和服务选择。使用同版启动器的 `--check-local`、`--down`、`--up` 加实例路径排查。首次可通过 `WUMODE_INSTALL_PORT` 选空闲端口。保留数据卸载使用 `--uninstall-keep-data`，重装沿用同一脚本参数和原目录。基础版五个外部卷为 db、keys、socket、tls、memory，消息版另有 messages、message-keys、message-config、broker-keys。缺卷、分叉、证书异常或版本冲突时停止写入，按原备份和[套件说明](../deploy/offline/README.md)恢复。保留卷不等于备份或撤销设备，换包重跑不能当作升级。
 
+### 无 GitHub 的任务交付与代码门禁
+
+普通任务可以在未绑定仓库的项目中完成。用已授权的 Agent 读取、认领并启动一张备货任务。按目标库存算出缺口，报告进展后将完整的小型 CSV 写入对应验收项。用 `context` 核对完成状态，再从 `evidence` 的 `Outcomes` 取回 CSV，检查顺序、数量和合计。只返回执行电脑上的本地路径，其他会话可能打不开。大文件应另验约定的附件交付路径。
+
+代码任务可以先记草稿。仅有本地 Git、添加远端地址或填写仓库网址都不足以就绪。先完成 [GitHub 仓库绑定](external-agent-login.zh-CN.md)，再核对工作分支、目标分支及基线。完成时按[交付协议](../api/delivery.zh-CN.md)核实真实 PR 和合并提交。其他托管服务的兼容性未验证。
+
+在 Windows 上使用可丢弃的 PostgreSQL 17，将 `WUMODE_TEST_POSTGRES` 指向该测试库，`WUMODE_TEST_BUSINESS_EXE` 指向已安装的可信 CLI 绝对路径。运行以下命令，确认两项都通过且日志含 `Unbound project`，跳过不计通过。
+
+```powershell
+go test ./cmd/core -count=1 -v -run '^(TestBusinessSessionCLI|TestOwnerSessions)$'
+```
+
+第一项在临时 HTTPS Hub 验证无仓库交付、重复提交、另一会话取回原文及代码卡准备被拒。第二项在隔离库验证代码合并门禁，使用模拟的托管服务响应。两项均使用测试数据。另行记录真实 Agent 操作、实际仓库合并和新设备配对各自的结果。
+
 ## 5. 改动后同步哪些地方
 
 | 发生变化 | 同步内容 | 最少复核 |
