@@ -39,3 +39,40 @@ The fixture uses a temporary pairing, a test-only loopback TLS trust anchor
 and a synthetic ticket. It drops a submit before dispatch and the next
 response after commit. Expect two reconciliations, a single inference and a
 single append. The normal CI suite does not require the desktop or a model.
+
+## Context Mode v1 (migration 107)
+
+Reconcile advertises `context_protocol: 1`. A compatible Deck echoes it on
+register, renew, reserve, take, progress and result. Registration and renewal
+replace `context_modes` with a map of `purpose.tool.mode` to adapter version.
+An expired lease advertises no modes. Owner and business list and history
+use the same projection. An omitted `context_mode` preserves the legacy path.
+Explicit empty, null and unknown values fail. Never retry by changing mode.
+
+| Request | Supported keys | Model input |
+| --- | --- | --- |
+| review | review.local.clean, review.codex.clean | Required `clean_brief`, 1–6000 UTF-8 bytes. Supply a neutral goal, objects, constraints and observable criteria separately. No ticket, tools, attachments or history. Text review only. |
+| review | review.local.normal, review.codex.normal | Compiler output limited to the approved ticket fields. No publications or self-audience preview. |
+| review | review.local.native, review.codex.native | Title, then fields chosen by the model from Description, Scope, out_of_scope and Acceptance. |
+| develop | develop.codex.normal | Compile a fresh snapshot projection including task, parent requirements, dependency results, instruction and specs. |
+| develop | develop.codex.native | Goal and read locators. The coordinator can supply selected snapshot fields on request. |
+
+Use `context_mode` on review or develop. Only clean review accepts
+`clean_brief`. Existing provider confirmations, grants and task prerequisites
+still apply. Mode does not authorize GUI access, code changes or publication.
+A 409 `context_unavailable` means the capability or required material could
+not be verified. Recheck before making a new attempt.
+
+Requests bind `context_binding` (key, version, mode, category, compiled,
+SHA-256 digest of UTF-8 material) to the lease, ticket snapshot and request ID.
+Deck verifies the material and echoes the binding as `context_receipt` only
+after a model turn. `context_reads` names the fields supplied on demand.
+History exposes requested binding and nullable `effective_mode`. Neither
+is a task acceptance or an independent isolation attestation. Do not retry
+an unknown launch. Compare saved checkpoints before resuming on the same
+computer. Mode-bound work cannot be transferred. Start a separate request
+to change modes after reconciling the old attempt.
+
+Deploy Hub with migration 107 before upgrading Deck. Downgrade refuses to
+discard bound requests. Preserve their receipts before restoring a prior
+database version. CLI uses the unchanged business envelope.

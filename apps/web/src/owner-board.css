@@ -1081,6 +1081,10 @@
 }
 .assistant-review { margin-block: 12px; padding: 12px 14px; border: 1px solid color-mix(in srgb,currentColor 16%,transparent); border-radius: 12px; overflow-wrap:anywhere; }
 .assistant-review .assistant-bar,.assistant-review form { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.assistant-review .context-mode { flex: 1 1 100%; min-width: 0; }
+.assistant-review .context-mode label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.assistant-review .context-mode textarea { display: block; box-sizing: border-box; width: 100%; margin-top: 6px; }
+.assistant-review .context-mode small:empty { display: none; }
 .assistant-review summary { cursor:pointer; font-size:13px; margin-top:8px; }
 .assistant-review p { white-space:pre-wrap; margin:4px 0 10px; }
 .assistant-review input,.assistant-review select { max-width:100%; min-width:0; }
