@@ -1054,7 +1054,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       });
   }
   await (await import("./notification.browser.mjs")).testNotices(page,projects[0].ID);
-  const picker = page.locator(".wh select");
+  const picker = page.getByRole("combobox",{name:"项目",exact:true});
   const title = page.getByRole("textbox", { name: "新待办" });
   const add = page.getByRole("button", {name:"添加", exact:true});
   await picker.selectOption(projects[2].ID);

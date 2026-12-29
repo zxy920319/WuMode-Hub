@@ -71,15 +71,30 @@ export async function checkUX(page,projects,rows,mobile) {
   }
   const picker=page.locator(".wh form select");
   assert.equal(await picker.inputValue(),"");
-  await picker.selectOption(id);
+  assert.match(await picker.locator("option:checked").innerText(),/必选/);
   await page.locator("#quick-task").fill("完整新建样例");
+  await page.locator("#quick-task").press("Enter");
+  await page.getByText("请先选择项目，标题已保留。",{exact:false}).first().waitFor();
   await click(button("完整新建任务"));
+  const step=page.locator("dialog.capture-project[open]");
+  await checkDialog(step);
+  assert.equal(await step.getByLabel("标题").inputValue(),"完整新建样例");
+  await step.locator("select").selectOption(id);
+  await click(button("继续填写"));
+  await step.waitFor({state:"detached"});
   await page.waitForFunction(()=>Array.from(document.querySelectorAll("dialog[open] input")).some(el=>el.value==="完整新建样例"));
   await page.keyboard.press("Escape");
   await page.waitForURL("**/#home");
   await page.waitForFunction(() => document.activeElement?.matches(".capture-options button"));
   assert.equal(await page.locator("#quick-task").inputValue(),"完整新建样例");
   await page.locator("#quick-task").fill("");
+  const homePattern="**/app/board/home/**";
+  const single=r=>r.fulfill({json:[{...projects[0],Cards:[]}]});
+  await page.route(homePattern,single);
+  await page.reload();
+  await page.waitForFunction(id=>document.querySelector(".home-capture select")?.value===id,id);
+  assert.equal(await picker.locator("option:checked").innerText(),projects[0].Name);
+  await page.unroute(homePattern,single);
 
   const notices = Array.from({length: 10}, (_, i) => ({
     id: String(i), revision: 1, project: id, ticket: i === 4 ? task.ID : crypto.randomUUID(),
