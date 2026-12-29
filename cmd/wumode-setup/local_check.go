@@ -21,7 +21,7 @@ import (
 )
 
 func (i instance) retainedVolumes(ctx context.Context) error {
-	for _, part := range []string{"db", "keys", "tls", "socket"} {
+	for _, part := range []string{"db", "keys", "tls", "socket", "memory"} {
 		got, err := docker(ctx, nil, "volume", "inspect", "--format", `{{index .Labels "wumode.install"}}`, i.name(part))
 		if err != nil || got != i.Workspace.String() {
 			return errors.New("missing or mismatched " + part + " volume: keep the original directory and recover the matching storage")

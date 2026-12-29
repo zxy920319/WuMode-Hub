@@ -11,6 +11,10 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+GIT = {
+    "amd64": "alpine/git@sha256:371569fd240529c7c94ab1be9f61900536a674b1645b463c7789db60c567cb3f",
+    "arm64": "alpine/git@sha256:194670ebd0c081081874ea687be078294c4f80fe0bc685e6cabdf0395755db37",
+}
 PG = {
     "amd64": "postgres@sha256:a14efa697bb582f59212a4f2005ba9429e8d5d1211c0473420c5355b81413006",
     "arm64": "postgres@sha256:9124959a4a853dcfc415b43f7f57ba1b40cb44358498014d61bcc5dfc44e0767",
@@ -48,11 +52,21 @@ def package(arch, revision, dest, tmp):
     platform = "linux/" + arch
     print("Packaging", platform, revision, flush=True)
     pg = image_id(PG[arch], platform)
+    git = image_id(GIT[arch], platform)
     context = tmp / ("context-" + arch)
     context.mkdir()
     shutil.copy("deploy/offline/Dockerfile", context)
     shutil.copytree("apps/web/calendar-dist", context / "calendar-dist")
     compile_go(context / "core", "core", "linux", arch)
+    # Only Git's built-ins and their runtime libraries. No shell, SSH or transport helpers.
+    machine = {"amd64": "x86_64", "arm64": "aarch64"}[arch]
+    for path in ("usr/bin/git", f"lib/ld-musl-{machine}.so.1", "usr/lib/libpcre2-8.so.0",
+                 "usr/lib/libz.so.1"):
+        destfile = context / "runtime" / path
+        destfile.parent.mkdir(exist_ok=True, parents=True)
+        with destfile.open("wb") as file:
+            run("docker", "run", "--rm", "--network=none", "--pull=never",
+                "--platform", platform, "--entrypoint", "cat", git, "/" + path, stdout=file)
     with (context / "ca-certificates.crt").open("wb") as file:
         run("docker", "run", "--rm", "--network=none", "--pull=never",
             "--platform", platform, "--entrypoint", "cat", pg,
@@ -65,7 +79,7 @@ def package(arch, revision, dest, tmp):
     kit = tmp / arch
     kit.mkdir()
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "deploy/local/compose.yaml",
-                 "deploy/offline/README.md"):
+                 "deploy/offline/README.md", "deploy/offline/memory.yaml"):
         shutil.copy(name, kit)
     compile_go(kit / "wumode-setup", "wumode-setup", "linux", arch)
     shutil.copy(tmp / "wumode-setup.exe", kit)
@@ -80,7 +94,7 @@ def package(arch, revision, dest, tmp):
         if ids != {core, pg}:
             raise ValueError("archive does not contain both pinned configs")
     manifest = dict(Schema=1, Revision=revision, Arch=arch, Core=core, Postgres=pg,
-                    PostgresSource=PG[arch], PostgresVersion="17.12-alpine",
+                    PostgresSource=PG[arch], PostgresVersion="17.12-alpine", GitSource=GIT[arch],
                     WebRoot="/web/calendar/", WindowsLauncher="amd64",
                     Migrations=sorted(p.name for p in Path("migrations").glob("*.sql")),
                     Files={p.name: checksum(p) for p in kit.iterdir()})

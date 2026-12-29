@@ -41,7 +41,7 @@ func TestKitIntegrity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"images.tar", "compose.yaml", "wumode-setup", "wumode-setup.exe", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"} {
+	for _, name := range []string{"images.tar", "compose.yaml", "memory.yaml", "wumode-setup", "wumode-setup.exe", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"} {
 		write(name, []byte(name))
 		k.Files[name] = fmt.Sprintf("%x", sha256.Sum256([]byte(name)))
 	}

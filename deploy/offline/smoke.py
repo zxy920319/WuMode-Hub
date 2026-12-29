@@ -55,7 +55,7 @@ def exercise(args, report):
         root = Path(tmp)
         stage("extract")
         expected = {"README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "compose.yaml",
-                    "manifest.json", "images.tar", "wumode-setup", "wumode-setup.exe"}
+                    "manifest.json", "images.tar", "memory.yaml", "wumode-setup", "wumode-setup.exe"}
         with zipfile.ZipFile(args.zip) as archive:
             require(set(archive.namelist()) == expected and len(archive.namelist()) == len(expected))
             archive.extractall(root)
@@ -112,6 +112,8 @@ def exercise(args, report):
             require(set(listeners.splitlines()) == {"127.0.0.1"})
             report["windows_listener"] = "127.0.0.1"
 
+        sessions = set()
+
         def visit(phase):
             stage("start_" + phase)
             run(exe, "--up", home)
@@ -137,10 +139,20 @@ def exercise(args, report):
             except subprocess.CalledProcessError as e:
                 # The browser only emits a fixed step name on failure.
                 step = e.stderr.decode(errors="ignore").strip()
-                if step in {"launch", "login", "project", "task", "readback", "calendar"}:
+                if step in {"launch", "login", "project", "task", "readback", "calendar", "memory"}:
                     stage(phase + "_" + step)
                 raise
-            report["browser"] = json.loads(result)["browser"]
+            checked = json.loads(result)
+            report["browser"] = checked["browser"]
+            stage("memory_" + phase)
+            require(checked["sessionHash"] not in sessions)
+            sessions.add(checked["sessionHash"])
+            status = json.loads(docker("exec", core["Id"], "/core", "memory-status"))
+            local = status["Local"]
+            require(local["Writable"] and not local["Pending"])
+            require(local["Head"] == local["GitHead"] == status["Index"]["Active"] ==
+                    checked["commit"] == report.setdefault("lesson_commit", checked["commit"]))
+            report["memory_sessions"] = len(sessions)
             stage("stop_" + phase)
             if args.windows_local and phase == "fresh":
                 stage("uninstall_keep_data")
@@ -171,7 +183,7 @@ def exercise(args, report):
             record = next((p for p in (home / "instance.json", home / "initializing.json") if p.exists()), None)
             if record:
                 ws = str(UUID(json.loads(record.read_bytes())["Workspace"]))
-                names = ["wumode-" + ws + "-" + part for part in ("db", "keys", "socket", "tls")]
+                names = ["wumode-" + ws + "-" + part for part in ("db", "keys", "socket", "tls", "memory")]
                 require(before.isdisjoint(names))
                 owned = set(docker("volume", "ls", "-q", "--filter", "label=wumode.install=" + ws).splitlines())
                 require(owned.issubset(names))
