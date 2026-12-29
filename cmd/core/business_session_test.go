@@ -265,6 +265,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		return response
 	}
+	testUnboundDelivery(t, run, original, chat, other)
 	t.Run("milestone handoff", func(t *testing.T) {
 		parent, child := uuid.New(), uuid.New()
 		write := func(id uuid.UUID, version int64, payload string) remote.Response {
