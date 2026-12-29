@@ -485,7 +485,7 @@ function Calendar() {
   const automation = installed && route.split("?")[0]==="#automation";
   const waza = installed && (route === "#waza" || automation);
   const ideas=installed && (route==="#ideas"||route.startsWith("#ideas?"));
-  const catalog=installed && route==="#projects";
+  const catalog=installed && (route==="#projects" || route==="#projects?settings=services");
   const onBoard =
     installed && (route === "#board" || route.startsWith("#board?") || home || catalog || ideas || waza);
   useLayoutEffect(() => {

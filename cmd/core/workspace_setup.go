@@ -7,6 +7,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/zxy920319/WuMode-Hub/internal/compat"
 )
 
 type workspacePreferences struct {
@@ -39,7 +41,7 @@ func (s *ownerServer) workspaceSetup(w http.ResponseWriter, r *http.Request) {
 		if n := s.moveNotice; n != nil && time.Now().Before(n.Until) {
 			origins = n.Origins
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"preferences": p, "has_projects": hasProjects, "authentication": auth, "move_candidates": origins})
+		_ = json.NewEncoder(w).Encode(map[string]any{"preferences": p, "has_projects": hasProjects, "authentication": auth, "move_candidates": origins, "services": s.setupServices()})
 		return
 	}
 	if !readBody(w, r, &p) {
@@ -73,4 +75,16 @@ func (s *ownerServer) workspaceSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// Only report configuration known to this process. These flags do not
+// establish reachability, project access or installation on another host.
+func (s *ownerServer) setupServices() map[string]bool {
+	return map[string]bool{
+		"git":       s.github != nil,
+		"memory":    s.localMemory != nil || s.memorySource != nil,
+		"reminders": s.messengerRunning.Load(),
+		"mqtt":      s.monitor != nil || compat.Getenv("WUMODE_MONITOR_ADDRESS") != "",
+		"files":     compat.Getenv("WUMODE_FILE_ROOT") != "" || compat.Getenv("WUMODE_FILE_WEBDAV") != "",
+	}
 }
