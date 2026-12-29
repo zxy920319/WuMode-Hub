@@ -521,6 +521,13 @@ try {
     await browser.close();
     process.exit(0);
   }
+  if (process.env.WUMODE_INBOX_TEST) {
+    const {checkInbox}=await import("./inbox.browser.mjs");
+    await checkInbox(page,process.env.WUMODE_INBOX_TEST==="mobile");
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_P1_TEST) {
   const {checkPriority} = await import("./priority.browser.mjs");
   await checkPriority(page, projects, rows, process.env.WUMODE_P1_TEST === "mobile");
