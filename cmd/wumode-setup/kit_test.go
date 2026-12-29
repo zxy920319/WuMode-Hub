@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,5 +93,52 @@ func TestLoopbackCertificate(t *testing.T) {
 	}
 	if leaf.IsCA || leaf.VerifyHostname("127.0.0.1") != nil || leaf.VerifyHostname("192.168.1.1") == nil || leaf.NotAfter.After(now.AddDate(0, 3, 0)) {
 		t.Fatal("expected scoped loopback leaf")
+	}
+}
+
+func TestFileMounts(t *testing.T) {
+	for _, key := range []string{"CUSTOM", "NAS"} {
+		t.Setenv("WUMODE_FILE_"+key, "")
+		t.Setenv("WUMODE_FILE_"+key+"_VOLUME", "")
+	}
+	if r, e := fileMounts(); r != nil || e != nil {
+		t.Fatal("unexpected default bind")
+	}
+	root := t.TempDir()
+	t.Setenv("WUMODE_FILE_CUSTOM", root)
+	if _, e := fileMounts(); e == nil {
+		t.Fatal("missing volume identifier")
+	}
+	t.Setenv("WUMODE_FILE_CUSTOM_VOLUME", "fixture")
+	r, e := fileMounts()
+	if e != nil {
+		t.Fatal(e)
+	}
+	b, _ := io.ReadAll(r)
+	var config struct {
+		Services struct {
+			Core struct {
+				Environment map[string]string
+				Volumes     []struct {
+					Source, Target string
+					Bind           map[string]bool
+				}
+			}
+		}
+	}
+	if json.Unmarshal(b, &config) != nil {
+		t.Fatal("invalid compose overlay")
+	}
+	core := config.Services.Core
+	if len(core.Volumes) != 1 || core.Volumes[0].Source != root || core.Volumes[0].Target != "/mnt/custom" || core.Environment["WUMODE_FILE_CUSTOM"] != "/mnt/custom" {
+		t.Fatal("invalid host bind")
+	}
+	if v, ok := core.Volumes[0].Bind["create_host_path"]; !ok || v {
+		t.Fatal("silent bind creation")
+	}
+	t.Setenv("WUMODE_FILE_NAS", "../outside")
+	t.Setenv("WUMODE_FILE_NAS_VOLUME", "network")
+	if _, e := fileMounts(); e == nil {
+		t.Fatal("unapproved mount")
 	}
 }

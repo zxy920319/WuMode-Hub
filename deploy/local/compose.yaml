@@ -42,11 +42,13 @@ services:
       WUMODE_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=wumode sslmode=disable"
       WUMODE_OWNER_CERT: /tls/cert.pem
       WUMODE_OWNER_KEY: /tls/key.pem
+      WUMODE_FILE_LOCAL: /files
       WUMODE_DEVICE_KEYS: /keys/device
     volumes:
       - socket:/var/run/postgresql:ro
       - tls:/tls:ro
       - keys:/keys:ro
+      - files:/files
     healthcheck:
       test: ["CMD", "/core", "healthcheck"]
       interval: 2s
@@ -60,6 +62,9 @@ networks:
       com.docker.network.bridge.enable_icc: "false"
       com.docker.network.bridge.enable_ip_masquerade: "false"
 volumes:
+  files:
+    external: true
+    name: wumode-${WUMODE_LOCAL_WORKSPACE}-files
   db:
     external: true
     name: wumode-${WUMODE_LOCAL_WORKSPACE}-db

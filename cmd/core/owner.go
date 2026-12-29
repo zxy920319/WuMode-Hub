@@ -323,7 +323,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.login(w, r)
 		return
-	case "GET /owner/setup", "POST /owner/setup":
+	case "GET /owner/setup", "POST /owner/setup", "GET /owner/file-storage", "POST /owner/file-storage":
 	case "POST /owner/mobile-recovery":
 	case "POST /owner/personal-memory":
 	case "POST /owner/assistant", "POST /owner/consent", "POST /owner/consent/status", "POST /owner/desktop/pair", "POST /owner/desktop/revoke":
@@ -368,6 +368,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
+		if r.URL.Path == "/owner/file-storage" {
+			s.storageSettings(w, r)
+			return
+		}
 		if r.URL.Path == "/owner/setup" {
 			s.workspaceSetup(w, r)
 			return
@@ -417,6 +421,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/owner/mobile-recovery" {
 		s.mobileRecovery(w, r)
+		return
+	}
+	if r.URL.Path == "/owner/file-storage" {
+		s.storageSettings(w, r)
 		return
 	}
 	if r.URL.Path == "/owner/setup" {

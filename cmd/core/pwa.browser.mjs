@@ -550,6 +550,46 @@ export async function testApp(browser, origin, password,access,ticket) {
     }
     await shelf.locator("summary").first().click();
   }
+  // Owner settings use real disposable directories. Lose only the response
+  // after a committed copy, then reconcile from a fresh read.
+  const settings=await context.newPage();
+  settings.setDefaultTimeout(9000);
+  await settings.goto(app+"#projects?settings=services");
+  const storage=settings.locator(".file-storage");
+  const action=name=>storage.getByRole("button",{name,exact:true}).click();
+  await action("Manage storage");
+  const active=storage.locator("p").filter({hasText:"Active location"});
+  await active.filter({hasText:"Existing directory"}).waitFor();
+  await storage.getByLabel(/Custom directory/).check();
+  await action("Test access");
+  await storage.getByText(/Read and write test passed/).waitFor();
+  await action("Cancel");
+  await action("Manage storage");
+  await active.filter({hasText:"Existing directory"}).waitFor();
+  await settings.route("**/owner/file-storage",async route=>{
+    await route.continue({headers:{...route.request().headers(),"x-csrf-token":"invalid"}});
+  },{times:1});
+  await action("Test access");
+  await storage.getByRole("alert").filter({hasText:"owner access"}).waitFor();
+  await action("Refresh location");
+  for(const label of ["Custom directory","NAS · mounted directory","Existing directory"]){
+    await storage.getByLabel(new RegExp(label)).check();
+    await action("Test access");
+    await storage.getByText(/Read and write test passed/).waitFor();
+    if(label==="Custom directory")await settings.route("**/owner/file-storage",async route=>{
+      const response=await route.fetch();
+      assert.equal(response.status(),200);
+      await route.abort();
+    },{times:1});
+    await action("Copy and switch");
+    if(label==="Custom directory"){
+      await storage.getByRole("alert").filter({hasText:"unconfirmed"}).waitFor();
+      await action("Refresh location");
+    }else await storage.getByText(/All versions verified/).waitFor();
+    await active.filter({hasText:label}).waitFor();
+    assert.ok(await storage.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await settings.close();
   const observer = await context.newPage();
   observer.setDefaultTimeout(9000);
   const frames = [];

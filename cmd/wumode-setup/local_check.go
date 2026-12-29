@@ -22,6 +22,9 @@ import (
 
 func (i instance) retainedVolumes(ctx context.Context) error {
 	parts := []string{"db", "keys", "tls", "socket", "memory"}
+	if i.Files {
+		parts = append(parts, "files")
+	}
 	if i.Messaging {
 		parts = append(parts, messageParts...)
 	}

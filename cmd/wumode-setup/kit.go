@@ -216,7 +216,23 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		if i.Messaging {
 			flags = append(flags, "-f", filepath.Join(root, "messages.yaml"))
 		}
-		if _, err = docker(ctx, nil, append(flags, action...)...); err != nil {
+		var mounts *strings.Reader
+		if args[0] == "--up" {
+			mounts, err = fileMounts()
+			if err != nil {
+				return err
+			}
+		}
+		compose := func(ctx context.Context, args ...string) (string, error) {
+			if mounts == nil {
+				return docker(ctx, nil, append(flags, args...)...)
+			}
+			if _, err := mounts.Seek(0, io.SeekStart); err != nil {
+				return "", err
+			}
+			return docker(ctx, mounts, append(append(flags, "-f", "-"), args...)...)
+		}
+		if _, err = compose(ctx, action...); err != nil {
 			if args[0] == "--up" {
 				if e := i.serviceCheck(ctx, false); e != nil {
 					return e
@@ -229,11 +245,11 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		}
 		if args[0] == "--up" {
 			host := i.host() + ":" + strconv.Itoa(i.Port)
-			actual, e := docker(ctx, nil, append(flags, "port", "core", "9443")...)
+			actual, e := compose(ctx, "port", "core", "9443")
 			if e != nil || strings.TrimSpace(actual) != host || i.publication(ctx) != nil {
 				stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
-				docker(stop, nil, append(flags, "down")...)
+				compose(stop, "down")
 				return errors.New("unexpected host publication: verify the stack is stopped")
 			}
 			if i.PrivateIP == "" {
@@ -253,4 +269,30 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 	default:
 		return errors.New("unknown offline command")
 	}
+}
+
+// Optional operator grants, supplied locally to the launcher. No arbitrary
+// Compose document or browser-provided mount is accepted.
+func fileMounts() (*strings.Reader, error) {
+	env := map[string]string{}
+	var mounts []map[string]any
+	for _, name := range []string{"CUSTOM", "NAS"} {
+		key := "WUMODE_FILE_" + name
+		path, volume := os.Getenv(key), os.Getenv(key+"_VOLUME")
+		if path == "" && volume == "" {
+			continue
+		}
+		info, err := os.Lstat(path)
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path || filepath.Dir(path) == path || strings.ContainsAny(path, "$\r\n") || volume == "" || strings.ContainsAny(volume, "$\r\n") || err != nil || !info.IsDir() {
+			return nil, errors.New("check " + key + " dedicated directory, mount and expected volume ID")
+		}
+		target := "/mnt/" + strings.ToLower(name)
+		env[key], env[key+"_VOLUME"], env[key+"_HOST"] = target, volume, path
+		mounts = append(mounts, map[string]any{"type": "bind", "source": path, "target": target, "bind": map[string]bool{"create_host_path": false}})
+	}
+	if len(mounts) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(map[string]any{"services": map[string]any{"core": map[string]any{"environment": env, "volumes": mounts}}})
+	return strings.NewReader(string(raw)), err
 }

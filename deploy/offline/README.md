@@ -10,7 +10,7 @@
 bash setup-server.sh "$kit" "$instance" "$ip"
 ```
 
-选通知时使用文件名以 `-messages.zip` 结尾的套件。在上述命令后加 `--notifications`，或在电脑本机入口加 `-Notifications`。额外的 Messenger 与 MQTT 只监听容器网络命名空间内的回环地址。无需宿主机安装 Python 或 OpenSSL。消息保存在 messages 卷，另有 message-keys、message-config 和 broker-keys 三个受保护卷。保留数据卸载时四者都保留，恢复时与原有五个卷、实例目录配套还原。不能只替换其中一个。不要将密钥放到聊天或日志。没有外部投递目标，消息仅供 Hub 内部读取。
+选通知时使用文件名以 `-messages.zip` 结尾的套件。在上述命令后加 `--notifications`，或在电脑本机入口加 `-Notifications`。额外的 Messenger 与 MQTT 只监听容器网络命名空间内的回环地址。无需宿主机安装 Python 或 OpenSSL。消息保存在 messages 卷，另有 message-keys、message-config 和 broker-keys 三个受保护卷。保留数据卸载时四者都保留，恢复时与原有六个卷、实例目录配套还原。不能只替换其中一个。不要将密钥放到聊天或日志。没有外部投递目标，消息仅供 Hub 内部读取。
 
 私服指令检查实例和服务健康、TLS、数据库隔离、Memory 写入状态和索引，再输出结果。不可用时根据错误中的服务名检查原卷、空间、端口与证书日期。Hub 自签叶证书有效期三个月，内部 MQTT 证书一年，未提供自动续期。使用原包的 `wumode-setup --down`、`--up`、`--check-local` 或 `--uninstall-keep-data` 加实例路径操作，私服会沿用原 IP。自检时 system_trust 仅代表当前机器。本人在另一台电脑独立核对指纹与信任后再登录。
 
@@ -55,7 +55,7 @@ unset pass
 
 登录后选“工作区设置”或访问 /app/#projects。新工作区会展开向导。语言、工作区名称和新日程时区可以单独保存。未绑定 AI 或 GitHub 时也可以输入项目名称，核对自动生成的编号，创建通用项目后进入看板或日历。暂时关闭可在同一标签页、同一会话中继续。退出登录会清理草稿。设备接入和授权需由所有者在访问管理中另行操作。
 
-首次安装会创建独立的 memory 卷，Core 使用内置 Git，按项目 UUID 登记，不自动授予设备权限或开启自动采集。登录后选择项目，允许当前会话访问记忆，保存带来源的项目经验。换会话后重新允许读取，核对正文与来源。保留数据重装沿用同一卷。若存储不可用，保留原目录及匹配的五个卷，检查磁盘、memory 卷标识和 UID 65534 的写入权限。可在运行中的 Core 内执行 `/core memory-status`，核对 Local.GitHead、Local.Head 和 Index.Active 一致，Pending 为空。冻结或分叉时先排查原因，切勿重建仓库或强制覆盖。请将经验库与数据库、密钥、证书和实例目录一同备份。
+首次安装会创建独立的 memory 卷，Core 使用内置 Git，按项目 UUID 登记，不自动授予设备权限或开启自动采集。登录后选择项目，允许当前会话访问记忆，保存带来源的项目经验。换会话后重新允许读取，核对正文与来源。保留数据重装沿用同一卷。若存储不可用，保留原目录及匹配的六个卷，检查磁盘、memory 卷标识和 UID 65534 的写入权限。可在运行中的 Core 内执行 `/core memory-status`，核对 Local.GitHead、Local.Head 和 Index.Active 一致，Pending 为空。冻结或分叉时先排查原因，切勿重建仓库或强制覆盖。请将经验库与数据库、密钥、证书和实例目录一同备份。
 
 Docker 直接同时重启两个容器时不会等待数据库健康检查。Core 异常退出后最多自动重试五次。若仍未恢复，先核对数据库健康和卷，再使用 --down 与 --up 有序启动。未配置宿主机开机自动启动。
 
@@ -73,8 +73,16 @@ Docker 直接同时重启两个容器时不会等待数据库健康检查。Core
 
 确认信任后，在 Windows 上用浏览器登录，创建一个项目。在允许操作的本地目录中用 `wumode connect https://127.0.0.1:9443` 发起连接，将地址替换为上面的 origin。当前 Windows 客户端首次配对使用系统信任。仅在本人发起、指纹完全一致且接受页面列出的授权范围时批准。核对 `wumode projects --access` 的来源及项目，按结果选择设备和项目运行 status。AI 只在获准的本机代码目录执行，勿向 Core 容器挂载整个用户目录或 Docker 套接字。另行核对 Agent 工具、模型调用费用和数据发送范围。此检查不代表 AI 已授权。
 
-保留数据卸载时运行 `.\wumode-setup.exe --uninstall-keep-data $instance`。仅移除本实例 Compose 服务和网络，保留五个外部卷、原安装目录和已导入镜像。授权不会因此撤销。如要撤销设备，先在访问管理中完成并核实。重装使用原版 ZIP 和原目录，依次执行 `.\wumode-setup.exe --offline $instance`、`.\wumode-setup.exe --up $instance` 和上述检查。核对证书、项目、任务和已有设备的实际授权。保留卷不能替代备份，也不能防止重置 Docker Desktop 导致的数据丢失。
+保留数据卸载时运行 `.\wumode-setup.exe --uninstall-keep-data $instance`。仅移除本实例 Compose 服务和网络，保留六个外部卷、原安装目录和已导入镜像。授权不会因此撤销。如要撤销设备，先在访问管理中完成并核实。重装使用原版 ZIP 和原目录，依次执行 `.\wumode-setup.exe --offline $instance`、`.\wumode-setup.exe --up $instance` 和上述检查。核对证书、项目、任务和已有设备的实际授权。保留卷不能替代备份，也不能防止重置 Docker Desktop 导致的数据丢失。
 
 ## 维护者复现
 
 在独立干净的源码检出中准备 Python 3.11+、项目要求的 Node 和 Go、本地 Docker 和双架构模拟能力。按 build.py 的 PG 和 GIT 映射分别运行 `docker pull --platform linux/<arch> <映射中的完整镜像引用>`，再运行 `python deploy/offline/build.py <仓库外新目录>`。只有生成 SHA256SUMS 后才可试用。开发数据库 Compose 不能代替本包。仅在 AMD64 实验机模拟 ARM64 时显式设置 DOCKER_DEFAULT_PLATFORM=linux/arm64 并单列结果。候选包未签名，公开分发前另行核对镜像及依赖许可、源码义务与发布授权。
+
+## 工作区附件
+
+新安装自动创建独立的 files 卷。保持默认设置即可使用，不需要 NAS。文件保存在 Hub 主机上。预备自定义目录或 NAS 时，只给服务账号授权专用目录，并在实际存储上创建 .wumode-volume，内容为各自唯一的随机标识。不要在挂载点下方的本地目录写卷标。
+
+在执行 --up 的进程中设置 WUMODE_FILE_CUSTOM 和 WUMODE_FILE_CUSTOM_VOLUME，分别指定本机绝对目录与预期标识。已挂载 NAS 使用 WUMODE_FILE_NAS 和 WUMODE_FILE_NAS_VOLUME。每次启动都应提供相同映射。容器内目录分别为 /mnt/custom 和 /mnt/nas。请确保 UID 65534 能读写。网络凭据由主机的挂载服务保管，不能写进路径或命令。已有其他部署继续沿用原有目录或受保护的 WebDAV 配置。
+
+在「工作区设置 → 服务与连接 → 文件存储」测试读写，再按版本总量预留空间并选择「复制并切换」。所有项目暂缓上传，任务仍可编辑。中断后先刷新生效位置，仍在旧位置时可重新测试和切换。系统会复用校验一致的副本，保留原件。不要手动清空任何目录。备份时暂停写入，将生效卷、实例目录、配置映射和数据库一起保存，恢复到隔离环境并逐版本比对。切换后同步调整备份任务。
