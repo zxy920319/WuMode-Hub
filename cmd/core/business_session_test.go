@@ -264,6 +264,25 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		return response
 	}
+	t.Run("milestone handoff", func(t *testing.T) {
+		parent, child := uuid.New(), uuid.New()
+		write := func(id uuid.UUID, version int64, payload string) remote.Response {
+			return read(chat, original, "manage", remote.Request{
+				Object: id, Version: version, Key: uuid.New(), Kind: "task", Task: json.RawMessage(payload),
+			})
+		}
+		created := write(parent, 0, `{"Title":"Transfer","Tags":[],"Goal":"Read on B","Plan":{"Type":"general","Criteria":["Same file"]}}`)
+		write(parent, created.Version, `{"Plan":{"Type":"milestone"}}`)
+		write(child, 0, `{"Title":"Upload","Tags":[],"Move":true,"Parent":"`+parent.String()+`","Plan":{"Type":"general"}}`)
+		got := read(other, original, "context", remote.Request{Ticket: child})
+		c := readMilestone(t, got.Context)
+		if got.Session == created.Session || c.Scope == nil || c.Scope.ID != parent || c.Scope.Source != parent ||
+			c.Scope.GoalVersion != 2 || len(c.Ancestors) != 1 || c.Ancestors[0].ID != parent ||
+			c.Ancestors[0].Definition.Goal != "Read on B" || len(c.Ancestors[0].Definition.Acceptance) != 1 ||
+			c.Ancestors[0].Definition.Acceptance[0].Text != "Same file" {
+			t.Fatal("CLI handoff lost milestone context")
+		}
+	})
 	if os.Getenv("WUMODE_TEST_TICKET_HOOK") == "1" {
 		entry := uuid.New()
 		post("", map[string]any{"ID": entry, "Project": original, "Title": "Round trip"})

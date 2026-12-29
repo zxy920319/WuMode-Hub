@@ -29,8 +29,8 @@ func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (Rem
 
 func (q *Queries) resolveContext(ctx context.Context, arg RemoteContextParams, materialize bool) (RemoteContextRow, error) {
 	var r RemoteContextRow
-	var children *string
-	err := q.db.QueryRow(ctx, importedContext, arg.WorkspaceID, arg.ProjectID, arg.ID).Scan(&r.State, &r.RowVersion, &r.CanonicalJson, &children)
+	var children, milestone *string
+	err := q.db.QueryRow(ctx, importedContext, arg.WorkspaceID, arg.ProjectID, arg.ID).Scan(&r.State, &r.RowVersion, &r.CanonicalJson, &children, &milestone)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return q.RemoteContext(ctx, arg)
 	}
@@ -41,6 +41,9 @@ func (q *Queries) resolveContext(ctx context.Context, arg RemoteContextParams, m
 	// SQL snapshot as the parent requirements, ordered by direct child ID.
 	if children != nil {
 		r.CanonicalJson = strings.TrimSuffix(r.CanonicalJson, "}") + `,"child_results_sha256":"` + *children + `"}`
+	}
+	if milestone != nil {
+		r.CanonicalJson = strings.TrimSuffix(r.CanonicalJson, "}") + `,"milestone":` + *milestone + "}"
 	}
 	r.CanonicalJson, err = goalContext(r.CanonicalJson)
 	if err != nil {
