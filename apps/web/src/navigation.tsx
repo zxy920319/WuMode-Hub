@@ -222,7 +222,7 @@ export function Navigation({
               aria-label={rail.expanded ? t("Collapse sidebar","收起侧栏") : t("Expand sidebar","展开侧栏")}
               aria-expanded={rail.expanded} aria-controls="board-sidebar"><PanelLeft size={18} aria-hidden /></button>}
             <img src={logo} alt="" />
-            <a href="#projects">{t("Projects", "项目")}</a>
+            {page==="reviews"?<b aria-current="page">{t("Reviews","复盘")}</b>:<a href="#projects">{t("Projects", "项目")}</a>}
             {projectName && <>
               <ChevronRight size={15} aria-hidden />
               <span title={projectName}>{projectName}</span>

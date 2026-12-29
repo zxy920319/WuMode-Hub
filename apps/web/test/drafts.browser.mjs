@@ -17,7 +17,7 @@ export async function checkDrafts(page, projects, mobile) {
     accept = false;
   };
   const modal = page.locator(".idea-detail");
-  const review = page.locator(".review-dialog[open]");
+  const review = page.locator(".review-dialog[open],.review-page");
   const panel = page.locator(".workspace-panel[open]");
   const prefs = page.locator(".notice-settings");
   const text = "本地长篇草稿".repeat(300);
@@ -54,7 +54,7 @@ export async function checkDrafts(page, projects, mobile) {
         reports.unshift({...reports[0],revision:2,body:"远端修改"});
         return r.fulfill({status:409});
       }
-      reports.unshift({id:x.ID,title:x.Title,project,body:x.Body,revision:x.Version+1,at:new Date().toISOString()});
+      reports.unshift({id:x.ID,title:x.Title,project:x.Project,body:x.Body,revision:x.Version+1,at:new Date().toISOString()});
     } else {
       writes++;
       saved={id:x.ID,version:1,title:x.Title,kind:x.Kind,source:x.Note,body:x.Body};
@@ -126,6 +126,16 @@ export async function checkDrafts(page, projects, mobile) {
     await button(review,"重试").click();
     await review.getByText(/还没有复盘/).waitFor();
     await review.locator(".review-new").waitFor();
+    await page.locator(".board-location [aria-current=page]").filter({hasText:"复盘"}).waitFor();
+    assert.equal(await review.locator(".review-new").isDisabled(),true);
+    await review.getByLabel("复盘归属项目（必选）").selectOption(projects[1].ID);
+    await review.locator(".review-new").click();
+    assert.equal(await review.locator("h2").innerText(),projects[1].Name+" · 复盘");
+    await review.getByRole("textbox",{name:"标题",exact:true}).fill("跨项目归属");
+    await review.getByRole("textbox",{name:"复盘内容"}).fill("验证已选项目");
+    await review.locator(".review-save").click();
+    await review.waitFor({state:"hidden"});
+    assert.equal(reports[0].project,projects[1].ID);
     reports=[...original,{...original[0],id:crypto.randomUUID(),project:projects[1].ID,kind:"success"}];
     await go(board+"&reviews=1");
     await review.getByLabel("按项目筛选复盘").selectOption(project);
@@ -157,7 +167,23 @@ export async function checkDrafts(page, projects, mobile) {
     assert.equal(reports[1].body,"远端修改");
     {
       await go(board);
-      await page.locator(".next-tabs button").nth(2).click();
+      const tabs=page.locator(".next-tabs");
+      for(const [label,key] of [["概况","overview"],["文档","docs"],["设置","settings"],["交付","delivery"]]){
+        await button(tabs,label).click();
+        await page.waitForURL("**/*"+key+"*");
+        if(["docs","settings"].includes(key)){
+          await page.locator(".project-inline [data-area="+key+"]").waitFor();
+          assert.equal(await page.locator("dialog[open]").count(),0);
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        }
+      }
+      await page.reload();
+      await page.locator(".next-tabs [aria-pressed=true]").filter({hasText:"交付"}).waitFor();
+      await page.goBack();
+      await page.locator(".project-inline [data-area=settings]").waitFor();
+      await page.goBack();
+      await page.locator(".project-inline [data-area=docs]").waitFor();
+      await button(tabs,"复盘").click();
       const create=page.locator(".next-reviews .review-new");
       await create.click();
       await review.getByRole("textbox",{name:"标题",exact:true}).fill("新建草稿");

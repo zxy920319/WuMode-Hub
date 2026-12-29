@@ -621,7 +621,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await page.locator(".next-projects a").first().click();
       await page.locator(".work:visible .columns").waitFor();
       assert.equal(await page.locator(".next-overview").count(),0);
-      assert.equal(await page.getByRole("button",{name:"三列",exact:true}).getAttribute("aria-pressed"),"true");
+      assert.equal(await page.getByRole("button",{name:width<=660?"按状态":"三列",exact:true}).getAttribute("aria-pressed"),"true");
       await page.locator(".next-tabs").getByText("概况",{exact:true}).click();
       await page.locator(".next-overview").waitFor();
       await checkSize("overview",width);
@@ -729,6 +729,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
     for (const width of [1280,390,320]) {
       await page.setViewportSize({width,height:820});
       await page.goto("https://fixture.invalid/app/#home");
+      if(width<=660)await page.locator(".next-bottom button").click();
       await page.locator('a[data-dest="waza"]:visible').click();
       const main = page.locator(".pocket");
       await main.locator(".primary").click();
@@ -743,7 +744,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await composer.locator("select").selectOption(projects[0].ID);
       await composer.getByText("编辑草稿").click();
       assert.equal(await composer.locator(".edit-ticket input").first().inputValue(),"Review");
-      assert.equal(await composer.getByLabel("说明",{exact:true}).inputValue(),"Check 中文");
+      assert.equal(await composer.getByRole("textbox",{name:"说明",exact:true}).inputValue(),"Check 中文");
       await composer.getByRole("button",{name:"关闭",exact:true}).click();
       await main.locator("article").getByRole("button",{name:"编辑",exact:true}).click();
       await main.locator("textarea").fill("Updated");
@@ -1391,7 +1392,7 @@ async function vaultLive(page, stream) {
     };
   });
   await page.getByRole("button", {name:"菜单",exact:true}).click();
-  await page.getByRole("button", {name:"设置",exact:true}).click();
+  await page.locator("#project-menu").getByRole("button", {name:"设置",exact:true}).click();
   const settings = page.getByRole("dialog",{name:"设置"});
   const panel = settings.locator(".vault-panel");
   await panel.getByText(/设备管理/).waitFor();

@@ -303,3 +303,39 @@
 .hub-next #board-sidebar .recent-boards button:nth-of-type(2):before {background:#86b6ff}
 .hub-next #board-sidebar .recent-boards button:nth-of-type(3):before {background:#79dbc6}
 .hub-next #board-sidebar .recent-boards span {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+
+.hub-next .project-board .workspace-panel.project-inline,
+.hub-next .project-board .review-page {
+  display:block;position:static;width:100%;max-width:64rem;max-height:none;box-sizing:border-box;
+  margin:0;padding:16px;background:var(--canvas,#fff);border:1px solid var(--border);
+  box-shadow:none;border-radius:12px;overflow-wrap:anywhere;
+}
+.hub-next .project-board .review-page {margin:24px auto 100px;width:calc(100% - 32px)}
+.hub-next .review-page .review-create {display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
+.hub-next .review-page .review-create label {min-width:0;flex:1 1 200px}
+.hub-next .project-board .project-inline .modal-content {padding:0;overflow:visible}
+.hub-next .project-board .project-inline fieldset {min-width:0;border:0;padding:0}
+.hub-next .project-board .project-inline :is(input,textarea,select,button) {max-width:100%;min-height:44px}
+.hub-next .project-board .project-inline :is(input:not([type=checkbox]),textarea,select) {box-sizing:border-box;width:100%;padding:8px;font:inherit}
+
+.hub-next .project-board .project-inline {background:#fff}
+.hub-next .project-board .project-inline :is(fieldset,.project-fields) {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:0
+}
+.hub-next .project-inline .project-fields label {display:grid;min-width:0;gap:6px}
+.hub-next .project-inline :is(input:not([type=checkbox]),textarea,select) {
+  border:1px solid #d6d1e4;border-radius:8px
+}
+.hub-next .project-inline :is(input,textarea):invalid {border-color:#ad293c}
+.hub-next .project-inline button:not(.primary) {
+  border-radius:8px;background:var(--accent-pale,#f1eef9);color:var(--accent-dark,#47338b);
+  padding:8px 12px;line-height:1.5;text-align:start
+}
+.hub-next .project-inline fieldset[data-panel=docs] > p {line-height:1.65;margin:0}
+.hub-next .project-inline h3[data-area=docs] {border:0;margin:0;padding:0}
+.hub-next .project-inline :is(details,summary) {min-width:0;line-height:1.6}
+.hub-next .project-inline summary {cursor:pointer;padding:8px 0}
+.hub-next .project-inline :focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.hub-next .project-board .board-toolbar .tools {flex-wrap:wrap;min-width:0;max-width:100%}
+
+.hub-next .project-board .board-toolbar {flex-wrap:wrap}

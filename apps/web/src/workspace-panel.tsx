@@ -1,3 +1,4 @@
+import {useDraftGuard} from "./use-draft-guard";
 import { Image } from "lucide-react";
 import "./workspace-panel.css";
 import { getJSON } from "./get-json";
@@ -168,9 +169,10 @@ export type Activity = {
 export function WorkspacePanel({
   project,
   csrf,
-  close, seed, created, section,
+  close, seed, created, section, guard,
 }: {
   section?:string;
+  guard?:{current:(()=>boolean)|null};
   seed?: Pick<Project,"name"|"description"|"category"|"background"|"dimming"|"default_ticket_type">;
   created?:(id:string)=>string|undefined;
   project: string;
@@ -179,6 +181,8 @@ export function WorkspacePanel({
 }) {
   const [uncertain,checkProject]=useState('');
   const ref = useRef<HTMLDialogElement>(null);
+  const embedded=!!guard;
+  const page=useRef<HTMLElement>(null);
   const [projects, list] = useState<Project[]>([]),
     [p, select] = useState<Project>(),
     [docs, show] = useState<Doc[]>([]),
@@ -245,6 +249,13 @@ export function WorkspacePanel({
   const [recordEditing, setRecordEditing] = useState(false);
   const discard = () =>
     (!recordEditing && !dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+  useDraftGuard(embedded&&(dirty||recordEditing||!!note.trim()),discard);
+  useEffect(()=>{
+    if(guard){
+      guard.current=()=>!busy&&discard();
+      return ()=>{guard.current=null};
+    }
+  });
   function finishProject(id:string) {
     const destination=created?.(id);
     if(!destination){closePanel();return}
@@ -333,6 +344,7 @@ export function WorkspacePanel({
     else target.scrollIntoView({block:"start"});
   }
   useEffect(() => {
+    if(embedded){void load(project);return}
     ref.current?.showModal();
     if (!window.history.state?.workspacePanel)
       window.history.pushState({ workspacePanel: true }, "", location.href);
@@ -340,7 +352,7 @@ export function WorkspacePanel({
   }, []);
   // Target the committed project, even when loading finishes before React paints.
   useEffect(() => {
-    if (p?.row_version && !d) jumpTo(area);
+    if (!embedded && p?.row_version && !d) jumpTo(area);
   }, [area, p?.id, d?.id, section]);
   useEffect(() => {
     const origin=location.href, entry=window.history.state;
@@ -471,7 +483,7 @@ export function WorkspacePanel({
     : t("Projects & documents", "项目与文档");
   useEffect(() => {
     if (!creating || !p) return;
-    const body = ref.current?.querySelector(".modal-content");
+    const body = (page.current??ref.current)?.querySelector(".modal-content");
     body?.scrollTo(0,0);
     body?.querySelector<HTMLElement>(seed?.name ? "#workspace-name" : ".project-idea textarea")?.focus({preventScroll:true});
   }, [creating, p?.id]);
@@ -488,20 +500,8 @@ export function WorkspacePanel({
   );
   const old = d?.revisions[revision],
     diff = old && d ? publicationDiff(old.body, d.body) : null;
-  return (
-    <Modal
-      dialog={ref}
-      className={"detail workspace-panel" + (creating ? " project-create" : "")}
-      label={title}
-      heading={<strong data-area="overview">{title}{p?.row_version ? " · "+p.name : ""}</strong>}
-      footer={creating && <footer className="project-footer">
-        <button type="button" disabled={busy} onClick={exit}>{t("Cancel","取消")}</button>
-        {saveButton}
-      </footer>}
-      busy={busy}
-      onDismiss={exit}
-    >
-      {!!p?.row_version && !d && <nav className="workspace-jumps" aria-label={t("Project navigation","项目导航")}>
+  const content=<>
+      {!embedded && !!p?.row_version && !d && <nav className="workspace-jumps" aria-label={t("Project navigation","项目导航")}>
         {areas.map(([id,label])=><button type="button" key={id} aria-pressed={id===area}
           onClick={()=>{
             if (area === id) jumpTo(id);
@@ -1259,6 +1259,24 @@ export function WorkspacePanel({
             </>
           ))}
       </fieldset>
+  </>;
+  if(embedded)return <section className="workspace-panel project-inline" ref={page} aria-label={area==="docs"?t("Documents","文档"):t("Settings","设置")}>
+    <div className="modal-content">{content}</div>
+  </section>;
+  return (
+    <Modal
+      dialog={ref}
+      className={"detail workspace-panel" + (creating ? " project-create" : "")}
+      label={title}
+      heading={<strong data-area="overview">{title}{p?.row_version ? " · "+p.name : ""}</strong>}
+      footer={creating && <footer className="project-footer">
+        <button type="button" disabled={busy} onClick={exit}>{t("Cancel","取消")}</button>
+        {saveButton}
+      </footer>}
+      busy={busy}
+      onDismiss={exit}
+    >
+      {content}
     </Modal>
   );
 }

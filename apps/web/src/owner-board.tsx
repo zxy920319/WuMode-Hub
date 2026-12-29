@@ -146,6 +146,9 @@ export function OwnerBoard({
   const [projects, list] = useState<Project[]>([]);
   const [project, select] = useState("");
   const initial = useRef(new URLSearchParams(location.hash.split("?")[1]));
+  const pageGuard=useRef<(()=>boolean)|null>(null);
+  const readPage=(p:URLSearchParams)=>["docs","settings","delivery"].includes(p.get("section")||"")?p.get("section")!:"";
+  const [pageView,setPageView]=useState(()=>readPage(initial.current));
   const [reviewPanel, viewReviews]=useState(initial.current.has("reviewPanel"));
   const [overview, overviewMode]=useState(initial.current.has("overview")&&!initial.current.has("ticket"));
   const [requested, choose] = useState(() => {
@@ -583,6 +586,7 @@ export function OwnerBoard({
   }
   const [capturing, setCapturing] = useState(false);
   function capture(parent = scope) {
+    if(!changePage(""))return;
     viewReviews(false);
     overviewMode(false);
     setCapturing(true);
@@ -623,13 +627,27 @@ export function OwnerBoard({
   // Index rows omit Criteria and may omit Tags. Never edit from that stub.
   const current = draft || loaded || (editing && record?.ID === focus ? record : null) || indexed;
   const trail = useMemo(() => cardTrail(byID, scope), [byID, scope]);
+  function changePage(next:string){
+    const currentPage=reviews.global?"global":reviewPanel?"reviews":overview?"overview":pageView;
+    if(next===currentPage)return true;
+    if(pageGuard.current&&!pageGuard.current()||reviews.global&&!reviews.canLeave())return false;
+    window.history.pushState({projectPage:true},"",boardRoute(project,{
+      overview:next==="overview",reviewPanel:next==="reviews",section:next==="overview"||next==="reviews"?undefined:next,scope
+    }));
+    if(reviews.global)reviews.resetPage(false);
+    viewReviews(next==="reviews");
+    overviewMode(next==="overview");
+    setPageView(next==="overview"||next==="reviews"?"":next);
+    window.scrollTo(0,0);
+    return true;
+  }
   function openColumns() {
-    viewReviews(false);
-    overviewMode(false);
+    if(!changePage(""))return false;
     tree(false);
+    return true;
   }
   function switchProject(id:string){
-    openColumns();
+    if(!openColumns())return;
     if (id === project) return;
     reset();
     display(cache.current.get(sessionID+"/"+id) ?? []);
@@ -675,7 +693,8 @@ export function OwnerBoard({
         release: initial.current.get("project")===project&&initial.current.has("release")?(initial.current.get("release")||"all"):undefined,
         overview: overview&&!focus,
         reviewPanel,
-        reviews: window.history.state?.reviewReturn,
+        section: pageView||undefined,
+        reviews: new URLSearchParams(location.hash.split("?")[1]).has("reviews"),
         change:
           panel && initial.current.get("project") === project
             ? initial.current.get("change") || undefined
@@ -694,6 +713,7 @@ export function OwnerBoard({
   }, [
     project,
     overview,
+    pageView,
     reviewPanel,
     focus,
     loading,
@@ -821,9 +841,11 @@ export function OwnerBoard({
         location.reload();
         return;
       }
-      if (!id && !detail.current?.open && params.has("project")) {
+      if (!id && (params.has("project")||params.has("reviews"))) {
+        if(reviews.global!==params.has("reviews"))reviews.resetPage(params.has("reviews"));
         overviewMode(params.has("overview"));
-        if (params.has("overview")) viewReviews(false);
+        viewReviews(params.has("reviewPanel"));
+        setPageView(readPage(params));
       }
       const source = window.history.state?.source;
       const subboard = window.history.state?.subboard;
@@ -1400,8 +1422,8 @@ export function OwnerBoard({
     </div>
   );
   const projectUpdates = <>
-              <DeliverySummary key={project} d={delivery} cards={cards} open={show} />
-              <section className="attention" id="queue">
+              <DeliverySummary key={project} d={delivery} cards={cards} open={show} page={pageView==="delivery"} />
+              <section className="attention" id="queue" hidden={!!pageView}>
                 <div className="attention-heading">
                   <span className="attention-icon">
                     <HubIcon name="Inbox" />
@@ -1648,8 +1670,8 @@ export function OwnerBoard({
           : undefined
       }
     >
-      <Navigation page={reviewPanel || reviews.global ? "reviews" : "board"} projectName={projectName}
-        section={reviewPanel||reviews.global?t("Reviews","复盘"):overview?t("Overview","概况"):undefined}
+      <Navigation page={reviews.global ? "reviews" : "board"} projectName={reviews.global?undefined:projectName}
+        section={reviewPanel||reviews.global?t("Reviews","复盘"):overview?t("Overview","概况"):pageView==="delivery"?t("Delivery","交付"):pageView==="settings"?t("Settings","设置"):pageView==="docs"?t("Documents","文档"):undefined}
         rail={{expanded:sidebar, toggle:()=>setSidebar(v=>!v),
           recent: recentProjects.length>0 && <div className="recent-boards">
             <small>{t("Recent projects","最近项目")}</small>
@@ -1659,7 +1681,7 @@ export function OwnerBoard({
               <span>{p.Name}</span>
             </button>)}
           </div>}}
-        board={openColumns} project={project} review={()=>reviews.browse()}
+        board={openColumns} project={project} review={()=>{if(!pageGuard.current||pageGuard.current())reviews.browse()}}
         links={[
           ...projects.map(p=>({label:p.Name,href:boardRoute(p.ID,{})})),
           ...cards.map(c=>({label:c.Key+" · "+c.Title,context:projectName,ticketKey:c.Key,href:boardRoute(project,{ticket:c.ID})})),
@@ -1667,7 +1689,7 @@ export function OwnerBoard({
         <AssistantStatus csrf={offline?undefined:csrf} project={project} manage={openAssistant}/>
         {!offline&&<Inbox csrf={csrf}/>}
       </Navigation>
-      <section>
+      <section hidden={reviews.global}>
         <div className="content">
           <div className="heading">
               <div className="project-title">
@@ -1685,31 +1707,19 @@ export function OwnerBoard({
             </button>
           </div>
           {project&&<nav className="next-tabs" aria-label={t("Project sections","项目分区")}>
-            <button aria-pressed={!overview&&!reviewPanel} onClick={openColumns}>{t("Board","看板")}</button>
-            <button aria-pressed={overview&&!reviewPanel} disabled={!!title||busy} onClick={()=>{viewReviews(false);overviewMode(true)}}>{t("Overview","概况")}</button>
-            <button aria-pressed={reviewPanel} disabled={!ready||!!title} onClick={()=>viewReviews(true)}>{t("Reviews","复盘")}</button>
-            <button disabled={!ready} onClick={()=>setTimeline(true)}>{t("Activity","活动")}</button>
-            <button disabled={!ready||!!title||busy} onClick={e=>{
-              const trigger=e.currentTarget;
-              const summary=document.querySelector<HTMLDetailsElement>(".project-board .delivery-summary");
-              if (!summary) {
-                notify(delivery.error || t("Loading delivery records…","交付记录读取中…"));
-                return;
-              }
-              summary.open=true;
-              summary.querySelector("summary")?.focus();
-              summary.scrollIntoView({block:"start"});
-              summary.ontoggle=()=>{
-                if(!summary.open){ trigger.focus();summary.ontoggle=null; }
-              };
-            }}>{t("Delivery","交付")}</button>
-            <button disabled={!ready||!!title||busy} onClick={()=>sectionPanel("docs")}>{t("Resources","资料")}</button>
-            {ready && <button className="queue-link"
+            <button aria-pressed={!overview&&!reviewPanel&&!pageView} onClick={openColumns}>{t("Board","看板")}</button>
+            <button aria-pressed={overview} disabled={!!title||busy} onClick={()=>changePage("overview")}>{t("Overview","概况")}</button>
+            <button aria-pressed={reviewPanel} disabled={!ready||!!title} onClick={()=>changePage("reviews")}>{t("Reviews","复盘")}</button>
+            {[["docs",t("Documents","文档")],["delivery",t("Delivery","交付")],["settings",t("Settings","设置")]].map(([id,label])=>
+              <button key={id} disabled={!ready||!!title||busy} aria-pressed={pageView===id} onClick={()=>changePage(id)}>{label}</button>)}
+            {ready && !pageView && <button className="queue-link"
               title={needs} aria-label={needs + " · " + count}
               onClick={() => {expand(true); jump("queue"); document.querySelector<HTMLButtonElement>("#queue .collapse")?.focus({preventScroll:true})}}>
               <HubIcon name="Inbox" /><span className="queue-name">{needs}</span><span>{count}</span>
             </button>}
           </nav>}
+          {ready&&!reviews.global&&(pageView==="docs"||pageView==="settings")&&
+            <WorkspacePanel section={pageView} key={project+pageView} guard={pageGuard} project={project} csrf={csrf} close={openColumns}/>}
           {reviewPanel&&ready&&<section className="next-reviews"><button className="review-all" onClick={()=>reviews.browse(project)}>{t("Search project reviews","搜索项目复盘")}</button>{reviews.column}</section>}
           {overview&&!reviewPanel&&ready&&<ProjectOverview key={project} project={project} cards={cards}
             csrf={csrf} recorded={recorded} description={projects.find(p=>p.ID===project)?.Description} code={projects.find(p=>p.ID===project)?.DefaultType==="code"}
@@ -1749,7 +1759,7 @@ export function OwnerBoard({
           )}
           {project && (
             <>
-              <section className="work" id="work" hidden={overview||reviewPanel}
+              <section className="work" id="work" hidden={overview||reviewPanel||!!pageView}
                 data-dragging={dragActive || undefined}
                 onDragLeave={e => {
                   if (!dragging.current) return;
@@ -2303,7 +2313,7 @@ export function OwnerBoard({
                   ))}
                 </div>
               </section>
-              {projectUpdates}
+              {(!pageView||pageView==="delivery")&&projectUpdates}
             </>
           )}
         </div>

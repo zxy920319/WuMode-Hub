@@ -311,7 +311,7 @@ export async function checkUX(page,projects,rows,mobile) {
       if(await page.locator(".next-bottom").isVisible())await click(page.locator(".next-bottom button"));
       const reviews=page.locator('a[href="#board?reviews=1"]:visible').first();
       await click(reviews);
-      await page.getByRole("dialog",{name:"复盘",exact:true}).waitFor();
+      await page.getByRole("region",{name:"复盘",exact:true}).waitFor();
       await page.keyboard.press("Escape");
       await page.waitForURL("**/#home").catch(async e=>{
         console.log(page.url(),await page.evaluate(()=>[history.state?.reviewReturn,document.querySelector("dialog[open]")?.className]));
