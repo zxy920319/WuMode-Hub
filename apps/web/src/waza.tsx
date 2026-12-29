@@ -356,8 +356,8 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                       <div className="waza-title">
                         <strong ref={titleRef} tabIndex={-1}>{item.title}</strong>
                       </div>
-                      {!combo && <CopyButton className="waza-copy" read={() => item.body} />}
-                      {combo && <CopyButton className="waza-copy" read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
+                      {!combo && <CopyButton manual className="waza-copy" read={() => item.body} />}
+                      {combo && <CopyButton manual className="waza-copy" read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
                       <div className="next-waza-actions">
                         <TaskFrom csrf={csrf} disabled={!!pending} label={t("Use for a task","用于任务")} title={item.title} description={()=>bodyFor(item)}/>
                       </div>
@@ -465,7 +465,7 @@ function Step({
         </summary>
         <p style={{ whiteSpace: "pre-wrap" }}>{body}</p>
       </details>
-      <CopyButton className="waza-copy" read={read} />
+      <CopyButton manual className="waza-copy" read={read} />
     </section>
   );
 }
