@@ -21,7 +21,7 @@ try {
   await context.route("**/*", route => new URL(route.request().url()).origin === origin
     ? route.continue() : route.abort());
   step = "login";
-  await page.goto(origin + "/owner/");
+  await page.goto(origin + "/owner/#access");
   assert.equal(await page.evaluate(async () => (await fetch("/app/board")).status), 401);
   await page.getByLabel("Owner password").fill(readFileSync(0, "utf8"));
   await page.getByRole("button", { name: "Sign in" }).click();

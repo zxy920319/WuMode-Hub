@@ -13,7 +13,7 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
-  await page.goto(origin + "/owner/");
+  await page.goto(origin + "/owner/#access");
   const password = readFileSync(0, "utf8");
   await page.getByLabel("Owner password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
