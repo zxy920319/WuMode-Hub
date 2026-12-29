@@ -13,3 +13,21 @@ GET /app/board/workspace/timeline/{项目 UUID} 返回最近 500 条项目事件
 带 read 权限的设备向 witchup manage 提交 `{"kind":"labels"}` 获取标签样式数组和 row_version。更新需要 project:manage。传 kind 为 set_labels、当前 row_version（初次为 0）、新 request_id 及 task.Labels 完整数组。每项提供 Name、Color（#RRGGBB）和 Description。冲突时刷新并比较，送达未知时沿用原键。写入只更新标签库，不覆盖自定义字段。
 
 任务关联仍通过有权限的 manage task 编辑 Tags。重命名、合并或删除时，先逐项核对更新关联任务，再修改标签库。历史文本标签在没有样式时仍然显示。
+
+## Milestone 卡片与归属（#575）
+
+在原项目使用 `manage` 的 `kind=task`，沿用 plan:write、object_id、row_version 和 request_id。新建时使用新的对象和请求 UUID，版本为 0。下面各例仅展示外层请求的 task 字段。
+
+- 先记标题可传 `{"Title":"跨设备传输","Tags":[],"Plan":{"Type":"milestone"}}`。也可同时填写 Goal 与 Plan.Criteria。
+- 转换已有可编辑卡片时只传 `{"Plan":{"Type":"milestone"}}`。这样无需重写标题、标签、验收、依赖或受保护的检查。转回时只传原类型，例如 `{"Plan":{"Type":"code"}}`。直接新建的里程碑可转为 general。代码卡的工作分支、目标和合并门禁随卡保留。转换和内容修改分次提交，每次回读版本。看板 API 使用同一编辑规则。
+- 转换不启动执行。已有执行、过期版本、已关闭祖先等沿用结构编辑限制。有进行中后代时不转换。失败后按原对象核对，回执丢失时以原请求重试。历史保留每次变更前后的类型。
+
+通过 `context` 读取当前范围。当前卡是里程碑时返回自身，否则返回最近的里程碑祖先。普通树不增加 milestone 字段。示例中的 ID 为占位符。
+
+```json
+{"milestone":{"ticket_id":"M","task_version":2,"parent_id":null,"goal_source":"M","goal_version":2,"goal_available":true}}
+```
+
+在同一快照的 ticket 或 ancestors 按 ID 和版本读取 definition.acceptance 及 definition.goal。parent_id 为外层最近的里程碑。原始 Goal 可以来自该里程碑或它明确引用且仍在本树中的上级。缺失时 goal_available 为 false，来源及版本为 null，不回退到其他目标。移动后重新读取，已有执行的固定目标不随归属改变。
+
+类型存于现有版本化编辑快照，不改项目默认类型或历史捕获记录，无需表迁移。此阶段仅提供类型转换与归属上下文，里程碑本身不走普通叶子执行或普通父卡完成。子票现行合并要求保持有效。回退旧服务前应核对新增类型，旧客户端无法编辑时保留原记录。

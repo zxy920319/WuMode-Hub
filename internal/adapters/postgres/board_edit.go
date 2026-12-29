@@ -122,11 +122,53 @@ func (e BoardEdit) moveOnly() bool {
 func (e BoardEdit) archiveOnly() bool {
 	return e.Archived != nil && !e.Create && !e.Move && e.Parent == nil && e.Placement == nil && e.Plan == nil && e.Rank == nil && e.Due == nil && len(e.Reopen) == 0 && e.State == "" && e.Title == "" && e.Goal == nil && e.GoalSource == nil && e.Description == "" && e.Priority == "" && e.Tags == nil
 }
+
+// A conversion must not require the caller to reproduce a plan, including
+// owner-only checks, just to change the grouping of an existing card.
+func (e BoardEdit) typeOnly() bool {
+	return e.Plan != nil && e.Plan.Type != "" && !e.Create && e.Title == "" && e.Tags == nil &&
+		e.Goal == nil && e.GoalSource == nil && e.Description == "" && e.Priority == "" &&
+		!e.Move && e.Parent == nil && e.Placement == nil && e.Archived == nil && e.Rank == nil &&
+		e.Due == nil && e.State == "" && len(e.Reopen) == 0 &&
+		reflect.DeepEqual(*e.Plan, BoardPlan{Type: e.Plan.Type})
+}
+
+// Keep the original kind alongside immutable branch and delivery constraints.
+// The reverse operation can only restore that kind.
+func convertMilestone(ticket map[string]json.RawMessage, next string) error {
+	var current string
+	if json.Unmarshal(ticket["type"], &current) != nil {
+		return ErrInvalidCommand
+	}
+	switch {
+	case next == "milestone" && (current == "general" || current == "code"):
+		ticket["milestone_origin"] = ticket["type"]
+		if current == "code" {
+			ticket["completion_gate"] = json.RawMessage(`"merged"`)
+		} else if ticket["completion_gate"] == nil {
+			ticket["completion_gate"] = json.RawMessage(`"work_completed"`)
+		}
+	case current == "milestone":
+		origin := "general"
+		if raw := ticket["milestone_origin"]; raw != nil && json.Unmarshal(raw, &origin) != nil {
+			return ErrInvalidCommand
+		}
+		if next != origin {
+			return ErrInvalidCommand
+		}
+		delete(ticket, "milestone_origin")
+	default:
+		return ErrInvalidCommand
+	}
+	ticket["type"], _ = json.Marshal(next)
+	return nil
+}
+
 func (e BoardEdit) Valid() bool {
 	if e.ID == uuid.Nil || e.Project == uuid.Nil || e.Request == uuid.Nil || e.Version < 1 {
 		return false
 	}
-	if e.archiveOnly() {
+	if e.archiveOnly() || e.typeOnly() {
 		return true
 	}
 	if e.moveOnly() {
@@ -304,7 +346,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	// Cancellation is validated above against the editable task and its entire
 	// subtree. It has no delivery, even when archived in the same request.
 	if e.Archived != nil && *e.Archived && state != "cancelled" && e.State != "cancelled" {
-		code := string(ticket["type"]) == "\"code\""
+		code := string(ticket["type"]) == "\"code\"" || string(ticket["completion_gate"]) == "\"merged\""
 		if err = q.CheckDelivery(ctx, w, e.Project, e.ID, code, true); err != nil {
 			return Reply{}, nil, err
 		}
@@ -324,7 +366,8 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 			return Reply{}, nil, err
 		}
 	}
-	if plan := e.Plan; plan != nil {
+	typeOnly := e.typeOnly()
+	if plan := e.Plan; plan != nil && !typeOnly {
 		if strings.ContainsRune(plan.Resources+plan.Tools, 0) || len(plan.Criteria) > 100 || len(plan.Specs) > 50 || len(plan.Dependencies) > 100 || plan.Prepared && (len(plan.Criteria) == 0 || strings.TrimSpace(e.Description) == "") {
 			return Reply{}, nil, ErrInvalidCommand
 		}
@@ -407,7 +450,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 				return Reply{}, nil, ErrInvalidCommand
 			}
 		}
-		if kind != "general" && kind != "code" {
+		if kind != "general" && kind != "code" && kind != "milestone" {
 			return Reply{}, nil, ErrInvalidCommand
 		}
 		if !structural && contentOnly {
@@ -426,22 +469,32 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 				return Reply{}, nil, pgx.ErrNoRows
 			}
 		}
+		if !e.Create && (kind == "milestone") != (string(ticket["type"]) == `"milestone"`) {
+			// Existing cards use the narrow conversion operation below.
+			return Reply{}, nil, ErrInvalidCommand
+		}
 		ticket["type"], _ = json.Marshal(kind)
-		delete(ticket, "work_branch")
-		delete(ticket, "target_branch")
-		if kind == "code" {
-			if (plan.Prepared || plan.WorkBranch != "") && !repository.ValidBranch(plan.WorkBranch) || plan.TargetBranch != "" && (!repository.ValidBranch(plan.TargetBranch) || plan.TargetBranch == plan.WorkBranch) {
+		if kind == "milestone" {
+			if plan.WorkBranch != "" || plan.TargetBranch != "" {
 				return Reply{}, nil, ErrInvalidCommand
 			}
-			ticket["work_branch"], _ = json.Marshal(plan.WorkBranch)
-			ticket["target_branch"], _ = json.Marshal(plan.TargetBranch)
+		} else {
+			delete(ticket, "work_branch")
+			delete(ticket, "target_branch")
+			if kind == "code" {
+				if (plan.Prepared || plan.WorkBranch != "") && !repository.ValidBranch(plan.WorkBranch) || plan.TargetBranch != "" && (!repository.ValidBranch(plan.TargetBranch) || plan.TargetBranch == plan.WorkBranch) {
+					return Reply{}, nil, ErrInvalidCommand
+				}
+				ticket["work_branch"], _ = json.Marshal(plan.WorkBranch)
+				ticket["target_branch"], _ = json.Marshal(plan.TargetBranch)
+			}
 		}
 		var valid bool
 		err = q.db.QueryRow(ctx, `
  SELECT (SELECT count(*) FROM documents WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($3::uuid[]) AND kind='spec' AND published IS NOT NULL AND NOT archived)=cardinality($3)
  AND (SELECT count(*) FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=ANY($4::uuid[]) AND state<>'cancelled')=cardinality($4)
  AND NOT ($5=ANY($4::uuid[]))
- AND (NOT $6 OR (EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='instruction' AND published IS NOT NULL AND NOT archived) AND ($7='general' OR EXISTS(SELECT FROM effective_repositories WHERE workspace_id=$1 AND project_id=$2 AND binding_revision IS NOT NULL AND coalesce(nullif($9,''),integration_branch)<>$8))))`, w, e.Project, plan.Specs, plan.Dependencies, e.ID, plan.Prepared, kind, plan.WorkBranch, plan.TargetBranch).Scan(&valid)
+ AND (NOT $6 OR (EXISTS(SELECT FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='instruction' AND published IS NOT NULL AND NOT archived) AND ($7 IN ('general','milestone') OR EXISTS(SELECT FROM effective_repositories WHERE workspace_id=$1 AND project_id=$2 AND binding_revision IS NOT NULL AND coalesce(nullif($9,''),integration_branch)<>$8))))`, w, e.Project, plan.Specs, plan.Dependencies, e.ID, plan.Prepared, kind, plan.WorkBranch, plan.TargetBranch).Scan(&valid)
 		if err != nil {
 			return Reply{}, nil, err
 		}
@@ -452,11 +505,26 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		definition["board_tools"], _ = json.Marshal(plan.Tools)
 		definition["acceptance"], _ = json.Marshal(acceptance)
 		ticket["prepared"], _ = json.Marshal(plan.Prepared)
-		if (structural || e.Create) && (!imported || ticket["completion_gate"] == nil) {
+		if (kind != "milestone" || e.Create) && (structural || e.Create) && (!imported || ticket["completion_gate"] == nil) {
 			ticket["completion_gate"] = json.RawMessage(`"work_completed"`)
 		}
 		if kind == "code" && (structural || e.Create) {
 			ticket["completion_gate"] = json.RawMessage(`"merged"`)
+		}
+	}
+	if typeOnly {
+		if !structural {
+			return Reply{}, nil, pgx.ErrNoRows
+		}
+		active, err := q.activeDescendants(ctx, w, e.Project, e.ID)
+		if err != nil {
+			return Reply{}, nil, err
+		}
+		if active {
+			return Reply{}, nil, pgx.ErrNoRows
+		}
+		if err := convertMilestone(ticket, e.Plan.Type); err != nil {
+			return Reply{}, nil, err
 		}
 	}
 	if e.Archived != nil {
@@ -498,7 +566,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		ticket["board_state"], _ = json.Marshal(e.State)
 	}
 
-	if !e.moveOnly() && !e.archiveOnly() {
+	if !e.moveOnly() && !e.archiveOnly() && !typeOnly {
 		if e.GoalSource != nil {
 			if *e.GoalSource == "" {
 				delete(definition, "goal_source")
@@ -568,6 +636,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 		ticket["board_state_version"], _ = json.Marshal(origin)
 	}
 	delete(base, "goal_reference")
+	delete(base, "milestone")
 	base["ticket"], _ = json.Marshal(ticket)
 	after := map[string]any{}
 	if err = json.Unmarshal(base["ticket"], &after); err != nil {
@@ -620,7 +689,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	// Keep a separate monotone requirement version across tag and presentation edits.
 	for _, field := range changed {
 		switch field {
-		case "title", "description", "goal", "scope", "acceptance", "depends_on_ids", "spec_ids", "out_of_scope", "board_parent", "goal_source":
+		case "title", "description", "goal", "scope", "acceptance", "depends_on_ids", "spec_ids", "out_of_scope", "board_parent", "goal_source", "type":
 			ticket["automation_requirement"], _ = json.Marshal(e.Version + 1)
 		}
 	}

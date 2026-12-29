@@ -217,6 +217,21 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: primary.Device, Revision: settings.Revision, Changes: []db.AccessChange{delta}}))
 		status(t, old, p, native.String())
 	})
+	t.Run("milestone", func(t *testing.T) {
+		testMilestoneTree(t, p, native, func(action string, in remote.Request, want int) remote.Response {
+			return send(t, action, a.Hub[p], in, want)
+		})
+		active := start(t, a, p)
+		convert := remote.Request{Native: native.String(), Project: p, Object: active.Ticket, Version: active.Version,
+			Kind: "task", Key: uuid.New(), Task: json.RawMessage(`{"Plan":{"Type":"milestone"}}`)}
+		send(t, "manage", a.Hub[p], convert, 409)
+		sid, _ := registerBoundSession(t, ctx, db.New(pool), w, p, "reader", "test")
+		_, reader, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p,
+			Scopes: []authority.Scope{authority.Read}, Expires: time.Now().Add(time.Hour)})
+		must(err)
+		convert.Native, convert.Key = "reader", uuid.New()
+		send(t, "manage", reader, convert, 403)
+	})
 	t.Run("cancel_archive", func(t *testing.T) {
 		for _, together := range []bool{false, true} {
 			id := uuid.New()
