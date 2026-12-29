@@ -29,6 +29,10 @@ type panelCommand struct {
 	Archived                                                bool
 }
 
+func (c panelCommand) invalidText() bool {
+	return utf8.RuneCountInString(c.Name) > 200 || utf8.RuneCountInString(c.Title) > 200 || len(c.Body) > 1<<20 || strings.ContainsRune(c.Title+c.Body+c.Name+c.Note+c.Description, 0)
+}
+
 func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
 	if r.Method == "GET" && r.URL.Path == boardPath+"/workspace/reviews" {
@@ -58,6 +62,16 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		path := strings.TrimPrefix(r.URL.Path, boardPath+"/workspace")
 		var result []byte
 		var err error
+		resource, rawID, scoped := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+		var id uuid.UUID
+		switch resource {
+		case "records", "overview", "specs", "archives", "timeline", "activity":
+			id, err = uuid.Parse(rawID)
+			if !scoped || err != nil {
+				w.WriteHeader(400)
+				return
+			}
+		}
 		if path == "/retrospectives" || strings.HasPrefix(path, "/retrospectives/") {
 			var project *uuid.UUID
 			if path != "/retrospectives" {
@@ -77,19 +91,9 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
    FROM retrospectives r JOIN projects p ON (p.workspace_id,p.id)=(r.workspace_id,r.project_id)
    LEFT JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id::text)=(r.workspace_id,r.project_id,r.report->>'ticket_id')
    WHERE r.workspace_id=$1 AND NOT p.archived AND ($2::uuid IS NULL OR r.project_id=$2)`, ws, project).Scan(&result)
-		} else if strings.HasPrefix(path, "/records/") {
-			p, e := uuid.Parse(strings.TrimPrefix(path, "/records/"))
-			if e != nil {
-				w.WriteHeader(400)
-				return
-			}
-			err = pool.QueryRow(ctx, db.BoardView+recordList, ws, p).Scan(&result)
-		} else if strings.HasPrefix(path, "/overview/") {
-			id, parse := uuid.Parse(strings.TrimPrefix(path, "/overview/"))
-			if parse != nil {
-				w.WriteHeader(400)
-				return
-			}
+		} else if resource == "records" {
+			err = pool.QueryRow(ctx, db.BoardView+recordList, ws, id).Scan(&result)
+		} else if resource == "overview" {
 			o, e := s.overview(ctx, id)
 			if e != nil {
 				w.WriteHeader(404)
@@ -105,33 +109,13 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				Spaces json.RawMessage
 			}{o, spaces})
 			return
-		} else if strings.HasPrefix(path, "/specs/") {
-			id, parse := uuid.Parse(strings.TrimPrefix(path, "/specs/"))
-			if parse != nil {
-				w.WriteHeader(400)
-				return
-			}
+		} else if resource == "specs" {
 			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.title),'[]') FROM (SELECT d.id,d.kind,v.title,d.published,d.archived FROM documents d JOIN document_revisions v ON (v.workspace_id,v.project_id,v.document_id,v.revision)=(d.workspace_id,d.project_id,d.id,d.published) WHERE d.workspace_id=$1 AND d.project_id=$2 AND d.kind='spec' AND NOT d.archived)t`, ws, id).Scan(&result)
-		} else if strings.HasPrefix(path, "/archives/") {
-			id, parse := uuid.Parse(strings.TrimPrefix(path, "/archives/"))
-			if parse != nil {
-				w.WriteHeader(400)
-				return
-			}
+		} else if resource == "archives" {
 			err = pool.QueryRow(ctx, archiveSQL, ws, id).Scan(&result)
-		} else if strings.HasPrefix(path, "/timeline/") {
-			id, parse := uuid.Parse(strings.TrimPrefix(path, "/timeline/"))
-			if parse != nil {
-				w.WriteHeader(400)
-				return
-			}
+		} else if resource == "timeline" {
 			err = pool.QueryRow(ctx, projectTimeline, ws, id).Scan(&result)
-		} else if strings.HasPrefix(path, "/activity/") {
-			id, parse := uuid.Parse(strings.TrimPrefix(path, "/activity/"))
-			if parse != nil {
-				w.WriteHeader(400)
-				return
-			}
+		} else if resource == "activity" {
 			err = pool.QueryRow(ctx, `SELECT json_build_object(
  'sessions',coalesce((SELECT json_agg(json_build_object('provider',ai.provider,'profile',ai.profile_label,'session',cs.id,'started',cs.started_at,'ended',cs.ended_at,'branch',b.branch,'path',b.local_path,'bound',live.id IS NOT NULL,'ticket_keys',(SELECT json_object_agg(t.id,n.ticket_key) FROM ticket_work t
  JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(t.workspace_id,t.project_id,t.id)
@@ -185,7 +169,8 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
       (SELECT max(recorded_at) FROM execution_results WHERE workspace_id=p.workspace_id AND project_id=p.id)) updated
   FROM projects p WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 		} else if path == "" {
-			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,category,background,dimming,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),'Strategy',COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge')) repository FROM projects p JOIN effective_repositories e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,category,background,dimming,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',e.aliases,'Strategy',e.strategy) repository
+ FROM projects p JOIN (`+effectiveSettings+`) e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 			if err == nil {
 				result, err = addGuidance(result)
 			}
@@ -219,11 +204,14 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 	var c panelCommand
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
 	dec.DisallowUnknownFields()
-	if !single(r, "Content-Type", "application/json") || dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF || c.Project == uuid.Nil || c.Version < 0 || len(c.Body) > 1<<20 || utf8.RuneCountInString(c.Name) > 200 || utf8.RuneCountInString(c.Title) > 200 || strings.ContainsRune(c.Title+c.Body+c.Name+c.Note+c.Description, 0) {
+	if !single(r, "Content-Type", "application/json") || dec.Decode(&c) != nil || dec.Decode(new(any)) != io.EOF || c.Project == uuid.Nil || c.Version < 0 || c.invalidText() {
 		w.WriteHeader(400)
 		return
 	}
 	affected, err := s.panelMutation(ctx, pool, owner, c)
+	if err == nil && c.Action == "project" && c.Version == 0 {
+		s.registerKitProjects(ctx)
+	}
 	var pg *pgconn.PgError
 	switch {
 	case err == nil:
@@ -353,19 +341,12 @@ func (s *ownerServer) panelMutation(ctx context.Context, pool businessStore, own
 			if c.ID == uuid.Nil || c.Action != "document" || (c.Kind != "instruction" && c.Kind != "spec") || (c.Kind == "instruction" && c.Title != "") || (c.Kind == "spec" && strings.TrimSpace(c.Title) == "") {
 				return db.ErrInvalidCommand
 			}
-			var active bool
-			if err := tx.QueryRow(ctx, "SELECT NOT archived FROM projects WHERE workspace_id=$1 AND id=$2 FOR UPDATE", ws, c.Project).Scan(&active); err != nil {
+			if err := db.New(tx).LockTicketProject(ctx, ws, c.Project, true); err != nil {
 				return err
 			}
-			if !active {
-				return pgx.ErrNoRows
-			}
 			if c.Archived || c.Note != "" || c.Version > 0 {
-				rows, err := tx.Query(ctx, documentImpact, ws, c.Project, c.ID, c.Archived, c.Note != "", c.Body)
-				if err != nil {
-					return err
-				}
-				affected, err = pgx.CollectRows(rows, pgx.RowTo[string])
+				var err error
+				affected, err = db.QueryRows(ctx, tx, pgx.RowTo[string], documentImpact, ws, c.Project, c.ID, c.Archived, c.Note != "", c.Body)
 				if err != nil {
 					return err
 				}

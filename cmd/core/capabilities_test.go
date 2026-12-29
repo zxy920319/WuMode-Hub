@@ -24,6 +24,9 @@ import (
 // a CLI implementation exists. Printing gaps makes the backlog inspectable.
 func TestCapabilitiesCoverage(t *testing.T) {
 	ops := capabilityAccess{}.operations()
+	if ops["board.context-preview"].Status != "owner_required" {
+		t.Fatal("Owner preview must not grant an Agent access to the browser's context")
+	}
 	for name, op := range ops {
 		if op.Target != "project" && op.Target != "workspace" || op.Status != "available" && (op.Reason == "" || op.Next == "") {
 			t.Errorf("incomplete %s: %+v", name, op)
@@ -69,7 +72,8 @@ func TestCapabilitiesCoverage(t *testing.T) {
 		return false
 	})
 	handlers := map[string]string{
-		"/memory": "memory.capabilities", "/files": "files.list", "/properties": "board.properties", "/ideas": "ideas.idea_search",
+		"/context-preview": "board.context-preview",
+		"/memory":          "memory.capabilities", "/files": "files.list", "/properties": "board.properties", "/ideas": "ideas.idea_search",
 		"/automation": "automation.catalog", "/waza": "waza.list", "/launch": "board.launch", "/delivery": "board.delivery",
 		"/edit": "board.task", "/workspace": "projects.edit_project", "/vault": "vault.vault_status", "/vault/dispatch": "vault.vault_dispatch",
 		"/vault/control": "vault.vault_control", "/activity": "board.activity_snapshot", "/stream": "board.stream",
@@ -121,6 +125,12 @@ func TestCapabilitiesCoverage(t *testing.T) {
 	}
 	scan("remote.go", `in.Kind\s*==\s*"([^"]+)"`, func(kind string) bool {
 		switch kind {
+		case "move_candidates":
+			return ops["board.move_candidates"].Entry == "status move_candidates"
+		case "milestone_close", "milestone_review":
+			return ops["board."+kind].Entry == "complete "+kind
+		case "milestone_result":
+			return ops["board.milestone_result"].Entry == "complete milestone_result"
 		case "continue_active", "continue_blocked", "publication", "close_parent":
 			return ops["board."+kind].Entry != ""
 		}

@@ -29,7 +29,7 @@ func (v calendarView) ownerDay(w http.ResponseWriter, r *http.Request, day strin
 		db.CalendarItem
 		ProjectName string
 	}
-	rows, err := v.pool.Query(ctx, `SELECT i.*,coalesce(p.name,'') AS project_name
+	items, err := db.QueryRows(ctx, v.pool, pgx.RowToStructByName[source], `SELECT i.*,coalesce(p.name,'') AS project_name
  FROM calendar_items i
  JOIN actors a ON a.workspace_id=i.workspace_id AND a.id=i.owner_id AND a.role='owner' AND NOT a.disabled
  LEFT JOIN projects p ON p.workspace_id=i.workspace_id AND p.id=i.project_id AND NOT p.archived
@@ -39,11 +39,6 @@ func (v calendarView) ownerDay(w http.ResponseWriter, r *http.Request, day strin
  SELECT FROM calendar_occurrences o WHERE o.workspace_id=i.workspace_id AND o.owner_id=i.owner_id
  AND o.series_id=i.id AND o.moved AND NOT o.withdrawn AND o.scheduled_local>=$3 AND o.scheduled_local<$4))))
  ORDER BY i.local_start,i.id`, v.workspace, v.owner, from, from.AddDate(0, 0, 1))
-	if err != nil {
-		w.WriteHeader(503)
-		return
-	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByName[source])
 	if err != nil {
 		w.WriteHeader(503)
 		return

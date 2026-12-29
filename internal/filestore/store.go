@@ -38,8 +38,8 @@ func classify(e error) error {
 	}
 	return Offline
 }
-func (s Store) open(k Key, create bool) (*os.Root, error) {
-	if !filepath.IsAbs(s.Root) || s.Volume == "" || k.Project == uuid.Nil || k.File == uuid.Nil || k.Version == uuid.Nil {
+func (s Store) root() (*os.Root, error) {
+	if !filepath.IsAbs(s.Root) || s.Volume == "" {
 		return nil, Offline
 	}
 	st, e := os.Lstat(s.Root)
@@ -62,6 +62,17 @@ func (s Store) open(k Key, create bool) (*os.Root, error) {
 	if e != nil || strings.TrimSpace(string(marker)) != s.Volume {
 		r.Close()
 		return nil, Offline
+	}
+	return r, nil
+}
+
+func (s Store) open(k Key, create bool) (*os.Root, error) {
+	if k.Project == uuid.Nil || k.File == uuid.Nil || k.Version == uuid.Nil {
+		return nil, Offline
+	}
+	r, e := s.root()
+	if e != nil {
+		return nil, e
 	}
 	for _, part := range []string{"projects", k.Project.String(), k.File.String(), k.Version.String()} {
 		if create {

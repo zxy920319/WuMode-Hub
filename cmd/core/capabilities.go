@@ -111,6 +111,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			ops[kind+"."+action] = op
 		}
 	}
+	web("board", "project", "context-preview", true)
 	web("workspace", "project", "charter review stop", true)
 	web("workspace", "workspace", "setup", true)
 	web("assistant", "project", "savePolicy summaryAccess pair disconnect revoke", true)
@@ -155,8 +156,20 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	for _, name := range strings.Fields("status overview history evidence context resume-check claim start report block resume ack handoff retarget complete") {
 		add("board."+name, name, "", name, name != "status" && name != "overview" && name != "history")
 	}
+	add("board.move_candidates", "status", "move_candidates", "status move_candidates", false)
 	add("board.publication", "context", "publication", "context publication", true)
+	add("board.context-facts", "context-facts", "", "context-facts", true)
 	add("board.close_parent", "complete", "close_parent", "complete close_parent", true)
+	add("board.milestone_integrate", "manage", "milestone_integrate", "manage milestone_integrate", true)
+	for _, kind := range []string{"milestone_candidate", "milestone_delivery"} {
+		add("board."+kind, "manage", kind, "manage "+kind, true)
+	}
+	add("board.milestone_progress", "manage", "milestone_progress", "manage milestone_progress", true)
+	for _, kind := range []string{"milestone_review", "milestone_close"} {
+		add("board."+kind, "complete", kind, "complete "+kind, true)
+	}
+	add("board.milestone_result", "complete", "milestone_result", "complete milestone_result", true)
+	add("board.milestone_results", "manage", "milestone_results", "manage milestone_results", true)
 	for _, kind := range []string{"continue_active", "continue_blocked"} {
 		key := "board." + kind
 		add(key, "start", kind, "start "+kind, true, authority.Claim)
@@ -170,7 +183,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	}
 	for area, kinds := range map[string]string{
 		"access":   "capabilities request_access",
-		"board":    "activity_observe activity_snapshot force_close_preview force_close continue_work_preview continue_work labels set_labels delivery delivery_status task discussion_task reference message receipt offer_tickets accept_tickets",
+		"board":    "activity_observe activity_snapshot force_close_preview force_close continue_work_preview continue_work labels set_labels change_log delivery delivery_status delivery_gaps requirement_view requirement_link requirement_withdraw requirement_retire requirement_restore task discussion_task reference message receipt offer_tickets accept_tickets",
 		"projects": "create_project edit_project archive_project restore_project",
 		"spec":     "spec publish_spec instruction publish_instruction",
 		"ideas":    "idea_portable idea_evidence idea_sources idea_export idea_search idea_get idea_version idea_links idea_history idea_brief idea_excerpt idea_trace idea_untrace idea_write",
@@ -191,6 +204,8 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			add(area+"."+kind, "manage", kind, entry, kind != "capabilities" && kind != "labels" && kind != "calendar" && kind != "vault_status", extra...)
 		}
 	}
+	add("board.milestone_baseline", "manage", "milestone_baseline", "manage milestone_baseline", true)
+	add("board.milestone_baseline_read", "manage", "milestone_baseline_read", "manage milestone_baseline_read", false)
 	add("vault.history", "manage", "vault_history", "manage vault_history", true)
 	if !a.business {
 		op := ops["vault.history"]
@@ -211,7 +226,11 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		if entry == "" {
 			entry = "manage " + kind + " " + name
 		}
-		add(key, "manage", kind, entry, name != "capabilities")
+		var extra []authority.Scope
+		if spaceAction(name) {
+			extra = []authority.Scope{authority.ProjectManage, authority.PlanWrite}
+		}
+		add(key, "manage", kind, entry, name != "capabilities", extra...)
 		op := ops[key]
 		if personal {
 			op.Target = "workspace"
@@ -224,6 +243,9 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			}
 		}
 		ops[key] = op
+	}
+	for _, name := range []string{"space_list", "space_preview", "space_apply"} {
+		memory("memory."+name, name, "memory work", true, false)
 	}
 	for _, name := range strings.Fields("capabilities receipt lessons history changes diff export propose feedback save events reviews review pending activity preview import") {
 		memory("memory."+name, name, "", name == "pending" || name == "activity" || name == "preview" || name == "import", false)

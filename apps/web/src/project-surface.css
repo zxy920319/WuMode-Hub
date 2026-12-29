@@ -1,4 +1,4 @@
-/* Project-specific layout. Classic keeps its original toolbar and columns. */
+/* Project workspace and task columns. */
 .board-sr {
   position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
 }
@@ -55,6 +55,12 @@
 .hub-next .project-board .next-tabs button {padding:0; min-height:54px}
 .hub-next .project-board .next-tabs button:not([aria-pressed=true]) {color:var(--muted)}
 .hub-next .project-board .next-tabs button:hover:enabled {color:var(--accent)}
+.board-refine>summary {cursor:pointer;font-size:14px;line-height:44px;font-weight:600}
+.board-refine>div {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.board-refine :is(select,label,button){min-height:44px;min-width:0;max-width:100%}
+.board-refine label {display:flex;align-items:center;gap:6px}
+.hub-next .heading .pop {scroll-padding-bottom:42px}
+.menu-hint {position:sticky;bottom:-12px;background:white;text-align:center;padding:8px;color:var(--accent);border-top:1px solid var(--line);font-size:14px;pointer-events:none}
 .hub-next .project-board .heading .pop {
   display:grid; grid-template-columns:minmax(0,1fr); gap:3px; top:calc(100% + 6px); z-index:12;
   width:310px; max-width:calc(100vw - 28px); max-height:min(640px, 100dvh - 180px);
@@ -100,8 +106,12 @@
 .hub-next .column .capture[data-idle=true] button {display:none}
 .hub-next .work .cards {gap:10px}
 .hub-next .work .card {padding:15px 16px; border-radius:10px; min-height:114px; color:var(--ink)}
-.hub-next .work .card:hover {border-color:#ad9bd6; background:#fff; box-shadow:0 3px 8px #2c16480a}
-.hub-next .work .card .task-key {font-family:inherit; font-size:12.5px; line-height:1.5}
+.hub-next .work .card time {display:inline-block; margin:0}
+.hub-next .work .card .task-key {display:inline-block; margin-inline-end:6px; max-width:100%; font-family:inherit; font-size:12.5px; line-height:1.5}
+.hub-next .work .card-reason {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+  margin-bottom:6px; color:#744116; font-size:13px; line-height:1.45;
+}
 .hub-next .work .card-title {margin:9px 0 10px; font-size:15px; line-height:1.45; font-weight:650}
 .hub-next .work .card-meta {font-size:13px; line-height:1.5}
 .hub-next .work .assignee {height:auto; max-width:100%}
@@ -115,7 +125,30 @@
   border-radius:0 0 10px 10px; border:1px solid #ded7ea; border-top:0;
   background:#fff; color:var(--accent-dark); padding:8px 16px; font-size:14px;
 }
-.hub-next .work .open-children:hover {background:#f7f4ff}
+/* Only the pressed control responds. Drag indicators follow the pointer immediately. */
+@media (hover:hover) {
+  .hub-next .work:not([data-dragging]) .card:hover {border-color:#ad9bd6; background:#faf8ff}
+  .hub-next .work:not([data-dragging]) .open-children:hover {background:#f7f4ff}
+}
+@media (hover:none) {
+  .hub-next .work .card:hover {border-color:#ded7ea; background:var(--paper)}
+  .hub-next .work .card-actions .grip:hover {background:transparent}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .hub-next .work:not([data-dragging]) :is(.card,.open-children,.grip) {
+    transition:background-color 110ms ease-out, border-color 110ms ease-out;
+  }
+}
+.hub-next .work:not([data-dragging]) :is(.card,.open-children,.grip):enabled:active {
+  background:var(--accent-pale); border-color:var(--accent);
+}
+.hub-next .work[data-dragging] .card:hover {background:var(--paper); border-color:#ded7ea}
+.hub-next .work .column[data-end]::after {
+  content:""; position:absolute; inset:auto 12px 8px; height:3px; border-radius:2px; background:var(--accent);
+}
+/* The sub-board button is visually part of the parent card. */
+.hub-next .work .card[data-children][data-drop=after] {box-shadow:none}
+.hub-next .work .open-children[data-drop-after] {box-shadow:0 4px var(--accent)}
 .hub-next .work .open-children small {color:var(--muted)}
 .hub-next .project-board[data-dense=true] .work .card {min-height:76px; padding:8px 12px}
 .hub-next .project-board[data-dense=true] .work .card-title {margin:3px 0}
@@ -188,24 +221,20 @@
 .hub-next .work .column > header {display:flex}
 .hub-next .work .stages {top:var(--bar)}
 .hub-next .work .blocked-count {display:none}
-.hub-next .project-board .workspace-panel .modal-content {padding-top:0}
-.hub-next .project-board .workspace-panel .workspace-jumps {gap:16px; padding:0; margin-bottom:16px}
-.hub-next .project-board .workspace-panel .workspace-jumps button {
+.hub-next .workspace-panel:not(.project-create) .modal-content {padding-top:0}
+.hub-next .workspace-panel .workspace-jumps {gap:16px; padding:0; margin-bottom:16px}
+.hub-next .workspace-panel .workspace-jumps button {
   color:var(--muted); padding:0 2px; min-height:48px; border:0; border-radius:0; border-bottom:3px solid transparent;
 }
-.hub-next .project-board .workspace-panel .workspace-jumps button[aria-pressed=true] {
+.hub-next .workspace-panel .workspace-jumps button[aria-pressed=true] {
   color:var(--accent); font-weight:650; border-color:currentColor;
 }
-.hub-next .project-board .workspace-panel [data-area]:focus {outline:none}
-.hub-next .project-board .workspace-panel [data-area]:focus-visible {outline:2px solid var(--accent)}
-.project-fields {display:contents}
+.hub-next .workspace-panel [data-area]:focus {outline:none}
+.hub-next .workspace-panel [data-area]:focus-visible {outline:2px solid var(--accent)}
 .hub-next .workspace-panel fieldset[data-panel=settings] > :not(.project-fields),
+.hub-next .workspace-panel fieldset[data-panel=docs] > :not([data-area=docs], [data-area=docs] ~ *),
 .hub-next .workspace-panel fieldset[data-panel=about] > :not([data-area=about]),
 .hub-next .workspace-panel fieldset[data-panel=changes] > :not([data-area=changes]) {display:none}
-.hub-next .project-board .workspace-panel .project-fields {
-  display:grid; grid-template-columns:minmax(0,1fr); gap:14px; align-items:start;
-}
-.hub-next .workspace-panel .project-fields h4 {margin:8px 0 0; padding-top:16px; font-size:16px; border-top:1px solid var(--line)}
 .hub-next .workspace-panel .project-fields h3[data-area] {margin:0; padding:0; border:0}
 .hub-next .workspace-panel .project-fields small {color:var(--muted); line-height:1.55}
 .hub-next .workspace-panel .project-fields input {accent-color:var(--accent)}
@@ -213,31 +242,26 @@
 .hub-next .workspace-panel .project-fields button.primary:disabled {background:#eeebf4; color:var(--muted); opacity:1}
 .hub-next .workspace-panel [data-panel=about] h3 {margin:22px 0}
 .hub-next .workspace-panel [data-panel=about] p {line-height:1.7}
-@media(min-width:761px) {
-  .hub-next .project-board .workspace-panel .project-fields {grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 24px}
-  .hub-next .workspace-panel .project-fields > :is(h3,h4,small,.full-field) {grid-column:1/-1}
-  .hub-next .workspace-panel .project-fields > small {margin-top:-10px}
-}
 @media(max-width:760px) {
-  .hub-next .project-board .workspace-panel .workspace-jumps {gap:6px; justify-content:space-between}
-  .hub-next .project-board .workspace-panel .workspace-jumps button {font-size:13px}
+  .hub-next .workspace-panel .workspace-jumps {gap:6px; justify-content:space-between}
+  .hub-next .workspace-panel .workspace-jumps button {font-size:13px}
   .hub-next .work .column[data-lane="0"] > header {padding-right:44px}
   .hub-next .project-board .work .board-toolbar .filter select {max-width:100%; width:100%; padding-inline:3px}
 }
 
 
-.hub-next .project-board .workspace-panel .project-changes {border:0; gap:16px; padding:0}
-.hub-next .project-board .workspace-panel .project-changes header {align-items:center; font-size:17px}
-.hub-next .project-board .workspace-panel .project-changes header a {font-size:14px; color:var(--accent)}
-.hub-next .project-board .workspace-panel .project-changes form {
+.hub-next .workspace-panel .project-changes {border:0; gap:16px; padding:0}
+.hub-next .workspace-panel .project-changes header {align-items:center; font-size:17px}
+.hub-next .workspace-panel .project-changes header a {font-size:14px; color:var(--accent)}
+.hub-next .workspace-panel .project-changes form {
   padding:16px; border-radius:10px; background:#f7f6fb; align-items:end;
 }
-.hub-next .project-board .workspace-panel .project-changes form button {color:white; background:var(--accent); margin:0}
-.hub-next .project-board .workspace-panel .project-changes form button:disabled {background:#e8e4f0; color:var(--muted); opacity:1}
-.hub-next .project-board .workspace-panel .project-changes details {border-color:var(--line)}
-.hub-next .project-board .workspace-panel .project-changes summary {padding-block:14px; line-height:1.55}
-.hub-next .project-board .workspace-panel .project-changes summary:hover {color:var(--accent)}
-.hub-next .project-board .workspace-panel .project-changes label {gap:8px; font-size:14px}
+.hub-next .workspace-panel .project-changes form button {color:white; background:var(--accent); margin:0}
+.hub-next .workspace-panel .project-changes form button:disabled {background:#e8e4f0; color:var(--muted); opacity:1}
+.hub-next .workspace-panel .project-changes details {border-color:var(--line)}
+.hub-next .workspace-panel .project-changes summary {padding-block:14px; line-height:1.55}
+.hub-next .workspace-panel .project-changes summary:hover {color:var(--accent)}
+.hub-next .workspace-panel .project-changes label {gap:8px; font-size:14px}
 
 @media (max-width:1000px) {
   .hub-next .project-board .next-mobile-links a {white-space:nowrap; flex:none}
@@ -279,3 +303,39 @@
 .hub-next #board-sidebar .recent-boards button:nth-of-type(2):before {background:#86b6ff}
 .hub-next #board-sidebar .recent-boards button:nth-of-type(3):before {background:#79dbc6}
 .hub-next #board-sidebar .recent-boards span {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+
+.hub-next .project-board .workspace-panel.project-inline,
+.hub-next .project-board .review-page {
+  display:block;position:static;width:100%;max-width:64rem;max-height:none;box-sizing:border-box;
+  margin:0;padding:16px;background:var(--canvas,#fff);border:1px solid var(--border);
+  box-shadow:none;border-radius:12px;overflow-wrap:anywhere;
+}
+.hub-next .project-board .review-page {margin:24px auto 100px;width:calc(100% - 32px)}
+.hub-next .review-page .review-create {display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
+.hub-next .review-page .review-create label {min-width:0;flex:1 1 200px}
+.hub-next .project-board .project-inline .modal-content {padding:0;overflow:visible}
+.hub-next .project-board .project-inline fieldset {min-width:0;border:0;padding:0}
+.hub-next .project-board .project-inline :is(input,textarea,select,button) {max-width:100%;min-height:44px}
+.hub-next .project-board .project-inline :is(input:not([type=checkbox]),textarea,select) {box-sizing:border-box;width:100%;padding:8px;font:inherit}
+
+.hub-next .project-board .project-inline {background:#fff}
+.hub-next .project-board .project-inline :is(fieldset,.project-fields) {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin:0
+}
+.hub-next .project-inline .project-fields label {display:grid;min-width:0;gap:6px}
+.hub-next .project-inline :is(input:not([type=checkbox]),textarea,select) {
+  border:1px solid #d6d1e4;border-radius:8px
+}
+.hub-next .project-inline :is(input,textarea):invalid {border-color:#ad293c}
+.hub-next .project-inline button:not(.primary) {
+  border-radius:8px;background:var(--accent-pale,#f1eef9);color:var(--accent-dark,#47338b);
+  padding:8px 12px;line-height:1.5;text-align:start
+}
+.hub-next .project-inline fieldset[data-panel=docs] > p {line-height:1.65;margin:0}
+.hub-next .project-inline h3[data-area=docs] {border:0;margin:0;padding:0}
+.hub-next .project-inline :is(details,summary) {min-width:0;line-height:1.6}
+.hub-next .project-inline summary {cursor:pointer;padding:8px 0}
+.hub-next .project-inline :focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.hub-next .project-board .board-toolbar .tools {flex-wrap:wrap;min-width:0;max-width:100%}
+
+.hub-next .project-board .board-toolbar {flex-wrap:wrap}

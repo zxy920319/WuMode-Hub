@@ -55,11 +55,16 @@ def exercise(args, report):
         root = Path(tmp)
         stage("extract")
         expected = {"README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "compose.yaml",
-                    "manifest.json", "images.tar", "wumode-setup", "wumode-setup.exe"}
+                    "manifest.json", "images.tar", "memory.yaml", "wumode-setup", "wumode-setup.exe"}
         with zipfile.ZipFile(args.zip) as archive:
+            if "messages.yaml" in archive.namelist():
+                expected.add("messages.yaml")
             require(set(archive.namelist()) == expected and len(archive.namelist()) == len(expected))
             archive.extractall(root)
         manifest = json.loads((root / "manifest.json").read_bytes())
+        require(not args.messaging or manifest.get("Messaging"))
+        offline = "--offline-messaging" if args.messaging else "--offline"
+        env["WM_SMOKE_MESSAGES"] = "1" if args.messaging else "0"
         arch = manifest["Arch"]
         report.update(revision=manifest["Revision"], arch=arch, core=manifest["Core"],
                       postgres=manifest["Postgres"], migration=max(manifest["Migrations"]),
@@ -89,10 +94,23 @@ def exercise(args, report):
                 require(b"loopback port unavailable" in e.stderr and not list(home.iterdir()))
             else:
                 raise ValueError("occupied port accepted")
-        report.update(port=port, network="127.0.0.1", optional_integrations=False)
+        report.update(port=port, network="127.0.0.1", optional_integrations=args.messaging)
         origin = "https://127.0.0.1:" + str(port)
         browser = Path(__file__).with_name("smoke.browser.mjs")
         cert = home / "local-cert.pem"
+
+        def windows_setup():
+            # Only the synthetic owner password goes over stdin, never argv.
+            env.update(WM_SMOKE_ZIP=str(args.zip.absolute()), WM_SMOKE_SHA=digest,
+                       WM_SMOKE_INSTANCE=str(home),
+                       WM_SMOKE_PS=str(Path(__file__).resolve().parents[1] / "install" / "setup.ps1"))
+            result = run("pwsh.exe", "-NoProfile", "-NonInteractive", "-Command",
+                         "$ErrorActionPreference='Stop';"
+                         "$pw=ConvertTo-SecureString ([Console]::ReadLine()) -AsPlainText -Force;"
+                         "& $env:WM_SMOKE_PS -Mode Local -Kit $env:WM_SMOKE_ZIP -Sha256 $env:WM_SMOKE_SHA "
+                         "-Instance $env:WM_SMOKE_INSTANCE -OwnerPassword $pw "
+                         "-Notifications:($env:WM_SMOKE_MESSAGES -eq '1')", data=password)
+            require("Memory writable and indexed" in result and origin + "/owner/" in result)
 
         def verify_windows(phase):
             stage("local_check_" + phase)
@@ -112,15 +130,21 @@ def exercise(args, report):
             require(set(listeners.splitlines()) == {"127.0.0.1"})
             report["windows_listener"] = "127.0.0.1"
 
+        sessions = set()
+
         def visit(phase):
             stage("start_" + phase)
-            run(exe, "--up", home)
+            if args.windows_script:
+                # The command has already brought up this instance. Repeat while running.
+                windows_setup()
+            else:
+                run(exe, "--up", home)
             stage("binding_" + phase)
             ids = docker("ps", "-q", "--filter", "label=com.docker.compose.project=" + project).splitlines()
-            require(len(ids) == 2)
+            require(len(ids) == (4 if args.messaging else 2))
             containers = {item["Image"]: item for item in json.loads(docker("inspect", *ids))}
-            db = containers[manifest["Postgres"]]
-            core = containers[manifest["Core"]]
+            db = containers[record["Postgres"]]
+            core = containers[record["Core"]]
             require(db["HostConfig"]["NetworkMode"] == "none" and not db["HostConfig"]["PortBindings"])
             require(core["NetworkSettings"]["Ports"] == {
                 "9443/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]})
@@ -131,16 +155,39 @@ def exercise(args, report):
                 require(res.status == 200 and res.url == origin + "/api/v1/health/ready")
             if args.windows_local:
                 verify_windows(phase)
+            if args.messaging:
+                stage("messenger_" + phase)
+                for image in ("Messenger", "Broker"):
+                    item = containers[record[image]]
+                    require(item["HostConfig"]["NetworkMode"] == "container:" + core["Id"])
+                    require(not item["NetworkSettings"]["Ports"])
+                if phase == "fresh":
+                    run("docker", "exec", "-i", containers[record["Messenger"]]["Id"], "python", "-B", "-",
+                        data=Path(__file__).with_name("smoke-notice.py").read_bytes())
             stage("browser_" + phase)
             try:
                 result = run("node", browser, origin, cert, phase, data=password)
             except subprocess.CalledProcessError as e:
                 # The browser only emits a fixed step name on failure.
                 step = e.stderr.decode(errors="ignore").strip()
-                if step in {"launch", "login", "project", "task", "readback", "calendar"}:
+                if step in {"launch", "login", "project", "task", "readback", "calendar", "memory", "notice", "board_event", "observer", "board_refresh"}:
                     stage(phase + "_" + step)
                 raise
-            report["browser"] = json.loads(result)["browser"]
+            checked = json.loads(result)
+            if args.messaging:
+                report["notice_read_" + phase] = True
+                if phase == "fresh":
+                    report["board_cursor_and_second_page"] = True
+            report["browser"] = checked["browser"]
+            stage("memory_" + phase)
+            require(checked["sessionHash"] not in sessions)
+            sessions.add(checked["sessionHash"])
+            status = json.loads(docker("exec", core["Id"], "/core", "memory-status"))
+            local = status["Local"]
+            require(local["Writable"] and not local["Pending"])
+            require(local["Head"] == local["GitHead"] == status["Index"]["Active"] ==
+                    checked["commit"] == report.setdefault("lesson_commit", checked["commit"]))
+            report["memory_sessions"] = len(sessions)
             stage("stop_" + phase)
             if args.windows_local and phase == "fresh":
                 stage("uninstall_keep_data")
@@ -151,16 +198,28 @@ def exercise(args, report):
 
         try:
             stage("offline")
-            run(exe, "--offline", home, data=password)
+            if args.windows_script:
+                windows_setup()
+                report["powershell"] = True
+            else:
+                run(exe, offline, home, data=password)
             record = json.loads((home / "instance.json").read_bytes())
-            require(record["Port"] == port and record["Core"] == manifest["Core"] and
-                    record["Postgres"] == manifest["Postgres"])
+            roles = ["Core", "Postgres"] + (["Messenger", "Broker"] if args.messaging else [])
+            configs = [manifest[key] for key in roles]
+            actual = [record[key] for key in roles]
+            require(record["Port"] == port and (actual == configs or
+                    actual == [manifest["ImageManifests"][config] for config in configs]))
+            report.update(core=record["Core"], postgres=record["Postgres"],
+                          image_identity="config" if actual == configs else "manifest")
             project = "wumode-" + str(UUID(record["Workspace"])) + "-local"
             original_cert = cert.read_bytes()
             visit("fresh")
             if args.windows_local:
                 stage("reinstall")
-                run(exe, "--offline", home)
+                if args.windows_script:
+                    windows_setup()
+                else:
+                    run(exe, offline, home)
                 require(cert.read_bytes() == original_cert and
                         json.loads((home / "instance.json").read_bytes()) == record)
                 report["reinstall_preserved_identity"] = True
@@ -171,7 +230,9 @@ def exercise(args, report):
             record = next((p for p in (home / "instance.json", home / "initializing.json") if p.exists()), None)
             if record:
                 ws = str(UUID(json.loads(record.read_bytes())["Workspace"]))
-                names = ["wumode-" + ws + "-" + part for part in ("db", "keys", "socket", "tls")]
+                names = ["wumode-" + ws + "-" + part for part in ("db", "keys", "socket", "tls", "memory", "files")]
+                if args.messaging:
+                    names.extend("wumode-" + ws + "-" + p for p in ("message-keys", "message-config", "broker-keys", "messages"))
                 require(before.isdisjoint(names))
                 owned = set(docker("volume", "ls", "-q", "--filter", "label=wumode.install=" + ws).splitlines())
                 require(owned.issubset(names))
@@ -191,6 +252,9 @@ def main():
     parser.add_argument("zip", type=Path)
     parser.add_argument("sha256", help="expected SHA-256 from the trusted distributor")
     parser.add_argument("--simulate-arm64", action="store_true")
+    parser.add_argument("--messaging", action="store_true")
+    parser.add_argument("--windows-script", action="store_true",
+                        help="exercise setup.ps1 on an empty local Docker installation")
     parser.add_argument("--windows-local", action="store_true",
                         help="also check host listeners and a keep-data uninstall with the Windows kit")
     args = parser.parse_args()
@@ -198,6 +262,7 @@ def main():
               "unverified": ["system trust", "wumode agent CLI", "AI", "LAN", "Tailscale", "device reboot"]}
     try:
         require(not args.windows_local or os.name == "nt")
+        require(not args.windows_script or (args.windows_local and not args.simulate_arm64))
         exercise(args, report)
         report["result"] = "passed"
     except Exception as error:

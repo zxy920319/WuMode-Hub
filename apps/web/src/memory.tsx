@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "./modal";
 import { t } from "./pwa-language";
@@ -30,6 +31,7 @@ type Props = {
   project: string;
   csrf: string;
   projects?: Project[];
+  projectName?: string;
   task?: { ID: string; Title: string; Description?: string };
   compact?: boolean;
 };
@@ -40,14 +42,14 @@ async function request(
   fields = {},
   signal?: AbortSignal,
 ): Promise<Data> {
-  const res = await fetch("/app/board/memory", {
-    method: "POST",
-    cache: "no-store",
-    headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-    body: JSON.stringify({ Project: project, Action, ...fields }),
-    signal,
-  });
-  if (!res.ok) throw Error(res.headers.get("WuMode-Memory-State") || String(res.status));
+  const res = await postJSON("/app/board/memory", csrf, { Project: project, Action, ...fields }, signal);
+  if (!res.ok) {
+    const code=res.headers.get("WuMode-Memory-State") || (await res.json().catch(()=>null))?.code;
+    if(res.status===403 && code==="browser_disabled") throw Error(code);
+    if(res.status===503 && code==="index_lag") throw Error(code);
+    if(res.status===409 && code==="snapshot_changed") throw Error(code);
+    throw Error(String(res.status));
+  }
   if (res.status === 204) return {} as Data;
   const result = await res.json();
   if (
@@ -206,17 +208,26 @@ export function Memory(props: Props) {
         !navigator.onLine || error==="offline" ? t("Offline. Reconnect to check the library.","已离线，恢复连接后重新核对资料库。")
         : disabled ? t("Reading is off in this browser session.","当前浏览器会话未开启读取。")
         : ["401","403","denied"].includes(error) ? t("Access denied. Check your browser session and project.","读取被拒绝，请核对浏览器登录和项目。")
-        : error==="index_lag" || error==="409" ? t("The index is catching up. Retry when it is current.","索引尚未追上当前版本，请等待同步后重试。")
-        : t("Memory service unavailable. Retry later.","记忆服务暂不可用，请稍后重试。")
+        : error==="index_lag" ? t("The index is catching up. Refresh later.","索引尚未追上当前版本，请稍后刷新。")
+        : error==="snapshot_changed" || error==="409" ? t("The snapshot changed. Reload and verify the version before continuing.","记忆快照已变化，请重新加载并核对版本后再继续。")
+        : t("Project memory unavailable. You can still edit tasks. My memories is separate. No project content was copied there.","项目记忆服务暂不可用。仍可编辑任务。首页的「我的记忆」单独读取，项目内容不会自动转存。")
       }</p>}
+      {["503","unavailable"].includes(error) && <details>
+        <summary>{t("Check project storage and index","检查项目记忆存储与索引")}</summary>
+        <p>{t("Ask a maintainer to run the read-only status check in the Hub Core container.","维护者可在 Hub Core 容器内运行只读检查。")}</p>
+        <code>/core memory-status</code>
+        <p>{t("For local Git, check the original storage mount and compare Local.GitHead, Local.Head and Index.Active before attempting recovery.","使用本地 Git 时，先检查原存储卷是否挂载，再核对 Local.GitHead、Local.Head 和 Index.Active 是否一致。")}</p>
+      </details>}
       {disabled && navigator.onLine ? (
         <button type="button" disabled={changing} onClick={() => change(locked, "enable")}>
           {t("Allow reading in this browser session","允许本次浏览器会话读取")}
-          · {props.projects?.find((p) => p.ID === locked)?.Name || locked}
+          · {props.projects?.find((p) => p.ID === locked)?.Name || props.projectName || t("Current project","当前项目")}
         </button>
       ) : error ? (
         <button type="button" onClick={() => refresh((x) => x + 1)}>
-          {t("Memory unavailable · retry", "记忆暂不可用 · 重试")}
+          {error==="index_lag"?t("Refresh index status","刷新索引状态"):
+            error==="409"||error==="snapshot_changed"?t("Reload memory","重新加载记忆"):
+            t("Memory unavailable · retry", "记忆暂不可用 · 重试")}
         </button>
       ) : !data ? (
         <p>{t("Loading…", "加载中…")}</p>
@@ -231,7 +242,12 @@ export function Memory(props: Props) {
             set(undefined);
             compare(id);
           }}
-          invalidate={() => {set(undefined);load(undefined);refresh(x=>x+1)}}
+          invalidate={reason => {
+            generation.current++;
+            set(undefined);load(undefined);
+            if(reason) fail(reason);
+            else refresh(x=>x+1);
+          }}
         />
       )}
       {data && !compact && !task && (
@@ -267,7 +283,7 @@ function Browser({
   extra?: Data;
   other: string;
   compare: (id: string) => void;
-  invalidate: () => void;
+  invalidate: (reason?:string) => void;
 }) {
   const ticket = task ? "hub:ticket:" + task.ID : "";
   const [unverified, mark] = useState(false);
@@ -320,7 +336,8 @@ function Browser({
     if(kind && !types.includes(kind)){filter("");report(t("Filter no longer available.","原筛选已失效。"))}
   },[data.snapshot,extra?.snapshot]);
   function failed(e:Error) {
-    if(["401","403","browser_disabled","409","index_lag"].includes(e.message)){invalidate();return;}
+    if(["409","snapshot_changed","index_lag"].includes(e.message)){invalidate(e.message);return;}
+    if(["401","403","browser_disabled"].includes(e.message)){invalidate();return;}
     report(t("Could not load memory. Check the connection and retry.","记忆读取失败，请核对连接后重试。"));
   }
   const source = data.library.Nodes.some((n) => n.ID === selected)
@@ -400,7 +417,7 @@ function Browser({
         if (!ctrl.signal.aborted) {
           if (
             (selected === "reference:wumode-collaboration" || selected === "reference:witchup-collaboration") &&
-            ["409", "503"].includes(e.message)
+            e.message==="503"
           )
             mark(true);
           else failed(e);
@@ -552,11 +569,13 @@ function Browser({
         <div className="mem-tools">
           <input
             type="search"
+            aria-label={t("Search knowledge", "搜索知识与原文")}
             placeholder={t("Search knowledge", "搜索知识与原文")}
             value={query}
             onChange={(e) => search(e.target.value)}
           />
           <select
+            aria-label={t("Knowledge category", "知识分类")}
             value={kind}
             onChange={(e) => {
               filter(e.target.value);
@@ -575,7 +594,7 @@ function Browser({
         </div>
       )}
       {tab === "graph" && projects && (
-        <select value={other} onChange={(e) => compare(e.target.value)}>
+        <select aria-label={t("Compare with project", "对比项目")} value={other} onChange={(e) => compare(e.target.value)}>
           <option value="">{t("Current project", "当前项目")}</option>
           {projects
             .filter((p) => p.ID !== project)

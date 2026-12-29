@@ -40,11 +40,13 @@ type workSession struct {
 	business bool
 	*ownerServer
 	workCaller
-	ctx       context.Context
-	tx        pgx.Tx
-	ws, scope uuid.UUID
-	settings  workSettings
-	erased    map[uuid.UUID]bool
+	ctx           context.Context
+	tx            pgx.Tx
+	ws, scope     uuid.UUID
+	settings      workSettings
+	erased        map[uuid.UUID]bool
+	review        *reviewSource
+	restoreReview bool
 }
 
 var (
@@ -91,6 +93,8 @@ func (s *ownerServer) memoryWork(w http.ResponseWriter, r *http.Request, in memo
 }
 func readMemoryAction(action string) bool {
 	switch action {
+	case "space_list", "space_preview":
+		return true
 	case "reviews", "capabilities", "list", "history", "preferences", "pending", "receipt", "events", "lessons", "activity", "preview", "organize", "export", "changes", "diff":
 		return true
 	}
@@ -180,6 +184,10 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 				return err
 			}
 		}
+		// Check membership authority even for a replay of a committed request.
+		if spaceAction(in.Action) && (personal || !c.owner && (!m.business || !c.mayWrite)) {
+			return deniedMemory
+		}
 		write := !readMemoryAction(in.Action)
 		if write && in.RequestID == uuid.Nil {
 			return badMemory
@@ -240,6 +248,13 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 	ctx, tx, w, p := m.ctx, m.tx, m.ws, m.scope
 	switch in.Action {
+	case "space_list", "space_preview", "space_apply":
+		return m.membership(in)
+	case "publish_review", "withdraw_review":
+		if personal {
+			return nil, badMemory
+		}
+		return m.reviewExcerpt(in)
 	case "capabilities":
 		info := map[string]any{"Settings": m.settings, "Owner": m.owner, "BusinessAccess": m.business, "Write": m.owner || m.mayWrite, "LocalGit": m.localMemory != nil, "Personal": personal}
 		if !personal && m.localMemory != nil {

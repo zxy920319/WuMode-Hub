@@ -49,6 +49,24 @@ dialog.notice-drawer {
 .notice-drawer::backdrop {
   background: #1d143653;
 }
+.hub-next dialog.notice-drawer[open] {
+  max-block-size: 100dvh;
+  padding-bottom: calc(30px + env(safe-area-inset-bottom));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hub-next .notice-drawer[open] {
+    animation: notice-enter 160ms ease-out;
+  }
+  .hub-next .notice-drawer[open]::backdrop {
+    animation: notice-shade 140ms ease-out;
+  }
+  @keyframes notice-enter {
+    from { transform: translateX(12px); opacity: 0.7; }
+  }
+  @keyframes notice-shade {
+    from { opacity: 0; }
+  }
+}
 .notice-drawer :is(header, nav, fieldset, footer) {
   display: flex;
   align-items: center;
@@ -140,24 +158,18 @@ dialog.notice-drawer {
   bottom: 0;
   background: #faf9fd;
 }
-.notice-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: #fff2df;
-  padding: 12px 16px;
-  border-radius: 12px;
-  flex-wrap: wrap;
-  margin: 12px 0;
+.notice-bell .notice-warning { color: var(--amber); flex:none }
+.notice-drawer > header { padding-block: calc(12px + env(safe-area-inset-top)) 12px }
+.notice-drawer > header button { min-width: 44px; min-height: 44px; justify-content: center }
+.notice-drawer > nav { gap: 4px; margin-block: 6px }
+.notice-drawer > nav button {
+  min-height: 44px; justify-content: center; padding-inline: 10px; font-size: 14px;
+  background: transparent; color: var(--muted); border: none;
 }
-@media (max-width: 660px) {
-  .board-page .project-board .topbar .actions {
-    gap: 2px;
-  }
-  .board-page .actions .notice-bell {
-    padding: 3px;
-    min-width: 44px;
-    min-height: 44px;
-  }
+.notice-drawer > nav button[aria-pressed=true] { color: var(--accent-dark); background: var(--accent-pale); font-weight: 650 }
+.notice-empty { display:grid; justify-items:center; gap:12px; padding-block:48px; color:var(--muted) }
+.notice-empty p { margin: 0 }
+@media (max-width: 370px) {
+  dialog.notice-drawer { padding-inline: 14px }
+  .notice-drawer > nav button { padding-inline: 7px }
 }

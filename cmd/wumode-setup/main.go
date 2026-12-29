@@ -29,6 +29,12 @@ import (
 //go:embed prepare.sh
 var prepare string
 
+// prepare.sh reserves this status for unsafe key metadata. Do not expose
+// arbitrary Docker output or change permissions on an existing installation.
+const unsafeDeviceKeysExit = 42
+
+var errUnsafeDeviceKeys = errors.New("unsafe device keys: verify the original key volume, private key permissions, ownership and file integrity")
+
 //go:embed roles.sql
 var roles string
 
@@ -45,6 +51,12 @@ type instance struct {
 	Storage        uuid.UUID `json:",omitzero"` // Restores keep business IDs but never reuse the source volumes.
 	Port           int
 	Core, Postgres string
+	Files          bool   `json:",omitempty"`
+	Memory         bool   `json:",omitempty"`
+	PrivateIP      string `json:",omitempty"`
+	Messaging      bool   `json:",omitempty"`
+	Messenger      string `json:",omitempty"`
+	Broker         string `json:",omitempty"`
 }
 
 func (i instance) storageID() string {
@@ -95,8 +107,15 @@ func portNumber(raw string) (int, error) {
 }
 
 func checkPort(port int) error {
-	l, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(port))
+	return checkBind("127.0.0.1", port)
+}
+
+func checkBind(host string, port int) error {
+	l, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
+		if host != "127.0.0.1" {
+			return errors.New("private port unavailable: verify server IP, port and conflicting services")
+		}
 		return errors.New("loopback port unavailable: stop the conflicting service or choose WUMODE_INSTALL_PORT before first setup")
 	}
 	return l.Close()
@@ -149,6 +168,9 @@ func load(dir string) (instance, bool, error) {
 	if err != nil || json.Unmarshal(b, &i) != nil || i.Workspace == uuid.Nil || i.Port < 1 || i.Port > 65535 || !imageID.MatchString(i.Core) || !imageID.MatchString(i.Postgres) {
 		return i, false, invalid
 	}
+	if i.PrivateIP != "" && !privateIP(i.PrivateIP) || i.Messaging && (!imageID.MatchString(i.Messenger) || !imageID.MatchString(i.Broker) || i.Broker == i.Messenger) {
+		return i, false, invalid
+	}
 	return i, false, nil
 }
 
@@ -186,7 +208,17 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 }
 
 func (i instance) prepareStorage(ctx context.Context, mode string) error {
-	for _, part := range []string{"db", "keys", "socket"} {
+	parts := []string{"db", "keys", "socket"}
+	if i.Files {
+		parts = append(parts, "files")
+	}
+	if i.Memory {
+		parts = append(parts, "memory")
+	}
+	if i.Messaging {
+		parts = append(parts, messageParts...)
+	}
+	for _, part := range parts {
 		name := i.name(part)
 		if mode == "new" || part == "socket" {
 			if _, err := docker(ctx, nil, "volume", "create", "--label", label+"="+i.Workspace.String(), name); err != nil {
@@ -202,10 +234,35 @@ func (i instance) prepareStorage(ctx context.Context, mode string) error {
 			return errors.New("volume busy: stop this instance's containers before offline setup")
 		}
 	}
-	_, err := docker(ctx, strings.NewReader(prepare), "run", "--rm", "-i", "--pull=never", "--network=none",
-		"-v", i.name("db")+":"+dbPath, "-v", i.name("keys")+":/keys", "--entrypoint", "sh", i.Postgres, "-s", "--", i.Workspace.String(), mode)
+	args := []string{"run", "--rm", "-i", "--pull=never", "--network=none",
+		"-v", i.name("db") + ":" + dbPath, "-v", i.name("keys") + ":/keys"}
+	if i.Files {
+		args = append(args, "-v", i.name("files")+":/files")
+	}
+	if i.Memory {
+		args = append(args, "-v", i.name("memory")+":/memory")
+	}
+	_, err := docker(ctx, strings.NewReader(prepare), append(args, "--entrypoint", "sh", i.Postgres, "-s", "--", i.Workspace.String(), mode, strconv.FormatBool(i.Memory), strconv.FormatBool(i.Files))...)
 	if err != nil {
-		return errors.New("storage check failed: verify volume identity, free space, PostgreSQL version and private key permissions")
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == unsafeDeviceKeysExit {
+			return errUnsafeDeviceKeys
+		}
+		return errors.New("storage check failed: verify original database, files, Memory and key volumes, free space and permissions")
+	}
+	if i.Memory {
+		action := "memory-kit-check"
+		if mode == "new" {
+			action = "memory-kit-init"
+		}
+		if err = i.runCore(ctx, nil, action); err != nil {
+			return errors.New("Memory unavailable: check free space, UID 65534 write access and original memory volume. Restore matching storage, never replace library.git")
+		}
+	}
+	if i.Messaging {
+		if err = i.prepareMessaging(ctx, mode); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -221,6 +278,9 @@ func (i instance) runCore(ctx context.Context, input io.Reader, action string) e
 		"-v", i.name("socket") + ":" + socket + ":ro", "-e", "WUMODE_OWNER_WORKSPACE=" + i.Workspace.String(), "-e", "WUMODE_OWNER_DATABASE=" + dsn}
 	if input != nil {
 		args = append(args, "-i")
+	}
+	if i.Memory {
+		args = append(args, "-v", i.name("memory")+":/memory", "-e", "WUMODE_MEMORY_GIT_DIR=/memory/library.git", "-e", "WUMODE_MEMORY_KIT=1")
 	}
 	_, err := docker(ctx, input, append(args, i.Core, action)...)
 	return err
@@ -297,6 +357,9 @@ SELECT CASE
 	if err != nil || state != "enrolled" {
 		return errors.New("owner or workspace mismatch: restore matching storage before continuing")
 	}
+	if i.Memory && i.runCore(ctx, nil, "memory-kit-bind") != nil {
+		return errors.New("Memory binding failed: check /core memory-status, disk space and matching database and memory volumes. Preserve frozen or divergent data")
+	}
 	return nil
 }
 
@@ -315,10 +378,10 @@ func password(r io.Reader) ([]byte, error) {
 }
 
 func install(ctx context.Context, dir string, input io.Reader) error {
-	return installImages(ctx, dir, input, compat.Getenv("WUMODE_INSTALL_IMAGE"), pgImage)
+	return installImages(ctx, dir, input, compat.Getenv("WUMODE_INSTALL_IMAGE"), pgImage, instance{})
 }
 
-func installImages(ctx context.Context, dir string, input io.Reader, tag, postgres string) error {
+func installImages(ctx context.Context, dir string, input io.Reader, tag, postgres string, selected instance) error {
 	i, fresh, err := load(dir)
 	if err != nil {
 		return err
@@ -334,7 +397,10 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 	if !fresh && port != i.Port {
 		return errors.New("port differs from instance.json: retry with the original configuration")
 	}
-	if err = checkPort(port); err != nil {
+	if !fresh && (i.PrivateIP != selected.PrivateIP || i.Messaging != selected.Messaging || i.Messenger != selected.Messenger || i.Broker != selected.Broker) {
+		return errors.New("use the original network address, kit and messaging selection")
+	}
+	if err = checkBind(selected.host(), port); err != nil {
 		return err
 	}
 	if err = localDocker(ctx); err != nil {
@@ -344,7 +410,9 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 		if tag == "" {
 			return errors.New("set WUMODE_INSTALL_IMAGE to the verified local Core image")
 		}
-		i = instance{Workspace: uuid.New(), Port: port}
+		i = selected
+		i.Workspace, i.Port, i.Memory = uuid.New(), port, postgres != pgImage
+		i.Files = true
 		if i.Core, err = resolve(ctx, tag); err != nil {
 			return err
 		}
@@ -355,7 +423,7 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 			return errors.New("cannot save initializing.json: check permissions and hard link support")
 		}
 	} else {
-		if postgres != pgImage && i.Postgres != postgres {
+		if postgres != pgImage && (!i.Memory || i.Postgres != postgres) {
 			return errors.New("database image changed: recover with the original kit")
 		}
 		if tag != "" {
@@ -389,7 +457,7 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 
 func main() {
 	if len(os.Args) < 2 || len(os.Args) > 4 {
-		fmt.Fprintln(os.Stderr, "usage: wumode-setup [--offline|--up|--check-local|--down|--uninstall-keep-data] <installation-directory>, --verify, --new-backup-key <file>, or --backup|--backup-status|--restore <directory> <archive>")
+		fmt.Fprintln(os.Stderr, "usage: wumode-setup [--offline|--up|--check-local|--down|--uninstall-keep-data] <installation-directory>, --verify, --new-backup-key <file>, or --backup|--backup-status|--restore|--restore-private <directory> <archive>")
 		os.Exit(2)
 	}
 	parent, stop := signal.NotifyContext(context.Background(), os.Interrupt)

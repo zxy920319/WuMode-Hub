@@ -33,7 +33,8 @@ func TestRecoveryEnvelope(t *testing.T) {
 		}
 	}
 	ws := uuid.New()
-	raw := append(binary.BigEndian.AppendUint64(ws[:], uint64(time.Now().Unix())), []byte("PGDMPtestdata")...)
+	raw := binary.BigEndian.AppendUint64(ws[:], uint64(time.Now().Unix()))
+	raw = append(binary.BigEndian.AppendUint32(raw, 0), []byte("PGDMPtestdata")...)
 	box := c.Seal(nil, nil, raw, []byte(format))
 	path := filepath.Join(dir, "snapshot")
 	if publishBytes(path, box) != nil || publishBytes(path, nil) == nil {
@@ -76,7 +77,7 @@ func TestInterruptedClone(t *testing.T) {
 	if _, _, e := load(dir); e == nil {
 		t.Fatal("interrupted restore treated as usable")
 	}
-	if e := src.restore(t.Context(), t.TempDir(), nil); e == nil {
+	if e := src.restore(t.Context(), t.TempDir(), snapshot{}); e == nil {
 		t.Fatal("missing clone identity accepted")
 	}
 }

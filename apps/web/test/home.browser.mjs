@@ -3,12 +3,17 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+// Catch stale bundles even when no switch is visible in the rendered page.
+for (const asset of ["index.html","calendar.css","assets/calendar.js","sw.js"]) {
+  const built=readFileSync(new URL("../calendar-dist/"+asset, import.meta.url),"utf8");
+  assert.ok(!/\/app\/classic\b|\bview-swap\b|\bnotice-summary\b|\bmobile-brand\b/.test(built),asset);
+}
 const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome", headless: true });
 try {
   const page = await browser.newPage({
     locale: "zh-CN",
     timezoneId: "Asia/Shanghai",
-    hasTouch: (process.env.WUMODE_PANEL_TEST || process.env.WUMODE_UX_TEST || process.env.WUMODE_SETUP_TEST || process.env.WUMODE_ACCESS_TEST || process.env.WUMODE_COLLECTION_TEST || process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
+    hasTouch: (process.env.WUMODE_STREAM_TEST || process.env.WUMODE_INBOX_TEST || process.env.WUMODE_PANEL_TEST || process.env.WUMODE_UX_TEST || process.env.WUMODE_SETUP_TEST || process.env.WUMODE_ACCESS_TEST || process.env.WUMODE_COLLECTION_TEST || process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
     serviceWorkers: "block",
   });
   page.setDefaultTimeout(4000);
@@ -83,7 +88,6 @@ try {
       return r.fulfill({ json: { projects: [], devices: [], grants: [] } });
     const asset = {
       "/app/": "index.html",
-      "/app/classic/": "index.html",
       "/app/calendar.js": "assets/calendar.js",
       "/app/runtime.js":"assets/runtime.js","/app/g6.js":"assets/g6.js",
       "/app/calendar.css": "calendar.css",
@@ -122,8 +126,10 @@ try {
     if (path.startsWith("/app/board/home/")) {
       return r.fulfill({json:visibleProjects.map(p=>({...p,Cards:rows[projects.indexOf(p)]}))});
     }
-    if (path === "/app/board/" + projects[0].ID + "/" + rows[0][0].ID)
-      return r.fulfill({ json: [rows[0][0]] });
+    for (const [i, p] of projects.entries()) {
+      const prefix = "/app/board/" + p.ID + "/";
+      if (path.startsWith(prefix)) return r.fulfill({ json: rows[i].filter(c=>c.ID===path.slice(prefix.length)) });
+    }
     if(path==="/app/board/memory")return r.fulfill({status:403})
     if (path === "/app/board") {
       if (req.method() === "POST") {
@@ -148,6 +154,57 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_SCREENSHOTS) {
+    const {screenSweep}=await import("./screen-sweep.browser.mjs");
+    await screenSweep(page,projects,rows);
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
+  if (process.env.WUMODE_DELTA_TEST) {
+    const {ID: project} = projects[1], card = rows[1][0];
+    card.Version = 1;
+    let socket;
+    const reads = [];
+    page.on("request", r => {
+      if (r.url().includes("/app/board")) reads.push(r.url());
+    });
+    await page.routeWebSocket("**/app/board/stream", ws => { socket = ws; ws.send("sync"); });
+    await page.goto("https://fixture.invalid/app/#board?project=" + project);
+    const tile = page.locator('[data-card="' + card.ID + '"]').first();
+    await tile.getByText(/2026-01-08/).waitFor();
+    await page.waitForTimeout(450);
+    reads.length = 0;
+    socket.send("due:" + project + ":" + card.ID + ":2:2026-12-30");
+    await tile.getByText(/2026-12-30/).waitFor();
+    socket.send("due:" + projects[0].ID + ":" + card.ID + ":3:2026-12-31");
+    await page.waitForTimeout(350);
+    assert.deepEqual(reads, []);
+    assert.match(await tile.innerText(), /2026-12-30/);
+    card.Version = 4;
+    card.Due = "2027-01-01";
+    socket.send("due:" + project + ":" + card.ID + ":4:2027-01-01");
+    await tile.getByText(/2027-01-01/).waitFor();
+    assert.ok(reads.some(url => url.endsWith(project + "?index=1")));
+    assert.deepEqual(errors, []);
+    console.log("Calendar delta, unrelated project and version gap passed");
+    await browser.close();
+    process.exit(0);
+  }
+  if (process.env.WUMODE_LABEL_TEST) {
+    const {checkLabels}=await import("./labels.browser.mjs");
+    await checkLabels(page,projects[0],rows[0]);
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
+  if (process.env.WUMODE_PREVIEW_TEST) {
+    await checkControlCenter(page,projects,rows);
+    assert.deepEqual(errors,[]);
+    console.log("Control center and handoff preview journeys passed");
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_PANEL_TEST) {
     const {checkPanel} = await import("./workspace-panel.browser.mjs");
     await checkPanel(page, projects, rows, process.env.WUMODE_PANEL_TEST === "mobile");
@@ -166,6 +223,14 @@ try {
     const {checkMemoryAccess}=await import("./memory-access.browser.mjs");
     await checkMemoryAccess(page,projects[0]);
     assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
+  if (process.env.WUMODE_SETUP_TEST === "local") {
+    const {checkLocalSetup}=await import("./setup.browser.mjs");
+    await checkLocalSetup(page);
+    assert.deepEqual(errors, []);
+    console.log("Local Hub session and first project passed");
     await browser.close();
     process.exit(0);
   }
@@ -208,17 +273,35 @@ try {
     const at="2026-03-29T04:00:00Z";
     const sessions=[false,true].map((ended,i)=>({session:"example-"+i,bound:!ended,ended:ended?at:null,provider:"test",profile:"local",started:at,tickets:[parent.ID],ticket_keys:{[parent.ID]:parent.Key},path:"/example/"+i,branch:"branch-"+i}));
     const feeds=[];
-    let writes=0, rejectFact=false;
-    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async()=>{throw Error()}}}));
+    let writes=0, rejectFact=false, loseFeedResponse=false;
+    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
+      if(!text.endsWith("&change=pr-1")) throw Error();
+      window.copied=text;
+    }}}));
     await page.route("**/owner/feeds",r=>{
       const req=r.request().postDataJSON();
       writes++;
       if(req.Revoke) feeds.splice(feeds.findIndex(f=>f.id===req.Revoke),1);
       else feeds.push({at,id:crypto.randomUUID()});
+      if (loseFeedResponse) { loseFeedResponse=false; return r.abort(); }
       return r.fulfill({json:{token:crypto.randomUUID()}});
     });
     const changes=[1,2].map(Number=>({ID:"pr-"+Number,Number,URL:"https://fixture.invalid/"+Number,Merged:at,Status:"merged",Data:{Title:"Merge "+Number},Notes:[],Facts:[]}));
-    await page.route("**/app/board/workspace/changes/*",r=>r.fulfill({json:changes}));
+    let unavailable=true;
+    await page.route("**/app/board/workspace/changes/*",r=>{
+      const q=new URL(r.request().url()).searchParams;
+      switch(q.get("view")){
+        case "merges":
+          if(q.get("query")==="missing"||q.get("offset")==="20")return r.fulfill({json:{items:[]}});
+          return r.fulfill({json:{items:[{id:"pr-1",linked:["WU-01"],merge:{summary:"调整照明",merged_at:at,sha:"a".repeat(40),pr:1,url:changes[0].URL,target:"main"}}],next_offset:20}});
+        case "requirements":
+          return r.fulfill({json:{History:[{Original:"a",Successor:"b",At:at,Reason:"减少误报",Relation:"replace"}],Tickets:{a:{Key:"WU-01",Title:"原照明"},b:{Key:"WU-02",Title:"新照明"}},Effective:["b"],Review:[]}});
+        case "evidence":
+          if(unavailable){unavailable=false;return r.fulfill({status:503})}
+          return r.fulfill({json:{records:[{At:at,Revision:8,Product:"Lamp",Action:"rollback",Evidence:"回退凭据"}]}});
+        default:return r.fulfill({json:changes});
+      }
+    });
     await page.route("**/app/board/workspace",r=>{
       if(r.request().method()==="POST"){
         const body=r.request().postDataJSON();
@@ -241,13 +324,13 @@ try {
     const fits = () => page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth);
     for(const width of (process.env.WUMODE_PROJECT_TEST==="mobile"?[320,390]:[768,1060,1440])){
       await page.setViewportSize({width,height:844});
-      for (const version of ["", "classic/"]) {
+      {
         await page.goto("about:blank");
-        await page.goto(base+version+"#board?project="+id+"&history=1");
+        await page.goto(base+"#board?project="+id+"&history=1");
         await page.locator(".card .late").first().waitFor({state:"attached"});
         assert.equal(await page.locator(".card time").count(),3);
         assert.equal(await page.locator(".card .late").count(),1);
-        assert.ok(await fits(),version+width);
+        assert.ok(await fits(),String(width));
         await menu.click();
         assert.equal(await menu.getAttribute("aria-controls"),"project-menu");
         assert.equal(await menu.getAttribute("aria-expanded"),"true");
@@ -256,23 +339,61 @@ try {
         await page.keyboard.press("Escape");
         await focused();
         await menu.click();
-        const last=button(pop,"重置筛选");
+        assert.equal(await pop.getByText("重置筛选").count(),0);
+        if(width===390)await pop.getByText(/向下滚动查看更多/).waitFor();
+        const last=button(pop,"导出看板 JSON");
         await last.scrollIntoViewIfNeeded();
         await last.focus();
         assert.ok(await last.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
         await button(pop,"关闭").click();
         await focused();
+        await page.locator(".board-refine summary").click();
+        await page.locator(".board-refine").getByLabel("包含下级").focus();
+        await page.keyboard.press("Escape");
+        assert.ok(await page.locator(".board-refine summary").evaluate(e=>e===document.activeElement));
         await menu.click();
         await button(pop,"关于此项目").click();
         const panel = page.locator("dialog.workspace-panel[open]");
         await panel.locator('[data-area=about][open]').waitFor();
-        if (!version) {
+        {
           const nav = panel.locator(".workspace-jumps");
           await button(nav,"项目设置").click();
           const name=panel.getByLabel("项目名称");
           await name.waitFor();
+          await button(nav,"文档").click();
+          await panel.locator("[data-area=docs]").waitFor();
+          assert.equal(await panel.locator(".project-fields").isVisible(),false);
+          assert.equal(await panel.getByText("归档项目",{exact:true}).isVisible(),false);
           await button(nav,"交付记录").click();
           await panel.locator(".project-changes").waitFor();
+          const log=panel.locator(".change-timeline");
+          await log.getByText("部署情况未知").waitFor();
+          await log.getByText(/需求沿革/).click();
+          await log.getByText(/减少误报/).waitFor();
+          await button(log,"下一页").click();
+          await log.getByText("没有匹配的记录").waitFor();
+          await button(log,"上一页").click();
+          await button(log,"交付与回滚证据").click();
+          if(await button(log,"重试").isVisible()||width===320||width===768)await button(log,"重试").click();
+          await log.getByText("回退凭据").waitFor();
+          assert.ok(await fits());
+          await button(panel,"管理来源与导入 PR").click();
+          for(const n of [1,2]){
+            const entry=panel.locator("#change-pr-"+n);
+            await entry.locator(":scope > summary").click();
+            await button(entry,"复制链接").click();
+            if(n===2){
+              const manual=entry.getByRole("dialog",{name:"手动复制"});
+              const input=manual.locator("textarea");
+              await input.waitFor();
+              assert.equal(await input.inputValue(),base+"#board?project="+id+"&change=pr-2");
+              assert.ok(await input.evaluate(el=>document.activeElement===el&&el.selectionStart===0&&el.selectionEnd===el.value.length));
+              await button(manual,"关闭").click();
+            }
+            await entry.getByText(n===1?"已复制":"复制失败，重试",{exact:true}).waitFor();
+            assert.equal(await page.evaluate(()=>window.copied),base+"#board?project="+id+"&change=pr-1");
+            await entry.locator(":scope > summary").click();
+          }
           assert.ok(!await name.isVisible());
           await button(nav,"全部").click();
           await name.waitFor();
@@ -288,21 +409,34 @@ try {
         const feed=await section("日历订阅");
         const issue=button(feed,"生成项目日历订阅密码");
         const before=writes;
-        page.once("dialog",d=>d.dismiss());
-        await issue.click();
-        assert.equal(writes,before);
-        page.once("dialog",d=>d.accept());
         await issue.click();
         await feed.locator('input[type=password]').waitFor();
         assert.ok(await issue.isDisabled());
         await button(feed,"复制并隐藏").click();
         await feed.locator('input[type=text]').waitFor();
         await button(feed,"完成并隐藏").click();
+        await button(feed,"撤销").waitFor();
+        page.once("dialog",d=>d.dismiss());
+        await issue.click();
+        assert.equal(writes,before+1);
         page.once("dialog",d=>d.accept());
         await button(feed,"撤销").click();
         await feed.getByText("已撤销订阅").waitFor();
         assert.equal(writes,before+2);
-        if(!version){
+        await button(feed,"撤销").waitFor({state:"detached"});
+        if (before===0) {
+          loseFeedResponse=true;
+          await issue.click();
+          await button(feed,"撤销").waitFor();
+          assert.equal(await feed.locator("input").count(),0);
+          page.once("dialog",d=>d.dismiss());
+          await issue.click();
+          assert.equal(writes,before+3);
+          page.once("dialog",d=>d.accept());
+          await button(feed,"撤销").click();
+          await button(feed,"撤销").waitFor({state:"detached"});
+        }
+        {
           const change=await section("#1 · Merge 1");
           await change.getByText("补充证据或关联票据").click();
           const form=change.locator("section form");
@@ -340,7 +474,7 @@ try {
         }
         await page.keyboard.press("Escape");
         await focused();
-        if(!version) {
+        {
           const enter=page.locator(".open-children");
           assert.match(await enter.innerText(),/0\/2/);
           await enter.click();
@@ -357,16 +491,20 @@ try {
           await search.press("Escape");
           assert.ok(await picker.evaluate(el=>document.activeElement===el));
         }
-        console.log("Project menu, dates and board",version||"modern",width);
+        console.log("Project menu, dates and board",width);
       }
     }
     if(process.env.WUMODE_PROJECT_TEST==="desktop") {
       const tasks = Array.from({length:9},(_,i)=>({...create("todo"),Title:"任务 "+i,Key:"WI-"+i}));
-      rows[0] = tasks;
+      const blocked = {...create("blocked"),Key:"WI-10",Reason:"设备未连接"};
+      rows[0] = [...tasks,blocked];
       await page.goto("about:blank");
       await page.setViewportSize({width:1280,height:900});
       await page.goto(base+"#board?project="+id);
-      const source = page.locator(".card").last();
+      const blockedCard = page.locator('[data-card="'+blocked.ID+'"]');
+      assert.equal(await blockedCard.locator(".card-reason").innerText(),blocked.Reason);
+      const todo = page.locator('.column[data-lane="0"] .card');
+      const source = todo.last();
       await source.focus();
       const writes=[];
       await page.route("**/app/board/edit",route=>{
@@ -374,10 +512,47 @@ try {
         return route.fulfill({status:204});
       });
       const target = page.locator(".column").nth(2);
+      const neighbor = todo.nth(-2);
+      await page.emulateMedia({reducedMotion:"reduce"});
+      await source.hover();
+      const surface = () => source.evaluate(el => {
+        const style = getComputedStyle(el);
+        return {color:style.backgroundColor, height:el.offsetHeight, duration:style.transitionDuration};
+      });
+      const hover = await surface();
+      await page.mouse.down();
+      const pressed = await surface();
+      assert.notEqual(pressed.color,hover.color);
+      assert.equal(pressed.height,hover.height);
+      assert.equal(pressed.duration,"0s");
+      const box = await neighbor.boundingBox();
+      await page.mouse.move(box.x+20,box.y+12,{steps:10});
+      await page.mouse.move(box.x+22,box.y+12);
+      await page.locator('[data-drop="before"]').waitFor();
+      await page.mouse.move(10,10,{steps:8});
+      await page.locator("[data-drop],[data-end]").first().waitFor({state:"detached"});
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      assert.deepEqual(writes,[]);
+      await page.emulateMedia({reducedMotion:"no-preference"});
       await Promise.all([page.waitForResponse("**/app/board/edit"),source.dragTo(target,{targetPosition:{x:12,y:12}})]);
       assert.deepEqual(writes,[tasks.at(-1).ID]);
       console.log("Long column drag submitted the pressed task");
     }
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
+  if (process.env.WUMODE_STREAM_TEST) {
+    const {checkNoticeStream}=await import("./notice-stream.browser.mjs");
+    await checkNoticeStream(page,process.env.WUMODE_STREAM_TEST==="mobile");
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
+  if (process.env.WUMODE_INBOX_TEST) {
+    const {checkInbox}=await import("./inbox.browser.mjs");
+    await checkInbox(page,process.env.WUMODE_INBOX_TEST==="mobile");
     assert.deepEqual(errors,[]);
     await browser.close();
     process.exit(0);
@@ -396,7 +571,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await browser.close();
     process.exit(0);
   }
-  if(process.env.WUMODE_COMPARE_TEST==="1"){
+  if(process.env.WUMODE_QUEUE_TEST==="1"){
     const base="https://fixture.invalid/app/";
     const project=projects[0].ID;
     const task=rows[0][0];
@@ -444,6 +619,10 @@ if (process.env.WUMODE_DRAFT_TEST) {
       assert.equal(answers,1);
       await page.goto(base+"#home");
       await page.locator(".next-projects a").first().click();
+      await page.locator(".work:visible .columns").waitFor();
+      assert.equal(await page.locator(".next-overview").count(),0);
+      assert.equal(await page.getByRole("button",{name:width<=660?"按状态":"三列",exact:true}).getAttribute("aria-pressed"),"true");
+      await page.locator(".next-tabs").getByText("概况",{exact:true}).click();
       await page.locator(".next-overview").waitFor();
       await checkSize("overview",width);
       await page.locator(".next-tabs").getByText("复盘",{exact:true}).click();
@@ -455,22 +634,17 @@ if (process.env.WUMODE_DRAFT_TEST) {
       assert.ok((await page.locator(".project-board > section").first().boundingBox()).width>width*0.65);
       await page.locator("#queue .queue-row").first().click();
       const detail=page.locator("dialog.detail[open]");
-      const compare=detail.locator(".view-swap");
-      await compare.waitFor();
-      const href=await compare.getAttribute("href");
-      assert.ok(href.startsWith("/app/classic/#board?project="+project));
-      assert.ok(href.includes("ticket="+task.ID));
-      assert.equal(await compare.getAttribute("target"),"_blank");
-      await checkSize("task",width);
-      await page.goto("https://fixture.invalid"+href);
       await detail.waitFor();
-      assert.equal(await page.locator(".next-bottom").count(),0);
-      assert.ok((await compare.getAttribute("href")).startsWith("/app/#board?project="+project));
-      await checkSize("classic",width);
+      assert.equal(await page.locator("a[href*='/classic/']").count(),0);
+      assert.ok(page.url().includes("ticket="+task.ID));
+      await checkSize("task",width);
+      await page.reload();
+      await detail.waitFor();
+      assert.ok(await detail.getByText(task.Title,{exact:true}).count());
       await page.goto("about:blank");
     }
     assert.deepEqual(errors,[]);
-    console.log("Compare, overview, task, queue OK");
+    console.log("Deep links, overview, task, queue OK");
     await browser.close();
     process.exit(0);
   }
@@ -485,6 +659,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       const params = new URL(r.request().url()).searchParams;
       if(params.has("q")){
         searches.push(params.get("q"));
+        if (params.get("q")==="unavailable") return r.fulfill({status:503});
         return r.fulfill({json:[done[0].ID]});
       }
       if(params.has("page")){
@@ -508,6 +683,15 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
     assert.equal(await lane.count(),1);
     assert.deepEqual(searches,["description-only"]);
+    const searchTop = (await search.boundingBox()).y;
+    await search.fill("unavailable");
+    await page.locator(".search-retry").waitFor();
+    assert.equal((await search.boundingBox()).y, searchTop);
+    assert.equal(await page.locator(".search-context").innerText(), "上次搜索结果");
+    assert.equal(await lane.count(),1);
+    assert.equal(await page.locator(".column .empty").count(),0);
+    await search.fill("description-only");
+    await page.locator(".search-state").waitFor({state:"hidden"});
     assert.ok(!page.url().includes("description-only"));
     await page.reload();
     await lane.filter({hasText:/^Finish 0$/}).waitFor({state:"attached"});
@@ -542,9 +726,10 @@ if (process.env.WUMODE_DRAFT_TEST) {
       rows = input.kind === "delete" ? [] : [{id: input.id, title: input.title, body: input.body, version: input.version+1}];
       return route.fulfill({ json: {ok:true} });
     });
-    for (const width of [1280,390]) {
+    for (const width of [1280,390,320]) {
       await page.setViewportSize({width,height:820});
       await page.goto("https://fixture.invalid/app/#home");
+      if(width<=660)await page.locator(".next-bottom button").click();
       await page.locator('a[data-dest="waza"]:visible').click();
       const main = page.locator(".pocket");
       await main.locator(".primary").click();
@@ -559,7 +744,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await composer.locator("select").selectOption(projects[0].ID);
       await composer.getByText("编辑草稿").click();
       assert.equal(await composer.locator(".edit-ticket input").first().inputValue(),"Review");
-      assert.equal(await composer.locator(".edit-ticket textarea").nth(1).inputValue(),"Check 中文");
+      assert.equal(await composer.getByRole("textbox",{name:"说明",exact:true}).inputValue(),"Check 中文");
       await composer.getByRole("button",{name:"关闭",exact:true}).click();
       await main.locator("article").getByRole("button",{name:"编辑",exact:true}).click();
       await main.locator("textarea").fill("Updated");
@@ -580,8 +765,20 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await main.locator("select").selectOption("2");
       await main.locator("select").selectOption("1");
       const steps=main.locator("fieldset section");
-      if(width>500) await steps.last().dragTo(steps.first());
-      else await steps.last().locator("button").first().click();
+      const up=steps.last().getByRole("button",{name:"上移"});
+      assert.ok(await steps.last().evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      const rect=await up.boundingBox();
+      assert.ok(rect.width>=44 && rect.height>=44);
+      if(width>500) {
+        await steps.last().dragTo(steps.first());
+        assert.equal(await main.locator("[data-drop]").count(),0);
+      } else {
+        await up.press("Enter");
+        const down=steps.first().getByRole("button",{name:"下移"});
+        assert.ok(await down.evaluate(el=>el===document.activeElement));
+        await down.press("Enter");
+        await up.click();
+      }
       await main.locator(".primary").click();
       await main.locator("summary").first().waitFor();
       assert.deepEqual(combos[0].steps,["1","2"]);
@@ -615,19 +812,70 @@ if (process.env.WUMODE_DRAFT_TEST) {
      if(x.kind==="idea_export")return r.fulfill({json:{markdown:"offline"}});
      if(x.task?.note){records[0].version=2;records[0].title="Other change";return r.fulfill({status:409})}
      if(failure){const status=failure;failure=0;return r.fulfill({status})}
-     assert.equal(x.task.link.target,projects[0].ID);
-     records.push({id:x.object_id,version:1,title:x.task.original,status:"Inbox",tags:[],projects:[projects[0].ID],updated_at:new Date().toISOString()});
+     assert.equal(x.task.link?.target,x.project_id);
+     records.push({id:x.object_id,version:1,title:x.task.original,status:"Inbox",tags:[],projects:x.project_id?[x.project_id]:[],updated_at:new Date().toISOString()});
      return r.fulfill({json:records[0]});
     });
     await page.goto("https://fixture.invalid/app/#ideas?project="+projects[0].ID);
     await page.locator(".pocket p").first().waitFor();
+    const item=rows[0][0];
+    Object.assign(item,{Key:"QT-001",Title:"检查 中文内容",State:"todo"});
+    for (const term of ["QT-001","检查 中文内容","受限 任务 & #?"]) {
+      await page.keyboard.press("Control+k");
+      await page.locator("dialog[open] input[type=search]").fill(term);
+      await page.getByText("在看板查找「"+term+"」",{exact:true}).click();
+      const field=page.locator(".project-board .search input");
+      await field.waitFor({state:"attached"});
+      await page.waitForFunction(t=>document.querySelector(".project-board .search input")?.value===t,term);
+      if(term.startsWith("受限")){
+        await page.getByText(/当前看板范围内没有匹配/).waitFor();
+        assert.equal(await page.locator("[data-card]").count(),0);
+        await page.getByText("清除搜索和筛选").click();
+        assert.equal(await field.inputValue(),"");
+      }else{
+        await page.locator('[data-card="'+item.ID+'"]').waitFor({state:"attached"});
+        assert.ok(new URL(page.url()).hash.includes(projects[0].ID));
+      }
+      await page.goto("https://fixture.invalid/app/#ideas?project="+projects[0].ID);
+      await page.locator(".pocket p").first().waitFor();
+    }
     const input=page.locator(".pocket textarea");
+    const destination = page.locator(".idea-destination select");
+    const list=page.locator(".pocket .filters select");
+    await list.selectOption(projects[1].ID);
+    assert.equal(await destination.inputValue(),projects[0].ID);
     await input.fill("Keep thinking");
+    await list.selectOption("");
+    await page.getByText("记到 WuMode Hub",{exact:true}).waitFor();
+    page.once("dialog", d=>d.dismiss());
+    await destination.selectOption("");
+    assert.equal(await input.inputValue(),"Keep thinking");
+    assert.equal(await destination.inputValue(),projects[0].ID);
+    page.once("dialog", d=>d.accept());
+    await destination.selectOption("");
+    await list.selectOption(projects[1].ID);
+    await page.getByText("记录独立想法",{exact:true}).waitFor();
+    // Both widths use the same session, including the independent draft left offline.
+    assert.equal(await input.inputValue(),width===390 ? "Offline draft" : "");
+    await input.fill("");
+    if (width === 390) {
+      await input.focus();
+      await page.setViewportSize({width,height:430});
+      await page.waitForFunction(() => {
+        const save = document.querySelector(".pocket form .primary").getBoundingClientRect();
+        const nav = document.querySelector(".next-bottom").getBoundingClientRect();
+        return save.bottom <= nav.top && document.querySelector(".pocket textarea").getBoundingClientRect().top >= 56;
+      });
+      await page.setViewportSize({width,height:820});
+    }
+    await destination.selectOption(projects[0].ID);
+    assert.equal(await input.inputValue(),"Keep thinking");
     await input.press("Control+Enter");
     await page.locator(".pocket [role=status]").filter({hasText:/无权|denied/}).waitFor();
     assert.equal(await input.inputValue(),"Keep thinking");
     await page.locator(".pocket .primary").click();
     await page.locator(".pocket article").waitFor();
+    assert.deepEqual(records[0].projects,[projects[0].ID]);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.locator(".idea-title").press("Enter");
     const dialog=page.locator(".idea-detail");
@@ -647,6 +895,13 @@ if (process.env.WUMODE_DRAFT_TEST) {
     page.once("dialog", d=>d.accept());
     await page.keyboard.press("Escape");
     await dialog.waitFor({state:"detached"});
+    await destination.selectOption("");
+    await input.fill("No project");
+    await list.selectOption(projects[2].ID);
+    assert.equal(await input.inputValue(),"No project");
+    await page.getByText("记录独立想法",{exact:true}).click();
+    await page.getByText("No project",{exact:true}).waitFor();
+    assert.deepEqual(records[1].projects,[]);
     await input.fill("Offline draft");
     await page.evaluate(()=>window.dispatchEvent(new Event("offline")));
     await page.locator(".pocket [role=status]").filter({hasText:/离线|Offline/}).waitFor();
@@ -704,7 +959,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
         await page.goto("https://fixture.invalid/app/#home");
         await page.getByText("Running 0-0",{exact:true}).waitFor();
         const loaded=performance.now();
-        const field=page.getByRole("textbox",{name:"新待办"});
+        const field=page.getByRole("textbox",{name:"新任务"});
         await field.fill("test");
         assert.equal(await field.inputValue(),"test");
         const typed=performance.now();
@@ -722,8 +977,9 @@ if (process.env.WUMODE_DRAFT_TEST) {
       const fixture=Array.from({length:n},(_,i)=>({...rows[0][0],ID:crypto.randomUUID(),
         State:"todo",Title:"Ticket "+i,Key:"WU-"+i,Parent:null}));
       for (let i=100;i<n;i++) fixture[i].Parent=fixture[i%100].ID;
-      const path="**/app/board/"+projects[0].ID;
-      await page.route(path,r=>r.fulfill({json:fixture}));
+      // Share the fixture between the index, paged previews and search responses.
+      const original=rows[0];
+      rows[0]=fixture;
       const start=performance.now();
       await page.goto("https://fixture.invalid/app/#board?project="+projects[0].ID);
       await page.getByText("Ticket 0",{exact:true}).first().waitFor();
@@ -731,8 +987,8 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await page.locator(".board-toolbar input").fill("Ticket "+(n-1));
       await page.getByText("Ticket "+(n-1),{exact:true}).first().waitFor();
       console.log("BOARD_BROWSER",n,Math.round(loaded-start),Math.round(performance.now()-loaded));
-      await page.unroute(path);
       await page.goto("about:blank");
+      rows[0]=original;
     }
     page.setDefaultTimeout(4000);
   }
@@ -780,7 +1036,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   await checkRail();
   // Count actual projection reads, including the fallback interval, under a virtual clock.
   await page.clock.runFor(400);
-  const field = page.getByRole("textbox", { name: "新待办" });
+  const field = page.getByRole("textbox", { name: "新任务" });
   await field.fill("未提交");
   const idle = homeReads;
   stream.send("vault");
@@ -821,8 +1077,8 @@ if (process.env.WUMODE_DRAFT_TEST) {
       });
   }
   await (await import("./notification.browser.mjs")).testNotices(page,projects[0].ID);
-  const picker = page.locator(".wh select");
-  const title = page.getByRole("textbox", { name: "新待办" });
+  const picker = page.getByRole("combobox",{name:"项目",exact:true});
+  const title = page.getByRole("textbox", { name: "新任务" });
   const add = page.getByRole("button", {name:"添加", exact:true});
   await picker.selectOption(projects[2].ID);
   await title.fill("保留标题");
@@ -845,9 +1101,22 @@ if (process.env.WUMODE_DRAFT_TEST) {
   visibleProjects = projects;
   await page.reload();
   await picker.selectOption(projects[1].ID);
-  await page.getByRole("textbox", { name: "新待办" }).fill("整理资料");
-  await page.getByRole("button", {name:"添加", exact:true}).click();
+  await page.getByRole("textbox", { name: "新任务" }).fill("整理资料");
+  const beforeSave = await add.boundingBox();
+  let release;
+  const slow = new Promise(resolve => { release = resolve; });
+  await page.route("**/app/board", async route => {
+    await slow;
+    return route.fallback();
+  }, {times:1});
+  await add.click();
+  const saving = page.locator('.wh form button[aria-busy="true"]');
+  assert.equal(await saving.innerText(), "保存中…");
+  assert.equal((await saving.boundingBox()).width, beforeSave.width);
+  assert.ok(await saving.isDisabled());
+  release();
   await page.getByText(/保存结果未知/).waitFor();
+  assert.equal((await page.locator(".wh form button").boundingBox()).width, beforeSave.width);
   assert.equal(rows[1][1]?.Project, projects[1].ID);
   const pendingID = rows[1][1].ID;
   assert.ok(pendingID);
@@ -868,7 +1137,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   visibleProjects = projects;
   await page.reload();
   await page.locator(".wh form").getByRole("button",{name:"重试"}).click();
-  await page.getByText("已添加待办").waitFor();
+  await page.getByText("已添加任务").waitFor();
   assert.equal(captures, 1);
   assert.equal(rows[1][1].Title, "整理资料");
   assert.equal(rows[1][1].ID, pendingID);
@@ -907,7 +1176,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   const detail = page.locator("dialog.detail[open]");
   assert.equal(await page.locator("html").evaluate(el => getComputedStyle(el).overflow), "hidden");
   await detail.locator("#tab-activity").click();
-  await detail.locator(".task-activity").getByText("Assistant", { exact: true }).waitFor();
+  await detail.locator(".task-activity").getByText("WuMode Deck", { exact: true }).waitFor();
   assert.equal(await detail.getByText(/使用本机 Codex|Run with local Codex/).count(), 0);
   const box = await detail.boundingBox();
   assert.ok(Math.abs(box.x * 2 + box.width - 1280) < 2);
@@ -973,7 +1242,10 @@ if (process.env.WUMODE_DRAFT_TEST) {
   const quick = page.locator(".capture input");
   await quick.fill("未提交草稿");
   await page.locator('.rail a[href="#home"]').click();
-  await page.locator('.hub-rail a[href="#board"]').click();
+  const recentLink=page.locator('.hub-rail a[data-dest="board"]');
+  await recentLink.getByText("最近看板",{exact:false}).waitFor();
+  assert.ok((await recentLink.getAttribute("href")).includes("project="));
+  await recentLink.click();
   await page.waitForFunction(
     () => document.querySelector(".capture input")?.value === "未提交草稿",
   );
@@ -1120,7 +1392,7 @@ async function vaultLive(page, stream) {
     };
   });
   await page.getByRole("button", {name:"菜单",exact:true}).click();
-  await page.getByRole("button", {name:"设置",exact:true}).click();
+  await page.locator("#project-menu").getByRole("button", {name:"设置",exact:true}).click();
   const settings = page.getByRole("dialog",{name:"设置"});
   const panel = settings.locator(".vault-panel");
   await panel.getByText(/设备管理/).waitFor();

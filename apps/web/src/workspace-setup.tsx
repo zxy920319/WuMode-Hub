@@ -1,16 +1,18 @@
+import { getJSON } from "./get-json";
+import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
 import { t, zh } from "./pwa-language";
 import { suggestProject } from "./project-setup";
 import "./workspace-setup.css";
+import { MobileRecovery } from "./mobile-recovery";
+import { ServiceGuide, type Services } from "./service-guide";
 
 type Preferences = { name: string; language: string; zone: string; version: number };
-type Setup = { preferences: Preferences; authentication: string; has_projects: boolean };
+type Setup = { services?:Services; move_candidates?: string[]; preferences: Preferences; authentication: string; has_projects: boolean };
 type Draft = { preferences?: Preferences; project?: { id: string; name: string; key: string } };
 
-export async function readSetup(signal: AbortSignal): Promise<Setup> {
-  const response = await fetch("/owner/setup", { cache: "no-store", redirect: "error", signal });
-  if (!response.ok) throw Error();
-  return response.json();
+export function readSetup(signal: AbortSignal) {
+  return getJSON<Setup>("/owner/setup", signal);
 }
 
 function restore(key: string): Draft {
@@ -18,13 +20,21 @@ function restore(key: string): Draft {
   catch { return {}; }
 }
 
-export function WorkspaceSetup({ session, csrf, empty, changed }: {
+export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
+  projects:{id:string;name:string}[];
   session: string; csrf: string; empty: boolean; changed: () => void;
 }) {
   const key = "witchup-draft::" + session + ":setup";
   const [draft, setDraft] = useState<Draft>(() => restore(key));
   const [setup, setSetup] = useState<Setup>();
-  const [show, toggle] = useState(empty);
+  const linked=location.hash==="#projects?settings=services";
+  const [show, toggle] = useState(empty||linked);
+  useEffect(()=>{
+    if(linked) {
+      toggle(true);
+      document.querySelector(".workspace-setup")?.scrollIntoView({block:"start"});
+    }
+  },[linked]);
   const [revision, retry] = useState(0);
   const [busy, wait] = useState(false);
   const [notice, report] = useState("");
@@ -37,6 +47,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed }: {
   useEffect(() => {
     const controller = new AbortController();
     fail(false);
+    setSetup(undefined);
     readSetup(controller.signal).then(result => {
       if (!controller.signal.aborted) setSetup(result);
     }).catch(() => { if (!controller.signal.aborted) fail(true); });
@@ -70,11 +81,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed }: {
       Version: 0, Kind: "general",
     } : { ...prefs, name: prefs.name.trim() };
     try {
-      const res = await fetch(create ? "/app/board/workspace" : "/owner/setup", {
-        method: "POST", cache: "no-store", redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(payload),
-      });
+      const res = await postJSON(create ? "/app/board/workspace" : "/owner/setup", csrf, payload);
       if (res.status === 401 || res.status === 403) {
         report(t("Access denied. Check your owner session.", "访问被拒绝，请检查所有者登录状态。"));
         return;
@@ -117,12 +124,18 @@ export function WorkspaceSetup({ session, csrf, empty, changed }: {
   }
 
   return <section className="workspace-setup" aria-label={title}>
+    {!show && !!setup?.move_candidates?.length && <button onClick={()=>toggle(true)}>{t("Review new Hub addresses","查看新 Hub 地址")}</button>}
     <div className="setup-bar">
-      <strong>{saved?.name || title}</strong>
+      <strong>{saved?.name || (show ? title : t("Workspace", "工作区"))}</strong>
       <button type="button" aria-expanded={show} disabled={busy || (storageError && show)}
-        onClick={() => toggle(!show)}>{show ? t("Close for now", "暂时关闭") : title}</button>
+        onClick={() => {
+          if(show&&linked)location.hash="#projects";
+          toggle(!show);
+        }}>{show ? t("Collapse settings", "收起设置") : title}</button>
     </div>
     {show && <>
+      <ServiceGuide csrf={csrf} flags={setup?.services} linked={linked} failed={failed}
+        refresh={()=>retry(v=>v+1)} busy={busy} revision={revision}/>
       {failed ? <p role="alert">{t("Settings unavailable.", "无法读取设置。")}{" "}
         <button onClick={() => retry(v => v + 1)}>{t("Retry", "重试")}</button></p> :
         !setup ? <p role="status">{t("Loading…", "加载中…")}</p> : <>
@@ -130,13 +143,14 @@ export function WorkspaceSetup({ session, csrf, empty, changed }: {
           t("Signed in with the owner password.", "已用所有者密码登录。")}{" "}
           <a href="/owner/">{t("Manage access and optional devices", "管理访问权限和可选设备")}</a>
         </p>
+        <MobileRecovery csrf={csrf} projects={projects} candidates={setup.move_candidates||[]}/>
         <form onSubmit={e => { e.preventDefault(); void submit(false); }}>
           <fieldset disabled={busy}>
             <legend>{t("Workspace defaults", "工作区默认设置")}</legend>
             <label>{t("Workspace name", "工作区名称")}
               <input required maxLength={100} value={prefs.name} onChange={e => update({ ...draft, preferences: { ...prefs, name: e.target.value } })}/>
             </label>
-            <label>{t("Language", "语言")}
+            <label>{t("Workspace default language", "工作区默认语言")}
               <select value={prefs.language} onChange={e => update({ ...draft, preferences: { ...prefs, language: e.target.value } })}>
                 <option value="zh">简体中文</option><option value="en">English</option>
               </select>
@@ -148,6 +162,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed }: {
             <datalist id="setup-zones">{["UTC", ...Intl.supportedValuesOf("timeZone")].map(z => <option key={z} value={z}/>)}</datalist>
             <button type="submit" disabled={!!stale}>{t("Save settings", "保存设置")}</button>
           </fieldset>
+          <p>{t("Saving applies this language to this browser too. Change this browser alone in Access.","保存时也会应用到当前浏览器。仅调整此浏览器请前往访问管理。")}</p>
           {saved && stale && <p>{t("Saved", "当前设置")} · {saved.name} · {saved.language} · {saved.zone}{" "}
             <button type="button" onClick={() => update({ ...draft, preferences: { ...prefs, version: saved.version } })}>
               {t("Keep draft and review", "保留草稿，继续核对")}</button>{" "}

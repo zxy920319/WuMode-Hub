@@ -13,6 +13,8 @@ WITH RECURSIVE edits AS (/*board_edits*/), board_links AS (/*board_links*/), lin
  LEFT JOIN owner_captures cap ON cap.workspace_id=$1 AND cap.project_id=$2 AND cap.id=a.id
  LEFT JOIN edits e ON e.ticket_id=a.id
  WHERE r.source_id IS NOT NULL OR (cap.id IS NOT NULL AND (a.depth>0 OR e.ticket IS NOT NULL OR EXISTS(SELECT FROM board_links WHERE parent_ticket_id=a.id)))
+), milestones AS (
+ SELECT depth,t FROM cards WHERE t->>'type'='milestone'
 ), specs AS (
  SELECT DISTINCT json_array_elements_text(nullif((t->'definition'->'spec_ids')::text,'null')::json)::uuid id FROM cards
 ), published AS (
@@ -45,17 +47,33 @@ SELECT w.state,w.row_version,
  'repository',(SELECT CASE WHEN e.version>0 THEN json_build_object('canonical_url',e.canonical_url,'integration_branch',e.integration_branch,'version',e.version,'aliases',COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),'merge_method',COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge')) ELSE l.record->'repository' END FROM effective_repositories e LEFT JOIN legacy_records l ON l.workspace_id=e.workspace_id AND l.collection='projects' AND l.source_id=e.project_id::text WHERE e.workspace_id=$1 AND e.project_id=$2),
  'tool_manifest',(SELECT record FROM legacy_records WHERE workspace_id=$1 AND collection='tool_manifests' AND record->>'project_id'=$2::uuid::text),
  'leaf',NOT EXISTS(SELECT FROM board_links l WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.parent_ticket_id=w.id),
- 'ready',NOT EXISTS(SELECT FROM cards ca WHERE ca.edited->>'board_archive'='true') AND NOT coalesce((a.original->>'archived')::boolean,false)
+ 'ready',a.t->>'type' IS DISTINCT FROM 'milestone'
+ AND NOT EXISTS(SELECT FROM cards ca WHERE ca.edited->>'board_archive'='true') AND NOT coalesce((a.original->>'archived')::boolean,false)
  AND (NOT a.native OR EXISTS(SELECT FROM board_links WHERE parent_ticket_id=w.id) OR (coalesce((a.t->>'prepared')::boolean,false) AND (a.t->>'type'='general' OR (a.t->>'type'='code' AND EXISTS(SELECT FROM active_repository_bindings b WHERE b.workspace_id=$1 AND b.project_id=$2)))))
  AND NOT EXISTS(SELECT FROM cards ca JOIN ticket_work tw ON tw.workspace_id=$1 AND tw.project_id=$2 AND tw.id=(ca.t->>'id')::uuid WHERE ca.depth>0 AND (tw.state IN ('done','cancelled') OR coalesce((ca.original->>'archived')::boolean,false))) AND NOT p.archived AND
  EXISTS(SELECT FROM published WHERE kind='instruction') AND
  NOT EXISTS(SELECT FROM specs x WHERE NOT EXISTS(SELECT FROM published y WHERE y.id=x.id AND y.kind='spec')) AND
- NOT EXISTS(SELECT FROM deps WHERE state IS DISTINCT FROM 'done' OR completion_id IS NULL)
+ -- Milestone dependencies are resolved against exact local versions in Go.
+ (EXISTS(SELECT FROM milestones) OR NOT EXISTS(SELECT FROM deps WHERE state IS DISTINCT FROM 'done' OR completion_id IS NULL))
  )::text,
  CASE WHEN EXISTS(SELECT FROM board_links WHERE parent_ticket_id=w.id) THEN (
    SELECT encode(sha256(convert_to(json_agg(json_build_array(c.child_id,c.outcome,t.row_version) ORDER BY c.child_id)::text,'UTF8')),'hex')
    FROM (/*child_results*/) c JOIN ticket_work t ON t.workspace_id=$1 AND t.project_id=$2 AND t.id=c.child_id::uuid
- ) END
+ ) END,
+ -- Keep the AC and Goal text in their original definitions. Only bind
+ -- references from the current lineage, never a previously visited tree.
+ (SELECT json_build_object(
+   'ticket_id',m.t->>'id','task_version',m.t->'task_version',
+   'parent_id',(SELECT t->>'id' FROM milestones WHERE depth>m.depth ORDER BY depth LIMIT 1),
+   'goal_source',src.t->>'id','goal_version',src.t->'task_version',
+   'goal_available',src.t IS NOT NULL
+ )::text FROM milestones m LEFT JOIN LATERAL (
+   SELECT c.t FROM cards c
+   WHERE c.depth>=m.depth AND c.t->>'board_archive' IS DISTINCT FROM 'true'
+   AND nullif(btrim(c.t->'definition'->>'goal'),'') IS NOT NULL
+   AND (c.depth=m.depth OR c.t->>'id'=m.t->'definition'->>'goal_source')
+   ORDER BY c.depth LIMIT 1
+ ) src ON true ORDER BY m.depth LIMIT 1)
 FROM cards a JOIN ticket_work w ON w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3
 JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  CROSS JOIN LATERAL (SELECT (SELECT coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) FROM cards WHERE depth>0 AND coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) IS NOT NULL ORDER BY depth LIMIT 1) AS branch) inherited WHERE a.depth=0

@@ -1,3 +1,5 @@
+import { getJSON } from "./get-json";
+import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
 import { FileLibrary } from "./file-library";
 import { useLive } from "./live";
@@ -33,14 +35,6 @@ type Overview = {
   };
 };
 const base = "/app/board/workspace";
-async function get<T>(path: string): Promise<T> {
-  const res = await fetch(base + path, {
-    cache: "no-store",
-    redirect: "error",
-  });
-  if (!res.ok) throw Error();
-  return res.json();
-}
 export function ProjectCharter({
   project,
   projects,
@@ -74,7 +68,7 @@ export function ProjectCharter({
   const diff = publicationDiff(current?.body || "", body);
   useEffect(() => {
     let alive = true;
-    get<Overview>("/overview/" + project)
+    getJSON<Overview>(base + "/overview/" + project)
       .then((v) => {
         if (alive) set(v);
       })
@@ -86,7 +80,7 @@ export function ProjectCharter({
   useEffect(() => {
     let alive = true;
 
-    get<Doc[]>("/specs/" + source)
+    getJSON<Doc[]>(base + "/specs/" + source)
       .then((rows) => {
         if (alive) {
           list(rows);
@@ -117,27 +111,21 @@ export function ProjectCharter({
     wait(true);
     fail(false);
     try {
-      const res = await fetch(base, {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          Action: "charter",
-          Project: project,
-          ID: crypto.randomUUID(),
-          Version: target?.version ?? current?.version ?? 0,
-          Body: JSON.stringify({
-            Space: space,
-            Project: source,
-            Doc: candidate.id,
-            Revision: candidate.published,
-          }),
-          Note: reason,
+      const res = await postJSON(base, csrf, {
+        Action: "charter",
+        Project: project,
+        ID: crypto.randomUUID(),
+        Version: target?.version ?? current?.version ?? 0,
+        Body: JSON.stringify({
+          Space: space,
+          Project: source,
+          Doc: candidate.id,
+          Revision: candidate.published,
         }),
+        Note: reason,
       });
       if (!res.ok) throw Error();
-      const latest=await get<Overview>("/overview/"+project);
+      const latest=await getJSON<Overview>(base + "/overview/" + project);
       set(latest);
       const effective=latest.Principles.find(item=>item.slot===slot);
       if(effective?.document_id!==candidate.id || effective.revision!==candidate.published) throw Error();
@@ -250,7 +238,7 @@ export function ProjectCharter({
             if (!id) return;
             wait(true);
             try {
-              const [d] = await get<Doc[]>("/" + source + "/" + id);
+              const [d] = await getJSON<Doc[]>(base + "/" + source + "/" + id);
               select(d);
             } catch {
               fail(true);

@@ -1,3 +1,4 @@
+import { HubIcon } from "./hub-icon";
 import type { Graph } from "@antv/g6";
 import { useEffect, useRef, useState } from "react";
 import type { Item, Link } from "./memory";
@@ -10,6 +11,7 @@ const colors: Record<string, string> = {
   project: "#506890",
   space: "#087f9b",
 };
+const minimapDelay = 64;
 type Props = {
   projects: { ID: string; Name: string }[];
   nodes: Item[];
@@ -136,6 +138,9 @@ export default function MemoryGraph({
   }
   useEffect(() => {
     if (!box.current || !visible.length) return;
+    const host = document.createElement("div");
+    Object.assign(host.style,{width:"100%",height:"100%",position:"relative"});
+    box.current.appendChild(host);
     let disposed = false,
       rendered = false;
     fail(false);
@@ -144,7 +149,7 @@ export default function MemoryGraph({
       .then(({ Graph, NodeEvent, EdgeEvent }) => {
         if (disposed || !box.current) return;
         const g = new Graph({
-          container: box.current,
+          container: host,
           autoResize: true,
           autoFit: "view",
           animation: false,
@@ -225,7 +230,7 @@ export default function MemoryGraph({
             { type: "brush-select", trigger: ["shift"] },
           ],
           plugins: [
-            { type: "minimap", size: [110, 78], position: "right-bottom" },
+            { type: "minimap", delay: minimapDelay, size: [110, 78], position: "right-bottom" },
           ],
         });
         graph.current = g;
@@ -288,8 +293,15 @@ export default function MemoryGraph({
       disposed = true;
       const g=graph.current;
       if(g && rendered) camera.current={scope:cameraScope,zoom:g.getZoom(),position:g.getPosition()};
-      g?.destroy();
       graph.current = null;
+      // Remove private content synchronously. G6's minimap debounces draws
+      // and does not cancel its pending callback in destroy(). Disconnect
+      // events first and let that last draw finish on the detached host.
+      host.remove();
+      if(g){
+        g.off();
+        window.setTimeout(()=>g.destroy(),minimapDelay+1);
+      }
     };
   }, [key]);
   useEffect(() => {
@@ -315,9 +327,11 @@ export default function MemoryGraph({
           value={layout}
           onChange={(e) => arrange(e.target.value)}
         >
-          {["force", "radial", "antv-dagre", "circular", "combo"].map((v) => (
-            <option key={v}>{v}</option>
-          ))}
+          <option value="force">{t("Force-directed", "力导向")}</option>
+          <option value="radial">{t("Radial", "放射布局")}</option>
+          <option value="antv-dagre">{t("Hierarchy", "层级布局")}</option>
+          <option value="circular">{t("Circle", "环形布局")}</option>
+          <option value="combo">{t("Group by project", "按项目分组")}</option>
         </select>
         <select
           aria-label={t("Depth","关系深度")}
@@ -354,19 +368,21 @@ export default function MemoryGraph({
         </button>
         <button
           type="button"
+          className="mem-icon"
+          aria-label={t("Return to previous center", "返回上一中心")}
           disabled={!history.length}
           onClick={() => {
             center(history.at(-1) || "");
             record(history.slice(0, -1));
           }}
         >
-          ↶
+          <HubIcon name="Undo2" />
         </button>
-        <button aria-label={t("Zoom in","放大")} type="button" onClick={() => graph.current?.zoomBy(1.25)}>
-          ＋
+        <button className="mem-icon" aria-label={t("Zoom in","放大")} type="button" onClick={() => graph.current?.zoomBy(1.25)}>
+          <HubIcon name="Plus" />
         </button>
-        <button aria-label={t("Zoom out","缩小")} type="button" onClick={() => graph.current?.zoomBy(0.8)}>
-          −
+        <button className="mem-icon" aria-label={t("Zoom out","缩小")} type="button" onClick={() => graph.current?.zoomBy(0.8)}>
+          <HubIcon name="Minus" />
         </button>
         <button aria-label={t("Fit graph","重置视野")} type="button" onClick={() => graph.current?.fitView()}>
           {t("Fit", "适配")}

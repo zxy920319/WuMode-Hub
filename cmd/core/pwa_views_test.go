@@ -14,7 +14,17 @@ func TestOwnerAppViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &ownerServer{app: &installedCalendar{root: root}}
-	for _, path := range []string{"/app/", "/app/classic/"} {
+	for _, old := range []string{"/app/classic/", "/app/classic"} {
+		w := httptest.NewRecorder()
+		if !s.shell(w, httptest.NewRequest(http.MethodGet, old, nil)) || w.Code != http.StatusPermanentRedirect || w.Header().Get("Location") != "/app/" {
+			t.Fatalf("bookmark %s did not redirect to the workspace", old)
+		}
+		if s.shell(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, old, nil)) {
+			t.Fatalf("retired route accepted POST %s", old)
+		}
+	}
+	{
+		path := "/app/"
 		w := httptest.NewRecorder()
 		if !s.shell(w, httptest.NewRequest(http.MethodGet, path, nil)) || w.Code != http.StatusOK || w.Body.String() != "public shell" {
 			t.Fatalf("GET %s did not return the application shell (status %d)", path, w.Code)

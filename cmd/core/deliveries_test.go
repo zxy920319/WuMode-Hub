@@ -13,6 +13,7 @@ import (
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"github.com/zxy920319/WuMode-Hub/migrations"
 	"net/http/httptest"
 	"os"
@@ -65,13 +66,15 @@ func TestDeliveryPostgres(t *testing.T) {
 	must(err)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: ws, ID: p, ProjectKey: "TEST", Name: "Hub", DefaultTicketType: "code"})
 	must(err)
-	_, err = pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,1478474222,'zxy920319/WuMode-Hub','main','merge')", ws, p, uuid.New())
+	const bind = "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,1478474222,'zxy920319/WuMode-Hub','main','merge')"
+	_, err = pool.Exec(ctx, bind, ws, p, uuid.New())
 	must(err)
 	server := ownerServer{store: db.Owners{Pool: pool, Workspace: ws}}
 	link := "https://github.com/zxy920319/WuMode-Hub/pull/72"
 	cmd := panelCommand{Action: "import", Body: link, ID: uuid.New(), Project: p}
 	now := time.Now().UTC().Truncate(time.Second)
 	pull := githubapp.Pull{Number: 72, URL: link, State: "closed", Merged: true, MergedAt: &now, Updated: now, SHA: strings.Repeat("a", 40), Title: "Example"}
+	pull.Base.Ref = "main"
 	pull.Base.Repo = githubapp.RepoInfo{ID: 1478474222, FullName: "zxy920319/WuMode-Hub"}
 	if path := compat.Getenv("WUMODE_PR72_FIXTURE"); path != "" {
 		raw, e := os.ReadFile(path)
@@ -86,6 +89,9 @@ func TestDeliveryPostgres(t *testing.T) {
 	get := func(format string) string {
 		w := httptest.NewRecorder()
 		path := boardPath + "/workspace/changes/" + p.String()
+		if strings.HasPrefix(format, "?") {
+			path += format
+		}
 		if format == "md" {
 			path += "/CHANGELOG.md"
 		}
@@ -125,6 +131,24 @@ func TestDeliveryPostgres(t *testing.T) {
 	if len(rows) != 1 || rows[0].SHA != pull.SHA {
 		t.Fatal("invalid merge")
 	}
+	if got := get("?view=merges&pr=72"); !strings.Contains(got, pull.SHA) || strings.Contains(got, "Body") {
+		t.Fatal("merge summary")
+	}
+	if got := get("?view=manage&id=" + rows[0].ID.String()); !strings.Contains(got, pull.SHA) {
+		t.Fatal("missing source")
+	}
+	if got := get("?view=merges&offset=20"); !strings.Contains(got, `"items":[]`) {
+		t.Fatal("empty page")
+	}
+	if got := get("?view=evidence"); !strings.Contains(got, `"records":[]`) {
+		t.Fatal("no execution evidence")
+	}
+	chainReq := httptest.NewRequest("GET", boardPath+"/workspace/changes/"+p.String()+"?view=requirements&ticket=APP-01&pr=72&id="+rows[0].ID.String(), nil)
+	deniedChain := httptest.NewRecorder()
+	server.readChanges(deniedChain, chainReq)
+	if deniedChain.Code != 404 || deniedChain.Body.Len() != 0 {
+		t.Fatal("unlinked requirement exposed")
+	}
 	note := panelCommand{Action: "annotate", ID: uuid.New(), Project: p, Body: rows[0].ID.String(), Note: "Follow-up"}
 	must(server.writeChange(ctx, owner, note))
 	must(server.writeChange(ctx, owner, note))
@@ -150,6 +174,26 @@ func TestDeliveryPostgres(t *testing.T) {
 	if strings.Count(md, "Follow-up") != 1 || strings.Count(md, "### [PR #72]") != 1 || !strings.Contains(md, pull.Title) {
 		t.Fatal(md)
 	}
+	page, err := server.changeLog(ctx, remote.Request{Project: p, Task: json.RawMessage(`{"pr":72,"limit":1}`)})
+	must(err)
+	if len(page.Items) != 1 || page.Items[0].Key != "change:github-1478474222-pr-72" || len(page.Items[0].Corrections) != 1 {
+		t.Fatal("missing or duplicate merge")
+	}
+	page, err = server.changeLog(ctx, remote.Request{Project: p, Task: json.RawMessage(`{"from":"2099-01-01"}`)})
+	must(err)
+	if len(page.Items) != 0 {
+		t.Fatal("date filter")
+	}
+	for _, kind := range []string{"archive_only", "include_change"} {
+		fact, _ := json.Marshal(changeFact{Kind: kind, SHA: pull.SHA, Summary: "verify archive", Evidence: link})
+		must(server.recordFact(ctx, owner, panelCommand{Project: p, ID: uuid.New(), Body: rows[0].ID.String(), Note: string(fact)}))
+		page, err = server.changeLog(ctx, remote.Request{Project: p})
+		must(err)
+		if (len(page.Items) == 0) != (kind == "archive_only") {
+			t.Fatal("archive classification")
+		}
+	}
+	md = get("md")
 	pull.Merged = false
 	pull.MergedAt = nil
 	pull.State = "open"
@@ -230,12 +274,21 @@ func TestDeliveryPostgres(t *testing.T) {
 	linkID := uuid.New()
 	must(record(linkID))
 	must(record(linkID))
+	chain := "?view=requirements&ticket=TEST-001&pr=72&id=" + rows[0].ID.String()
+	if got := get(chain); !strings.Contains(got, captureID.String()) || strings.Contains(got, "Another") || strings.Contains(got, "candidates") {
+		t.Fatal("requirement history did not isolate the linked ticket")
+	}
 	if record(uuid.New()) == nil {
 		t.Fatal("stale update")
 	}
 	fact.Kind = "unlink"
 	fact.Previous = linkID
 	must(record(uuid.New()))
+	unlinked := httptest.NewRecorder()
+	server.readChanges(unlinked, httptest.NewRequest("GET", boardPath+"/workspace/changes/"+p.String()+chain, nil))
+	if unlinked.Code != 404 || unlinked.Body.Len() != 0 {
+		t.Fatal("withdrawn link still exposes requirement history")
+	}
 	fact.Kind = "link"
 	fact.Previous = uuid.Nil
 	fact.Ticket = uuid.New()
@@ -412,6 +465,19 @@ func TestDeliveryPostgres(t *testing.T) {
 		}
 		if imported != 22 || finished != 21 || cursors != 1 || seen[2] != 1 || seen[21] != 1 {
 			t.Fatal("lost or duplicated results", imported, finished, cursors, seen)
+		}
+	}
+	// A second active binding must exclude imports even in a single-project query.
+	_, err = pool.Exec(ctx, bind, ws, other, uuid.New())
+	must(err)
+	if !strings.Contains(get("?view=merges&pr=72"), `"items":[]`) {
+		t.Fatal("shared repository exposed in project merges")
+	}
+	view, err := q.DeliveryView(ctx, ws, p)
+	must(err)
+	for _, target := range view.Inventory {
+		if len(target.Main) != 0 {
+			t.Fatal("shared repository included in release inventory")
 		}
 	}
 	saveRepo := func(address, branch string, v int64) error {

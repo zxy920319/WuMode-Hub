@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/google/uuid"
@@ -91,26 +93,25 @@ func TestBusinessCalendar(t *testing.T) {
 	entry.Version = work("complete", entry)["version"].(int64)
 	entry.Version = work("reopen", entry)["version"].(int64)
 	call(actor, p, "notify", entry, db.ErrInvalidCommand)
-	// Build the real notification preview without invoking the external sender.
-	must(pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		raw, e := json.Marshal(entry)
-		if e != nil {
-			return e
-		}
-		target, e := decisionTarget(ctx, tx, db.Command{WorkspaceID: w, ProjectID: p}, businessTask{Operation: "calendar.personal.notify", Input: raw})
-		if e != nil {
-			return e
-		}
-		var plan struct {
-			Channel string
-			Title   string
-			At      string `json:"scheduled_at"`
-		}
-		if json.Unmarshal(target, &plan) != nil || plan.Channel != "messenger" || plan.Title != entry.Title || plan.At != "2090-02-01T10:00:00Z" {
-			t.Fatal("wrong notification preview")
-		}
-		return nil
-	}))
+	// Exercise the real staging path in a rolled-back transaction. No sender runs.
+	original := producerFile
+	t.Cleanup(func() { producerFile = original })
+	producerFile = filepath.Join(t.TempDir(), "producer")
+	s.messengerRunning.Store(true)
+	call(actor, p, "notify", entry, db.ErrInvalidCommand)
+	must(os.WriteFile(producerFile, nil, 0600))
+	live, err := pool.Begin(ctx)
+	must(err)
+	defer live.Rollback(ctx)
+	payload, err := json.Marshal(entry)
+	must(err)
+	result, staged, err := s.businessCalendar(ctx, live, actor, p, uuid.New(), "notify", payload)
+	must(err)
+	if len(staged) != 1 || result.(map[string]any)["channel"] != "messenger" {
+		t.Fatal("notification was not staged directly")
+	}
+	must(live.Rollback(ctx))
+	s.messengerRunning.Store(false)
 	// Local preview returns a single outbox message for the outer actor's command.
 	// Rolling back the transaction must not leave a reminder or an Owner receipt.
 	tx, err := pool.Begin(ctx)

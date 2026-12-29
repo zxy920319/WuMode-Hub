@@ -2,26 +2,32 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chromium, request } from 'playwright-core';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { testBusinessDecision } from './business_decision.browser.mjs';
 
 const {password,access,ticket}=JSON.parse(readFileSync(0,'utf8'));
 const url = process.env.OWNER_TEST_ORIGIN + '/owner/';
 const browsers = [];
+const shots = (process.env.WUMODE_TEST_SETTINGS_SHOTS || process.env.WITCHUP_TEST_SETTINGS_SHOTS);
 try {
   for (const width of [1440,390]) {
     const browser = await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome',headless:true,args:['--ignore-certificate-errors-spki-list='+process.env.OWNER_TEST_SPKI]});
     browsers.push(browser);
     const page = await browser.newPage({locale:width===390?"zh-CN":"en-GB",ignoreHTTPSErrors:true,viewport:{width,height:820},hasTouch:width<600});
     page.setDefaultTimeout(6000);
-    await page.goto(url);
+    await page.goto(url+'#access');
+    await page.locator('#password').waitFor();
+    if (shots) await page.screenshot({path:shots+'/login-'+width+'.png'});
+    await page.route(url+'login',route=>route.fulfill({status:401}),{times:1});
+    await page.locator('#password').fill('rejected-fixture');
+    await page.locator('#password').press('Enter');
+    await page.locator('#login-error:not(:empty)').waitFor();
+    assert.equal(await page.locator('#password').getAttribute('aria-invalid'),'true');
+    assert.equal(await page.locator('#password').evaluate(node=>node===document.activeElement),true);
     await page.getByLabel(width===390?'所有者口令':'Owner password').fill(password);
     await page.getByRole('button',{name:width===390?'登录':'Sign in'}).click();
     await page.getByText(width===390?'当前浏览器':'This browser',{exact:false}).waitFor();
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   const [a,b]=browsers.map(browser=>browser.contexts()[0].pages()[0]);
-  const shots = (process.env.WUMODE_TEST_SETTINGS_SHOTS || process.env.WITCHUP_TEST_SETTINGS_SHOTS);
-  for (const page of [a,b]) await testBusinessDecision(page,url,shots);
   const nonce=randomBytes(32);
   const cancelled=createHash('sha256').update(randomBytes(32)).digest('hex');
   await b.goto(url+'#connect='+cancelled);
@@ -49,7 +55,8 @@ try {
   await b.keyboard.press('Escape');
   await a.goto(url+'#connect='+createHash('sha256').update(nonce).digest('hex'));
   await a.reload();
-  await a.getByPlaceholder('Device name',{exact:true}).fill('P13 test device');
+  const defaultName = await a.getByPlaceholder('Device name',{exact:true}).inputValue();
+  assert.match(defaultName, /^Codex [1-9]\d*$/);
   const consent = a.locator('[data-consent]');
   assert.equal(await consent.locator('input[type=checkbox],select').count(),0);
   assert.match(await consent.innerText(), /all current and future projects/);
@@ -112,9 +119,11 @@ try {
     await page.unroute('**/owner/evidence');
     await page.locator('[aria-controls="agents"]').click();
   }
-  const device = page => page.locator('#devices > .device').filter({hasText:'P13 test device'});
+  const device = page => page.locator('#devices > .device').filter({hasText:defaultName + ' ·'});
   const toggle = page => device(page).getByRole('switch');
   await toggle(a).waitFor();
+  assert.equal(await toggle(a).innerText(), 'Workspace access');
+  assert.equal(await device(a).locator('.device-more details').count(),0);
   // The disposable grants include multiple registrations with the same label.
   const repeated = a.locator('.device-name strong').filter({hasText:/^PC · default/});
   const identifiers = await repeated.evaluateAll(names=>names.map(name=>name.parentElement.nextElementSibling.textContent));
@@ -194,6 +203,10 @@ try {
     assert.equal(denied.status(),401);
     const legacy = page => page.locator('#devices > .device').filter({hasText:'Legacy test registration'});
     await a.reload();
+    const remove = legacy(a).getByRole('button',{name:'Revoke legacy access'});
+    await remove.click();
+    assert.match(await a.locator('#settings-modal').innerText(),/Legacy test registration.*Registration/);
+    await a.keyboard.press('Escape');
     await legacy(a).locator('.device-more > summary').click();
     await legacy(a).getByText('Previous permissions',{exact:true}).click();
     assert.match(await legacy(a).innerText(),/Read project/);
@@ -219,11 +232,14 @@ try {
     await legacy(b).waitFor({state:'hidden'});
   } finally {await cli.dispose()}
   await b.locator('[aria-controls="browsers"]').click();
-  await b.locator('#other-sessions > summary').click();
-  b.once("dialog", d=>d.dismiss());
+  assert.ok(await b.locator('#other-sessions').evaluate(el => el.open));
   await b.locator('#session-list').getByRole('button',{name:'撤销'}).click();
-  b.once("dialog", d=>d.accept());
+  const end = b.locator('#session-confirm');
+  await end.waitFor();
+  assert.match(await end.innerText(),/其他浏览器会话与 Agent 授权不受影响/);
+  await end.locator('[data-cancel]').click();
   await b.locator('#session-list').getByRole('button',{name:'撤销'}).click();
+  await end.locator('[data-revoke]').click();
   await b.locator('#session-list').getByRole('button',{name:'撤销'}).waitFor({state:'hidden'});
   await a.reload();
   await a.getByLabel('Owner password').waitFor();

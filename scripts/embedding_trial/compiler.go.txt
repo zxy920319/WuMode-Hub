@@ -1,0 +1,85 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	pack "github.com/zxy920319/WuMode-Cli/internal/core/contextpack"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Run this file through -overlay on the pinned WuMode CLI test suite.
+// The fixture simulates only Hub transport. Query planning, expansion,
+// citations and preview compilation are from the actual CLI.
+func TestEmbeddingArms(t *testing.T) {
+	type trial struct {
+		Q           string
+		Lex, Hybrid []int
+	}
+	var rows []trial
+	var data struct{ Docs []struct{ Key, Full string } }
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	load := func(key string, dst any) {
+		raw, err := os.ReadFile(os.Getenv(key))
+		must(err)
+		must(json.Unmarshal(raw, dst))
+	}
+	load("TRIAL_IN", &data)
+	load("TRIAL_RANK", &rows)
+	var all []map[string]any
+	for _, row := range rows {
+		out := map[string]any{"q": row.Q}
+		for _, arm := range []string{"plain", "compiler", "hybrid"} {
+			lab, r, v := memoryLab(t)
+			v.Ticket.Title = row.Q
+			def := &v.Ticket.Definition
+			def.Description = "根据当前工单和授权记录查找准确的记录号。"
+			def.Goal = "查明与这项问题对应的维修或运行记录，不执行操作。"
+			def.Acceptance[0].Text = "核实记录号与问题的关系。"
+			def.Acceptance[1].Text = "只读。不确定时标为未知。"
+			_, _, initial := recallFixture(t)
+			ids := row.Lex
+			if arm == "hybrid" {
+				ids = row.Hybrid
+			}
+			var passages []string
+			for _, i := range ids {
+				d := data.Docs[i]
+				passage := d.Key + " " + d.Full
+				passages = append(passages, passage)
+				lab.lists[row.Q] = append(lab.lists[row.Q], lab.hit(fmt.Sprintf("note:%02d", i), 1, passage))
+			}
+			if arm == "plain" {
+				raw := map[string]any{"ticket_key": "OLD-17", "row_version": 7, "state": "todo", "context": v, "progress": []string{}, "evidence": []string{}, "memory": passages}
+				out[arm] = string(wireJSON(raw))
+				continue
+			}
+			req := packRequest{Mode: "preview", Purpose: "handoff", Topics: []string{row.Q}}
+			in := pack.Input{TicketKey: "OLD-17", Basis: pack.Basis{ProjectID: r.identity.Project.String(), TicketID: v.Ticket.ID.String(), SnapshotID: sampleSnapshot, State: "todo", RowVersion: 7}}
+			start := time.Now()
+			must(v.project(&in, initial, r))
+			must(r.knowledge(req, v, &in))
+			result, err := pack.Compile(in, pack.Options{Mode: "preview", Purpose: req.Purpose})
+			must(err)
+			out[arm+"_ms"] = float64(time.Since(start)) / 1e6
+			payload := result.Payload.(string)
+			for _, id := range ids {
+				if !strings.Contains(payload, data.Docs[id].Key) {
+					t.Fatal(arm, row.Q, "missing passage", payload)
+				}
+			}
+			out[arm] = payload
+		}
+		all = append(all, out)
+	}
+	raw, err := json.Marshal(all)
+	must(err)
+	must(os.WriteFile(os.Getenv("TRIAL_OUT"), raw, 0600))
+}

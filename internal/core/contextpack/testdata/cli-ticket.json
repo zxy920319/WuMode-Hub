@@ -1,0 +1,44 @@
+{
+  "ticket_key": "OLD-17",
+  "ticket_id": "00000000-0000-4000-8000-000000000017",
+  "snapshot_id": "00000000-0000-4000-8000-000000000018",
+  "row_version": 7,
+  "state": "todo",
+  "context": {
+    "ticket": {
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "id": "00000000-0000-4000-8000-000000000017",
+      "title": "Count the reports",
+      "task_version": 2,
+      "definition": {
+        "goal": "Count outputs without changing them.",
+        "description": "Read the current report list.",
+        "acceptance": [
+          {
+            "id": "AC-1",
+            "required": true,
+            "text": "Count every output once."
+          },
+          {
+            "id": "AC-2",
+            "required": true,
+            "text": "Do not change any original."
+          }
+        ],
+        "spec_ids": [],
+        "depends_on_ids": []
+      },
+      "target_branch": "main"
+    },
+    "ancestors": [],
+    "dependencies": [],
+    "specs": [],
+    "instruction": {
+      "kind": "instruction",
+      "id": "00000000-0000-4000-8000-000000000001",
+      "revision": 1,
+      "body": "abc",
+      "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+  }
+}

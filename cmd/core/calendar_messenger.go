@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const producerFile = "/run/messenger/producer"
+var producerFile = "/run/messenger/producer"
 const wasteRule = "waste-evening-v1"
 
 var errCollectionZone = errors.New("check WUMODE_COLLECTION_TIMEZONE and existing household calendar entries")

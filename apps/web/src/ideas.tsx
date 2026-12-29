@@ -1,6 +1,6 @@
+import { postJSON } from "./post-json";
 import { useRef, useEffect, useState } from "react";
 import { Lightbulb, Pin, PinOff, Plus } from "lucide-react";
-import { modern } from "./experience";
 import { HubRail } from "./hub-rail";
 import { t } from "./pwa-language";
 import type { Project } from "./board-client";
@@ -31,14 +31,7 @@ export async function ideasApi<T>(
   body: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch("/app/board/ideas", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-    body: JSON.stringify(body),
-    signal,
-    redirect: "error",
-    cache: "no-store",
-  });
+  const res = await postJSON("/app/board/ideas", csrf, body, signal);
   if (!res.ok) throw new Error(String(res.status));
   return res.json();
 }
@@ -69,21 +62,47 @@ export function Ideas({
   const position=useRef<number|undefined>(prior?.scroll);
   const selected=new URLSearchParams(location.hash.split("?")[1]).get("id") || "";
   const [project,setProject]=useState<string>(prior?.project ?? initial),
-    [attach,setAttach]=useState<boolean>(prior?.attach ?? !!initial),
+    [destination,setDestination]=useState<string>(prior?.destination ?? (prior?.attach === false ? "" : prior?.project ?? initial)),
     [projects,setProjects]=useState<Project[]>([]);
   const keyFor=(id:string)=>"ideas:"+session+":"+id;
-  const storage=keyFor(attach?project:"");
+  const storage=keyFor(destination);
   const localDrafts=useRef(new Map<string,string>());
   function readDraft(key:string){
     if(localDrafts.current.has(key)) return localDrafts.current.get(key)!;
     try{return sessionStorage.getItem(key)||""}catch{return ""}
   }
   const [draft,setDraft]=useState(()=>readDraft(storage));
-  function changeTarget(id:string,linked:boolean){
-    const target=keyFor(linked?id:"");
+  const composer = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const input = composer.current;
+    if (!input) return;
+    const viewport = window.visualViewport;
+    function fitComposer() {
+      if (!input?.form || document.activeElement !== input || (viewport && viewport.scale !== 1)) return;
+      const bottom = document.querySelector(".next-bottom")?.getBoundingClientRect();
+      if (!bottom?.height) return;
+      const visibleEnd = Math.min(bottom.top, viewport ? viewport.offsetTop + viewport.height : innerHeight);
+      const visibleStart = Math.max(viewport?.offsetTop || 0, document.querySelector(".next-bar")?.getBoundingClientRect().bottom || 0);
+      // Scroll just enough for Capture. Keep the text visible on short screens.
+      const overflow = input.form.getBoundingClientRect().bottom - visibleEnd + 4;
+      const room = input.getBoundingClientRect().top - visibleStart - 8;
+      if (overflow > 0 && room > 0) window.scrollBy(0, Math.min(overflow, room));
+    }
+    input.addEventListener("focus", fitComposer);
+    viewport?.addEventListener("resize", fitComposer);
+    return () => {
+      input.removeEventListener("focus", fitComposer);
+      viewport?.removeEventListener("resize", fitComposer);
+    };
+  }, []);
+  function changeTarget(id:string){
+    const target=keyFor(id);
     if(target!==storage && draft && !confirm(t("Keep this draft with its original project and switch drafts?", "保留草稿原归属并切换到另一份草稿？")))return;
-    if(target!==storage)setDraft(readDraft(target));
-    setProject(id);setAttach(linked);page(0);
+    if(target!==storage) {
+      setDraft(readDraft(target));
+      say("");
+    }
+    setDestination(id);
   }
   const [query, search]=useState<string>(prior?.query || ""),
     [status,filter]=useState<string>(prior?.status || ""),
@@ -98,7 +117,7 @@ export function Ideas({
   const [pending, retry] = useState<object>(),
     [oldest, sort] = useState<boolean>(!!prior?.oldest);
   function openIdea(id:string){
-    const ideas={session,project,attach,query,status,tag,offset,oldest,scroll:window.scrollY};
+    const ideas={session,project,destination,query,status,tag,offset,oldest,scroll:window.scrollY};
     history.replaceState({...history.state,ideas},"",location.href);
     const params=new URLSearchParams(location.hash.split("?")[1]);
     if(id) params.set("id",id);else params.delete("id");
@@ -204,12 +223,12 @@ export function Ideas({
                 kind: "idea_write",
                 object_id: crypto.randomUUID(),
                 request_id: crypto.randomUUID(),
-                project_id: attach && project ? project : undefined,
+                project_id: destination || undefined,
                 task: {
                   original: draft,
                   link:
-                    attach && project
-                      ? { kind: "project", target: project }
+                    destination
+                      ? { kind: "project", target: destination }
                       : undefined,
                 },
               },
@@ -217,7 +236,22 @@ export function Ideas({
             );
           }}
         >
+          <div className="idea-destination" id="idea-destination">
+            <label>
+              {t("Save to", "保存到")}
+              <select value={destination} disabled={busy || !!pending}
+                onChange={e => changeTarget(e.target.value)}>
+                <option value="">{t("Independent idea","独立想法")}</option>
+                {destination && !projects.some(p=>p.ID===destination) &&
+                  <option value={destination}>{t("Original project","原项目")}</option>}
+                {projects.map(p=><option key={p.ID} value={p.ID}>{p.Name}</option>)}
+              </select>
+            </label>
+            {!!draft.trim() && <span>{pending ? t("Unconfirmed", "待核对") : t("Draft", "草稿")}</span>}
+          </div>
           <textarea
+            ref={composer}
+            aria-describedby="idea-destination"
             aria-label={t("New idea", "新想法")}
             placeholder={t(
               "What would you like to pick up later?",
@@ -225,29 +259,22 @@ export function Ideas({
             )}
             value={draft}
             disabled={busy || !!pending}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => { setDraft(e.target.value); say(""); }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
                 e.currentTarget.form?.requestSubmit();
             }}
           />
-          <small>{t("Ctrl or ⌘ + Enter to save. Leave the project unchecked to keep an independent idea.","Ctrl 或 ⌘ + Enter 保存。不勾选项目可记录独立想法。")}</small>
+          <small>{t("Ctrl or ⌘ + Enter to save. Filtering the list keeps this destination.", "Ctrl 或 ⌘ + Enter 保存。筛选列表不会改变保存位置。")}</small>
           <footer>
-            {project && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={attach}
-                  disabled={!!pending || busy}
-                  onChange={(e) => changeTarget(project,e.target.checked)}
-                />{" "}
-                {name(project)}
-              </label>
-            )}
             {pending && (
               <button
                 type="button"
-                onClick={() => retry(undefined)}
+                onClick={() => {
+                  retry(undefined);
+                  say("");
+                  requestAnimationFrame(() => composer.current?.focus());
+                }}
                 disabled={busy}
               >
                 {t("Edit draft", "编辑草稿")}
@@ -258,7 +285,9 @@ export function Ideas({
               disabled={!draft.trim() || busy || offline}
             >
               <Plus size={16} />
-              {pending ? t("Retry", "重试") : t("Capture", "记录")}
+              {pending ? t("Retry", "重试") : destination
+                ? t("Save to ", "记到 ") + (projects.find(p=>p.ID===destination)?.Name ?? t("original project","原项目"))
+                : t("Save independent idea", "记录独立想法")}
             </button>
           </footer>
         </form>
@@ -301,7 +330,8 @@ export function Ideas({
             value={project}
             disabled={busy || !!pending}
             onChange={(e) => {
-              changeTarget(e.target.value,!!e.target.value);
+              setProject(e.target.value);
+              page(0);
             }}
           >
             <option value="">{t("All projects", "所有项目")}</option>
@@ -333,9 +363,9 @@ export function Ideas({
         </div>
         {!offline &&
           (error ? (
-            <button onClick={() => reload((v) => v + 1)}>{error}</button>
+            <p role="alert">{error} <button onClick={() => reload((v) => v + 1)}>{t("Retry","重试")}</button></p>
           ) : !data ? (
-            <p>{t("Loading…", "加载中…")}</p>
+            <p role="status">{t("Loading…", "加载中…")}</p>
           ) : (
             <>
               {created && <p role="status">{data.items.some(i=>i.id===created)

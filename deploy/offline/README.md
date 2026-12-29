@@ -1,5 +1,25 @@
 # WuMode 本机 Docker 离线候选包
 
+同一架构的 ZIP 适用于经典 Docker 镜像库和 Docker Desktop 的 containerd 镜像库。打包时从 Docker 导出的无标签归档逐一核对配置、层、架构及 OCI 描述符，写入完整的 `index.json`。包清单的 `ImageManifests` 将配置摘要对应到清单摘要。安装器只接受 Docker 实际返回且架构一致的一整组受核对摘要，重跑沿用实例记录的身份。旧包没有该映射时只认原配置摘要。遇到镜像身份不符时保留原实例、卷、ZIP 和日志，核对版本及架构。不要关闭校验、切换 Docker 存储或把新包强套到旧实例。
+
+在 Linux 上构建时可以保留严格的 `umask 0077`。构建器只在临时 Docker 上下文中将前端目录设为 `0755`、静态文件和公共 CA 证书包设为 `0644`，供镜像内的非特权用户读取。不要改动宿主机权限、私钥或数据卷。可在仓库根目录用 `python3 -B -m unittest discover -s deploy/offline -p test_build.py` 验证。
+
+## 私有服务器与可选消息
+
+本机模式默认只绑定 127.0.0.1。私服模式仅在明确指定地址时启用。按对应发行版的 install.md 核对同版外部脚本和 ZIP，使用独立空目录。已安装的实例请保持原包、目录、端口、IP 和服务选择。私服仅接受服务器已有的 RFC1918 IPv4 或 tailscale0 上的 100.64.0.0/10 地址。先核对防火墙与 Docker 转发配置，不允许公网访问。Tailscale 仅提供私网连接，Hub 仍需登录及设备授权。
+
+解压后将已验证的脚本放在套件目录旁边。以下示例中 kit 表示套件目录，instance 表示独立数据目录，ip 表示绑定地址。默认端口为 9443，首次可用 WUMODE_INSTALL_PORT 指定。
+
+```bash
+bash setup-server.sh "$kit" "$instance" "$ip"
+```
+
+选通知时使用文件名以 `-messages.zip` 结尾的套件。在上述命令后加 `--notifications`，或在电脑本机入口加 `-Notifications`。额外的 Messenger 与 MQTT 只监听容器网络命名空间内的回环地址。无需宿主机安装 Python 或 OpenSSL。消息保存在 messages 卷，另有 message-keys、message-config 和 broker-keys 三个受保护卷。保留数据卸载时四者都保留，恢复时与原有六个卷、实例目录配套还原。不能只替换其中一个。不要将密钥放到聊天或日志。没有外部投递目标，消息仅供 Hub 内部读取。
+
+私服指令检查实例和服务健康、TLS、数据库隔离、Memory 写入状态和索引，再输出结果。不可用时根据错误中的服务名检查原卷、空间、端口与证书日期。Hub 自签叶证书有效期三个月，内部 MQTT 证书一年，未提供自动续期。使用原包的 `wumode-setup --down`、`--up`、`--check-local` 或 `--uninstall-keep-data` 加实例路径操作，私服会沿用原 IP。自检时 system_trust 仅代表当前机器。本人在另一台电脑独立核对指纹与信任后再登录。
+
+构建消息版时，按 messaging.py 的 BROKER、BASE 映射拉取对应摘要，在下文构建命令后加 `--messenger <WuMode-Messenger 仓库路径>`。构建仅从指定提交导出 Dockerfile、requirements.txt、messenger 目录。镜像构建需联网安装容器内依赖。普通版不依赖该仓库。两个版本分别输出到不同的新目录。
+
 ## 本机备份、升级与回退
 
 只适用于本机离线包、同一 PostgreSQL 17 镜像的源实例及可信归档。目录和密钥须由当前用户独占。凭据、密钥文件与加密归档分开保管，不放在安装目录或共享盘。首次使用 `--new-backup-key` 创建 32 字节随机密钥，另行离线托管。丢失密钥无法恢复。原 Owner 口令仍需单独保存。
@@ -29,9 +49,13 @@ mkdir ../restored
 ./wumode-setup --check-local ../restored
 ```
 
-每步确认退出码为 0 再继续。归档包含数据库内的任务、文档、内嵌附件、成果及 Owner 密码哈希，采用 AES-256-GCM。备份只在内存处理，限制为 128 MiB 压缩转储，超限或存在外部文件记录会拒绝。状态返回已认证的快照时间和是否超过 24 小时。未管理计划任务，外部调度状态需在系统中核实。定期人工演练实际恢复，单靠文件认证不能证明可登录。
+每步确认退出码为 0 再继续。归档保存与数据库一致的本地 Memory 提交和历史，包含数据库内的任务、文档、内嵌附件、成果及 Owner 密码哈希，采用 AES-256-GCM。备份只在内存处理，限制为 128 MiB（数据库转储和 Memory 的 main 分支可达历史合计），超限或存在外部文件记录会拒绝。状态返回已认证的快照时间和是否超过 24 小时。未管理计划任务，外部调度状态需在系统中核实。定期人工演练实际恢复，单靠文件认证不能证明可登录。
 
 恢复到空目录和新卷，按目标版本执行迁移，拒绝更高版本数据库。需要时在恢复前设 WUMODE_INSTALL_PORT。重新核验证书，用原口令登录，核对业务数据，设备需重新授权。旧会话、授权、日历订阅和旧设备密钥不可沿用。未完成的目录会保留 restoring.json，不能直接启动或复用，保留现场，用新目录重试。原目录及卷保持独立。升级也采用上述流程，验证期间冻结写入，回退先停新实例再用原包与原目录启动。新实例已有写入时先另行备份并对账。勿同时运行两个副本。
+
+本机与私有服务器间迁移时，将加密归档和密钥分开传输。恢复到私网地址须显式设置目标机的 WUMODE_SERVER_IP（局域网或 Tailscale 的本机 IPv4）并改用 --restore-private，默认 --restore 只监听回环。按目标机器架构选择新版套件。副本保留 Workspace，但 Docker 项目和卷使用新 Storage 标识。旧版无 Memory 的数据库升级时初始化新库。当前仅支持基础版，含独立消息数据或外部文件的实例会拒绝备份。不得用此命令替代包含这些卷的完整备份。
+
+## 本机模式
 
 仅供独立新实例试用。需要本机 Linux 容器引擎、Docker CLI 和 Compose v2 或更高版本。安装机无需源码、GitHub 帐号、Go、Node 或联网拉镜像。请在有权限使用 Docker 的本地用户下运行，切勿连接已有 Hub 或使用其他实例的卷。用 `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'` 选择 linux/amd64 或 linux/arm64。Windows x64 使用包中的 exe，Linux 使用同架构二进制。不要设置 DOCKER_HOST、DOCKER_DEFAULT_PLATFORM 或指向远端的上下文。
 
@@ -70,7 +94,11 @@ unset pass
 
 登录后选“工作区设置”或访问 /app/#projects。新工作区会展开向导。语言、工作区名称和新日程时区可以单独保存。未绑定 AI 或 GitHub 时也可以输入项目名称，核对自动生成的编号，创建通用项目后进入看板或日历。暂时关闭可在同一标签页、同一会话中继续。退出登录会清理草稿。设备接入和授权需由所有者在访问管理中另行操作。
 
+首次安装会创建独立的 memory 卷，Core 使用内置 Git，按项目 UUID 登记，不自动授予设备权限或开启自动采集。登录后选择项目，允许当前会话访问记忆，保存带来源的项目经验。换会话后重新允许读取，核对正文与来源。保留数据重装沿用同一卷。若存储不可用，保留原目录及匹配的六个卷，检查磁盘、memory 卷标识和 UID 65534 的写入权限。可在运行中的 Core 内执行 `/core memory-status`，核对 Local.GitHead、Local.Head 和 Index.Active 一致，Pending 为空。冻结或分叉时先排查原因，切勿重建仓库或强制覆盖。请将经验库与数据库、密钥、证书和实例目录一同备份。
+
 Docker 直接同时重启两个容器时不会等待数据库健康检查。Core 异常退出后最多自动重试五次。若仍未恢复，先核对数据库健康和卷，再使用 --down 与 --up 有序启动。未配置宿主机开机自动启动。
+
+遇到 `unsafe device keys` 时，先停止重试并核对原实例及密钥卷。设备密钥目录应归 UID 65534 所有，权限为 0700。两个密钥文件应是同一 UID 所有的 0400 普通文件，各 32 字节且无额外硬链接。不要打印密钥内容、替换单个文件或重新初始化。若无法确认原件完整性，先按匹配的备份恢复。安装器不会自动修改已有密钥权限。
 
 ## Windows 本机连接检查和保留数据卸载
 
@@ -84,8 +112,16 @@ Docker 直接同时重启两个容器时不会等待数据库健康检查。Core
 
 确认信任后，在 Windows 上用浏览器登录，创建一个项目。在允许操作的本地目录中用 `wumode connect https://127.0.0.1:9443` 发起连接，将地址替换为上面的 origin。当前 Windows 客户端首次配对使用系统信任。仅在本人发起、指纹完全一致且接受页面列出的授权范围时批准。核对 `wumode projects --access` 的来源及项目，按结果选择设备和项目运行 status。AI 只在获准的本机代码目录执行，勿向 Core 容器挂载整个用户目录或 Docker 套接字。另行核对 Agent 工具、模型调用费用和数据发送范围。此检查不代表 AI 已授权。
 
-保留数据卸载时运行 `.\wumode-setup.exe --uninstall-keep-data $instance`。仅移除本实例 Compose 服务和网络，保留四个外部卷、原安装目录和已导入镜像。授权不会因此撤销。如要撤销设备，先在访问管理中完成并核实。重装使用原版 ZIP 和原目录，依次执行 `.\wumode-setup.exe --offline $instance`、`.\wumode-setup.exe --up $instance` 和上述检查。核对证书、项目、任务和已有设备的实际授权。保留卷不能替代备份，也不能防止重置 Docker Desktop 导致的数据丢失。
+保留数据卸载时运行 `.\wumode-setup.exe --uninstall-keep-data $instance`。仅移除本实例 Compose 服务和网络，保留六个外部卷、原安装目录和已导入镜像。授权不会因此撤销。如要撤销设备，先在访问管理中完成并核实。重装使用原版 ZIP 和原目录，依次执行 `.\wumode-setup.exe --offline $instance`、`.\wumode-setup.exe --up $instance` 和上述检查。核对证书、项目、任务和已有设备的实际授权。保留卷不能替代备份，也不能防止重置 Docker Desktop 导致的数据丢失。
 
 ## 维护者复现
 
-在独立干净的源码检出中准备 Python 3.11+、项目要求的 Node 和 Go、本地 Docker 和双架构模拟能力。按 build.py 的 PG 映射分别运行 `docker pull --platform linux/<arch> postgres@sha256:<digest>`，再运行 `python deploy/offline/build.py <仓库外新目录>`。只有生成 SHA256SUMS 后才可试用。开发数据库 Compose 不能代替本包。仅在 AMD64 实验机模拟 ARM64 时显式设置 DOCKER_DEFAULT_PLATFORM=linux/arm64 并单列结果。候选包未签名，公开分发前另行核对镜像及依赖许可、源码义务与发布授权。
+在独立干净的源码检出中准备 Python 3.11+、项目要求的 Node 和 Go、本地 Docker 和双架构模拟能力。按 build.py 的 PG 和 GIT 映射分别运行 `docker pull --platform linux/<arch> <映射中的完整镜像引用>`，再运行 `python deploy/offline/build.py <仓库外新目录>`。只有生成 SHA256SUMS 后才可试用。开发数据库 Compose 不能代替本包。仅在 AMD64 实验机模拟 ARM64 时显式设置 DOCKER_DEFAULT_PLATFORM=linux/arm64 并单列结果。候选包未签名，公开分发前另行核对镜像及依赖许可、源码义务与发布授权。
+
+## 工作区附件
+
+新安装自动创建独立的 files 卷。保持默认设置即可使用，不需要 NAS。文件保存在 Hub 主机上。预备自定义目录或 NAS 时，只给服务账号授权专用目录，并在实际存储上创建 .wumode-volume，内容为各自唯一的随机标识。不要在挂载点下方的本地目录写卷标。
+
+在执行 --up 的进程中设置 WUMODE_FILE_CUSTOM 和 WUMODE_FILE_CUSTOM_VOLUME，分别指定本机绝对目录与预期标识。已挂载 NAS 使用 WUMODE_FILE_NAS 和 WUMODE_FILE_NAS_VOLUME。每次启动都应提供相同映射。容器内目录分别为 /mnt/custom 和 /mnt/nas。请确保 UID 65534 能读写。网络凭据由主机的挂载服务保管，不能写进路径或命令。已有其他部署继续沿用原有目录或受保护的 WebDAV 配置。
+
+在「工作区设置 → 服务与连接 → 文件存储」测试读写，再按版本总量预留空间并选择「复制并切换」。所有项目暂缓上传，任务仍可编辑。中断后先刷新生效位置，仍在旧位置时可重新测试和切换。系统会复用校验一致的副本，保留原件。不要手动清空任何目录。备份时暂停写入，将生效卷、实例目录、配置映射和数据库一起保存，恢复到隔离环境并逐版本比对。切换后同步调整备份任务。

@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 	"io"
 	"log/slog"
@@ -38,21 +39,17 @@ func (s *ownerServer) syncWith(ctx context.Context, id uuid.UUID, read readPR, r
 }
 func (s *ownerServer) drainInbox(ctx context.Context, id uuid.UUID, read readPR) error {
 	pool, ws := s.store.Pool, s.store.Workspace
-	rows, err := pool.Query(ctx, `SELECT i.delivery_id,i.github_id,i.full_name,i.pr FROM delivery_inbox i
- JOIN (SELECT github_id FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1)b ON b.github_id=i.github_id
- WHERE i.workspace_id=$1 AND i.completed_at IS NULL
- AND coalesce(i.next_attempt_at,i.received_at)<=statement_timestamp()
- ORDER BY coalesce(i.next_attempt_at,i.received_at),i.delivery_id LIMIT 20`, ws, id)
-	if err != nil {
-		return err
-	}
 	type item struct {
 		ID   uuid.UUID
 		Repo int64
 		Name string
 		PR   int64
 	}
-	entries, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+	entries, err := db.QueryRows(ctx, pool, pgx.RowToStructByPos[item], `SELECT i.delivery_id,i.github_id,i.full_name,i.pr FROM delivery_inbox i
+ JOIN (SELECT github_id FROM active_repository_bindings WHERE workspace_id=$1 AND project_id=$2 ORDER BY revision DESC LIMIT 1)b ON b.github_id=i.github_id
+ WHERE i.workspace_id=$1 AND i.completed_at IS NULL
+ AND coalesce(i.next_attempt_at,i.received_at)<=statement_timestamp()
+ ORDER BY coalesce(i.next_attempt_at,i.received_at),i.delivery_id LIMIT 20`, ws, id)
 	if err != nil {
 		return err
 	}

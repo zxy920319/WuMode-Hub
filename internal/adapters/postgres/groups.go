@@ -10,15 +10,15 @@ import (
 )
 
 func (q *Queries) CloseGroups(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery) error {
-	return q.closeGroup(ctx, a, expected, sid, summary, evidence, delivery, false)
+	return q.closeGroup(ctx, a, expected, sid, summary, evidence, delivery, false, false)
 }
 
 // CloseFinishedParent records status only, without certifying a parent PR.
 func (q *Queries) CloseFinishedParent(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string) error {
-	return q.closeGroup(ctx, a, expected, sid, "Parent closure · status only · "+summary, evidence, nil, true)
+	return q.closeGroup(ctx, a, expected, sid, "Parent closure · status only · "+summary, evidence, nil, true, false)
 }
 
-func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery, statusOnly bool) error {
+func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expected RemoteContextRow, sid uuid.UUID, summary string, evidence map[string]string, delivery *VerifiedDelivery, statusOnly, milestone bool) error {
 	if strings.TrimSpace(summary) == "" {
 		return ErrInvalidCommand
 	}
@@ -32,7 +32,7 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 	}
 	var version int64
 	var raw []byte
-	err := q.db.QueryRow(ctx, BoardView+`SELECT t.row_version,coalesce(e.ticket,r.record,json_build_object('type',cap.task_type,'completion_gate','work_completed'))
+	err := q.db.QueryRow(ctx, TicketView+`SELECT t.row_version,coalesce(e.ticket,r.record,json_build_object('type',cap.task_type,'completion_gate','work_completed'))
  FROM ticket_work t LEFT JOIN edits e ON e.ticket_id=t.id
  LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text AND r.record->>'project_id'=$2::uuid::text
  LEFT JOIN owner_captures cap ON cap.workspace_id=$1 AND cap.project_id=$2 AND cap.id=t.id
@@ -68,6 +68,8 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 		if delivery != nil {
 			return ErrInvalidCommand
 		}
+	} else if milestone && ticket.Type == "milestone" {
+		// Only finalizeScope can provide the verified collective receipt.
 	} else if ticket.Type == "code" && ticket.Gate == "merged" {
 		if delivery == nil || delivery.Repository <= 0 || delivery.BindingRevision == 0 || delivery.Snapshot != expected.SnapshotID.String() || delivery.Result == "" || len(delivery.Merges) == 0 {
 			return ErrInvalidCommand
@@ -98,22 +100,18 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 		return err
 	}
 	children := map[string]string{}
-	for rows.Next() {
-		var id, result string
-		if err = rows.Scan(&id, &result); err != nil {
-			rows.Close()
-			return err
-		}
+	var id, result string
+	_, err = pgx.ForEachRow(rows, []any{&id, &result}, func() error {
 		if result == "" {
-			rows.Close()
 			if statusOnly {
 				return DeliveryGap("unresolved descendant: " + id)
 			}
 			return pgx.ErrNoRows
 		}
 		children[id] = result
-	}
-	if err = rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	if statusOnly {

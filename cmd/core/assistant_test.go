@@ -173,6 +173,70 @@ func TestAssistant(t *testing.T) {
 	if !strings.Contains(call("owner:list", 200), "\"available\":true") {
 		t.Fatal("ready")
 	}
+	t.Run("context modes", func(t *testing.T) {
+		old := input
+		defer func() { input = old; input.RequestID = uuid.New(); call("renew", 200); input = old }()
+		modes := map[string]string{"review.local.clean": "v1", "review.local.normal": "v1", "review.local.native": "v1"}
+		for _, mode := range []contextMode{"clean", "normal", "native"} {
+			input = old
+			input.RequestID = uuid.New()
+			input.ContextProtocol = 1
+			input.ContextModes = modes
+			call("renew", 200)
+			input = old
+			input.TicketID = ticket
+			input.SnapshotID = snap
+			input.RequestID = uuid.New()
+			input.ContextMode = mode
+			if mode == "clean" {
+				call("owner:review", 400)
+				input.CleanBrief = "Neutral example"
+			}
+			call("owner:review", 200)
+			call("owner:review", 200)
+			rid := input.RequestID
+			input.ContextMode = "normal"
+			if mode == "normal" {
+				input.ContextMode = "native"
+			}
+			input.CleanBrief = ""
+			call("owner:review", 409)
+			input = old
+			input.RequestID = uuid.New()
+			if !strings.Contains(call("take", 200), "idle") {
+				t.Fatal("old client took context review")
+			}
+			input.ContextProtocol = 1
+			body := call("take", 200)
+			var got struct {
+				Binding  *contextBinding `json:"context_binding"`
+				Material string
+			}
+			must(json.Unmarshal([]byte(body), &got))
+			if got.Binding == nil || got.Binding.Mode != mode || got.Binding.Compiled != (mode == "normal") || got.Material == "" || strings.Contains(body, "snapshot") || mode == "clean" && strings.Contains(body, "Export preview") {
+				t.Fatal("unexpected projection", body)
+			}
+			if !strings.Contains(call("take", 200), "idle") {
+				t.Fatal("duplicate take")
+			}
+			input.ReviewID = rid
+			input.Report = json.RawMessage(`{"evidence":["example"],"issues":[],"impact":[],"suggestions":[],"unverified":[]}`)
+			call("result", 409)
+			input.ContextReceipt = got.Binding
+			if mode == "native" {
+				input.ContextReads = []string{"Acceptance"}
+			}
+			call("result", 200)
+			call("result", 200)
+			input = old
+			input.TicketID = ticket
+			if !strings.Contains(call("owner:history", 200), `"effective_mode": "`+string(mode)+`"`) && !strings.Contains(call("owner:history", 200), `"effective_mode":"`+string(mode)+`"`) {
+				t.Fatal("missing receipt")
+			}
+		}
+		_, err := pool.Exec(ctx, "DELETE FROM assistant_reviews WHERE workspace_id=$1 AND ticket_id=$2", ws, ticket)
+		must(err)
+	})
 	t.Run("operation health", func(t *testing.T) {
 		old := input
 		defer func() { input = old }()

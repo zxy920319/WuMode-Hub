@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowUpRight,
+  Folder,
+  Ticket,
+  CornerDownLeft,
   Columns3,
   ChevronRight,
   PanelLeft,
@@ -15,31 +17,12 @@ import {
   Workflow,
   WandSparkles,
   ShieldCheck,
+  Settings,
   X,
 } from "lucide-react";
 import { t } from "./pwa-language";
-import { comparePath, modern } from "./experience";
+import { overviewLink } from "./board-route";
 import logo from "./assets/wumode.svg";
-
-export function Compare({ hash = location.hash }: { hash?: string }) {
-  const name = modern
-    ? t("Classic view", "旧版网站")
-    : t("New view", "新版网站");
-  return (
-    <a
-      className="view-swap"
-      target="_blank"
-      rel="noopener"
-      href={comparePath(hash)}
-      title={t(
-        "Compare in another tab. Both views edit the same data.",
-        "另开标签页对照，两版共用真实数据。",
-      )}
-    >
-      {name} <ArrowUpRight size={15} aria-hidden />
-    </a>
-  );
-}
 
 type Page =
   | "home"
@@ -51,30 +34,71 @@ type Page =
   | "waza"
   | "calendar"
   | "board";
-export type Destination = { label: string; href: string };
+export type Destination = {
+  label: string;
+  href: string;
+  context?: string;
+  ticketKey?: string;
+};
+type Result = Destination & { group: string; icon: typeof House };
+const accessLabel = t("Access management", "访问管理");
+
+function matches(query: string, pages: Result[], links: Destination[]) {
+  const projects = t("Projects", "项目");
+  const tasks = t("Tickets", "任务");
+  const exact: Result[] = [], other: Result[] = [];
+  const seen = new Set<string>();
+  const words = query.toLowerCase().trim().split(/\s+/);
+  function add(item: Result) {
+    if (seen.has(item.href)) return;
+    const label = [item.label, item.context, item.ticketKey].join(" ").toLowerCase();
+    if (!words.every(word => label.includes(word))) return;
+    seen.add(item.href);
+    const keyMatch = item.ticketKey && item.ticketKey.toLowerCase() === query.toLowerCase().trim();
+    (keyMatch ? exact : other).push(item);
+  }
+  pages.forEach(add);
+  for (const link of links) {
+    const fields = new URLSearchParams(link.href.split("?")[1]);
+    if (fields.has("ticket")) {
+      add({ ...link, group: tasks, icon: Ticket });
+    } else if (fields.has("project") && link.href.startsWith("#board?")) {
+      add({ ...link, label: link.label + t(" · Board", " · 看板"), group: projects, icon: Columns3 });
+      add({ ...link, label: link.label + t(" · Overview", " · 概况"), group: projects, icon: Folder,
+        href: overviewLink(fields.get("project")!) });
+    } else {
+      add({ ...link, group: projects, icon: Folder });
+    }
+  }
+  return exact.concat(other);
+}
 export function Navigation({
   page,
   project,
   projectName,
+  section,
+  recentBoard,
   rail,
   children,
   links = [],
   review,
   board,
-  hash,
 }: {
   page: Page;
   project?: string;
   projectName?: string;
+  section?:string;
+  recentBoard?:Destination;
   rail?: { expanded: boolean; toggle: () => void; recent: ReactNode };
   children: ReactNode;
   links?: Destination[];
   board?: () => void;
   review?: () => void;
-  hash?: string;
 }) {
   const [query, search] = useState("");
   const [searching, setSearching] = useState(false);
+  const [picked, pick] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   const finder = useRef<HTMLDialogElement>(null);
   const more = useRef<HTMLDialogElement>(null);
   const params = project ? "?project=" + encodeURIComponent(project) : "";
@@ -84,10 +108,10 @@ export function Navigation({
     ["projects", t("Projects", "项目"), Layers, "#projects"],
     ["ideas", t("Ideas", "想法"), Lightbulb, "#ideas" + params],
     ["reviews", t("Reviews", "复盘"), ScrollText, "#board?reviews=1"],
-    ["waza", t("Waza", "招式"), WandSparkles, "#waza"],
+    ["waza", t("Prompt library","提示词库"), WandSparkles, "#waza"],
     ["automation", t("Automation","自动化"), Workflow, "#automation"],
     ["calendar", t("Calendar", "日历"), CalendarDays, "#calendar" + params],
-    ["board", t("Board", "看板"), Columns3, "#board" + params],
+    ["board", recentBoard?t("Recent board","最近看板"):t("Board", "看板"), Columns3, recentBoard?.href||"#board" + params],
   ] as const;
   const close = () => {
     finder.current?.close();
@@ -95,10 +119,14 @@ export function Navigation({
   };
   const find = () => {
     search("");
+    pick("");
     setSearching(true);
   };
   useEffect(() => {
-    if (searching) finder.current?.showModal();
+    if (searching) {
+      finder.current?.showModal();
+      input.current?.focus({preventScroll: true});
+    }
   }, [searching]);
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
@@ -123,7 +151,8 @@ export function Navigation({
       key={id}
       href={href}
       data-dest={id}
-      aria-current={page === id ? "page" : undefined}
+      aria-current={(section&&page==="board" ? "projects" : page) === id ? "page" : undefined}
+      title={id==="board"?recentBoard?.label:undefined}
       onClick={(event) => {
         close();
         const open =
@@ -135,32 +164,40 @@ export function Navigation({
       }}
     >
       <Icon aria-hidden size={18} strokeWidth={1.75} />
-      {label}
+      {id==="board"&&recentBoard?<span className="recent-target">{label}<small>{recentBoard.label}</small></span>:label}
     </a>
   ));
   const account = (
-    <a href="/owner/">
-      <ShieldCheck size={18} aria-hidden />
-      {t("Access management", "访问管理")}
+    <>
+    <a href="#projects?settings=services" onClick={close}>
+      <Settings size={18} aria-hidden />{t("Workspace settings","工作区设置")}
     </a>
+    <a href="/owner/" onClick={close}>
+      <ShieldCheck size={18} aria-hidden />
+      {accessLabel}
+    </a>
+    </>
   );
-  const results = [
-    ...destinations.map(([, label, , href]) => ({ label, href })),
-    ...links.flatMap(link=>{
-      if(!link.href.startsWith("#board?"))return [link];
-      const fields=new URLSearchParams(link.href.split("?")[1]);
-      if(!fields.has("overview") || !fields.has("project"))return [link];
-      return [
-        {...link,label:link.label+t(" · Overview"," · 概况")},
-        {label:link.label+t(" · Board"," · 看板"),href:"#board?"+new URLSearchParams({project:fields.get("project")!})},
-      ];
-    }),
-  ].filter((x) => x.label.toLowerCase().includes(query.toLowerCase().trim()));
+  const group = t("Pages", "页面");
+  const results = searching ? matches(query, [
+    ...destinations.map(([id, label, icon, href]) => ({
+      label, href, icon, group, context:id === "board" ? projectName : undefined,
+    })),
+    { label: accessLabel, href: "/owner/", icon: ShieldCheck, group },
+  ], links) : [];
+  const visible = results.slice(0, 40);
+  const selected = Math.max(0, visible.findIndex(item => item.href === picked));
+  useEffect(() => {
+    if (!searching) return;
+    if (selected === 0) finder.current?.querySelector("#finder-results")?.scrollTo(0,0);
+    else finder.current?.querySelector("[data-enter]")?.scrollIntoView({block:"nearest"});
+  }, [selected, searching, query]);
   const dismiss = (
     <button type="button" aria-label={t("Close", "关闭")} onClick={close}>
       <X size={20} />
     </button>
   );
+  const inMore=["ideas","reviews","waza","automation"].includes(page);
   return (
     <>
       <nav
@@ -176,7 +213,6 @@ export function Navigation({
         {rail?.recent}
         <div className="next-foot">
           {account}
-          <Compare hash={hash} />
         </div>
       </nav>
       <div className="next-bar">
@@ -186,20 +222,18 @@ export function Navigation({
               aria-label={rail.expanded ? t("Collapse sidebar","收起侧栏") : t("Expand sidebar","展开侧栏")}
               aria-expanded={rail.expanded} aria-controls="board-sidebar"><PanelLeft size={18} aria-hidden /></button>}
             <img src={logo} alt="" />
-            <a href="#projects">{t("Projects", "项目")}</a>
+            {page==="reviews"?<b aria-current="page">{t("Reviews","复盘")}</b>:<a href="#projects">{t("Projects", "项目")}</a>}
             {projectName && <>
               <ChevronRight size={15} aria-hidden />
-              <span aria-current="page" title={projectName}>{projectName}</span>
+              <span title={projectName}>{projectName}</span>
+              <ChevronRight size={15} aria-hidden />
+              <b aria-current="page">{section||t("Board","看板")}</b>
             </>}
           </nav>
         ) : <strong>
           <img src={logo} alt="" />
           {destinations.find((d) => d[0] === page)?.[1]}
         </strong>}
-        <div className="next-mobile-links">
-          {list[3]}
-          {list[5]}
-        </div>
         <button
           className="next-find"
           type="button"
@@ -208,80 +242,105 @@ export function Navigation({
         >
           <Search size={18} />
           <span>{t("Search or jump", "搜索或跳转")}</span>
-          <kbd>Ctrl K</kbd>
+          <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
         </button>
         {children}
       </div>
       <nav className="next-bottom" aria-label={t("Main navigation", "主导航")}>
         {list[0]}
         {list[1]}
-        {page === "board" ? list[8] : list[2]}
-        {page === "calendar" ? list[7] : list[4]}
-        <button type="button" onClick={() => more.current?.showModal()}>
+        <a href="#projects" aria-current={page==="projects"||page==="board"?"page":undefined}>
+          <Layers aria-hidden size={18}/>{t("Projects","项目")}
+        </a>
+        {list[7]}
+        <button type="button" aria-haspopup="dialog" data-active={inMore} aria-current={inMore?"page":undefined}
+          onClick={() => more.current?.showModal()}>
           <Ellipsis size={20} />
           {t("More", "更多")}
         </button>
       </nav>
-      <dialog className="next-dialog" ref={more}>
+      <dialog className="next-dialog" closedby="any" aria-label={t("More","更多")} ref={more}>
         <div>
           <strong>{t("More", "更多")}</strong>
           {dismiss}
         </div>
-        {page==="board" && list[2]}
-        {page==="calendar" && list[4]}
-        {list.slice(6)}
+        {list.slice(3,7)}
         {account}
-        <Compare hash={hash} />
       </dialog>
       {searching && (
         <dialog
-          className="next-dialog"
+          className="next-dialog next-finder"
+          closedby="any"
+          aria-labelledby="finder-title"
           ref={finder}
           onClose={() => setSearching(false)}
         >
           <div>
-            <strong>{t("Jump to", "快速跳转")}</strong>
+            <strong id="finder-title">{t("Jump to", "快速跳转")}</strong>
             {dismiss}
           </div>
           <input
-            autoFocus
+            ref={input}
+            role="combobox"
+            aria-expanded="true"
+            aria-haspopup="listbox"
+            aria-label={t("Search or jump", "搜索或跳转")}
             type="search"
             value={query}
-            onChange={(e) => search(e.target.value)}
+            aria-describedby="finder-status"
+            aria-controls="finder-results"
+            aria-activedescendant={visible.length ? "jump-"+selected : undefined}
+            onChange={(e) => {search(e.target.value); pick("");}}
             placeholder={
               links.length
                 ? t("Pages and loaded items", "搜索页面和已加载的内容")
                 : t("Search pages", "搜索页面")
             }
             onKeyDown={(e) => {
-              if (e.key === "Enter" && results.length && !e.nativeEvent.isComposing && e.nativeEvent.keyCode!==229)
-                finder.current?.querySelector("a")?.click();
+              if (!visible.length || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const delta = e.key === "ArrowDown" ? 1 : -1;
+                pick(visible[(selected + delta + visible.length) % visible.length].href);
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                finder.current?.querySelector<HTMLAnchorElement>("[data-enter]")?.click();
+              }
             }}
           />
-          <small role="status">{t("Pages and loaded items only","仅搜索页面和已加载的内容")} · {Math.min(results.length,40)} / {results.length}
-            {results.length>40 && t(" · Type more to narrow results"," · 请补充关键词缩小范围")}
+          <small id="finder-status" role="status">
+            {links.length ? t("Pages and loaded items only","仅搜索页面和已加载的内容") : t("Pages only", "仅搜索页面")}
+            {" · "}{visible.length} / {results.length}
+            {results.length > 40 && t(" · Narrow your search", " · 请补充关键词缩小范围")}
           </small>
-          {results.slice(0, 40).map(({ label, href }) => (
-            <a
-              href={href}
-              key={href}
-              onClick={(e) => {
-                close();
-                if (href === "#board" + params && board) {
-                  e.preventDefault();
-                  board();
-                }
-                if (href === "#board?reviews=1" && review) {
-                  e.preventDefault();
-                  review();
-                }
-              }}
-            >
-              {label}
-            </a>
-          ))}
-          {!results.length && <p>{t("No matches here","当前范围无匹配项")}</p>}
-          {(!results.length || results.length>40) && <a href="#projects" onClick={close}>{t("Search project directory","到项目目录查找")}</a>}
+          <section role="listbox" id="finder-results" aria-label={t("Results","搜索结果")}>
+            {visible.map(({label, href, group, icon: Icon, context}, index) => (
+              <div role="presentation" key={href}>
+                {visible[index-1]?.group !== group && <h3 aria-hidden>{group}</h3>}
+                <a role="option" aria-selected={index === selected} id={"jump-"+index} data-enter={index === selected || undefined}
+                  href={href}
+                  onClick={(e) => {
+                    close();
+                    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+                    const open = href === "#board"+params ? board : href === "#board?reviews=1" ? review : undefined;
+                    if (open) { e.preventDefault(); open(); }
+                  }}>
+                  <Icon size={18} aria-hidden />
+                  <span>{label}{context && <small>{context}</small>}</span>
+                  {index === selected && <CornerDownLeft size={16} aria-hidden />}
+                </a>
+              </div>
+            ))}
+          </section>
+          {!results.length && <p role="status">{t("No matches here","当前范围无匹配项")}</p>}
+          {page!=="board" && query.trim() && <a className="directory-link" onClick={close}
+            href={"#board?"+new URLSearchParams({...project?{project}:{},q:query})}>
+            <Columns3 size={18} aria-hidden/>
+            <span style={{overflowWrap:"anywhere"}}>{t("Search board for “"+query+"”","在看板查找「"+query+"」")}</span>
+          </a>}
+          {(!results.length || results.length > 40) && <a className="directory-link" href="#projects" onClick={close}>
+              <Layers size={18} aria-hidden />{t("Search project directory","到项目目录查找")}
+            </a>}
         </dialog>
       )}
     </>

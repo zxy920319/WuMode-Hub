@@ -29,6 +29,9 @@ func TestWebDAV(t *testing.T) {
 			} else {
 				w.WriteHeader(404)
 			}
+		case "DELETE":
+			delete(objects, name)
+			w.WriteHeader(204)
 		case "MKCOL":
 			w.WriteHeader(405)
 		case "PUT":
@@ -64,11 +67,17 @@ func TestWebDAV(t *testing.T) {
 	h := Digest(data)
 	for code, want := range map[int]error{507: Full, 403: ReadOnly, 302: Offline} {
 		fail = code
+		if err := Probe(s, true); err != want {
+			t.Fatal("probe", code, err)
+		}
 		if err := s.Put(k, data, h); err != want {
 			t.Fatal(code, err)
 		}
 	}
 	fail = 0
+	if err := Probe(s, true); err != nil || len(objects) != 1 {
+		t.Fatal("probe cleanup", err)
+	}
 	for range 2 {
 		if err := s.Put(k, data, h); err != nil {
 			t.Fatal(err)

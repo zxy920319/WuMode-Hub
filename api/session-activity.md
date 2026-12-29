@@ -24,6 +24,16 @@ observations return 400. Acknowledgement only means the event was recorded.
 For example, `session_end` never calls the business session termination
 operation, releases assignments, changes tickets or closes executions.
 
+## Execution review
+
+Read `GET /app/board/activity?project_id=<uuid>&ticket_id=<uuid>` as an owner. For the same view in an authorized project pipe `{"kind":"activity_snapshot","task":{"ticket_id":"<uuid>","limit":5}}` to `wumode --project <uuid> manage`. Limit is 1–10 executions. Offset pages older runs. The activity panel in a ticket opens this projection on demand.
+
+Activity v1 has no per-event execution ID, tool name or retry flag. Attribution is explicitly inferred only for a named turn with one parent start and a single unambiguous session execution covering the whole observed turn. Exclude overlapping assignments and unrelated children. Session-only activity, expired grants and unbound turns contribute nothing, even to counts. A stale live snapshot cannot prove present activity. Historical spans refer to observation IDs and never extend to now. Reload on activity invalidation.
+
+Within a generation and child, pair each call alias independently. Count a retry only after a failure of that same call in the same turn. Report tool and child time, explicit waits, their overlap and the union of both. Whole turn duration is context only. Incomplete intervals add no invented duration. A run returns at most 2,000 observations for pairing, flagged when truncated. Consult the indicated progress receipt and existing ticket evidence separately for outcomes. No new collection or raw text storage.
+
+To exercise the real session comparison on Windows, build the Web bundle, use disposable PostgreSQL and set WUMODE_TEST_BUSINESS_EXE to the installed CLI's absolute path and WUMODE_TEST_EXECUTION_REVIEW to 1. Run `go test -count=1 -run ^TestBusinessSessionCLI$ ./cmd/core`. A temporary device claims and starts a fixture, the CLI replays four synthetic callbacks, and Edge compares the authorized response and rendered execution with the CLI read. No live hooks are installed.
+
 ## Snapshot
 
 Owners can also use `GET /app/board/activity?agent=codex&limit=10` with

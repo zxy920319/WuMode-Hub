@@ -82,6 +82,23 @@ func (a *App) client(token string) (*github.Client, error) {
 	return github.NewClient(github.WithHTTPClient(&http.Client{Transport: a.transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}), github.WithAuthToken(token))
 }
 
+// Retain only a validated delay, never raw provider headers or error bodies.
+type RateLimit struct{ Seconds int64 }
+
+func (RateLimit) Error() string { return ErrLimited.Error() }
+func (RateLimit) Unwrap() error { return ErrLimited }
+
+func limited(h http.Header, now time.Time) error {
+	const maxDelay = 86400
+	if seconds, err := strconv.ParseInt(h.Get("Retry-After"), 10, 64); err == nil && seconds > 0 && seconds <= maxDelay {
+		return RateLimit{seconds}
+	}
+	if reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil && h.Get("X-RateLimit-Remaining") == "0" && reset > now.Unix() && reset <= now.Unix()+maxDelay {
+		return RateLimit{reset - now.Unix()}
+	}
+	return ErrLimited
+}
+
 // Never propagate provider messages, request URLs, headers or transport errors.
 func classify(response *github.Response, err error) error {
 	if errors.Is(err, context.Canceled) {
@@ -95,10 +112,10 @@ func classify(response *github.Response, err error) error {
 	}
 	switch response.StatusCode {
 	case 429:
-		return ErrLimited
+		return limited(response.Header, time.Now())
 	case 403:
 		if response.Header.Get("X-RateLimit-Remaining") == "0" || response.Header.Get("Retry-After") != "" {
-			return ErrLimited
+			return limited(response.Header, time.Now())
 		}
 		return ErrDenied
 	case 401, 404:

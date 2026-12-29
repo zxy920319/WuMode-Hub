@@ -4,6 +4,8 @@
 
 ## 产品方向与判断依据
 
+- 设计、开发或评审 Hub 网页与 PWA 交互前，必须阅读并遵循[统一交互规范](docs/interaction-standard.zh-CN.md)。按改动涉及的场景验证并在 PR 记录结果与未验证项。涉及具体任务的取舍同时核对 WuMode 最新决定。
+
 - 按「愿景 → 宪章 → 项目 Instructions → 按需采用的 Spec 与 Ticket」理解工作。在设计、实现、评审和判断阻碍时，读取 Witchup Hub《产品愿景与宪章》（Spec `d809c04a-42e7-4067-8016-a937ec3d4aa1` 最新发布版）。按该入口和 WuMode-Cli 中的 CLI 读取指引核对 Witchup Space 的共享正文。无法确认版本时暂停依赖该规则的判断。用它判断具体步骤是否帮助用户把想法落地，不新增审批清单。
 - 头脑风暴、写 Spec 和拆票可跳过、组合或中途采用。直接工作无需补造流程；已关联票据遵守下文执行协议。先在授权内解决问题，保留关键背景与证据。规则冲突时先找兼容方案，必要时指出具体冲突，不绕过权限或真实门禁。
 
@@ -75,11 +77,11 @@
 <!-- wumode:start -->
 ## WuMode 协作
 
-从 `.wumode/project.yaml` 核对项目；升级期间仍可读 `.witchup/project.yaml`。只有 slug 时通过项目登记表核对 UUID。旧 slug `witchup-hub` 与 `wumode-hub` 指向同一项目 UUID。先运行 `wumode projects --access`，按 Hub 来源和项目 UUID 匹配授权。新任务优先使用权限匹配的统一设备，已有执行保持原身份。`use_device_flag` 为真时全程使用 `wumode --device <设备 UUID> --project <项目 UUID>`，否则使用 `wumode --project <项目 UUID>`。用 `status` 核对设备、范围和有效期。旧版 CLI 不支持此查询时先检查版本和已知设备。默认列表缺项或离线时请先排查连接，不要直接要求重新授权。
+从 `.wumode/project.yaml` 核对项目；若只有旧文件，继续读取 `.witchup/project.yaml`。只有 slug 时通过项目登记表核对 UUID。旧 slug `witchup-hub` 与 `wumode-hub` 指向同一项目 UUID。先运行 `wumode projects --access`，旧版 CLI 仍可用 `witchup projects --access`。按 Hub 来源和项目 UUID 匹配授权。新任务优先使用权限匹配的统一设备，已有执行保持原身份。`use_device_flag` 为真时全程使用 `wumode --device <设备 UUID> --project <项目 UUID>`，否则使用 `wumode --project <项目 UUID>`。旧命令名 `witchup` 仍指向同一套授权。用 `status` 核对设备、范围和有效期。旧版 CLI 不支持此查询时先检查版本和已知设备。默认列表缺项或离线时请先排查连接，不要直接要求重新授权。
 
 用同一前缀向 `overview`、`history` 的标准输入传入 `{}`，核对已发布指令和任务。跨项目先查接口所属项目的权威文档与授权。使用 Memory 前运行 `memory status`。无法访问时说明验证缺口，不推断批准或发布状态。
 
-产品设计、评审和协作取舍按需查 WuMode Memory 的 data/spaces/wumode/space.md；升级期间仍接受 `data/spaces/witchup/space.md`。Hub 确认来源切换前沿用当前发布版；切换后核对共享正文 `reference:wumode-collaboration` 与当前主分支提交，旧引用 `reference:witchup-collaboration` 仍指向同一正文。无权、离线或版本不一致时说明缺口，暂停相关判断。保留本仓库特有规则，不复制全文。
+产品设计、评审和协作取舍按需查 WuMode Memory 的 data/spaces/wumode/space.md。旧路径 data/spaces/witchup/space.md 仍指向同一入口。Hub 确认来源切换前沿用当前发布版；切换后核对共享正文 reference:wumode-collaboration 与当前主分支提交。旧宪章 ID reference:witchup-collaboration 仍解析到同一正文。无权、离线或版本不一致时说明缺口，暂停相关判断。保留本仓库特有规则，不复制全文。
 
-用户要求创建项目时，先查目标工作区 `project_create` 为真的连接，核对 `status` 中的 `workspace_scopes["project:create"]` 后按 WuMode 技能调用 `manage` 的 `create_project`。新项目访问权单独核对。目标不明确时先确认，拒绝后不得切换身份重试。
+用户要求创建项目时，先查目标工作区 `project_create` 为真的连接，核对 `status` 中的 `workspace_scopes["project:create"]` 后按 WuMode 技能调用 `manage` 的 `create_project`。旧技能名 witchup 仍可读取。新项目访问权单独核对。目标不明确时先确认，拒绝后不得切换身份重试。
 <!-- wumode:end -->

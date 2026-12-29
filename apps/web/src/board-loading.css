@@ -14,3 +14,18 @@
 }
 .project-board .board-more { width:100%; min-height:44px; margin-block:.5rem; }
 @media(max-width:640px){.board-skeleton{grid-template-columns:1fr}}
+@media(max-width:660px){.hub-next .board-skeleton{grid-template-columns:1fr}}
+.hub-next .board-skeleton {padding-inline:0;gap:12px}
+.hub-next .board-skeleton span {height:8rem;border-radius:12px}
+.hub-next .board-toolbar .search input {flex:1}
+.hub-next .board-toolbar .search input:focus-visible {outline:none;box-shadow:none}
+.hub-next .board-toolbar .search-state {
+  flex:none;
+  font-size:13px;
+  color:var(--accent-dark);
+}
+.hub-next .board-toolbar .search-state[data-failed=true] {color:var(--danger,#a52b23)}
+.hub-next .board-filters {align-items:center;margin-block:0 12px}
+.hub-next .board-filters .search-context {font-size:13px;color:var(--muted)}
+.hub-next .board-filters button {min-height:36px;border-radius:8px;padding-inline:10px}
+.hub-next .board-filters .search-retry {color:var(--accent-dark);background:var(--accent-pale);font-weight:600}

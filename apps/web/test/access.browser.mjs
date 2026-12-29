@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import {checkLogin} from "./login-target.browser.mjs";
 import { readFileSync } from "node:fs";
 
 export async function checkAccess(page, projects, mobile) {
   const owner = "https://fixture.invalid/owner/";
+  await checkLogin(page,owner,projects[0].ID,mobile);
   const core = name => readFileSync(new URL("../../../cmd/core/" + name, import.meta.url), "utf8");
   const html = core("owner.html").replace("/* hub-theme */", core("hub.css"))
     .replace(/<form hidden id="login"[\s\S]*?<\/form>/, "");
@@ -27,6 +29,9 @@ export async function checkAccess(page, projects, mobile) {
     expires_at: "9999-12-31T00:00:00Z",
   }));
   let revision = 1, decisions = 0, reads = 0, writes = 0, status = 403, release, unavailable = false;
+  // Session display order differs from grant order. Use the newest eligible grant.
+  devices.unshift(devices.pop());
+  grants.splice(1,0,{...grants[0],id:"older",session_id:"chat2"});
   await page.route("**/owner/", r => r.fulfill({ contentType:"text/html; charset=utf-8", body:html }));
   await page.route("**/owner/sessions", r => r.fulfill({json:{
     current:sessions[0].id, csrf:"test", calendar:true, sessions,
@@ -56,14 +61,14 @@ export async function checkAccess(page, projects, mobile) {
         device.business_access=input.Business;
         device.business_revoked=!input.Business;
       }
-      if (!input.Business) grants.splice(0,1);
+      if (!input.Business) grants.splice(0,2);
       return r.abort();
     }
     writes++;
     assert.equal(r.request().postDataJSON().Label, "新名称");
     if (status === 200) {
       await new Promise(resolve => { release = resolve; });
-      devices[0].label = "新名称";
+      for (const device of devices.filter(d => d.id === input.Device)) device.label = input.Label;
     }
     await r.fulfill({status, json:{}});
   });
@@ -97,14 +102,28 @@ export async function checkAccess(page, projects, mobile) {
     await page.goto(owner);
     await visible(".device");
     assert.equal(await page.locator(".device").count(),4);
-    assert.equal(await page.locator('[role="switch"][aria-checked=false]').count(),4);
-    assert.equal(await page.locator('[role="switch"]:disabled').count(),2);
+    assert.equal(await page.locator('[role="switch"][aria-checked=false]').count(),3);
+    assert.ok(await page.locator(".device").filter({hasText:"到期设备"}).getByRole("switch").isDisabled());
+    const retired=page.locator(".device").filter({has:page.locator(".device-name",{hasText:"撤销设备"})});
+    assert.equal(await retired.getByRole("switch").count(),0);
+    assert.match(await retired.innerText(),/无法重新开启/);
     assert.match(await el('#devices').innerText(),/已过期/);
     assert.match(await el('#devices').innerText(),/已撤销/);
     assert.equal(await el("#browsers").isVisible(),false);
     assert.match(await el("#identity").textContent(),/Tailscale/);
     await fits();
     await shot("devices-" + width);
+    await el("#device-search").fill("codex");
+    assert.equal(await page.locator(".device:visible").count(),1);
+    await el("#device-state").selectOption("expired");
+    await visible("#no-devices");
+    assert.equal(await el("#device-count").innerText(),"0 / 4");
+    await press("#no-devices button");
+    assert.equal(await page.locator(".device:visible").count(),4);
+    await el("#device-state").selectOption("revoked");
+    assert.equal(await page.locator(".device:visible").count(),1);
+    assert.equal(await retired.isVisible(),true);
+    await el("#device-state").selectOption("");
     await press('[aria-controls="browsers"]');
     assert.equal(await el("#other-sessions").getAttribute("open"),null);
     await shot("sessions-" + width);
@@ -113,14 +132,17 @@ export async function checkAccess(page, projects, mobile) {
     await press("#session-list > button");
     assert.equal(await page.locator("#session-list article").count(),12);
     await fits();
-    let warning;
-    page.once("dialog", async d => { warning = d.message(); await d.dismiss(); });
     await press("#sessions button");
-    await page.waitForFunction(() => !document.querySelector("#sessions button").disabled);
-    assert.match(warning,/Tailscale/);
+    await visible("#session-confirm[open]");
+    assert.match(await el("#session-confirm").innerText(),/Tailscale/);
+    await fits();
+    await shot("end-session-" + width);
+    await page.keyboard.press("Escape");
+    await el("#session-confirm").waitFor({state:"hidden"});
+    assert.ok(await el("#sessions button").evaluate(node=>node===document.activeElement));
     await press('[aria-controls="agents"]');
     await press(".device header button");
-    assert.match(await el("#settings-modal").innerText(), /公共资源.*现有和未来项目/);
+    assert.match(await el("#settings-modal").innerText(), /现有和未来的活跃项目.*共享资源.*直到你撤销/);
     assert.equal(await page.locator("#settings-modal input").count(),0);
     await shot("rights-" + width);
     if (width === 320) await page.addStyleTag({content:
@@ -139,7 +161,10 @@ export async function checkAccess(page, projects, mobile) {
     await press("#confirm");
   };
   await visible(".device");
+  await press('.device:has-text("家庭服务器") .device-more > summary');
+  await visible('.device:has-text("家庭服务器") details details[open] > small');
   await rename();
+  assert.equal(await el('.device:has-text("工作电脑")').locator("details details[open]").count(),0);
   await visible("#settings-error:text('权限不足')");
   assert.equal(await el("#confirm").isVisible(), false);
   await press("#cancel");
@@ -160,6 +185,8 @@ export async function checkAccess(page, projects, mobile) {
   unavailable = true;
   await press("#refresh");
   await visible("#devices p:text('频繁')");
+  assert.equal(await el("#message").innerText(),"");
+  assert.equal(await el("#device-search").isVisible(),false);
   await press('[aria-controls="browsers"]');
   await visible("#sessions button");
   unavailable = false;
@@ -179,7 +206,17 @@ export async function checkAccess(page, projects, mobile) {
   await page.reload();
   await visible("#devices > p:has-text('WuMode Vault')");
   assert.equal(decisions,0);
-  const control = () => el(".device [role=switch]");
+  const computer=page.locator(".device").filter({has:page.locator(".device-name",{hasText:"新名称"})});
+  assert.equal(await computer.locator(".device-more details").count(),0);
+  assert.ok(await computer.getByRole("button",{name:"撤销旧版授权"}).isVisible());
+  const control = () => computer.getByRole("switch");
+  const checkAccessState = async on => {
+    if (on) assert.equal(await control().getAttribute("aria-checked"),"true");
+    else {
+      assert.equal(await control().count(),0);
+      assert.match(await computer.innerText(),/已撤销/);
+    }
+  };
   const activate = async () => mobile ? control().tap() : control().press("Space");
   await activate();
   await el("#confirm").press("Enter");
@@ -198,13 +235,13 @@ export async function checkAccess(page, projects, mobile) {
     assert.ok(await el("#settings-modal").isVisible());
     release();
     await visible("#message:text('已核实')");
-    assert.equal(await control().getAttribute("aria-checked"),String(on));
+    await checkAccessState(on);
     await page.reload();
     await visible(".device");
-    assert.equal(await control().getAttribute("aria-checked"),String(on));
+    await checkAccessState(on);
   }
   assert.equal(decisions,3);
-  assert.ok(await control().isDisabled());
+  assert.match(await computer.innerText(),/无法重新开启/);
   await page.goto(owner + "#connect=" + "a".repeat(64));
   await page.reload();
   await visible("[data-consent]");

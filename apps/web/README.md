@@ -6,11 +6,15 @@ Browser tests exercise the Go handler with disposable PostgreSQL. Set `WUMODE_TE
 
 The [archived desktop web client](https://github.com/zxy920319/WuMode-Hub/tree/witchup-legacy-final/apps/web) includes the old host and prototype build instructions.
 
-### Comparing the two views
+### Workspace and navigation
 
-Open `/app/` for the new workspace or `/app/classic/` for the previous layout. The switch in the desktop sidebar, mobile More menu and task detail opens a separate tab. On a task it preserves the project and ticket. The new pending queue links to the classic inbox. Both views use the same signed-in session and records. Edits affect both views. Save unfinished work in its original tab before comparing and refresh the other tab to see changes.
+The owner workspace lives at `/app/`. Old workspace bookmarks redirect to the current shell and keep their project and ticket fragment. The standalone calendar preview and access management remain separate. Use Ctrl+K or Cmd+K to search pages and loaded items. Use the arrow keys to select a result and Enter to open it.
 
-After building, run `node apps/web/test/home.browser.mjs` with `WUMODE_COMPARE_TEST=1` for the isolated comparison and pending-queue fixtures. Set `HOME_SHOTS` to an existing directory to save sample screenshots.
+After building, run `node apps/web/test/home.browser.mjs` with `WUMODE_QUEUE_TEST=1` for the isolated pending queue and deep links. Set `HOME_SHOTS` to an existing directory to save sample screenshots.
+
+Project links open the three-column board. On phones the same statuses are tabs. Use Overview for setup and project summaries, or link directly with `#board?project=…&overview=1`.
+
+Run `node apps/web/test/board-navigation.browser.mjs` and `node apps/web/test/calendar-workspace.browser.mjs` to exercise return navigation at five viewport widths. Set `WUMODE_SCREENSHOTS` to a local output directory when running `node apps/web/test/home.browser.mjs` for the workspace screen sweep.
 
 ### Recovering a pending ticket edit
 

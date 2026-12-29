@@ -74,27 +74,6 @@ func (s *ownerServer) business(w http.ResponseWriter, r *http.Request, in remote
 		w.WriteHeader(400)
 		return
 	}
-	if task.Operation == "workspace.record" {
-		var c panelCommand
-		if !strictBusiness(task.Input, &c) {
-			w.WriteHeader(400)
-			return
-		}
-		switch c.Kind {
-		case "approved", "rejected", "deferred":
-			rule.confirm = true
-		}
-	}
-	if !rule.confirm && task.Decision != uuid.Nil {
-		w.WriteHeader(400)
-		return
-	}
-	var lookup uuid.UUID
-	if task.CheckDecision != nil && (!rule.confirm || task.Decision != uuid.Nil ||
-		json.Unmarshal(task.CheckDecision, &lookup) != nil || lookup == uuid.Nil) {
-		w.WriteHeader(400)
-		return
-	}
 	ctx, ws, p := r.Context(), s.store.Workspace, in.Project
 	check := func(ctx context.Context, q *db.Queries) error {
 		err := guard(ctx, q)
@@ -105,11 +84,6 @@ func (s *ownerServer) business(w http.ResponseWriter, r *http.Request, in remote
 	}
 	cmd := db.Command{WorkspaceID: ws, ProjectID: p, ActorID: actor, SessionID: &out.Session, Key: in.Key, Operation: "POST /remote/v1/manage/business", Payload: in.Task}
 	execute := func(ctx context.Context, tx pgx.Tx) (db.Reply, []db.Message, error) {
-		if rule.confirm {
-			if err := approveBusinessOperation(ctx, tx, cmd, task); err != nil {
-				return db.Reply{}, nil, err
-			}
-		}
 		var result any
 		var messages []db.Message
 		var err error
@@ -126,24 +100,9 @@ func (s *ownerServer) business(w http.ResponseWriter, r *http.Request, in remote
 	}
 	var reply db.Reply
 	var err error
-	switch {
-	case rule.confirm && task.Decision == uuid.Nil:
-		err = pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
-			if e := check(ctx, db.New(tx)); e != nil {
-				return e
-			}
-			if lookup != uuid.Nil {
-				var err error
-				reply.Body, err = checkBusinessDecision(ctx, tx, cmd, out.Device, task, lookup)
-				return err
-			}
-			data, e := requestBusinessDecision(ctx, tx, cmd, out.Device, task)
-			reply.Body = data
-			return e
-		})
-	case rule.write:
+	if rule.write {
 		reply, _, err = db.ExecuteCheckedTx(ctx, s.store.Pool, cmd, check, execute)
-	default:
+	} else {
 		err = pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
 			if e := check(ctx, db.New(tx)); e != nil {
 				return e
@@ -218,12 +177,7 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 		if _, e := time.Parse(time.DateOnly, v.Today); e != nil {
 			return nil, db.ErrInvalidCommand
 		}
-		return scan(`SELECT coalesce(json_agg(i ORDER BY kind,due,ticket_key),'[]') FROM (
-  SELECT w.project_id,n.ticket_key,w.id,w.state,w.due_date AS due,
-  CASE WHEN EXISTS (SELECT FROM assistant_dispatches a JOIN executions e ON e.workspace_id=a.workspace_id AND e.project_id=a.project_id AND e.id=a.execution AND e.state='active' JOIN assistant_devices d ON (a.workspace_id,a.project_id,a.device_id)=(d.workspace_id,d.project_id,d.device_id) WHERE (a.workspace_id,a.project_id,a.ticket_id)=(w.workspace_id,w.project_id,w.id) AND a.state='claimed' AND a.phase IN ('needs_input','retryable','paused') AND d.revoked_at IS NULL) THEN 0
-  WHEN w.state='blocked' THEN 1 WHEN w.due_date<=$2::date THEN 2 END AS kind
-  FROM ticket_work w JOIN projects p ON (w.workspace_id,w.project_id)=(p.workspace_id,p.id) JOIN ticket_numbers n ON (w.workspace_id,w.project_id,w.id)=(n.workspace_id,n.project_id,n.ticket_id)
-  WHERE w.workspace_id=$1 AND NOT p.archived AND w.state NOT IN ('cancelled','done')) i WHERE kind IS NOT NULL`, ws, v.Today)
+		return scan(pendingSQL, ws, v.Today, []uuid.UUID{}, p)
 	case "reviews.list":
 		return scan(`SELECT coalesce(json_agg(r),'[]') FROM (SELECT ticket_id,kind,note,recorded_at,ticket_version,request_id FROM result_reviews WHERE workspace_id=$1 AND project_id=$2 ORDER BY recorded_at DESC)r`, ws, p)
 	case "reviews.get":
@@ -236,13 +190,26 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 	case "workspace.timeline":
 		return scan(projectTimeline, ws, p)
 	case "workspace.pull_links":
-		return pullLinks(ctx,tx,ws,p)
+		return pullLinks(ctx, tx, ws, p)
 	case "workspace.changes":
 		return s.changes(ctx, p, 0)
 	case "workspace.records":
 		return scan(db.BoardView+recordList, ws, p)
 	case "workspace.archives":
 		return scan(archiveSQL, ws, p)
+	case "workspace.retro_get":
+		var v struct {
+			ID, TicketID uuid.UUID
+			Revision     int64
+		}
+		if !strictBusiness(t.Input, &v) || (v.ID == uuid.Nil) == (v.TicketID == uuid.Nil) || v.Revision < 0 {
+			return nil, db.ErrInvalidCommand
+		}
+		result, err := scan(retroDetail, ws, p, uuid.NullUUID{UUID: v.ID, Valid: v.ID != uuid.Nil}, uuid.NullUUID{UUID: v.TicketID, Valid: v.TicketID != uuid.Nil}, v.Revision)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, businessHTTPError(404)
+		}
+		return result, err
 	case "workspace.retro_list":
 		return scan(`SELECT coalesce(json_agg(r ORDER BY recorded_at DESC),'[]') FROM (SELECT id,revision,report,recorded_at FROM retrospectives WHERE workspace_id=$1 AND project_id=$2)r`, ws, p)
 	case "workspace.project_get":
@@ -250,10 +217,13 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 	}
 	if action, isPanel := strings.CutPrefix(t.Operation, "workspace."); isPanel {
 		var c panelCommand
-		if !strictBusiness(t.Input, &c) || c.Version < 0 || c.Project != uuid.Nil || c.Action != "" || utf8.RuneCountInString(c.Name) > 200 || utf8.RuneCountInString(c.Title) > 200 || len(c.Body) > 1<<20 || strings.ContainsRune(c.Title+c.Body+c.Name+c.Note+c.Description, 0) {
+		if !strictBusiness(t.Input, &c) || c.Version < 0 || c.Project != uuid.Nil || c.Action != "" || c.invalidText() {
 			return nil, db.ErrInvalidCommand
 		}
 		if action == "project" && (c.Version == 0 || c.Archived || c.Repository != nil) {
+			return nil, db.ErrInvalidCommand
+		}
+		if action == "bind" && strings.TrimSpace(c.Name) == "" {
 			return nil, db.ErrInvalidCommand
 		}
 		c.Project, c.Action = p, action
@@ -278,6 +248,9 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 				return nil, db.ErrInvalidCommand
 			}
 			a.RequestID = cmd.Key
+		}
+		if (op == "review" || op == "develop") && (a.TicketID == uuid.Nil || a.DeviceID == uuid.Nil || a.SnapshotID == uuid.Nil || a.LeaseID == uuid.Nil) {
+			return nil, db.ErrInvalidCommand
 		}
 		a.Action, a.ProjectID = op, p
 		a.ConfirmDevelopment = op == "develop"

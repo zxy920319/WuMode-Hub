@@ -53,7 +53,7 @@ def drill(args, report):
                 report["fixture_sql"] = re.findall(r"line (\d+)", result.stderr.decode(errors="ignore"))
                 report["fixture_reason"] = [s for s in ("ambiguous", "invalid", "duplicate", "violates", "does not exist", "syntax") if s.encode() in result.stderr]
             # Only emit diagnostic categories. No subprocess output or arguments.
-            for code in ("database role", "cannot restore", "cannot isolate", "migration failed",
+            for code in ("Memory", "database role", "cannot restore", "cannot isolate", "migration failed",
                          "archive", "wrong workspace", "storage check", "PostgreSQL image",
                          "restore requires", "local dump", "cannot publish", "owner or workspace"):
                 if code.encode() in result.stderr:
@@ -134,7 +134,8 @@ def drill(args, report):
 
             def browser(phase):
                 stage(name+"_browser")
-                call("node", HERE/"smoke.browser.mjs", origin, home/"local-cert.pem", phase, data=password)
+                result = json.loads(call("node", HERE/"smoke.browser.mjs", origin, home/"local-cert.pem", phase, data=password))
+                require(report.setdefault("lesson", result["commit"]) == result["commit"])
 
             if name == "fresh":
                 browser("fresh")
@@ -230,7 +231,7 @@ def drill(args, report):
                 meta = json.loads(record.read_bytes())
                 ws = str(UUID(meta["Workspace"]))
                 storage = str(UUID(meta.get("Storage", ws)))
-                names = {"wumode-"+storage+"-"+part for part in ("db", "keys", "socket", "tls")}
+                names = {"wumode-"+storage+"-"+part for part in ("db", "keys", "socket", "tls", "memory", "files")}
                 require(before.isdisjoint(names))
                 if record.name == "instance.json":
                     call(exe, "--down", home)

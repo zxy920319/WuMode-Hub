@@ -15,8 +15,7 @@ import (
 
 // businessCalendar runs inside the grant-checked command transaction. The
 // caller supplies the real actor and session to the receipt. The owner here
-// identifies the calendar resource only. Live notifications also require
-// the caller's separate owner-confirmation check.
+// identifies the calendar resource only.
 func (s *ownerServer) businessCalendar(ctx context.Context, tx pgx.Tx, actor, project, key uuid.UUID, action string, input json.RawMessage) (any, []db.Message, error) {
 	if len(input) > 16384 || actor == uuid.Nil || project == uuid.Nil || (key == uuid.Nil) != (action == "agenda") {
 		return nil, nil, db.ErrInvalidCommand

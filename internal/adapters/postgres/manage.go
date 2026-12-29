@@ -26,7 +26,7 @@ func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (js
  WHERE snap.workspace_id=$1 AND snap.project_id=$2 AND snap.id=$4
  AND cr.operation IN ('POST /app/board/edit/'||snap.ticket_id::text,'POST /remote/v1/manage/task/'||snap.ticket_id::text)),
  'ticket_edits',(SELECT coalesce(json_agg(json_build_object('actor',cr.actor_id,'session',cr.session_id,'at',cr.recorded_at,'snapshot',snap.id,
- 'version',snap.canonical_json::json->'ticket'->'task_version','title',snap.canonical_json::json->'ticket'->>'title','goal',snap.canonical_json::json->'ticket'->'definition'->>'goal','change',snap.canonical_json::json->'edit_record') ORDER BY cr.recorded_at DESC),'[]')
+ 'version',snap.canonical_json::json->'ticket'->'task_version','title',snap.canonical_json::json->'ticket'->>'title','type',snap.canonical_json::json->'ticket'->>'type','goal',snap.canonical_json::json->'ticket'->'definition'->>'goal','change',snap.canonical_json::json->'edit_record') ORDER BY cr.recorded_at DESC),'[]')
  FROM command_receipts cr JOIN context_snapshots snap ON snap.workspace_id=cr.workspace_id AND snap.project_id=cr.project_id AND snap.id::text=cr.etag
  WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND snap.ticket_id=$4 AND cr.operation IN ('POST /app/board/edit/'||$4::uuid::text,'POST /remote/v1/manage/task/'||$4::uuid::text)),
  'parent_closures',(SELECT coalesce(json_agg(json_build_object('session',g.session_id,'at',g.recorded_at,'version',g.version,'summary',g.summary,'children',g.children,'evidence',g.evidence) ORDER BY g.version DESC),'[]')
@@ -53,6 +53,7 @@ func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (js
  'documents',(SELECT coalesce(json_agg(d),'[]') FROM documents d WHERE workspace_id=$1 AND project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR id=$4)),
  'tasks',(SELECT coalesce(json_agg(json_build_object(
  'id',w.id,'key',num.ticket_key,'version',w.row_version,'state',w.state,'title',coalesce(ed.ticket->>'title',r.record->>'title',c.title),
+ 'type',coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),
  'dependency_keys',(SELECT coalesce(json_object_agg(n.ticket_id,n.ticket_key),'{}') FROM ticket_numbers n
  WHERE n.workspace_id=$1 AND n.project_id=$2 AND n.ticket_id::text IN
  (SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json))),
@@ -81,6 +82,10 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 	var audit json.RawMessage
 	advance := int64(1)
 	switch in.Kind {
+	case "milestone_baseline":
+		return q.setMilestoneBaseline(ctx,c,in)
+	case "requirement_link", "requirement_withdraw", "requirement_retire", "requirement_restore":
+		return q.changeRequirement(ctx, c, in)
 	case "create_project":
 		if v != 0 || strings.TrimSpace(in.Title) == "" || !regexp.MustCompile("^[A-Z][A-Z0-9]{1,15}$").MatchString(in.Source) {
 			return bad()

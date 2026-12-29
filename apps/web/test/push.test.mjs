@@ -24,4 +24,23 @@ test("push with no Hub window displays count only and click opens the inbox",asy
  assert.equal(popup.tag,undefined);
  listeners.notificationclick({notification:{close(){}},waitUntil});
  await finished;assert.equal(opened,"/app/#notifications");
+ // Only the active workspace may receive the inbox message during an upgrade.
+ const calls=[];
+ const tab=path=>({
+   url:"https://fixture.invalid"+path,
+   focus:async()=>calls.push(path),
+   postMessage:msg=>calls.push(msg),
+ });
+ const old=tab("/app/classic/");
+ self.clients.matchAll=async()=>[old,tab("/app/#board")];
+ opened=undefined;
+ listeners.notificationclick({notification:{close(){}},waitUntil});
+ await finished;
+ assert.deepEqual(calls,["/app/#board","witchup-inbox"]);
+ assert.equal(opened,undefined);
+ self.clients.matchAll=async()=>[old];
+ listeners.notificationclick({notification:{close(){}},waitUntil});
+ await finished;
+ assert.equal(opened,"/app/#notifications");
+ assert.equal(calls.length,2);
 });

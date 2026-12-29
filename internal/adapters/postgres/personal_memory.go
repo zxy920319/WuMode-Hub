@@ -61,22 +61,15 @@ func (s Owners) PersonalMemories(ctx context.Context, id uuid.UUID, query string
 }
 
 func (q *Queries) ReadPersonal(ctx context.Context, workspace, id uuid.UUID, query string, disabled bool, offset int) ([]PersonalMemory, error) {
-	var rows pgx.Rows
-	var err error
 	if id != uuid.Nil {
-		rows, err = q.db.Query(ctx, `SELECT id,revision,category,title,body,disabled,context_hint,origin,saved_at
+		return QueryRows(ctx, q.db, pgx.RowToStructByPos[PersonalMemory], `SELECT id,revision,category,title,body,disabled,context_hint,origin,saved_at
 			FROM personal_memory_versions WHERE workspace_id=$1 AND id=$2
 			ORDER BY revision DESC LIMIT 26 OFFSET $3`, workspace, id, offset)
-	} else {
-		rows, err = q.db.Query(ctx, `SELECT * FROM (
+	}
+	return QueryRows(ctx, q.db, pgx.RowToStructByPos[PersonalMemory], `SELECT * FROM (
 			SELECT DISTINCT ON (id) id,revision,category,title,body,disabled,context_hint,origin,saved_at
 			FROM personal_memory_versions WHERE workspace_id=$1 ORDER BY id,revision DESC
 		) current_entries WHERE disabled=$2
 		AND (strpos(lower(title),lower($3))>0 OR strpos(lower(body),lower($3))>0)
 		ORDER BY saved_at DESC,id LIMIT 26 OFFSET $4`, workspace, disabled, query, offset)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[PersonalMemory])
 }

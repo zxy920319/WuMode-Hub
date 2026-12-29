@@ -19,7 +19,7 @@ func (s *syntheticStatuses) Publish(_ context.Context, _ repository.Remote, head
 	return nil
 }
 
-func testPullLinks(t *testing.T, h *ownerServer, f *businessProjectTransport, p, actor uuid.UUID, run func(uuid.UUID, string, any, uuid.UUID, int) json.RawMessage, elsewhere func(string, panelCommand)) {
+func testPullLinks(t *testing.T, h *ownerServer, f *businessProjectTransport, p, actor uuid.UUID, run func(uuid.UUID, string, any, int) json.RawMessage, elsewhere func(string, panelCommand)) {
 	t.Helper()
 	ctx, w, pool := t.Context(), h.store.Workspace, h.store.Pool
 	exec := func(sql string, args ...any) {
@@ -50,33 +50,33 @@ func testPullLinks(t *testing.T, h *ownerServer, f *businessProjectTransport, p,
 	a, b := ticket(true, false, "main"), ticket(true, false, "main")
 	link := panelCommand{ID: uuid.New(), TicketID: a, Body: f.pulls[7].URL}
 	elsewhere("link_pull", link)
-	run(uuid.New(), "link_pull", link, uuid.Nil, 409)
+	run(uuid.New(), "link_pull", link, 409)
 	link.Note = "work predates tracking"
 	for _, id := range []uuid.UUID{uuid.New(), ticket(false, false, "main"), ticket(true, true, "main"), ticket(true, false, "release")} {
 		bad := link
 		bad.TicketID = id
-		run(uuid.New(), "link_pull", bad, uuid.Nil, 409)
+		run(uuid.New(), "link_pull", bad, 409)
 	}
 	bad := link
 	bad.Body = "https://github.com/elsewhere/workspace/pull/7"
-	run(uuid.New(), "link_pull", bad, uuid.Nil, 400)
+	run(uuid.New(), "link_pull", bad, 400)
 	key := uuid.New()
-	run(key, "link_pull", link, uuid.Nil, 200)
+	run(key, "link_pull", link, 200)
 	count := f.calls
-	run(key, "link_pull", link, uuid.Nil, 200)
+	run(key, "link_pull", link, 200)
 	if count != f.calls {
 		t.Fatal("replayed provider read")
 	}
-	read := func() string { return string(run(uuid.Nil, "pull_links", struct{}{}, uuid.Nil, 200)) }
+	read := func() string { return string(run(uuid.Nil, "pull_links", struct{}{}, 200)) }
 	if raw := read(); strings.Count(raw, link.Note) != 1 || !strings.Contains(raw, a.String()) || !strings.Contains(raw, "linked_at") {
 		t.Fatal(raw)
 	}
 	f.open = []githubapp.Pull{f.pulls[7]}
 	f.limited = true
 	key = uuid.New()
-	run(key, "recheck_pulls", struct{}{}, uuid.Nil, 503)
+	run(key, "recheck_pulls", struct{}{}, 503)
 	f.limited = false
-	run(key, "recheck_pulls", struct{}{}, uuid.Nil, 200)
+	run(key, "recheck_pulls", struct{}{}, 200)
 	if raw := read(); !strings.Contains(raw, `"decision":"success"`) || !strings.Contains(raw, `"published":null`) || !strings.Contains(raw, `"enforced":false`) {
 		t.Fatal(raw)
 	}
@@ -101,7 +101,7 @@ func testPullLinks(t *testing.T, h *ownerServer, f *businessProjectTransport, p,
 		link.ID = uuid.New()
 		link.TicketID = pair.id
 		link.Body = f.pulls[pair.n].URL
-		run(uuid.New(), "link_pull", link, uuid.Nil, 200)
+		run(uuid.New(), "link_pull", link, 200)
 	}
 	if strings.Count(read(), link.Note) != 4 {
 		t.Fatal("lost association")
@@ -118,7 +118,7 @@ func testPullLinks(t *testing.T, h *ownerServer, f *businessProjectTransport, p,
 	f.pulls[7] = pr
 	check("success:aaaaaaa,failure:aaaaaaa,success:aaaaaaa,failure:aaaaaaa,failure:bbbbbbb")
 	link.ID, link.TicketID, link.Body = uuid.New(), a, pr.URL
-	run(uuid.New(), "link_pull", link, uuid.Nil, 200)
+	run(uuid.New(), "link_pull", link, 200)
 	check("success:aaaaaaa,failure:aaaaaaa,success:aaaaaaa,failure:aaaaaaa,failure:bbbbbbb,success:bbbbbbb")
 	exec(`INSERT INTO project_collaboration_policies(workspace_id,project_id,revision,request_id,actor_id,ticket,delivery)
  SELECT $1,$2,max(revision)+1,$3,$4,'required','pull_request' FROM project_collaboration_policies WHERE project_id=$2`, w, p, uuid.New(), actor)
@@ -126,5 +126,5 @@ func testPullLinks(t *testing.T, h *ownerServer, f *businessProjectTransport, p,
 	pr.Draft = true
 	f.pulls[7] = pr
 	link.ID = uuid.New()
-	run(uuid.New(), "link_pull", link, uuid.Nil, 400)
+	run(uuid.New(), "link_pull", link, 400)
 }

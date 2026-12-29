@@ -7,7 +7,7 @@ const browser=await chromium.launch({channel:process.platform==="win32"?"msedge"
 try {
   const page=await browser.newPage({locale:"en-GB",ignoreHTTPSErrors:true,viewport:{width:1440,height:840}});
   page.setDefaultTimeout(9000);
-  await page.goto(origin+"/owner/");
+  await page.goto(origin+"/owner/#access");
   await page.getByLabel("Owner password").fill(password);
   await page.getByRole("button",{name:"Sign in"}).click();
   await page.getByText("This browser",{exact:false}).first().waitFor();
@@ -58,6 +58,8 @@ try {
   const select=()=>center.locator('[data-definition="'+managed+'"]').click();
   await select();
   const editor=center.getByLabel("Definition JSON");
+  const advanced=center.getByRole("button",{name:"Advanced JSON"});
+  if(await advanced.isVisible())await advanced.click();
   const value=JSON.parse(await editor.inputValue());
   value.title="CSV export";
   await editor.fill(JSON.stringify(value));
@@ -94,5 +96,5 @@ try {
   await center.getByText("Run · ",{exact:false}).first().waitFor();
   await page.goto(origin+"/app/#automation");
   await select();
-  await editor.waitFor();
+  await editor.or(advanced).waitFor();
 }finally{await browser.close()}

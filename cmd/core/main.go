@@ -36,13 +36,25 @@ func main() {
 	}
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
+		case "release-once":
+			if releaseOnce(ctx) != nil {
+				slog.Error("release not verified; reconcile the approved batch")
+				os.Exit(1)
+			}
+			return
 		case "reconcile-parent-acceptances":
 			if err := reconcileParents(ctx); err != nil {
 				slog.Error("parent acceptance reconciliation rejected")
 				os.Exit(1)
 			}
 			return
-		case "memory-status", "memory-sync", "memory-rebuild", "memory-local-enable", "memory-local-freeze", "memory-local-rollback":
+		case "memory-kit-init", "memory-kit-check":
+			if checkKitLibrary(ctx, os.Args[1] == "memory-kit-init") != nil {
+				slog.Error("Memory storage unavailable. Check the original volume, permissions and disk space")
+				os.Exit(1)
+			}
+			return
+		case "memory-kit-bind", "memory-status", "memory-sync", "memory-rebuild", "memory-local-enable", "memory-local-freeze", "memory-local-rollback":
 			if err := memoryAdmin(ctx, os.Args[1]); err != nil {
 				slog.Error("Memory operation failed; check memory-status")
 				os.Exit(1)
@@ -123,6 +135,9 @@ func run(ctx context.Context, addr string) error {
 		if err != nil {
 			return err
 		}
+		if err := owner.configureMove(compat.Getenv("WUMODE_MOVE_NOTICE")); err != nil {
+			return err
+		}
 		if err := owner.installApp("/web/calendar", compat.Getenv("WUMODE_OWNER_PROJECT")); err != nil {
 			return err
 		}
@@ -133,6 +148,9 @@ func run(ctx context.Context, addr string) error {
 			if err := owner.resumeLocalMemory(ctx); err != nil {
 				slog.Warn("local Memory reconciliation pending; inspect memory-status before retrying memory-sync")
 			}
+			watchCtx, stopWatch := context.WithCancel(ctx)
+			defer stopWatch()
+			go owner.watchLocalMemory(watchCtx)
 		}
 		if path := compat.Getenv("WUMODE_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)

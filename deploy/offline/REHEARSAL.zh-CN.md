@@ -18,7 +18,7 @@ python deploy/offline/recovery_drill.py "源-AMD64.zip" <源摘要> "目标-AMD6
 
 ## 运行条件
 
-- 先核对交付版本、来源及可信渠道提供的 SHA-256。不要从未核实的归档内取得期望摘要。选用包含 00103 和首次使用向导的包。安装机只需要发行说明的条件。复验机另需 Python 3.11+、Node、项目锁定的 playwright-core 及 Windows Edge 或 Linux Chrome。
+- 先核对交付版本、来源及可信渠道提供的 SHA-256。不要从未核实的归档内取得期望摘要。使用同版脚本和包含 memory.yaml 的新版套件。旧版请按对应版本复验。安装机只需要发行说明的条件。复验机另需 Python 3.11+、Node、项目锁定的 playwright-core 及 Windows Edge 或 Linux Chrome。
 - 在测试检出中运行 `npm ci`，本机 Docker 上下文使用本地管道或套接字。不要配置远程 DOCKER_HOST。正常测试选与 Docker Engine 一致的架构。AMD64 Windows 测 ARM64 需 Docker Desktop 支持模拟，单独记录。
 - 在仓库根执行下方命令。将 ZIP 路径和 64 位十六进制摘要替换为**同一份交付物**的信息。每轮保存不同的输出文件。退出码为 0、result 为 passed、stage 为 complete 且 cleanup 为 ok 才表示本机流程跑通。
 
@@ -27,13 +27,17 @@ python deploy/offline/smoke.py "<AMD64 ZIP>" <sha256> > smoke-amd64.json
 python deploy/offline/smoke.py "<ARM64 ZIP>" <sha256> --simulate-arm64 > smoke-arm64.json
 ```
 
-同一条命令可重跑。脚本校验归档、解压、检查端口冲突并全新初始化。先确认服务只映射 127.0.0.1、数据库无网络，以实例公证书校验 readiness。临时浏览器仅为本实例公钥设置例外，不修改系统信任。从登录页新建首项目与任务，核对看板、日历和 API。执行 --down 再 --up，重开独立浏览器重新登录，核对项目和任务。没有绑定 AI 或 GitHub。
+同一条命令可重跑。脚本校验归档、解压、检查端口冲突并全新初始化。先确认服务只映射 127.0.0.1、数据库无网络，以实例公证书校验 readiness。临时浏览器仅为本实例公钥设置例外，不修改系统信任。从登录页新建首项目与任务，核对看板、日历和 API。执行 --down 再 --up，重开独立浏览器重新登录，核对项目和任务。两个浏览器会话先验证未经会话授权不能读项目经验，再明确开启访问。第一次保存合成经验，第二次核对正文、项目范围、来源和原提交。memory_sessions 应为 2，lesson_commit 应与两个阶段的 Git、受管分支和活动索引一致。没有绑定 AI 或 GitHub。
 
 ## Windows 本机专项
 
 对支持 --check-local 的新版 ZIP，在上述命令后加 `--windows-local`。测试额外核对 Windows TCP 监听仅为 127.0.0.1、实例证书、匿名 Owner 与 Agent 被拒绝、数据库网络隔离。首轮结束改用 --uninstall-keep-data，重新 --offline 后比对实例记录与证书，再登录读取原项目和任务。报告中的 system_trust_observed 仅记录操作系统校验结果。此操作不更改证书信任，不签发设备凭据。测试结束后仍只清理本轮临时卷。
 
 ## 记录与排查
+
+选用消息版时添加 `--messaging`，在本轮随机实例中写入仅限测试用户的通知，验证 Hub 授权读取、MQTT 看板游标变化、第二个已打开页面自动出现新任务，以及重启后再次读到通知。另去掉该参数验证只启动两个容器。此命令验证回环发布。私服另用同版 Linux 安装命令在专用测试网络执行两次，独立记录另一设备的 TLS、登录与项目验证。不得把本机的 WSL、浏览器或模拟结果当成树莓派真机证据。
+
+在有 PowerShell 7 x64 的 Windows 电脑上，使用 `--windows-local --windows-script` 复验电脑提示词中的本机入口。要求本地引擎没有其他 WuMode 安装卷。脚本使用独立临时目录，首次和保留数据重装后各重复调用一次，验证运行中的实例不会被重复初始化。另用 `deploy/install/check-pc.ps1` 验证错误参数、回环地址和错误摘要均被拒绝。
 
 JSON 中的时间是从开始到各步骤的累计秒数。记录镜像 ID、源码、迁移、浏览器、Docker 和工具版本、端口、模拟标志及未验证项。失败时记录失败阶段和类别，不输出口令、Cookie、页面内容、用户路径或原始 Docker 错误。archive 失败先核对来源与哈希。local_engine 核对上下文。offline 或 start 检查磁盘、资源与 Compose。tls 先检查时钟。browser、login、project、task 或 readback 核对安装包与脚本版本。若 cleanup 失败，或进程被强制终止，先在 Docker 中检查 wumode.install 标签与容器挂载，确认本次新建的对象后单独处理。不要按名称前缀批量清理。
 

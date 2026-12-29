@@ -45,6 +45,7 @@ type boardEntry struct {
 	ClosedAsIs                                             bool `json:",omitempty"`
 	Type                                                   string
 	CompletedAt                                            *time.Time `json:",omitempty"`
+	CompletedBy                                            string     `json:",omitempty"`
 }
 
 const indexFrom = `
@@ -74,7 +75,7 @@ SELECT w.id,l.parent_ticket_id,
  num.ticket_key,
  COALESCE(ed.ticket->>'title',c.title,r.record->>'title',w.id::text),w.state,
  COALESCE(ed.ticket->'definition'->>'goal',''),
- CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,` + db.BoardStateVersion + `,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
+ CASE WHEN w.state='in_progress' AND w.session_id IS NULL AND EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,` + joinedStateVersion + `,w.state)) THEN 'Owner' WHEN w.session_id IS NOT NULL AND w.state NOT IN ('done','cancelled') THEN coalesce(ai.provider,'Agent')
  WHEN r.record->'assignee'->>'kind'='agent' THEN coalesce(ag.record->>'name','Agent')
  WHEN r.record->'assignee'->>'kind'='owner' THEN 'Owner' ELSE '' END,
  coalesce(ed.ticket->>'priority',r.record->>'priority',''),
@@ -84,9 +85,14 @@ SELECT w.id,l.parent_ticket_id,
  COALESCE((r.record->>'archived')::boolean,false) OR coalesce(ed.ticket->>'board_archive'='true',false),
  ` + boardReasonSQL + `,
  ` + activeProgressSQL + `,
- w.row_version, coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),` + db.EffectiveRank + `,EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(w.workspace_id,w.project_id,w.id,` + db.BoardStateVersion + `)),
+ w.row_version, coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),` + db.EffectiveRank + `,EXISTS(SELECT FROM owner_stops os WHERE (os.workspace_id,os.project_id,os.ticket_id,os.version)=(w.workspace_id,w.project_id,w.id,` + joinedStateVersion + `)),
  coalesce(ed.ticket->>'type',r.record->>'type',c.task_type,'general'),
- CASE WHEN w.state='done' THEN finished.at END
+ CASE WHEN w.state='done' THEN finished.at END,
+ coalesce(CASE WHEN w.state='done' THEN (
+ SELECT CASE WHEN a.role='owner' THEN 'Owner' ELSE 'Agent' END
+ FROM owner_board_moves m JOIN actors a ON (a.workspace_id,a.id)=(m.workspace_id,m.actor_id)
+ WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,` + joinedStateVersion + `,w.state)
+ ) END,'')
  ` + indexFrom + ` LEFT JOIN finished ON finished.ticket_id=w.id ` + indexWhere + ` ORDER BY ` + db.PositionOrder
 
 func (s *ownerServer) boardIndex(w http.ResponseWriter, r *http.Request, project uuid.UUID) {
