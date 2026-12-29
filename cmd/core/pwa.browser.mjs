@@ -258,12 +258,14 @@ export async function testApp(browser, origin, password,access,ticket) {
   );
   const address = panel.getByLabel("Primary repository URL"),
     branch = panel.getByLabel("Integration branch");
+  await panel.locator(".project-repo-options summary").click();
   await address.fill("https://github.com/zxy920319/WuMode-Hub.git");
   await branch.fill("release/test");
   const aliases=panel.getByLabel(/Repository aliases/), strategy=panel.getByLabel("Preferred merge method");
   await aliases.fill("hub, legacy");
   await strategy.selectOption("squash");
   await panel.getByLabel("Project category").fill("Research");
+  await panel.locator(".project-appearance-options summary").click();
   await panel.getByLabel("Board background").selectOption("forest");
   await panel.getByLabel(/Dimming/).fill("25");
   await panel.getByLabel("Project key").fill("demo");

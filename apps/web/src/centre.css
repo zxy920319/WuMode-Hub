@@ -158,28 +158,6 @@ dialog.notice-drawer {
   bottom: 0;
   background: #faf9fd;
 }
-.notice-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: #fff2df;
-  padding: 12px 16px;
-  border-radius: 12px;
-  flex-wrap: wrap;
-  margin: 12px 0;
-}
-@media (max-width: 660px) {
-  .board-page .project-board .topbar .actions {
-    gap: 2px;
-  }
-  .board-page .actions .notice-bell {
-    padding: 3px;
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
-
 .notice-bell .notice-warning { color: var(--amber); flex:none }
 .notice-drawer > header { padding-block: calc(12px + env(safe-area-inset-top)) 12px }
 .notice-drawer > header button { min-width: 44px; min-height: 44px; justify-content: center }

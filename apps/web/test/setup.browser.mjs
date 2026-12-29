@@ -50,7 +50,42 @@ export async function checkSetup(page,fixture,mobile){
   });
   await page.goto(root+"#projects");
   await page.getByRole("button",{name:"新建项目",exact:true}).click();
-  await page.getByLabel("用一句话介绍你的想法").fill("整理搬家清单");
+  const dialog=page.getByRole("dialog",{name:"新建项目",exact:true});
+  const idea=dialog.getByLabel("用一句话介绍你的想法");
+  await idea.waitFor();
+  assert.equal(await dialog.getByLabel("管理项目").count(),0);
+  assert.equal(await dialog.locator("details[open]").count(),0);
+  assert.ok(await dialog.getByRole("button",{name:"保存项目"}).isDisabled());
+  await idea.fill("整理搬家清单");
+  assert.equal(await dialog.getByLabel("项目名称",{exact:true}).inputValue(),"整理搬家清单");
+  assert.equal(await dialog.getByLabel("项目编号").inputValue(),"PR");
+  const footer=dialog.locator(".project-footer");
+  for (const section of ["外观","代码仓库"]) {
+    await dialog.locator("summary").filter({hasText:section}).click();
+  }
+  // An inline form can fit the page while wrapping help and inputs onto unrelated rows.
+  const layout=await dialog.evaluate(root=>{
+    const rect=selector=>root.querySelector(selector).getBoundingClientRect();
+    const name=rect("#workspace-name"), key=rect(".project-key input");
+    const content=root.querySelector(".modal-content");
+    const footer=rect(".project-footer");
+    return {
+      stacked:key.top>=name.bottom,
+      aligned:Math.abs(key.top-name.top)<2,
+      contained:content.scrollWidth<=content.clientWidth+1,
+      labels:[...root.querySelectorAll(".project-fields label, .project-idea")].every(el=>getComputedStyle(el).display==="grid"),
+      footer:footer.top>=content.getBoundingClientRect().bottom-1 && footer.bottom<=innerHeight+1,
+      hint:rect("#project-key-help").top>=key.bottom,
+    };
+  });
+  assert.deepEqual(layout,{stacked:mobile,aligned:!mobile,contained:true,labels:true,footer:true,hint:true});
+  await dialog.getByLabel("主仓库地址").scrollIntoViewIfNeeded();
+  await dialog.locator(".modal-content").evaluate(el=>el.scrollTop=el.scrollHeight);
+  assert.ok(await footer.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+  await dialog.getByLabel("项目编号").fill("1");
+  await dialog.locator("#project-key-help[data-invalid=true]").waitFor();
+  assert.ok(await footer.getByRole("button",{name:"保存项目"}).isDisabled());
+  await dialog.getByLabel("项目编号").fill("PR");
   assert.equal(await page.getByRole("checkbox",{name:/创建后选择 Agent/}).count(),0);
   await page.getByRole("button",{name:"保存项目"}).click();
   await page.waitForURL(/#board\?project=/);

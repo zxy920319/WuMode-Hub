@@ -1,3 +1,5 @@
+import { Image } from "lucide-react";
+import "./workspace-panel.css";
 import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
@@ -387,19 +389,39 @@ export function WorkspacePanel({
       wait(false);
     }
   }
+  const creating = !d && (p ? !p.row_version : !!seed);
+  const title = creating
+    ? seed?.name ? t("Copy project","复制项目") : t("New project","新建项目")
+    : t("Projects & documents", "项目与文档");
+  useEffect(() => {
+    if (!creating || !p) return;
+    const body = ref.current?.querySelector(".modal-content");
+    body?.scrollTo(0,0);
+    body?.querySelector<HTMLElement>(seed?.name ? "#workspace-name" : ".project-idea textarea")?.focus({preventScroll:true});
+  }, [creating, p?.id]);
   const keyError = p && !/^[A-Z][A-Z0-9]{1,15}$/.test(p.project_key)
-    ? t("Use 2–16 letters or digits, starting with a letter.", "请输入 2 至 16 位英文字母或数字，首位须为字母。")
+    ? t("Use 2–16 letters or digits, starting with a letter.", "2–16 位字母或数字，以字母开头。")
     : p && projects.some((x) => x.id !== p.id && x.project_key === p.project_key)
       ? t("This project key is already in use.", "该项目编号已被占用。")
       : "";
+  const saveButton = p && (
+    <button type="button" className="primary" disabled={busy || !!uncertain || !dirty || !p.name.trim() || !!keyError}
+      onClick={() => save()}>
+      {t("Save project", "保存项目")}
+    </button>
+  );
   const old = d?.revisions[revision],
     diff = old && d ? publicationDiff(old.body, d.body) : null;
   return (
     <Modal
       dialog={ref}
-      className="detail workspace-panel"
-      label={t("Projects & documents", "项目与文档")}
-      heading={<strong data-area="overview">{t("Projects & documents", "项目与文档")}{p?.row_version ? " · "+p.name : ""}</strong>}
+      className={"detail workspace-panel" + (creating ? " project-create" : "")}
+      label={title}
+      heading={<strong data-area="overview">{title}{p?.row_version ? " · "+p.name : ""}</strong>}
+      footer={creating && <footer className="project-footer">
+        <button type="button" disabled={busy} onClick={exit}>{t("Cancel","取消")}</button>
+        {saveButton}
+      </footer>}
       busy={busy}
       onDismiss={exit}
     >
@@ -410,63 +432,67 @@ export function WorkspacePanel({
             else selectArea(id);
           }}>{label}</button>)}
       </nav>}
+      {busy && !p && <p role="status">{t("Loading projects…","正在读取项目…")}</p>}
       {error && <p role="alert">{error}</p>}
       {uncertain && <button disabled={busy} onClick={()=>verifyProject(uncertain)}>{t("Check project ID","核对原项目编号")} · {uncertain}</button>}
       <fieldset disabled={busy || !!uncertain} data-panel={p?.row_version && !d ? area : undefined}>
-        <select
-          aria-label={t("Manage project", "管理项目")}
-          value={p?.id || ""}
-          onChange={(e) => {
-            const id=e.target.value;
-            e.currentTarget.value=p?.id || "";
-            if(discard())void load(id);
-          }}
-        >
-          {!p?.row_version && (
-            <option value={p?.id}>{t("New project", "新建项目")}</option>
-          )}
-          {projects.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.archived ? t("Archived · ", "已归档 · ") : ""}
-              {x.category ? x.category + " · " : ""}
-              {x.project_key} · {x.name}
-            </option>
-          ))}
-        </select>
-        <button
-          onClick={() => {
-            if (!discard()) return;
-            hideFeed();
-            observe(undefined);
-            select({
-              id: crypto.randomUUID(),
-              name: "",
-              project_key: "",
-              default_ticket_type: "general",
-              description: "",
-              row_version: 0,
-              repository: {
-                URL: "",
-                Branch: "main",
-                Strategy: "merge",
-                Version: 0,
-              },
-              archived: false,
-            });
-            open(undefined);
-            show([]);
-            mark(false);
-          }}
-        >
-          <HubIcon name="Plus" /> {t("New project", "新建项目")}
-        </button>
+        {!creating && <>
+          <select
+            aria-label={t("Manage project", "管理项目")}
+            value={p?.id || ""}
+            onChange={(e) => {
+              const id=e.target.value;
+              e.currentTarget.value=p?.id || "";
+              if(discard())void load(id);
+            }}
+          >
+            {projects.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.archived ? t("Archived · ", "已归档 · ") : ""}
+                {x.category ? x.category + " · " : ""}
+                {x.project_key} · {x.name}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() => {
+              if (!discard()) return;
+              hideFeed();
+              observe(undefined);
+              select({
+                id: crypto.randomUUID(),
+                name: "",
+                project_key: "",
+                default_ticket_type: "general",
+                description: "",
+                row_version: 0,
+                repository: {
+                  URL: "",
+                  Branch: "main",
+                  Strategy: "merge",
+                  Version: 0,
+                },
+                archived: false,
+              });
+              open(undefined);
+              show([]);
+              mark(false);
+            }}
+          >
+            <HubIcon name="Plus" /> {t("New project", "新建项目")}
+          </button>
+        </>}
         {p &&
           (!d ? (
             <>
               {!p.row_version && (
-                <label>
-                  {t("Start with one sentence", "用一句话介绍你的想法")}
+                <label className="project-idea">
+                  <span id="project-idea-label">{t("Start with one sentence", "用一句话介绍你的想法")}</span>
                   <textarea
+                    rows={2}
+                    placeholder={t("For example, plan a move and track each step", "例如，整理搬家清单，跟踪每件事的进度")}
+                    aria-labelledby="project-idea-label"
+                    aria-describedby="project-idea-hint"
                     value={p.description}
                     onChange={(e) => {
                       const idea = e.target.value,
@@ -486,6 +512,7 @@ export function WorkspacePanel({
                       mark(true);
                     }}
                   />
+                  <small id="project-idea-hint">{t("We’ll suggest a name and key. You can also enter them below.", "自动生成项目名称和编号，也可以直接在下方填写。")}</small>
                 </label>
               )}
               {!!p.row_version && (
@@ -564,230 +591,251 @@ export function WorkspacePanel({
                 </details>
               )}
               <div className="project-fields">
-              {!!p.row_version && <h3 data-area="settings"><HubIcon name="SlidersHorizontal" />{t("Project settings","项目设置")}</h3>}
-              <label className="full-field">
-                {t("Project key", "项目编号")}
-                <input
-                  aria-invalid={!!keyError}
-                  aria-describedby="project-key-help"
-                  maxLength={16}
-                  placeholder="HUB"
-                  value={p.project_key}
-                  onChange={(e) => {
-                    select({ ...p, project_key: e.target.value.toUpperCase() });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <small id="project-key-help">
-                {keyError || (p.row_version
-                  ? t("Only new tickets use the new prefix. Existing keys stay the same and numbering continues.", "仅新任务使用新前缀，已有任务编号不变，序号继续递增。")
-                  : t("This key is the ticket prefix.", "项目编号将用作任务编号前缀。"))}
-              </small>
-              <label>
-                <span>{t("Project name", "项目名称")}</span>
-                <input
-                  maxLength={200}
-                  value={p.name}
-                  onChange={(e) => {
-                    select({ ...p, name: e.target.value });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <label>
-                {t("Project category", "项目分类")}
-                <input
-                  value={p.category || ""}
-                  maxLength={80}
-                  onChange={(e) => {
-                    select({ ...p, category: e.target.value });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <h4>{t("Appearance","外观")}</h4>
-              <label>
-                {t("Board background", "看板背景")}
-                <select
-                  value={
-                    p.background?.startsWith("data:")
-                      ? "photo"
-                      : p.background || ""
-                  }
-                  onChange={(e) => {
-                    select({ ...p, background: e.target.value });
-                    mark(true);
-                  }}
-                >
-                  <option value="">{t("Default", "默认")}</option>
-                  <option value="mist">{t("Mist", "薄雾")}</option>
-                  <option value="forest">{t("Forest", "森林")}</option>
-                  <option value="dusk">{t("Dusk", "黄昏")}</option>
-                  {p.background?.startsWith("data:") && (
-                    <option value="photo">{t("Photo", "照片")}</option>
-                  )}
-                </select>
-              </label>
-              <label>
-                {t(
-                  "Background photo · PNG or JPEG up to 760 KiB",
-                  "背景照片 · PNG 或 JPEG，上限 760 KiB",
-                )}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 760 * 1024) {
-                      warn(t("Photo too large", "照片过大"));
-                      return;
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      select((old) =>
-                        old?.id === p.id
-                          ? { ...old, background: String(reader.result) }
-                          : old,
-                      );
-                      mark(true);
-                    };
-                    reader.readAsDataURL(file);
-                  }}
-                />
-              </label>
-              <label className="full-field">
-                {t("Dimming", "暗度")} · {p.dimming || 0}%
-                <input
-                  type="range"
-                  min="0"
-                  max="90"
-                  value={p.dimming || 0}
-                  onChange={(e) => {
-                    select({ ...p, dimming: Number(e.target.value) });
-                    mark(true);
-                  }}
-                />
-              </label>
-              {!p.row_version && !p.repository.URL && <p className="full-field">{t("No repository needed. Save now to record work in Hub. You can connect tools later.","只记录工作？直接保存即可。仓库、电脑和 Agent 授权都可以稍后设置。")}</p>}
-              <h4>{t("Repository (optional)","代码仓库（可选）")}</h4>
-              <label className="full-field">
-                {t("Primary repository URL", "主仓库地址")}
-                <input
-                  value={p.repository.URL}
-                  placeholder="https://github.com/owner/repo.git"
-                  maxLength={2048}
-                  spellCheck={false}
-                  onChange={(e) => {
-                    select({
-                      ...p,
-                      repository: {
-                        ...p.repository,
-                        URL: e.target.value.trim(),
-                      },
-                    });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <small>
-                {t(
-                  "Optional HTTPS or SSH address. Changing it pauses GitHub sync until reconnected.",
-                  "可选填 HTTPS 或 SSH 地址。更换地址后需重新连接 GitHub 才会继续同步。",
-                )}
-              </small>
-              <label>
-                {t("Integration branch", "整合分支")}
-                <input
-                  value={p.repository.Branch}
-                  required
-                  spellCheck={false}
-                  onChange={(e) => {
-                    select({
-                      ...p,
-                      repository: { ...p.repository, Branch: e.target.value },
-                    });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <label>
-                {t(
-                  "Repository aliases (comma separated)",
-                  "仓库别名（用英文逗号分隔）",
-                )}
-                <input
-                  value={p.repository.Aliases || ""}
-                  maxLength={512}
-                  onChange={(e) => {
-                    select({
-                      ...p,
-                      repository: { ...p.repository, Aliases: e.target.value },
-                    });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <label>
-                {t("Preferred merge method", "首选合并策略")}
-                <select
-                  value={p.repository.Strategy || "merge"}
-                  onChange={(e) => {
-                    select({
-                      ...p,
-                      repository: { ...p.repository, Strategy: e.target.value },
-                    });
-                    mark(true);
-                  }}
-                >
-                  <option value="merge">Merge commit</option>
-                  <option value="squash">Squash</option>
-                  <option value="rebase">Rebase</option>
-                </select>
-              </label>
-              {!!p.row_version && (
+                {!!p.row_version && <h3 data-area="settings"><HubIcon name="SlidersHorizontal" />{t("Project settings","项目设置")}</h3>}
                 <label>
-                  {t("Description", "描述")}
-                  <textarea
-                    value={p.description}
+                  <span>{t("Project name", "项目名称")}</span>
+                  <input
+                    id="workspace-name"
+                    placeholder={t("Project name","填写项目名称")}
+                    required
+                    maxLength={200}
+                    value={p.name}
                     onChange={(e) => {
-                      select({ ...p, description: e.target.value });
+                      select({ ...p, name: e.target.value });
                       mark(true);
                     }}
                   />
                 </label>
-              )}
-              <label>
-                {t("Default type", "默认类型")}
-                <select
-                  value={p.default_ticket_type}
-                  onChange={(e) => {
-                    select({ ...p, default_ticket_type: e.target.value });
-                    mark(true);
-                  }}
-                >
-                  <option value="general">{t("General", "普通")}</option>
-                  <option value="code">{t("Code", "代码")}</option>
-                </select>
-              </label>
-              <button
-                className="primary"
-                disabled={
-                  !dirty || !p.name.trim() || !!keyError
-                }
-                onClick={() => save()}
-              >
-                {t("Save project", "保存项目")}
-              </button>
-              {!!p.row_version && (
-                <button disabled={dirty} onClick={() => {
-                  if (p.archived || confirm(p.name + " · " + t("Archive?", "归档？"))) void save(false, true);
-                }}>
-                  {p.archived ? t("Restore project", "恢复项目") : t("Archive project", "归档项目")}
-                </button>
-              )}
-              {p.archived && <small>{t("Restoring makes this project available to authorized agents and resumes valid calendar subscriptions.", "恢复后，已获授权的 Agent 可再次访问此项目，有效的日历订阅也会恢复同步。")}</small>}
+                <div className="project-key">
+                  <label>
+                    {t("Project key", "项目编号")}
+                    <input
+                      required
+                      aria-invalid={!!keyError && (dirty || !!p.project_key)}
+                      aria-describedby="project-key-help"
+                      maxLength={16}
+                      placeholder="HUB"
+                      value={p.project_key}
+                      onChange={(e) => {
+                        select({ ...p, project_key: e.target.value.toUpperCase() });
+                        mark(true);
+                      }}
+                    />
+                  </label>
+                  <small id="project-key-help" data-invalid={!!keyError && (dirty || !!p.project_key)}>
+                    {keyError || (p.row_version
+                      ? t("Only new tickets use the new prefix. Existing keys stay the same and numbering continues.", "仅新任务使用新前缀，已有任务编号不变，序号继续递增。")
+                      : t("This key is the ticket prefix.", "项目编号将用作任务编号前缀。"))}
+                  </small>
+                </div>
+                <label>
+                  {t("Project category", "项目分类")}
+                  <input
+                    placeholder={t("Optional","选填")}
+                    value={p.category || ""}
+                    maxLength={80}
+                    onChange={(e) => {
+                      select({ ...p, category: e.target.value });
+                      mark(true);
+                    }}
+                  />
+                </label>
+                <label>
+                  {t("Default type", "默认类型")}
+                  <select
+                    value={p.default_ticket_type}
+                    onChange={(e) => {
+                      select({ ...p, default_ticket_type: e.target.value });
+                      mark(true);
+                    }}
+                  >
+                    <option value="general">{t("General", "普通")}</option>
+                    <option value="code">{t("Code", "代码")}</option>
+                  </select>
+                </label>
+                {!!p.row_version && (
+                  <label className="full-field">
+                    {t("Description", "描述")}
+                    <textarea
+                      value={p.description}
+                      onChange={(e) => {
+                        select({ ...p, description: e.target.value });
+                        mark(true);
+                      }}
+                    />
+                  </label>
+                )}
+                <div className="project-options full-field" key={p.id+":"+creating}>
+                  <details open={!creating} className="project-appearance-options">
+                    <summary><Image size={18} aria-hidden />{t("Appearance","外观")}
+                      <small>{p.background?.startsWith("data:") ? t("Photo","照片") :
+                        p.background==="forest" ? t("Forest","森林") : p.background==="mist" ? t("Mist","薄雾") :
+                        p.background==="dusk" ? t("Dusk","黄昏") : t("Default","默认")}</small>
+                      <HubIcon name="ChevronDown" />
+                    </summary>
+                    <div className="project-option-fields">
+                      <label>
+                        {t("Board background", "看板背景")}
+                        <select
+                          value={
+                            p.background?.startsWith("data:")
+                              ? "photo"
+                              : p.background || ""
+                          }
+                          onChange={(e) => {
+                            select({ ...p, background: e.target.value });
+                            mark(true);
+                          }}
+                        >
+                          <option value="">{t("Default", "默认")}</option>
+                          <option value="mist">{t("Mist", "薄雾")}</option>
+                          <option value="forest">{t("Forest", "森林")}</option>
+                          <option value="dusk">{t("Dusk", "黄昏")}</option>
+                          {p.background?.startsWith("data:") && (
+                            <option value="photo">{t("Photo", "照片")}</option>
+                          )}
+                        </select>
+                      </label>
+                      <label>
+                        {t("Background photo", "背景照片")}
+                        <span className="project-upload">
+                          <Image size={16} aria-hidden />
+                          {p.background?.startsWith("data:") ? t("Replace photo","更换照片") : t("Choose a photo","选择照片")}
+                          <input
+                            aria-label={t("Background photo","背景照片")}
+                            aria-describedby="photo-limit"
+                            type="file"
+                            accept="image/png,image/jpeg"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              if (file.size > 760 * 1024) {
+                                warn(t("Choose a photo up to 760 KiB.", "照片过大，请选择不超过 760 KiB 的照片。"));
+                                return;
+                              }
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                select((old) =>
+                                  old?.id === p.id
+                                    ? { ...old, background: String(reader.result) }
+                                    : old,
+                                );
+                                mark(true);
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                          />
+                        </span>
+                        <small id="photo-limit">PNG / JPEG · {t("Up to 760 KiB","上限 760 KiB")}</small>
+                      </label>
+                      <label className="full-field">
+                        {t("Dimming", "暗度")} · {p.dimming || 0}%
+                        <input
+                          type="range"
+                          min="0"
+                          max="90"
+                          value={p.dimming || 0}
+                          onChange={(e) => {
+                            select({ ...p, dimming: Number(e.target.value) });
+                            mark(true);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </details>
+                  <details open={!creating} className="project-repo-options">
+                    <summary><HubIcon name="GitBranch"/>{t("Repository","代码仓库")}
+                      <small>{p.repository.URL ? p.repository.Branch : t("Optional","选填")}</small>
+                      <HubIcon name="ChevronDown" />
+                    </summary>
+                    <div className="project-option-fields">
+                      <label className="full-field">
+                        {t("Primary repository URL", "主仓库地址")}
+                        <input
+                          aria-describedby="project-repo-help"
+                          value={p.repository.URL}
+                          placeholder="https://github.com/owner/repo.git"
+                          maxLength={2048}
+                          spellCheck={false}
+                          onChange={(e) => {
+                            select({
+                              ...p,
+                              repository: {
+                                ...p.repository,
+                                URL: e.target.value.trim(),
+                              },
+                            });
+                            mark(true);
+                          }}
+                        />
+                      </label>
+                      <small id="project-repo-help">
+                        {t(
+                          "Optional HTTPS or SSH address. Changing it pauses GitHub sync until reconnected.",
+                          "可选填 HTTPS 或 SSH 地址。更换地址后需重新连接 GitHub 才会继续同步。",
+                        )}
+                      </small>
+                      <label>
+                        {t("Integration branch", "整合分支")}
+                        <input
+                          value={p.repository.Branch}
+                          required
+                          spellCheck={false}
+                          onChange={(e) => {
+                            select({
+                              ...p,
+                              repository: { ...p.repository, Branch: e.target.value },
+                            });
+                            mark(true);
+                          }}
+                        />
+                      </label>
+                      <label>
+                        {t(
+                          "Repository aliases (comma separated)",
+                          "仓库别名（用英文逗号分隔）",
+                        )}
+                        <input
+                          value={p.repository.Aliases || ""}
+                          maxLength={512}
+                          onChange={(e) => {
+                            select({
+                              ...p,
+                              repository: { ...p.repository, Aliases: e.target.value },
+                            });
+                            mark(true);
+                          }}
+                        />
+                      </label>
+                      <label>
+                        {t("Preferred merge method", "首选合并策略")}
+                        <select
+                          value={p.repository.Strategy || "merge"}
+                          onChange={(e) => {
+                            select({
+                              ...p,
+                              repository: { ...p.repository, Strategy: e.target.value },
+                            });
+                            mark(true);
+                          }}
+                        >
+                          <option value="merge">Merge commit</option>
+                          <option value="squash">Squash</option>
+                          <option value="rebase">Rebase</option>
+                        </select>
+                      </label>
+                    </div>
+                  </details>
+                </div>
+                {!creating && saveButton}
+                {!!p.row_version && (
+                  <button disabled={dirty} onClick={() => {
+                    if (p.archived || confirm(p.name + " · " + t("Archive?", "归档？"))) void save(false, true);
+                  }}>
+                    {p.archived ? t("Restore project", "恢复项目") : t("Archive project", "归档项目")}
+                  </button>
+                )}
+                {p.archived && <small>{t("Restoring makes this project available to authorized agents and resumes valid calendar subscriptions.", "恢复后，已获授权的 Agent 可再次访问此项目，有效的日历订阅也会恢复同步。")}</small>}
               </div>
               {!!p.row_version && (
                 <>
