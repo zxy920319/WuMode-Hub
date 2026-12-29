@@ -2407,7 +2407,7 @@ export function OwnerBoard({
         {current && (
           <TaskLayout
             key={project + current.ID}
-            card={current}
+            card={current.State==="done" && indexed?.Version===current.Version ? {...current,CompletedAt:indexed.CompletedAt} : current}
             projectName={projectName || ""}
             editing={editing}
             offline={offline}
@@ -2655,7 +2655,7 @@ export function OwnerBoard({
                   t("Project integration branch", "项目整合分支")}
               </p>
             )}
-            {!draft && current.Native && (
+            {!draft && current.Native && current.State!=="done" && (
               <p>
                 {current.Prepared
                   ? t(
