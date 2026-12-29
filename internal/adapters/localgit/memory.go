@@ -211,3 +211,18 @@ func (r *Repo) Publish(ctx context.Context, parent, commit string) error {
 	_, err = r.run(ctx, "", nil, "update-ref", r.ref, commit, parent)
 	return err
 }
+
+// CheckAdvance accepts owner edits on the local branch, never a rewind,
+// unrelated history, or edits to records that require Hub lesson receipts.
+func (r *Repo) CheckAdvance(ctx context.Context, parent, tip string) error {
+	if !sha.MatchString(parent) || !sha.MatchString(tip) || parent == tip {
+		return ErrSource
+	}
+	if _, err := r.run(ctx, "", nil, "merge-base", "--is-ancestor", parent, tip); err != nil {
+		return ErrSource
+	}
+	if _, err := r.run(ctx, "", nil, "diff", "--quiet", "--no-ext-diff", "--no-textconv", parent, tip, "--", ":(glob)data/**/lessons/**"); err != nil {
+		return ErrSource
+	}
+	return nil
+}

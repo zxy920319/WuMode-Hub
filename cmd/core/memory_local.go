@@ -10,6 +10,7 @@ import (
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
+	"log/slog"
 	"strconv"
 	"time"
 )
@@ -112,8 +113,9 @@ func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 			return err
 		}
 		var base, head string
+		var writable bool
 		var bound uuid.UUID
-		err = tx.QueryRow(ctx, "SELECT baseline,head,source_id FROM memory_local_refs WHERE workspace_id=$1", w).Scan(&base, &head, &bound)
+		err = tx.QueryRow(ctx, "SELECT baseline,head,source_id,writable FROM memory_local_refs WHERE workspace_id=$1", w).Scan(&base, &head, &bound, &writable)
 		fresh := errors.Is(err, pgx.ErrNoRows)
 		if !fresh && err != nil {
 			return err
@@ -149,7 +151,15 @@ func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 			}
 			head = pending
 		} else if tip != head {
-			return localgit.ErrSource
+			// A local edit has no pending lesson receipt. Only reconcile a
+			// fast-forward of an existing writable binding, under the writer lock.
+			if !writable || (action != "memory-sync" && action != "reconcile") {
+				return localgit.ErrSource
+			}
+			if err = repo.CheckAdvance(ctx, head, tip); err != nil {
+				return err
+			}
+			head = tip
 		}
 		active, e := idx.Active(ctx)
 		if e != nil || active.CommitSha != head || action == "memory-rebuild" || action == "memory-sync" || fresh {
@@ -162,6 +172,9 @@ func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 			}, repo.Tree, action == "memory-rebuild"); err != nil {
 				return err
 			}
+		}
+		if actual, e := repo.Head(ctx); e != nil || actual != head {
+			return localgit.ErrSource
 		}
 		if pending != "" {
 			if _, err = tx.Exec(ctx, "UPDATE memory_writes SET state='indexed' WHERE workspace_id=$1 AND commit_sha=$2", w, pending); err != nil {
@@ -201,4 +214,36 @@ func (m *workSession) validateCommit(sha string) error {
 	}
 	_, err = knowledge.LoadCorpus(m.ctx, tree, func(id string) bool { return known[id] }, knowledge.CorpusLimit)
 	return err
+}
+
+// Avoid a full sync (and a new generation) when the branch is unchanged.
+func (s *ownerServer) pollLocalMemory(ctx context.Context) error {
+	progress, err := s.localProgress(ctx)
+	if err != nil {
+		return err
+	}
+	if !progress.Writable || (progress.Head == progress.GitHead && progress.Pending == "") {
+		return nil
+	}
+	return s.finishMemory(ctx)
+}
+
+func (s *ownerServer) watchLocalMemory(ctx context.Context) {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	warned := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			attempt, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			err := s.pollLocalMemory(attempt)
+			cancel()
+			if err != nil && !warned {
+				slog.Warn("local Memory main not reconciled; inspect memory-status and branch history")
+			}
+			warned = err != nil
+		}
+	}
 }
