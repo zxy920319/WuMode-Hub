@@ -4,7 +4,7 @@
 
 ## 运行条件
 
-- 先核对交付版本、来源及可信渠道提供的 SHA-256。不要从未核实的归档内取得期望摘要。选用包含 00103 和首次使用向导的包。安装机只需要发行说明的条件。复验机另需 Python 3.11+、Node、项目锁定的 playwright-core 及 Windows Edge 或 Linux Chrome。
+- 先核对交付版本、来源及可信渠道提供的 SHA-256。不要从未核实的归档内取得期望摘要。使用同版脚本和包含 memory.yaml 的新版套件。旧版请按对应版本复验。安装机只需要发行说明的条件。复验机另需 Python 3.11+、Node、项目锁定的 playwright-core 及 Windows Edge 或 Linux Chrome。
 - 在测试检出中运行 `npm ci`，本机 Docker 上下文使用本地管道或套接字。不要配置远程 DOCKER_HOST。正常测试选与 Docker Engine 一致的架构。AMD64 Windows 测 ARM64 需 Docker Desktop 支持模拟，单独记录。
 - 在仓库根执行下方命令。将 ZIP 路径和 64 位十六进制摘要替换为**同一份交付物**的信息。每轮保存不同的输出文件。退出码为 0、result 为 passed、stage 为 complete 且 cleanup 为 ok 才表示本机流程跑通。
 
@@ -13,7 +13,7 @@ python deploy/offline/smoke.py "<AMD64 ZIP>" <sha256> > smoke-amd64.json
 python deploy/offline/smoke.py "<ARM64 ZIP>" <sha256> --simulate-arm64 > smoke-arm64.json
 ```
 
-同一条命令可重跑。脚本校验归档、解压、检查端口冲突并全新初始化。先确认服务只映射 127.0.0.1、数据库无网络，以实例公证书校验 readiness。临时浏览器仅为本实例公钥设置例外，不修改系统信任。从登录页新建首项目与任务，核对看板、日历和 API。执行 --down 再 --up，重开独立浏览器重新登录，核对项目和任务。没有绑定 AI 或 GitHub。
+同一条命令可重跑。脚本校验归档、解压、检查端口冲突并全新初始化。先确认服务只映射 127.0.0.1、数据库无网络，以实例公证书校验 readiness。临时浏览器仅为本实例公钥设置例外，不修改系统信任。从登录页新建首项目与任务，核对看板、日历和 API。执行 --down 再 --up，重开独立浏览器重新登录，核对项目和任务。两个浏览器会话先验证未经会话授权不能读项目经验，再明确开启访问。第一次保存合成经验，第二次核对正文、项目范围、来源和原提交。memory_sessions 应为 2，lesson_commit 应与两个阶段的 Git、受管分支和活动索引一致。没有绑定 AI 或 GitHub。
 
 ## Windows 本机专项
 

@@ -13,7 +13,7 @@
 | 已有 Hub | 只在电脑接入。只用浏览器时直接打开可信地址，不安装任何程序。 |
 | 独立桌面版 | 只在 Windows x64 安装 Deck，不创建或绑定 Hub。 |
 
-**发行限制**　[Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) 只有源码。缺少匹配的官方套件时，停止相关安装并报告缺少的附件。不要猜下载链接、临时构建替代或把本机套件当私服套件。[离线候选包说明](deploy/offline/README.md) 只适用于已独立核验的本机候选包。当前候选包没有默认启用 Git Memory，也没有打包 Messenger 和 MQTT。下文是目标和检查方法，不能据此判定功能已交付。
+**发行限制**　[Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) 只有源码。缺少匹配的官方套件时，停止相关安装并报告缺少的附件。不要猜下载链接、临时构建替代或把本机套件当私服套件。[离线候选包说明](deploy/offline/README.md) 只适用于已独立核验的本机候选包。本分支构建的新版离线套件内置本地 Git Memory，仍未打包 Messenger 和 MQTT。下文是目标和检查方法，不能据此判定功能已交付。
 
 ### 服务器
 
@@ -43,7 +43,7 @@ Choose where Hub runs, then select the services. Paste one complete prompt into 
 - **Existing Hub** — connect from the computer only. For browser-only access, open the trusted address directly.
 - **Standalone desktop** — install Deck on Windows x64 with WebView2. Leave Hub unbound.
 
-**Availability** — [Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) shipped source only. The local candidate lacks default Git Memory and bundled messaging. A prompt describes requested checks and does not prove availability.
+**Availability** — [Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) shipped source only. New local kits built from this source include Git Memory. Messaging is still separate. A prompt describes requested checks and does not prove availability.
 
 ### Server prompt
 
