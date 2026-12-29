@@ -4,6 +4,7 @@ import { ArrowRight, CircleDot, Clock3, Database, Ellipsis, History, LayoutList,
 import { type Card, labels } from "./board-client";
 import { t } from "./pwa-language";
 import "./task-layout.css";
+import { RequirementsPreview } from "./task-requirements";
 
 type Slots = Record<
   | "parents" | "properties" | "childrenLink" | "editor" | "notice" | "fields"
@@ -16,6 +17,8 @@ type Props = Slots & {
   card: Card;
   record: Card | null;
   projectName: string;
+  project: string;
+  onTake?: () => void;
   editing: boolean;
   offline: boolean;
   failed: boolean;
@@ -53,6 +56,7 @@ function Reader(p: Props) {
   const [active, select] = useState<Section>("overview");
   const [opened, remember] = useState<Section[]>([]);
   const tabs = useRef<HTMLDivElement>(null);
+  const [preview,showPreview] = useState(false);
   const recent = record?.Activity?.[0];
   const [lastRead, markRead] = useState(recent);
   useEffect(()=>{
@@ -133,6 +137,24 @@ function Reader(p: Props) {
             {p.notice}
             {p.offline || p.failed ? <p role="alert">{t("Showing partial task information. Check your connection.","任务资料未完整读取，请检查连接。")}</p>
               : !record && <span className="reader-loading" role="status">{t("Loading task details…","正在补齐任务详情…")}</span>}
+            {card.State==="todo" && !card.Archived && !p.offline && !p.failed && record && record.Version===card.Version &&
+              <section className="reader-next">
+                <h3>{t("Next step","下一步")}</h3>
+                <div className="reader-line">
+                  {p.onTake && <button onClick={p.onTake}>{t("I'll do it","我来做")}</button>}
+                  <button aria-expanded={preview} onClick={()=>showPreview(!preview)}>{t("Copy review instructions","复制核对要求")}</button>
+                  <button onClick={()=>{
+                    jump("activity");
+                    requestAnimationFrame(()=>{
+                      const panel=document.querySelector<HTMLElement>("#task-activity .assistant-review");
+                      panel?.scrollIntoView({block:"start"});
+                      panel?.querySelector("select")?.focus({preventScroll:true});
+                    });
+                  }}>{t("Dispatch from Hub","从 Hub 派发")}</button>
+                </div>
+                <p>{t("Viewing or copying won't start AI. Confirm dispatch separately.","查看或复制不会启动 AI。派发需另行确认。")}</p>
+                {preview && <RequirementsPreview key={record.Version} project={p.project} card={record}/>}
+              </section>}
             {completed && <section className="reader-latest">
               <div className="reader-line">
                 <h2>{t("Completion","完成记录")}</h2>
@@ -210,7 +232,7 @@ function Reader(p: Props) {
         {p.offline || p.failed ? <p role="alert">{t("Activity unavailable","暂时无法读取活动")}</p>
           : !record && <p role="status">{t("Loading activity…","正在读取活动…")}</p>}
         {card.Progress && !record?.Activity?.some(line=>line.endsWith(card.Progress)) && <Excerpt text={card.Progress}/>}
-        {p.activity}
+        {(card.State!=="todo" || opened.includes("activity")) && p.activity}
       </div>
       <div {...panel("memory")} className="reader-pane">
         {p.offline ? <p role="alert">{t("Reconnect to read memory.","恢复连接后可查看相关记忆。")}</p>

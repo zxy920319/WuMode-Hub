@@ -246,6 +246,8 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      </button>)}
    </div>}
    {ticket&&!queueDrafts&&<div className="assistant-bar">
+     {loaded&&!dispatch&&<p>{t("Development needs an authorized computer and a ready to-do leaf with satisfied dependencies.","派发开发需要已授权的可用电脑，以及已准备且依赖已满足的待办叶子任务。")}
+       {!ready&&t(" This task isn't ready for dispatch."," 当前任务尚不满足派发条件。")}</p>}
      <strong>WuMode Deck</strong>{current?.available && <small>{external?t("Custom API","自定义接口"):codex?t("New Codex session · OpenAI","新建 Codex 会话 · OpenAI"):t("Local only","仅本地")}</small>}
      <select aria-label={t("Paired device","已配对设备")} disabled={busy} value={current?device:""} onChange={e=>choose(e.target.value)}>
        <option value="">{!loaded?t("Loading devices…","正在读取设备…"):devices.length?t("Select device","选择设备"):t("No paired device","暂无已配对设备")}</option>

@@ -2432,6 +2432,10 @@ export function OwnerBoard({
         {current && (
           <TaskLayout
             key={project + current.ID}
+            project={project}
+            onTake={movable && (!current.Assignee || current.Historical) ? ()=>{
+              if(confirm(t("Move to In progress and assign to me?","移到进行中并由我负责？"))) requestMove(current,1,"");
+            } : undefined}
             card={current.State==="done" && indexed?.Version===current.Version ? {...current,CompletedAt:indexed.CompletedAt} : current}
             projectName={projectName || ""}
             editing={editing}
