@@ -49,6 +49,7 @@ type instance struct {
 	Workspace      uuid.UUID
 	Port           int
 	Core, Postgres string
+	Files          bool   `json:",omitempty"`
 	Memory         bool   `json:",omitempty"`
 	PrivateIP      string `json:",omitempty"`
 	Messaging      bool   `json:",omitempty"`
@@ -184,6 +185,9 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 		}
 	}
 	parts := []string{"db", "keys", "socket"}
+	if i.Files {
+		parts = append(parts, "files")
+	}
 	if i.Memory {
 		parts = append(parts, "memory")
 	}
@@ -208,16 +212,19 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 	}
 	args := []string{"run", "--rm", "-i", "--pull=never", "--network=none",
 		"-v", i.name("db") + ":" + dbPath, "-v", i.name("keys") + ":/keys"}
+	if i.Files {
+		args = append(args, "-v", i.name("files")+":/files")
+	}
 	if i.Memory {
 		args = append(args, "-v", i.name("memory")+":/memory")
 	}
-	_, err := docker(ctx, strings.NewReader(prepare), append(args, "--entrypoint", "sh", i.Postgres, "-s", "--", i.Workspace.String(), mode, strconv.FormatBool(i.Memory))...)
+	_, err := docker(ctx, strings.NewReader(prepare), append(args, "--entrypoint", "sh", i.Postgres, "-s", "--", i.Workspace.String(), mode, strconv.FormatBool(i.Memory), strconv.FormatBool(i.Files))...)
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == unsafeDeviceKeysExit {
 			return errUnsafeDeviceKeys
 		}
-		return errors.New("storage check failed: verify original database, Memory and key volumes, free space and permissions")
+		return errors.New("storage check failed: verify original database, files, Memory and key volumes, free space and permissions")
 	}
 	if i.Memory {
 		action := "memory-kit-check"
@@ -373,6 +380,7 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 		}
 		i = selected
 		i.Workspace, i.Port, i.Memory = uuid.New(), port, postgres != pgImage
+		i.Files = true
 		if i.Core, err = resolve(ctx, tag); err != nil {
 			return err
 		}

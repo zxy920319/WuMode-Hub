@@ -256,6 +256,115 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		}
 		send("files", token, req("restore", db.FileInput{}), 200)
 		check()
+		t.Run("storage cutover", func(t *testing.T) {
+			defer exec("DELETE FROM workspace_file_storage")
+			operation := func(a storageAction, want error) fileSettings {
+				t.Helper()
+				f, e := h.storageOperation(ctx, a)
+				if e != want {
+					t.Fatalf("%s %s got %v want %v", a.Action, a.Target, e, want)
+				}
+				return f
+			}
+			status := func() fileSettings { return operation(storageAction{Action: "status"}, nil) }
+			local, nas := t.TempDir(), t.TempDir()
+			t.Setenv("WUMODE_FILE_LOCAL", local)
+			t.Setenv("WUMODE_FILE_NAS", nas)
+			t.Setenv("WUMODE_FILE_NAS_VOLUME", "network")
+			marker := filepath.Join(nas, ".wumode-volume")
+			must(os.WriteFile(filepath.Join(local, ".wumode-volume"), []byte("local-"+w.String()), 0600))
+			if status().Active != "existing" {
+				t.Fatal("legacy configuration lost")
+			}
+			plan := func(target string) storageAction {
+				a := storageAction{Action: "test", Target: target, Revision: status().Revision}
+				f := operation(a, nil)
+				a.Proof = f.Proof
+				a.Action = "apply"
+				return a
+			}
+			operation(plan("local"), nil)
+			check()
+			must(os.WriteFile(marker, []byte("wrong"), 0600))
+			operation(storageAction{Action: "test", Target: "nas", Revision: 1}, filestore.Offline)
+			must(os.WriteFile(marker, []byte("network"), 0600))
+			a := plan("nas")
+			if status().Active != "local" {
+				t.Fatal("test changed active location")
+			}
+			held, err := h.store.Pool.Begin(ctx)
+			must(err)
+			must(lockStorage(ctx, held, w, false))
+			operation(a, storageBusy)
+			must(held.Rollback(ctx))
+			held, err = h.store.Pool.Begin(ctx)
+			must(err)
+			must(lockStorage(ctx, held, w, true))
+			send("files", token, req("put", db.FileInput{Base: v2, Version: uuid.New(), Name: "busy.txt", Data: []byte("busy")}), 503)
+			check()
+			must(held.Rollback(ctx))
+			// Corrupt the second destination in catalog order. The first
+			// verified object must survive a rollback without moving readers.
+			k := filestore.Key{Project: p, File: id, Version: v1}
+			first := filestore.Key{Project: p, File: id, Version: v2}
+			if bytes.Compare(v1[:], v2[:]) < 0 {
+				k, first = first, k
+			}
+			wrong := filestore.Store{Root: nas, Volume: "network"}
+			must(wrong.Put(k, nil, filestore.Digest(nil)))
+			operation(a, filestore.Corrupt)
+			if _, err := os.Stat(filepath.Join(nas, first.Relative())); err != nil {
+				t.Fatal("missing staged copy", err)
+			}
+			if status().Active != "local" {
+				t.Fatal("corrupt destination selected")
+			}
+			check()
+			must(os.Rename(filepath.Join(nas, k.Relative()), filepath.Join(nas, k.Relative()+".bad")))
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			if _, err = h.storageOperation(cancelled, a); err == nil || status().Active != "local" {
+				t.Fatal("interrupted copy published")
+			}
+			operation(a, nil)
+			must(os.Rename(filepath.Join(local, ".wumode-volume"), filepath.Join(local, "offline")))
+			check()
+			third := uuid.New()
+			input := db.FileInput{Version: third, Name: "test.png", Data: []byte("third"), Kind: "ticket", Target: ticket}
+			put := req("put", input)
+			put.Object = uuid.New()
+			must(os.Rename(marker, marker+".away"))
+			if status().Available {
+				t.Fatal("disconnected mount reported available")
+			}
+			send("files", token, put, 503)
+			must(os.Rename(marker+".away", marker))
+			for range 2 {
+				send("files", token, put, 200)
+			}
+			check()
+			must(os.Rename(filepath.Join(local, "offline"), filepath.Join(local, ".wumode-volume")))
+			operation(plan("local"), nil)
+			must(os.Rename(marker, marker+".away"))
+			check()
+			for v, expected := range map[uuid.UUID]string{v2: "edited", third: "third"} {
+				var got db.FileInput
+				get := req("get", db.FileInput{Version: v})
+				if v == third {
+					get.Object = put.Object
+				}
+				must(json.Unmarshal(send("files", reader, get, 200).Context, &got))
+				if string(got.Data) != expected {
+					t.Fatal("changed version")
+				}
+			}
+			list := req("list", db.FileInput{Target: ticket, Kind: "ticket"})
+			list.Object = put.Object
+			if status().Versions != 3 || !bytes.Contains(send("files", reader, list, 200).Context, []byte(third.String())) {
+				t.Fatal("lost reference or duplicate version")
+			}
+			operation(plan("existing"), nil)
+		})
 		restored := t.TempDir()
 		must(os.CopyFS(restored, os.DirFS(root)))
 		// Simulate restoring the three catalog tables and their paired volume.

@@ -225,7 +225,7 @@ def exercise(args, report):
             record = next((p for p in (home / "instance.json", home / "initializing.json") if p.exists()), None)
             if record:
                 ws = str(UUID(json.loads(record.read_bytes())["Workspace"]))
-                names = ["wumode-" + ws + "-" + part for part in ("db", "keys", "socket", "tls", "memory")]
+                names = ["wumode-" + ws + "-" + part for part in ("db", "keys", "socket", "tls", "memory", "files")]
                 if args.messaging:
                     names.extend("wumode-" + ws + "-" + p for p in ("message-keys", "message-config", "broker-keys", "messages"))
                 require(before.isdisjoint(names))

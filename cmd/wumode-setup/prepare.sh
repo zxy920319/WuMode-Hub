@@ -7,6 +7,7 @@ exec 9<"$db"
 flock -n 9 || exit 1
 mounts="$db /keys"
 if [ "${3:-false}" = true ]; then mounts="$mounts /memory"; fi
+if [ "${4:-false}" = true ]; then mounts="$mounts /files"; fi
 for mount in $mounts; do
   if [ ! -e "$mount/instance" ]; then
     [ "$2" = new ] || exit 1
@@ -19,6 +20,22 @@ done
 if [ "${3:-false}" = true ] && [ "$2" = new ]; then
   chmod 0700 /memory
   chown 65534:65534 /memory
+fi
+
+if [ "${4:-false}" = true ]; then
+  marker=/files/.wumode-volume
+  if [ "$2" = new ]; then
+    chmod 0700 /files
+    chown 65534:65534 /files
+    if [ ! -e "$marker" ]; then
+      [ ! -L "$marker" ] && [ ! -e /files/projects ] || exit 1
+      stage=$(mktemp /files/.new.XXXXXXXX)
+      printf '%s\n' "local-$1" > "$stage"
+      chown 65534:65534 "$stage"
+      mv "$stage" "$marker"
+    fi
+  fi
+  [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(cat "$marker")" = "local-$1" ] || exit 1
 fi
 
 # Stage a complete pair. Never repair a live generation by replacing one key.

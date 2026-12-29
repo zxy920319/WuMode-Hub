@@ -17,19 +17,23 @@ import (
 func fileRead(kind string) bool { return kind == "list" || kind == "get" || kind == "artifacts" }
 func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Request, actor uuid.UUID, out remote.Response, check func(context.Context, *db.Queries) error) {
 	w.Header().Set("Content-Type", "application/json")
-	var disk filestore.Backend = filestore.Store{Root: compat.Getenv("WUMODE_FILE_ROOT"), Volume: compat.Getenv("WUMODE_FILE_VOLUME")}
-	if secret, ok := compat.LookupEnv("WUMODE_FILE_WEBDAV"); ok {
+	if _, ok := compat.LookupEnv("WUMODE_FILE_WEBDAV"); ok {
 		// Only WebDAV transfers need a longer response window than ordinary RPCs.
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
 		r = r.WithContext(ctx)
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(50 * time.Second))
-		disk = filestore.WebDAV(ctx, secret)
 	}
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
 	var err error
 	if fileRead(in.Kind) {
-		out.Context, err = db.New(pool).ReadFiles(ctx, disk, ws, in)
+		var f fileSettings
+		if in.Kind == "get" {
+			f, err = readStorage(ctx, pool, ws)
+		}
+		if err == nil {
+			out.Context, err = db.New(pool).ReadFiles(ctx, f.current(), ws, in)
+		}
 	} else {
 		raw, _ := json.Marshal(in)
 		cmd := db.Command{WorkspaceID: ws, ProjectID: in.Project, ActorID: actor, Key: in.Key, Operation: "POST " + r.URL.Path, Payload: raw}
@@ -37,8 +41,19 @@ func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Re
 			cmd.SessionID = &out.Session
 		}
 		var reply db.Reply
-		reply, _, err = db.ExecuteChecked(ctx, pool, cmd, check, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
-			return q.ChangeFile(ctx, disk, cmd, in)
+		reply, _, err = db.ExecuteCheckedTx(ctx, pool, cmd, check, func(ctx context.Context, tx pgx.Tx) (db.Reply, []db.Message, error) {
+			var f fileSettings
+			if in.Kind == "put" || in.Kind == "derive" {
+				if e := lockStorage(ctx, tx, ws, false); e != nil {
+					return db.Reply{}, nil, e
+				}
+				var e error
+				f, e = readStorage(ctx, tx, ws)
+				if e != nil {
+					return db.Reply{}, nil, e
+				}
+			}
+			return db.New(tx).ChangeFile(ctx, f.current(), cmd, in)
 		})
 		if err == nil {
 			var receipt remote.Response
@@ -58,7 +73,7 @@ func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Re
 		} else {
 			w.WriteHeader(409)
 		}
-	case err == filestore.Offline || err == filestore.ReadOnly || err == filestore.Full || err == filestore.Corrupt:
+	case err == storageBusy || err == filestore.Offline || err == filestore.ReadOnly || err == filestore.Full || err == filestore.Corrupt:
 		w.WriteHeader(503)
 		_ = json.NewEncoder(w).Encode(map[string]string{"code": err.Error()})
 	case err != nil:

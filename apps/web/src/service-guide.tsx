@@ -1,3 +1,4 @@
+import { FileStorage } from "./file-storage";
 import { useEffect, useState } from "react";
 import { presenceRows } from "./assistant-presence";
 import { service } from "./home-health";
@@ -80,6 +81,7 @@ export function ServiceGuide({csrf,flags,failed,linked,refresh,busy,revision}:{
         <div><strong>{name}</strong> · {scope}</div>
         <span data-tone={tone}>{label}</span>
         <p>{help} {url&&<a href={url}>{action}</a>}</p>
+        {name===t("File storage","文件存储")&&<FileStorage csrf={csrf}/>}
       </article>)}
     </>}
   </details>;

@@ -13,6 +13,7 @@ type State = "queued" | "sending" | "saved" | "failed" | "unknown" | "checking" 
 type Item = { upload: Upload; state: State; code?: string };
 const maxBytes = 8 * 1024 * 1024;
 const storageHelp = new Map([
+  ["storage_busy", t("Storage is switching. Check the file list and retry after the switch.", "正在切换存储，请在切换结束后核对文件列表并重试。")],
   ["volume_unavailable", t("Check the server file directory or NAS connection.", "请管理员检查服务器文件目录或 NAS 连接。")],
   ["volume_not_writable", t("Check the Hub service's write permission.", "请管理员检查 Hub 对存储目录的写入权限。")],
   ["volume_full", t("Check available disk space.", "请管理员检查存储空间是否已满。")],

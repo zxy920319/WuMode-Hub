@@ -116,6 +116,7 @@ func TestDockerSetup(t *testing.T) {
 	}
 	defer remove("db")
 	defer remove("socket")
+	defer remove("files")
 	removedKeys := false
 	defer func() {
 		if !removedKeys {

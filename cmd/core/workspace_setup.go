@@ -85,6 +85,6 @@ func (s *ownerServer) setupServices() map[string]bool {
 		"memory":    s.localMemory != nil || s.memorySource != nil,
 		"reminders": s.messengerRunning.Load(),
 		"mqtt":      s.monitor != nil || compat.Getenv("WUMODE_MONITOR_ADDRESS") != "",
-		"files":     compat.Getenv("WUMODE_FILE_ROOT") != "" || compat.Getenv("WUMODE_FILE_WEBDAV") != "",
+		"files":     compat.Getenv("WUMODE_FILE_LOCAL") != "" || compat.Getenv("WUMODE_FILE_CUSTOM") != "" || compat.Getenv("WUMODE_FILE_NAS") != "" || compat.Getenv("WUMODE_FILE_ROOT") != "" || compat.Getenv("WUMODE_FILE_WEBDAV") != "",
 	}
 }

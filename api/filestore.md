@@ -8,6 +8,43 @@ The owner POST /app/board/files uses the current session, project_id and CSRF. C
 - link, unlink and cover use object_id and task {version_id,kind,target}. Ticket and delivery use the ticket UUID, spec the document UUID. Memory and Messenger use project-local opaque document or notification UUIDs. A file shared here is readable by project readers. Do not copy private chats. A reference grants no access to its source or to another project. Cover requires a ticket image.
 - delete and restore use object_id and task {}. Recycle affects all versions. Unlink only removes that reference. On access loss discard downloaded material per project policy. The client releases object URLs on close. It cannot revoke an already downloaded local copy.
 
+## Workspace storage selection
+
+A new self-hosted setup provisions an external Docker volume named `wumode-<workspace>-files`, mounted on Core at `WUMODE_FILE_LOCAL=/files`. Only setup creates the marker `local-<workspace UUID>`. Existing WebDAV and marked directory deployments keep their original precedence until the owner explicitly switches. Configure the managed path only on a provisioned volume. Never initialize a missing marker at runtime.
+
+The server administrator can separately grant one custom server directory (`WUMODE_FILE_CUSTOM` and `WUMODE_FILE_CUSTOM_VOLUME`) and one mounted NAS directory (`WUMODE_FILE_NAS` and `WUMODE_FILE_NAS_VOLUME`). Each must be an absolute, dedicated directory with its own matching .wumode-volume. Keep all ancestors and mounts under administrator control. Do not mount the host root or a user home. For a container, bind only these approved directories with create_host_path disabled. Use UID 65534. The offline kit accepts the host paths at --up and supplies fixed container paths and display names. An existing protected WebDAV collection is also selectable. Never include a password, URL with credentials or token in any path.
+
+### Owner HTTP API for browser and headless clients
+
+Use the trusted HTTPS origin and an authenticated Owner session. Send the exact Origin, Content-Type application/json and the session's X-CSRF-Token on POST. Keep the cookie and CSRF value in memory. A project device, including a project manager, cannot authorize workspace-wide storage changes. Project CLI uploads and downloads still use files and its existing scopes.
+
+1. GET /owner/file-storage returns active, revision, locations (IDs and authorized paths), available (marker check only), versions and bytes. Credentials and volume markers are excluded. Choices are local, custom, nas, existing and webdav when configured.
+2. POST the same endpoint with `{"action":"test","target":"nas","revision":0}` using the current revision. Core checks the marker, writes a temporary probe and reads it back. Discard the response to cancel. Check free space for all versions including trash. A small successful probe cannot guarantee capacity for the entire transfer.
+3. After reviewing the scope, POST `{"action":"apply","target":"nas","revision":0,"proof":"<proof from test>"}`. Core rechecks the target and catalog, pauses uploads and derived versions under a workspace transaction lock, and verifies each copied version against its stored length and SHA-256. It reuses matching objects on retry. Only a complete copy changes the selection. File IDs, versions, references and the old originals remain intact. Reads and task editing remain available. GET again after a lost response. Repeat test and apply only if the previous selection remains active.
+
+On 409 storage_changed refresh and retest. For storage_busy retry after the current transfer. On 403 check the Owner session, CSRF and granted location. On 503 restore the expected mount, permissions, free space or matching backup before retrying. Partial destination copies are retained for reconciliation. Never point a saved location at a blank replacement. After a successful switch, back up workspace_file_storage with the rest of the database and pair it with the **active** volume and administrator mapping. Update any external backup jobs before retiring a mount. Recreate the same service paths and marker on restore. To reverse a switch, run a new verified copy back to the original location.
+
+PowerShell 7 example for an authenticated owner. Use the existing in-memory WebRequestSession `$session` and trusted HTTPS origin `$origin` without a trailing slash. Check the returned counts and location before running the final block. Do not copy session values to the terminal or disk.
+
+```powershell
+$endpoint = "$origin/owner/file-storage"
+$headers = @{ Origin = $origin }
+$owner = Invoke-RestMethod "$origin/owner/sessions" -WebSession $session -Headers $headers
+$headers['X-CSRF-Token'] = $owner.csrf
+$state = Invoke-RestMethod $endpoint -WebSession $session -Headers $headers
+$state | Select-Object active, available, locations, versions, bytes
+$change = @{ action = 'test'; target = 'nas'; revision = $state.revision }
+$test = Invoke-RestMethod $endpoint -WebSession $session -Headers $headers -Method Post -ContentType application/json -Body (ConvertTo-Json $change)
+$test | Select-Object versions, bytes
+```
+
+```powershell
+$change.action = 'apply'
+$change.proof = $test.proof
+$saved = Invoke-RestMethod $endpoint -WebSession $session -Headers $headers -Method Post -ContentType application/json -Body (ConvertTo-Json $change)
+Invoke-RestMethod $endpoint -WebSession $session -Headers $headers | Select-Object active, revision, available
+```
+
 ## Mount and operations
 
 Provision a dedicated NAS mount accessible only to the Core service account. Create .wumode-volume on the actual volume with a unique random identifier. Never place the marker in the underlying host directory. Configure WUMODE_FILE_ROOT as the absolute mount and WUMODE_FILE_VOLUME as that identifier in the service environment. Require the mount before service start. No automatic initialization or local fallback. Protect against concurrent external writers and mount replacement. Keys are projects/<project_uuid>/<file_uuid>/<version_uuid>/content. Stop writes for volume_unavailable, volume_full, volume_not_writable or digest_mismatch and reconcile before retry.
