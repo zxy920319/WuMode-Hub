@@ -22,6 +22,9 @@ export async function checkLogin(page,owner,project,mobile) {
     if(dest.endsWith("#home"))await page.locator(".next-needs").waitFor();
   }
   await page.getByRole("link",{name:"返回工作区"}).waitFor();
+  await page.getByText(/仍可在网页记录任务/).waitFor();
+  await page.getByText(/未启用新 Agent 授权码/).waitFor();
+  assert.equal(await page.locator("#add-agent").isVisible(),false);
   assert.equal(await page.locator("#account .hub-rail a").count(),10);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.getByRole("link",{name:"返回工作区"}).click();

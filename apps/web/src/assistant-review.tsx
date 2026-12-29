@@ -2,6 +2,7 @@ import {Check, Laptop, ShieldCheck,Unplug} from "lucide-react";
 import {useLive} from "./live";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { t } from "./pwa-language";
+import { DeckHandoff } from "./deck-handoff";
 
 type Question={text:string;context?:string;options?:string[];recommended?:string};
 function Decision({question:q,busy,answer,buffer}:{buffer?:{get:()=>string;set:(s:string)=>void};question:Question;busy:boolean;answer:(value:string)=>void}){
@@ -65,7 +66,7 @@ function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(actio
   </div>
  </div>
 }
-type Device = {budgetVersion?:number;summaryRead?:boolean;summaryVersion?:number;developmentAgents?:string[];computer?:string;canDeliver?:boolean;canTransfer?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
+type Device = {online?:boolean;lastReport?:string;budgetVersion?:number;summaryRead?:boolean;summaryVersion?:number;developmentAgents?:string[];computer?:string;canDeliver?:boolean;canTransfer?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
  const tools=[["codex","Codex"],["dsh","DeepSeek Harness"],["agy","Antigravity"],["grok","Grok"],["codebuddy","CodeBuddy"]];
 function computer(d:Device,all:Device[]){
  const name=(row:Device)=>row.computer?.trim()||t("Unnamed device","未命名设备");
@@ -139,6 +140,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const [choice,select]=useState({key,id:preference(key)||""});
  const preferred=choice.key===key?choice.id:preference(key)||"";
  const [loaded,setLoaded]=useState(false);
+ const [manual,keepManual]=useState(false);
  const [devices,setDevices]=useState<Device[]>([]);
  const [entries,setEntries]=useState<Entry[]>([]);
  const [dispatch,setDispatch]=useState<Dispatch|null>(null);
@@ -169,6 +171,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      if(seq!==sequence.current)return;
      if(!Array.isArray(list??[])||!Array.isArray(history?.reviews)||typeof history.version!=="string")throw Error();
      setLoaded(true);setOffline(false);setDevices(list??[]);setEntries(history.reviews);setVersion(history.version);
+     if(!ticket&&!list?.length)keepManual(true);
      setCodeTicket(history.code===true);setTicketVersion(history.ticketVersion);setReady(history.ready);setDispatch(history.dispatch);
    }catch{
      if(seq===sequence.current){setReady(false);setOffline(true)}
@@ -241,7 +244,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      {!loaded&&!offline&&<p role="status">{t("Loading devices…","正在读取设备…")}</p>}
      {devices.map(d=><button type="button" className="deck-machine" key={d.deviceId} aria-pressed={device===d.deviceId} disabled={busy} onClick={()=>choose(d.deviceId)}>
        <Laptop size={22} aria-hidden/><span><strong>{computer(d,devices)}</strong><span>{agentName(d)||t("Agent not configured","尚未配置 Agent")}</span></span>
-       <span className="deck-signal" data-online={d.available||d.development}>{d.available||d.development?t("Ready","可用"):t("Unavailable","不可用")}</span>
+       <span className="deck-signal" data-online={d.available||d.development}>{d.online===false?t("Offline","离线"):d.online&&!d.model?t("Model not ready","模型未就绪"):d.available||d.development?t("Ready","可用"):t("Unavailable","不可用")}</span>
        <i>{device===d.deviceId&&<Check size={14} strokeWidth={3} aria-hidden/>}</i>
      </button>)}
    </div>}
@@ -310,7 +313,12 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
          </> : <><p>{t("Allows review requests in this project. Choose the review destination before sending.","允许此设备接收本项目的审核请求。发送前可查看评审目标。")}</p>
          <button type="button" disabled={busy} onClick={()=>submit("pair",{deviceId:incoming,fingerprint})}>{t("Codes match, connect","短码一致，确认连接")}</button></>}
        </div> :
-       loaded&&!devices.length&&!offline&&<p>{t("Open Device connection in WuMode Deck settings to pair a computer.","在 WuMode Deck 的「设置 → 设备连接」中配对电脑。")}</p>}
+       loaded&&manual&&!offline&&<DeckHandoff project={project} empty={!devices.length} refresh={refresh}/>}
+     {devices.some(d=>d.online===false)&&<details>
+       <summary>{t("Last device reports","最近上报")}</summary>
+       {devices.filter(d=>d.online===false).map(d=><p key={d.deviceId}>{computer(d,devices)} · {d.lastReport?new Date(d.lastReport).toLocaleString():t("No timestamp available","暂无上报时间")}</p>)}
+       <button type="button" disabled={busy} onClick={()=>void refresh()}>{t("Check again","重新核对")}</button>
+     </details>}
      {current && current.summaryVersion!==undefined && <details className="deck-policy" open={current.summaryRead || undefined}><summary><ShieldCheck size={18} aria-hidden/>{t("Legacy receiver access","旧版任务接收授权")}</summary><label className="deck-access" data-on={!!current.summaryRead}><input type="checkbox" role="switch" checked={!!current.summaryRead} disabled={busy||offline} onChange={e=>void submit("summaryAccess",{deviceId:device,summaryVersion:current.summaryVersion,summaryRead:e.target.checked})}/><span><strong>{t("Read project settings","读取项目设置")}</strong><span>{t("Only controls the legacy receiver. Deck with workspace access reads project settings directly. Manage that registration under Device access.","仅控制旧版接收器读取本项目名称、仓库和协作设置。已使用工作区授权的 Deck 无需开启此项。要撤销工作区授权，请到访问管理。")}</span></span><b>{current.summaryRead?t("Allowed","已允许"):t("Off","未允许")}</b></label></details>}
 
    </>}

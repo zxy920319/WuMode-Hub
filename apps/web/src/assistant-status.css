@@ -1,3 +1,7 @@
+.deck-handoff {display:grid;gap:12px;padding:16px;max-width:min(460px,90vw);min-width:0;overflow-wrap:anywhere}
+.deck-handoff :is(select,button,summary) {font:inherit;min-height:44px;width:100%;max-width:100%;min-width:0;cursor:pointer}
+.deck-handoff summary {line-height:44px}
+.deck-handoff p {margin:4px 0}
 .wa-presence.wa-presence {
  display:inline-flex!important; align-items:center; justify-content:center;
  gap:6px; border:1px solid color-mix(in srgb,currentColor 18%,transparent);
