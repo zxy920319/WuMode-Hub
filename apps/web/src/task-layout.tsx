@@ -79,6 +79,9 @@ function Reader(p: Props) {
   });
   const resultFirst = Boolean(card.Summary && (card.State==="done" || !card.Progress));
   const latest = resultFirst ? card.Summary : card.Progress;
+  const completed = card.State==="done";
+  const move = card.CompletionMove;
+  const finished = move?.at || card.CompletedAt;
   const state = labels[card.State] || card.State;
   const shipment = p.deliveryError ? "" : p.shipment.title;
   const blocked = card.State === "blocked" && !card.Archived;
@@ -130,6 +133,17 @@ function Reader(p: Props) {
             {p.notice}
             {p.offline || p.failed ? <p role="alert">{t("Showing partial task information. Check your connection.","任务资料未完整读取，请检查连接。")}</p>
               : !record && <span className="reader-loading" role="status">{t("Loading task details…","正在补齐任务详情…")}</span>}
+            {completed && <section className="reader-latest">
+              <div className="reader-line">
+                <h2>{t("Completion","完成记录")}</h2>
+                <button onClick={()=>jump("checks")}>{t("View evidence","查看证据")} <ArrowRight size={16} aria-hidden/></button>
+              </div>
+              <p>{move ? (move.owner ? t("Marked done manually by me","本人手动标记完成") : t("Marked done via chat","通过会话标记完成"))
+                : card.Commit ? t("Completed with a recorded commit","完成并记录提交") : t("Completion method not recorded","未记录完成方式")}
+                {" · "}{finished && Number.isFinite(Date.parse(finished)) ? <time dateTime={finished}>{new Date(finished).toLocaleString()}</time> : t("Time not recorded","未记录完成时间")}</p>
+              {move && <p>{t("Changing the status does not verify acceptance criteria.","标记完成不代表验收通过。")}</p>}
+              <Excerpt text={(move ? move.note : card.Summary || card.Commit) || t("No result summary recorded.","尚未记录成果摘要。")}/>
+            </section>}
             {heading && <section className="reader-now">
               <div className="reader-line">
                 <h2>{p.attention ? <TriangleAlert size={20} aria-hidden/> : <Clock3 size={20} aria-hidden/>}{heading}</h2>
@@ -158,7 +172,7 @@ function Reader(p: Props) {
             {card.Description && (card.Goal ? <details className="reader-source">
               <summary>{t("Description & sources","任务说明与来源")}</summary><p>{card.Description}</p>
             </details> : p.description)}
-            {latest && <section className="reader-latest">
+            {!completed && latest && <section className="reader-latest">
               <div className="reader-line">
                 <h2>{resultFirst ? t("Result","成果摘要") : t("Latest progress","最近进展")}</h2>
                 <button onClick={()=>jump(resultFirst ? "checks" : "activity")}>

@@ -12,6 +12,7 @@ export type Project = {
 };
 export type Card = {
   CompletedAt?: string;
+  CompletionMove?: {at:string; owner:boolean; note?:string};
   Preview?: {ID:string; FileCount:number; Cover?:import("./file-library").FileKey};
   FileCount?: number;
   Cover?: import("./file-library").FileKey;

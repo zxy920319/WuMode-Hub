@@ -196,6 +196,16 @@ export async function checkTaskReader(page, project, rows, mobile) {
     assert.equal(await blocker.textContent(),reason);
     assert.ok(await blocker.evaluate(el=>el.getBoundingClientRect().top < innerHeight));
     assert.equal(await dialog.locator(".reader-attention").count(),1);
+    for (const card of [task,full]) Object.assign(card,{State:"done",Reason:"",Native:true,Prepared:false});
+    full.CompletionMove={at:"2026-12-26T14:00:00Z",owner:true};
+    await page.reload();
+    const completion=dialog.locator("#reader-overview .reader-latest").filter({hasText:"完成记录"});
+    await completion.getByText(/本人手动标记完成/).waitFor();
+    assert.equal(await completion.locator("time").getAttribute("datetime"),full.CompletionMove.at);
+    assert.match(await completion.textContent(),/不代表验收通过.*尚未记录成果摘要/);
+    assert.equal(await dialog.getByText("尚未准备执行").count(),0);
+    delete full.CompletionMove;
+    for (const card of [task,full]) Object.assign(card,{Native:false,Prepared:true});
     for (const card of [task,full]) Object.assign(card,{State:"in_progress",Reason:""});
     await page.goto("about:blank");
     await page.goto(base+hash);
