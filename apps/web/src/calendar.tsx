@@ -20,6 +20,7 @@ import "../../../cmd/core/hub.css";
 import "./calendar.css";
 import "./schedule.css";
 import { HubRail } from "./hub-rail";
+import {simpleDates,summarizeRule} from "./calendar-rule";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -142,6 +143,10 @@ function Editor({
   const zone = useRef<HTMLInputElement>(null);
   const rules = ["FREQ=DAILY","FREQ=WEEKLY","FREQ=MONTHLY"];
   const [custom,advanced] = useState(!rules.includes(entry.Rule) && !!entry.Rule);
+  const raw=useRef<string|null>(null);
+  const lastRule=useRef(entry.Rule||rules[0]);
+  const ruleText=custom ? summarizeRule(r.Rule||'',r.Start,!!r.AllDay) : '';
+  const ruleInput=useRef<HTMLInputElement>(null);
   const zones = ["UTC",...Intl.supportedValuesOf("timeZone")];
   const reversed = r.Kind==="event" && !!r.End && !!r.Start &&
     Date.parse(r.End+(r.AllDay?"T00:00":"")+"Z") <= Date.parse(r.Start+(r.AllDay?"T00:00":"")+"Z");
@@ -166,7 +171,7 @@ function Editor({
       Kind: kind, AllDay: allDay,
       Start: saved?.Start ?? start,
       End: kind === "event" ? saved?.End ?? "" : "",
-      Rule: kind === r.Kind ? r.Rule : kind === "recurring_task" ? "FREQ=DAILY" : "",
+      Rule: kind === r.Kind ? r.Rule : kind === "recurring_task" ? lastRule.current : "",
     });
   }
   const dialog = useRef<HTMLDialogElement>(null);
@@ -213,6 +218,7 @@ function Editor({
           e.preventDefault();
           if (unresolved || busy) return;
           if(reversed || invalidZone){(reversed?end:zone).current?.focus();return;}
+          if(r.Kind==="recurring_task"&&(!slot||future)&&custom&&!ruleText){ruleInput.current?.focus();return}
           save(action, r, saved => {
             if (!saved) blockSave(true);
             else set(latest => ({...latest, ID: saved.ID, Version: saved.Version}));
@@ -385,8 +391,14 @@ function Editor({
             <label>
               {t("Frequency","重复频率")}
               <select value={custom || !rules.includes(r.Rule)?"custom":r.Rule} onChange={e=>{
-                advanced(e.target.value==="custom");
-                if(e.target.value!=="custom")patch({Rule:e.target.value});
+                const next=e.target.value;
+                if(custom){
+                  if(!rules.includes(r.Rule)&&!confirm(t("Use a simple frequency instead? The advanced draft stays available until you close.","改用普通频率保存？关闭前可切回高级规则恢复原文。")))return;
+                  raw.current=r.Rule;
+                }
+                advanced(next==="custom");
+                lastRule.current=next==="custom"?(raw.current??r.Rule):next;
+                patch({Rule:lastRule.current});
               }}>
                 <option value={rules[0]}>{t("Daily","每天")}</option>
                 <option value={rules[1]}>{t("Weekly","每周")}</option>
@@ -394,13 +406,16 @@ function Editor({
                 <option value="custom">{t("Advanced","高级规则")}</option>
               </select>
             </label>
-            <label>
+            {custom?<><label>
               {t("Repeat rule", "重复规则")}
               <input
                 required
+                ref={ruleInput}
+                aria-invalid={!ruleText}
+                aria-describedby="rule-summary"
                 list="rules"
                 value={r.Rule}
-                onChange={(e) => patch({ Rule: e.target.value })}
+                onChange={(e) => {lastRule.current=e.target.value;patch({ Rule: e.target.value })}}
               />
             </label>
             <datalist id="rules">
@@ -408,6 +423,8 @@ function Editor({
                 <option key={f} value={"FREQ=" + f} />
               ))}
             </datalist>
+            <p id="rule-summary" role={ruleText?"status":"alert"}>{ruleText||t("Check the rule and start date. Example: FREQ=WEEKLY;COUNT=4","请核对规则与开始日期。例如 FREQ=WEEKLY;COUNT=4")}</p></>:
+              r.Start&&<p role="status">{t("Next three dates after start","开始日期之后的三次日期")} · {simpleDates(r.Start,r.Rule).join("、")}</p>}
             {future && (
               <small>
                 {t(
