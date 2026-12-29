@@ -768,24 +768,31 @@ if (process.env.WUMODE_DRAFT_TEST) {
      if(x.kind==="idea_export")return r.fulfill({json:{markdown:"offline"}});
      if(x.task?.note){records[0].version=2;records[0].title="Other change";return r.fulfill({status:409})}
      if(failure){const status=failure;failure=0;return r.fulfill({status})}
-     assert.equal(x.task.link.target,projects[0].ID);
-     records.push({id:x.object_id,version:1,title:x.task.original,status:"Inbox",tags:[],projects:[projects[0].ID],updated_at:new Date().toISOString()});
+     assert.equal(x.task.link?.target,x.project_id);
+     records.push({id:x.object_id,version:1,title:x.task.original,status:"Inbox",tags:[],projects:x.project_id?[x.project_id]:[],updated_at:new Date().toISOString()});
      return r.fulfill({json:records[0]});
     });
     await page.goto("https://fixture.invalid/app/#ideas?project="+projects[0].ID);
     await page.locator(".pocket p").first().waitFor();
     const input=page.locator(".pocket textarea");
+    const destination = page.locator(".idea-destination select");
+    const list=page.locator(".pocket .filters select");
+    await list.selectOption(projects[1].ID);
+    assert.equal(await destination.inputValue(),projects[0].ID);
     await input.fill("Keep thinking");
-    const destination = page.locator(".idea-destination");
-    assert.match(await destination.innerText(), /项目想法/);
-    const attach = page.locator('.pocket form input[type="checkbox"]');
+    await list.selectOption("");
+    await page.getByText("记到 WuMode Hub",{exact:true}).waitFor();
     page.once("dialog", d=>d.dismiss());
-    await attach.click();
+    await destination.selectOption("");
     assert.equal(await input.inputValue(),"Keep thinking");
+    assert.equal(await destination.inputValue(),projects[0].ID);
     page.once("dialog", d=>d.accept());
-    await attach.click();
-    assert.match(await destination.innerText(), /独立想法/);
-    assert.equal(await input.inputValue(),"");
+    await destination.selectOption("");
+    await list.selectOption(projects[1].ID);
+    await page.getByText("记录独立想法",{exact:true}).waitFor();
+    // Both widths use the same session, including the independent draft left offline.
+    assert.equal(await input.inputValue(),width===390 ? "Offline draft" : "");
+    await input.fill("");
     if (width === 390) {
       await input.focus();
       await page.setViewportSize({width,height:430});
@@ -796,13 +803,14 @@ if (process.env.WUMODE_DRAFT_TEST) {
       });
       await page.setViewportSize({width,height:820});
     }
-    await attach.click();
+    await destination.selectOption(projects[0].ID);
     assert.equal(await input.inputValue(),"Keep thinking");
     await input.press("Control+Enter");
     await page.locator(".pocket [role=status]").filter({hasText:/无权|denied/}).waitFor();
     assert.equal(await input.inputValue(),"Keep thinking");
     await page.locator(".pocket .primary").click();
     await page.locator(".pocket article").waitFor();
+    assert.deepEqual(records[0].projects,[projects[0].ID]);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.locator(".idea-title").press("Enter");
     const dialog=page.locator(".idea-detail");
@@ -822,6 +830,13 @@ if (process.env.WUMODE_DRAFT_TEST) {
     page.once("dialog", d=>d.accept());
     await page.keyboard.press("Escape");
     await dialog.waitFor({state:"detached"});
+    await destination.selectOption("");
+    await input.fill("No project");
+    await list.selectOption(projects[2].ID);
+    assert.equal(await input.inputValue(),"No project");
+    await page.getByText("记录独立想法",{exact:true}).click();
+    await page.getByText("No project",{exact:true}).waitFor();
+    assert.deepEqual(records[1].projects,[]);
     await input.fill("Offline draft");
     await page.evaluate(()=>window.dispatchEvent(new Event("offline")));
     await page.locator(".pocket [role=status]").filter({hasText:/离线|Offline/}).waitFor();
