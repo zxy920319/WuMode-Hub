@@ -910,6 +910,9 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return checkScopes(ctx, q, scope)
 	}
 	reply, _, err := db.ExecuteChecked(ctx, s.store.Pool, cmd, guard, apply)
+	if err == nil && action == "manage" && in.Kind == "create_project" && reply.Status < 300 {
+		s.registerKitProjects(ctx)
+	}
 	if errors.Is(err, errVerifyDelivery) {
 		err = s.verifyDelivery(ctx, &check, in.Merges)
 		if errors.Is(err, githubapp.ErrLimited) {

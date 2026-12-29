@@ -48,7 +48,13 @@ func main() {
 				os.Exit(1)
 			}
 			return
-		case "memory-status", "memory-sync", "memory-rebuild", "memory-local-enable", "memory-local-freeze", "memory-local-rollback":
+		case "memory-kit-init", "memory-kit-check":
+			if checkKitLibrary(ctx, os.Args[1] == "memory-kit-init") != nil {
+				slog.Error("Memory storage unavailable. Check the original volume, permissions and disk space")
+				os.Exit(1)
+			}
+			return
+		case "memory-kit-bind", "memory-status", "memory-sync", "memory-rebuild", "memory-local-enable", "memory-local-freeze", "memory-local-rollback":
 			if err := memoryAdmin(ctx, os.Args[1]); err != nil {
 				slog.Error("Memory operation failed; check memory-status")
 				os.Exit(1)

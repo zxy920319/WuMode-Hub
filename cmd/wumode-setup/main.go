@@ -43,6 +43,7 @@ type instance struct {
 	Workspace      uuid.UUID
 	Port           int
 	Core, Postgres string
+	Memory         bool `json:",omitempty"`
 }
 
 func (i instance) name(part string) string { return "wumode-" + i.Workspace.String() + "-" + part }
@@ -162,7 +163,11 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 			return errors.New("check installation directory permissions")
 		}
 	}
-	for _, part := range []string{"db", "keys", "socket"} {
+	parts := []string{"db", "keys", "socket"}
+	if i.Memory {
+		parts = append(parts, "memory")
+	}
+	for _, part := range parts {
 		name := i.name(part)
 		if mode == "new" || part == "socket" {
 			if _, err := docker(ctx, nil, "volume", "create", "--label", label+"="+i.Workspace.String(), name); err != nil {
@@ -178,10 +183,23 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 			return errors.New("volume busy: stop this instance's containers before offline setup")
 		}
 	}
-	_, err := docker(ctx, strings.NewReader(prepare), "run", "--rm", "-i", "--pull=never", "--network=none",
-		"-v", i.name("db")+":"+dbPath, "-v", i.name("keys")+":/keys", "--entrypoint", "sh", i.Postgres, "-s", "--", i.Workspace.String(), mode)
+	args := []string{"run", "--rm", "-i", "--pull=never", "--network=none",
+		"-v", i.name("db") + ":" + dbPath, "-v", i.name("keys") + ":/keys"}
+	if i.Memory {
+		args = append(args, "-v", i.name("memory")+":/memory")
+	}
+	_, err := docker(ctx, strings.NewReader(prepare), append(args, "--entrypoint", "sh", i.Postgres, "-s", "--", i.Workspace.String(), mode, strconv.FormatBool(i.Memory))...)
 	if err != nil {
-		return errors.New("storage check failed: verify volume identity, free space, PostgreSQL version and private key permissions")
+		return errors.New("storage check failed: verify original database, Memory and key volumes, free space and permissions")
+	}
+	if i.Memory {
+		action := "memory-kit-check"
+		if mode == "new" {
+			action = "memory-kit-init"
+		}
+		if err = i.runCore(ctx, nil, action); err != nil {
+			return errors.New("Memory unavailable: check free space, UID 65534 write access and original memory volume. Restore matching storage, never replace library.git")
+		}
 	}
 	if mode == "new" {
 		if err := os.Link(pending, final); err != nil {
@@ -205,6 +223,9 @@ func (i instance) runCore(ctx context.Context, input io.Reader, action string) e
 		"-v", i.name("socket") + ":" + socket + ":ro", "-e", "WUMODE_OWNER_WORKSPACE=" + i.Workspace.String(), "-e", "WUMODE_OWNER_DATABASE=" + dsn}
 	if input != nil {
 		args = append(args, "-i")
+	}
+	if i.Memory {
+		args = append(args, "-v", i.name("memory")+":/memory", "-e", "WUMODE_MEMORY_GIT_DIR=/memory/library.git", "-e", "WUMODE_MEMORY_KIT=1")
 	}
 	_, err := docker(ctx, input, append(args, i.Core, action)...)
 	return err
@@ -265,6 +286,9 @@ SELECT CASE
 	if err != nil || state != "enrolled" {
 		return errors.New("owner or workspace mismatch: restore matching storage before continuing")
 	}
+	if i.Memory && i.runCore(ctx, nil, "memory-kit-bind") != nil {
+		return errors.New("Memory binding failed: check /core memory-status, disk space and matching database and memory volumes. Preserve frozen or divergent data")
+	}
 	return nil
 }
 
@@ -312,7 +336,7 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 		if tag == "" {
 			return errors.New("set WUMODE_INSTALL_IMAGE to the verified local Core image")
 		}
-		i = instance{Workspace: uuid.New(), Port: port}
+		i = instance{Workspace: uuid.New(), Port: port, Memory: postgres != pgImage}
 		if i.Core, err = resolve(ctx, tag); err != nil {
 			return err
 		}
@@ -323,7 +347,7 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 			return errors.New("cannot save initializing.json: check permissions and hard link support")
 		}
 	} else {
-		if postgres != pgImage && i.Postgres != postgres {
+		if postgres != pgImage && (!i.Memory || i.Postgres != postgres) {
 			return errors.New("database image changed: recover with the original kit")
 		}
 		if tag != "" {

@@ -37,6 +37,8 @@ unset pass
 
 登录后选“工作区设置”或访问 /app/#projects。新工作区会展开向导。语言、工作区名称和新日程时区可以单独保存。未绑定 AI 或 GitHub 时也可以输入项目名称，核对自动生成的编号，创建通用项目后进入看板或日历。暂时关闭可在同一标签页、同一会话中继续。退出登录会清理草稿。设备接入和授权需由所有者在访问管理中另行操作。
 
+首次安装会创建独立的 memory 卷，Core 使用内置 Git，按项目 UUID 登记，不自动授予设备权限或开启自动采集。登录后选择项目，允许当前会话访问记忆，保存带来源的项目经验。换会话后重新允许读取，核对正文与来源。保留数据重装沿用同一卷。若存储不可用，保留原目录及匹配的五个卷，检查磁盘、memory 卷标识和 UID 65534 的写入权限。可在运行中的 Core 内执行 `/core memory-status`，核对 Local.GitHead、Local.Head 和 Index.Active 一致，Pending 为空。冻结或分叉时先排查原因，切勿重建仓库或强制覆盖。请将经验库与数据库、密钥、证书和实例目录一同备份。
+
 Docker 直接同时重启两个容器时不会等待数据库健康检查。Core 异常退出后最多自动重试五次。若仍未恢复，先核对数据库健康和卷，再使用 --down 与 --up 有序启动。未配置宿主机开机自动启动。
 
 ## Windows 本机连接检查和保留数据卸载
@@ -51,8 +53,8 @@ Docker 直接同时重启两个容器时不会等待数据库健康检查。Core
 
 确认信任后，在 Windows 上用浏览器登录，创建一个项目。在允许操作的本地目录中用 `wumode connect https://127.0.0.1:9443` 发起连接，将地址替换为上面的 origin。当前 Windows 客户端首次配对使用系统信任。仅在本人发起、指纹完全一致且接受页面列出的授权范围时批准。核对 `wumode projects --access` 的来源及项目，按结果选择设备和项目运行 status。AI 只在获准的本机代码目录执行，勿向 Core 容器挂载整个用户目录或 Docker 套接字。另行核对 Agent 工具、模型调用费用和数据发送范围。此检查不代表 AI 已授权。
 
-保留数据卸载时运行 `.\wumode-setup.exe --uninstall-keep-data $instance`。仅移除本实例 Compose 服务和网络，保留四个外部卷、原安装目录和已导入镜像。授权不会因此撤销。如要撤销设备，先在访问管理中完成并核实。重装使用原版 ZIP 和原目录，依次执行 `.\wumode-setup.exe --offline $instance`、`.\wumode-setup.exe --up $instance` 和上述检查。核对证书、项目、任务和已有设备的实际授权。保留卷不能替代备份，也不能防止重置 Docker Desktop 导致的数据丢失。
+保留数据卸载时运行 `.\wumode-setup.exe --uninstall-keep-data $instance`。仅移除本实例 Compose 服务和网络，保留五个外部卷、原安装目录和已导入镜像。授权不会因此撤销。如要撤销设备，先在访问管理中完成并核实。重装使用原版 ZIP 和原目录，依次执行 `.\wumode-setup.exe --offline $instance`、`.\wumode-setup.exe --up $instance` 和上述检查。核对证书、项目、任务和已有设备的实际授权。保留卷不能替代备份，也不能防止重置 Docker Desktop 导致的数据丢失。
 
 ## 维护者复现
 
-在独立干净的源码检出中准备 Python 3.11+、项目要求的 Node 和 Go、本地 Docker 和双架构模拟能力。按 build.py 的 PG 映射分别运行 `docker pull --platform linux/<arch> postgres@sha256:<digest>`，再运行 `python deploy/offline/build.py <仓库外新目录>`。只有生成 SHA256SUMS 后才可试用。开发数据库 Compose 不能代替本包。仅在 AMD64 实验机模拟 ARM64 时显式设置 DOCKER_DEFAULT_PLATFORM=linux/arm64 并单列结果。候选包未签名，公开分发前另行核对镜像及依赖许可、源码义务与发布授权。
+在独立干净的源码检出中准备 Python 3.11+、项目要求的 Node 和 Go、本地 Docker 和双架构模拟能力。按 build.py 的 PG 和 GIT 映射分别运行 `docker pull --platform linux/<arch> <映射中的完整镜像引用>`，再运行 `python deploy/offline/build.py <仓库外新目录>`。只有生成 SHA256SUMS 后才可试用。开发数据库 Compose 不能代替本包。仅在 AMD64 实验机模拟 ARM64 时显式设置 DOCKER_DEFAULT_PLATFORM=linux/arm64 并单列结果。候选包未签名，公开分发前另行核对镜像及依赖许可、源码义务与发布授权。

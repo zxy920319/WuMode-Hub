@@ -45,12 +45,37 @@ try {
   assert.equal(rows[0].Name, "Smoke project");
   const board = await page.evaluate(async id => (await fetch("/app/board/" + id)).json(), rows[0].ID);
   assert.ok(JSON.stringify(board).includes(title));
+  step = "memory";
+  const memory = await page.evaluate(async ({ Project, phase }) => {
+    const { csrf, current } = await (await fetch("/owner/sessions")).json();
+    const post = (path, body) => fetch(path, { method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify({ Project, ...body }) });
+    const lessons = () => post("/owner/personal-memory", { Action: "lessons", Query: "offline marker" });
+    if ((await lessons()).status !== 403) throw Error("unexpected access");
+    if ((await post("/app/board/memory", { Action: "enable" })).status !== 204) throw Error("enable");
+    let saved;
+    if (phase === "fresh") {
+      saved = await (await post("/owner/personal-memory", {
+        Action: "save", ID: crypto.randomUUID(), RequestID: crypto.randomUUID(), Revision: 0,
+        Category: "lesson", Title: "Offline test", Body: "offline marker", Evidence: "smoke-test"
+      })).json();
+      if (saved.Status !== "searchable") throw Error("save");
+    }
+    const { Items } = await (await lessons()).json();
+    if (!current || Items.length !== 1 || Items[0].Body !== "offline marker" ||
+        Items[0].Evidence !== "smoke-test" || Items[0].Scope !== "project" ||
+        (saved && Items[0].Commit !== saved.Commit)) throw Error("readback");
+    return { commit: Items[0].Commit, session: current };
+  }, { Project: rows[0].ID, phase });
+  assert.match(memory.commit, /^[a-f0-9]{40}$/);
   await page.goto(origin + "/app/#board?project=" + rows[0].ID);
   await page.getByText(title, { exact: true }).first().waitFor();
   step = "calendar";
   await page.goto(origin + "/app/#calendar?project=" + rows[0].ID);
   await page.getByRole("button", { name: "New entry", exact: true }).waitFor();
-  console.log(JSON.stringify({ browser: channel + " " + browser.version() }));
+  console.log(JSON.stringify({ browser: channel + " " + browser.version(), commit: memory.commit,
+    sessionHash: createHash("sha256").update(memory.session).digest("hex") }));
 } catch {
   console.error(step);
   process.exitCode = 1;

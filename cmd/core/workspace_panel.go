@@ -209,6 +209,9 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 		return
 	}
 	affected, err := s.panelMutation(ctx, pool, owner, c)
+	if err == nil && c.Action == "project" && c.Version == 0 {
+		s.registerKitProjects(ctx)
+	}
 	var pg *pgconn.PgError
 	switch {
 	case err == nil:

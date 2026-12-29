@@ -38,7 +38,7 @@ func readKit(root string) (kit, error) {
 		!imageID.MatchString(k.Core) || !imageID.MatchString(k.Postgres) || k.Core == k.Postgres {
 		return k, bad
 	}
-	names := []string{"images.tar", "compose.yaml", "wumode-setup", "wumode-setup.exe", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"}
+	names := []string{"images.tar", "compose.yaml", "memory.yaml", "wumode-setup", "wumode-setup.exe", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"}
 	if len(k.Files) != len(names) {
 		return k, bad
 	}
@@ -134,7 +134,7 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		return nil
 	case "--up", "--down", "--check-local", "--uninstall-keep-data":
 		i, fresh, e := load(dir)
-		if e != nil || fresh || i.Core != k.Core || i.Postgres != k.Postgres {
+		if e != nil || fresh || !i.Memory || i.Core != k.Core || i.Postgres != k.Postgres {
 			return errors.New("select the matching instance directory and original kit")
 		}
 		if _, e = os.Lstat(filepath.Join(dir, "instance.json")); e != nil {
@@ -166,7 +166,7 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 				return err
 			}
 		}
-		flags := []string{"compose", "--project-directory", root, "-f", filepath.Join(root, "compose.yaml"), "-p", i.name("local")}
+		flags := []string{"compose", "--project-directory", root, "-f", filepath.Join(root, "compose.yaml"), "-f", filepath.Join(root, "memory.yaml"), "-p", i.name("local")}
 		if _, err = docker(ctx, nil, append(flags, action...)...); err != nil {
 			return errors.New("Compose failed: check Docker Compose, external volumes, port and certificate status")
 		}

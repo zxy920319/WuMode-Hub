@@ -123,6 +123,20 @@ func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 		if !fresh && bound != idx.Source {
 			return localgit.ErrSource
 		}
+		if action == "memory-kit-bind" {
+			if !kitStorage() || (!fresh && !writable) {
+				return localgit.ErrSource
+			}
+			action = "reconcile"
+			if fresh {
+				// Do not re-enable a deliberately rolled-back binding.
+				var used bool
+				if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM memory_source_state WHERE workspace_id=$1 AND active_snapshot IS NOT NULL)", w).Scan(&used); err != nil || used {
+					return localgit.ErrSource
+				}
+				action = "memory-local-enable"
+			}
+		}
 		if fresh {
 			if action != "memory-local-enable" {
 				return localgit.ErrSource
@@ -160,6 +174,16 @@ func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 				return err
 			}
 			head = tip
+		}
+		// Never advance past a pending receipt until it has been indexed.
+		if writable && pending == "" && action == "reconcile" && kitStorage() {
+			missing, checkErr := s.kitMissing(ctx, idx)
+			if checkErr == nil && missing {
+				head, err = s.kitAdvance(ctx, tx, head)
+				if err != nil {
+					return err
+				}
+			}
 		}
 		active, e := idx.Active(ctx)
 		if e != nil || active.CommitSha != head || action == "memory-rebuild" || action == "memory-sync" || fresh {
@@ -222,8 +246,17 @@ func (s *ownerServer) pollLocalMemory(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !progress.Writable || (progress.Head == progress.GitHead && progress.Pending == "") {
+	if !progress.Writable {
 		return nil
+	}
+	if progress.Head == progress.GitHead && progress.Pending == "" {
+		if !kitStorage() {
+			return nil
+		}
+		missing, e := s.kitMissing(ctx, s.store.MemoryIndex(0, "main"))
+		if e == nil && !missing {
+			return nil
+		}
 	}
 	return s.finishMemory(ctx)
 }

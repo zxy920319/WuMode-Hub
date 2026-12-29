@@ -5,7 +5,9 @@ umask 077
 db=/var/lib/postgresql/data
 exec 9<"$db"
 flock -n 9 || exit 1
-for mount in "$db" /keys; do
+mounts="$db /keys"
+if [ "${3:-false}" = true ]; then mounts="$mounts /memory"; fi
+for mount in $mounts; do
   if [ ! -e "$mount/instance" ]; then
     [ "$2" = new ] || exit 1
     [ -z "$(ls -A "$mount" | grep -v '^\.instance-new$')" ] || exit 1
@@ -14,6 +16,10 @@ for mount in "$db" /keys; do
   fi
   [ -f "$mount/instance" ] && [ ! -L "$mount/instance" ] && [ "$(cat "$mount/instance")" = "$1" ] || exit 1
 done
+if [ "${3:-false}" = true ] && [ "$2" = new ]; then
+  chmod 0700 /memory
+  chown 65534:65534 /memory
+fi
 
 # Stage a complete pair. Never repair a live generation by replacing one key.
 if [ ! -e /keys/device ]; then
