@@ -232,6 +232,19 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		convert.Native, convert.Key = "reader", uuid.New()
 		send(t, "manage", reader, convert, 403)
 	})
+	t.Run("result_handoff", func(t *testing.T) {
+		_, err := pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,42,'team/result','main','merge')", w, q, uuid.New())
+		must(err)
+		testResultHandoff(t, func(action string, second bool, in remote.Request, want int) remote.Response {
+			t.Helper()
+			in.Native, in.Project = native.String(), q
+			token := a.Hub[q]
+			if second {
+				token = b.Hub[q]
+			}
+			return send(t, action, token, in, want)
+		})
+	})
 	t.Run("cancel_archive", func(t *testing.T) {
 		for _, together := range []bool{false, true} {
 			id := uuid.New()

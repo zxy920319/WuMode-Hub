@@ -48,7 +48,7 @@ func entryScope(action, kind string) authority.Scope {
 			scope = authority.ProjectManage
 		case "delivery":
 			scope = authority.ExecutionReport
-		case "change_log", "labels", "delivery_status", "delivery_gaps", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
+		case "change_log", "labels", "delivery_status", "delivery_gaps", "milestone_results", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
 			scope = authority.Read
 		case "vault_status", "vault_history", "vault_pair", "vault_dispatch", "vault_control":
 			scope = authority.VaultManage
@@ -424,7 +424,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		replyRead(err)
 		return
 	}
-	if action == "manage" && in.Kind == "delivery_gaps" {
+	if action == "manage" && (in.Kind == "delivery_gaps" || in.Kind == "milestone_results") {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if in.Ticket == uuid.Nil || in.Key != uuid.Nil || len(in.Task) != 0 {
 			w.WriteHeader(400)
@@ -432,7 +432,16 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		e := pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 			var err error
-			out.Context, out.Version, err = db.New(tx).DeliveryGaps(ctx, db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}, sid, session.ActorID, in)
+			target := db.RemoteContextParams{WorkspaceID: workspace, ProjectID: in.Project, ID: in.Ticket}
+			if in.Kind == "milestone_results" {
+				view, err := db.New(tx).MilestoneResults(ctx, target)
+				if err != nil {
+					return err
+				}
+				out.Context, err = json.Marshal(view)
+				return err
+			}
+			out.Context, out.Version, err = db.New(tx).DeliveryGaps(ctx, target, sid, session.ActorID, in)
 			return err
 		})
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -790,6 +799,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			out.State = state
 			out.Version++
 			out.Snapshot = nil
+			body, err := json.Marshal(out)
+			return db.Reply{Status: 200, Body: body}, nil, err
+		}
+		if action == "complete" && in.Kind == "milestone_result" {
+			result, err := q.SubmitMilestoneResult(ctx, target, current, sid, in, requirements)
+			if err != nil {
+				return db.Reply{}, nil, err
+			}
+			out.Version = result.Version
+			out.Context, err = json.Marshal(db.MilestoneResultView{Current: &result, Status: "pending_integration"})
+			if err != nil {
+				return db.Reply{}, nil, err
+			}
 			body, err := json.Marshal(out)
 			return db.Reply{Status: 200, Body: body}, nil, err
 		}

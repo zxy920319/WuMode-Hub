@@ -127,3 +127,21 @@ Core 的 release-once 由受控执行机显式调用，不是后台任务。只�
 - TestIsolatedReleasePostgres 运行真实本地 Git、独立编译的驱动、临时 PostgreSQL 与回环 HTTP 文件服务。它生成、复制、激活并读取实际制品，保存旧内容并实测恢复。第一次包含直接提交、无票 PR 和两张空计划票。第二次只包含当次批准的三张票，新增项留在下一批。断开核验得到 unknown，恢复后只重查。后一次失败恢复上一版，归档隐藏提醒，恢复后再次呈现差异。
 - 完整联验需先构建 Web，配置 WUMODE_TEST_POSTGRES 指向可丢弃的 PostgreSQL URL，并设置 WUMODE_TEST_BUSINESS_EXE 为安装版 CLI 的绝对路径、WUMODE_TEST_TICKET_HOOK=1、WUMODE_TEST_RELEASE_JOURNEY=1。执行 go test -count=1 -v -run '^TestBusinessSessionCLI$' ./cmd/core。测试使用临时 HTTPS Hub、临时设备授权、独立 Core release-once 进程与浏览器。CLI、工作区和项目筛选对照同一运行 SHA、一项剩余差异与回滚状态。新分支只用临时库，不修改实际设备授权。
 - 仓库绑定、提供方合并证明、本人决定及故障信号是测试夹具。bash deploy/pi/test-release.sh 以模拟 Docker 核对真实脚本。未验证实体 RP4、生产 SSH、真实 ARM 镜像传输、生产数据迁移或线上回退。生产发布需要另行明确授权。
+
+## Milestone 子票成果交接
+
+有最近 Milestone 的叶子票由当前执行者使用 `POST /remote/v1/complete`，沿用 `execution:complete`、会话、项目、`ticket_id`、`request_id`、`execution_id`、`row_version` 与 `snapshot_id`。指定 `kind=milestone_result`、`summary` 和按本票验收编号填写的 `evidence`。显式运行检查与本人确认仍受原门禁约束。整体验收留在 Milestone，不要求提供 `goal.*`、最终 PR 或整套 E2E。禁止带入 `merges`。普通完成和非 Milestone 工单仍走已有门禁。
+
+一般票只交本票 AC。代码票还须在请求的 `task` 中交出以下信息。
+
+```json
+{
+  "result_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "changed_paths": ["src/main.go"],
+  "unit_tests": {"status":"passed","command":"go test ./src","evidence":"ok, 8 passed"}
+}
+```
+
+结果提交须与执行工作区的基线不同，路径相对仓库根目录。Hub 从已绑定的执行读取仓库、工作分支及基线，记录当前目标、执行、快照和成果版本。提交与单测为执行者报告，交接不证明远程合并、部署或用户目标已达成。
+
+成功后本次执行结束并释放占用。卡片保留 `in_progress`，响应 `context.status=pending_integration` 表示已实现、待集成。丢失回执时用原请求幂等重试，或由有项目读取权限的会话以 `POST /remote/v1/manage` 传 `kind=milestone_results` 与 `ticket_id`，不传请求键。返回 `context.current` 和按版本倒序的 `context.history`（含当前版本）。整改时重新认领并启动，旧版本仅保留在历史。当前版本或快照不匹配时 `current` 为空，不应取旧记录代替。迁移 00109 有交接记录时会阻止直接降级。
