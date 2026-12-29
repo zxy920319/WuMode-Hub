@@ -503,7 +503,7 @@ export function Home({
           <nav className="next-highlights" aria-label={t("Shortcuts","快捷入口")}>
             <a href="#ideas"><Lightbulb/><span><b>{t("Ideas","想法")}</b><small>{t("Capture or continue","记录灵感，继续思考")}</small></span><ArrowRight/></a>
             <a href="#board?reviews=1"><ScrollText/><span><b>{t("Reviews","复盘")}</b><small>{t("Revisit work and evidence","回顾成果与证据")}</small></span><ArrowRight/></a>
-            <a href="#waza"><WandSparkles/><span><b>{t("Waza","招式")}</b><small>{t("Prompts and combos","提示词与组合技")}</small></span><ArrowRight/></a>
+            <a href="#waza"><WandSparkles/><span><b>{t("Prompt library","提示词库")}</b><small>{t("Waza and combos","招式与组合技")}</small></span><ArrowRight/></a>
           </nav>
         </div>
       </main>
