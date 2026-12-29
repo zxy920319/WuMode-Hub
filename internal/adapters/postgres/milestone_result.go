@@ -183,7 +183,9 @@ func (q *Queries) MilestoneResults(ctx context.Context, a RemoteContextParams) (
 	}
 	if r := view.Current; r != nil {
 		var defect bool
-		if err = q.db.QueryRow(ctx, "SELECT EXISTS(SELECT FROM outstanding_defects WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3)", a.WorkspaceID, a.ProjectID, a.ID).Scan(&defect); err != nil {
+		if err = q.db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM outstanding_defects WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3)
+ OR EXISTS(SELECT FROM milestone_reviews WHERE workspace_id=$1 AND project_id=$2 AND milestone_id=$4 AND body->>'issue'='ticket'
+ AND body->>'ticket_id'=$3::uuid::text AND body->>'result_id'=$5)`, a.WorkspaceID, a.ProjectID, a.ID, r.Milestone, r.ID.String()).Scan(&defect); err != nil {
 			return view, err
 		}
 		if defect {

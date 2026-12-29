@@ -356,17 +356,63 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		}
 		journey.progress(23, "")
 		journey.publish(provider)
+		journey.closeVerified()
+		journey.id = uuid.New()
+		call("manage", remote.Request{Object: journey.id, Kind: "task", Task: json.RawMessage(`{"Title":"further","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
+		fresh := journey.create("general", uuid.Nil, "")
+		journey.submit(fresh)
 		for _, gate := range []string{"merged", "deployed"} {
-			journey.ready(journey.create("general", jobs[0].Ticket, gate), false, "")
+			journey.ready(journey.create("general", fresh, gate), false, "")
 		}
 		inner := journey.create("milestone", uuid.Nil, "")
 		childScope := progressJourney{t, call, inner}
 		childScope.create("general", uuid.Nil, "")
-		if actual := journey.read(); actual.Total != 26 || actual.Implemented != 23 || actual.Ready {
+		if actual := journey.read(); actual.Total != 4 || actual.Implemented != 1 || actual.Ready {
 			t.Fatal(actual.Total, actual.Gaps)
 		}
 		if actual := childScope.read(); actual.Total != 1 || actual.Ready || !slices.Contains(actual.Gaps, "missing_goal") {
 			t.Fatal(actual.Total, actual.Gaps)
+		}
+	})
+	t.Run("milestone recovery", func(t *testing.T) {
+		token := a.Hub[q]
+		j := progressJourney{t, func(action string, in remote.Request, want int) remote.Response {
+			t.Helper()
+			in.Native, in.Project = native.String(), q
+			if in.Key == uuid.Nil && in.Kind != "milestone_progress" {
+				in.Key = uuid.New()
+			}
+			return send(t, action, token, in, want)
+		}, uuid.New()}
+		j.call("manage", remote.Request{Object: j.id, Kind: "task", Task: json.RawMessage(`{"Title":"recovery","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
+		group := j.create("general", uuid.Nil, "")
+		childScope := progressJourney{t, j.call, group}
+		child := childScope.create("general", uuid.Nil, "")
+		childScope.submit(child)
+		c := j.call("context", remote.Request{Ticket: j.id}, 200)
+		review := db.GoalReview{Manifest: j.read().Manifest, Issue: "ticket", Ticket: child}
+		issue, _ := json.Marshal(review)
+		j.call("complete", remote.Request{Kind: "milestone_review", Summary: "download failed", Task: issue, Ticket: j.id, Version: c.Version, Snapshot: *c.Snapshot}, 200)
+		if p := j.read(); p.Ready || p.Items[0].Status != "repair" || len(p.History) == 0 {
+			t.Fatal(p.Gaps, p.History)
+		}
+		token = b.Hub[q]
+		childScope.submit(child)
+		c = j.call("context", remote.Request{Ticket: j.id}, 200)
+		p := j.read()
+		proof := db.GoalReview{Manifest: p.Manifest, Goal: p.Goal, Entry: "archive", Scenarios: []db.GoalScenario{{Criterion: "AC-1", Environment: "lab", Version: "v2", Expected: []string{"A", "B"}, Observed: []string{"A", "B"}, Passed: true, Evidence: "verified"}}}
+		close := func(want int) {
+			raw, _ := json.Marshal(proof)
+			j.call("complete", remote.Request{Kind: "milestone_close", Task: raw, Ticket: j.id, Snapshot: *c.Snapshot, Version: c.Version, Summary: "verified", Evidence: map[string]string{"AC-1": "ok", "goal.result": "ok", "goal.status": "achieved", "goal.evidence": "lab", "goal.gaps": "none"}}, want)
+		}
+		close(409)
+		if j.call("context", remote.Request{Ticket: child}, 200).State != "in_progress" {
+			t.Fatal("partial closure")
+		}
+		proof.Groups = map[string]map[string]string{group.String(): {"AC-1": "reviewed"}}
+		close(200)
+		if p := j.read(); p.State != "done" || len(p.History) != 2 || len(p.Deliveries) != 0 {
+			t.Fatal(p.State, p.History)
 		}
 	})
 	t.Run("result_handoff", func(t *testing.T) {

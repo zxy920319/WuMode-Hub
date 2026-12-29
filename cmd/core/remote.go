@@ -846,6 +846,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			body, err := json.Marshal(out)
 			return db.Reply{Status: 200, Body: body}, nil, err
 		}
+		if action == "complete" && (in.Kind == "milestone_review" || in.Kind == "milestone_close") {
+			return q.ReviewMilestone(ctx, cmd, target, in, requirements, func(pub db.Publication, runtime string) error {
+				if check.publication == nil {
+					check.publication = &pub
+					check.runtime = runtime
+					return errVerifyDelivery
+				}
+				if !check.verified || !check.publication.Matches(pub) || check.runtime != runtime {
+					return pgx.ErrNoRows
+				}
+				return nil
+			})
+		}
 		if action == "complete" && in.Kind == "milestone_result" {
 			result, err := q.SubmitMilestoneResult(ctx, target, current, sid, in, requirements)
 			if err != nil {

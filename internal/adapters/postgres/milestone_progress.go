@@ -116,6 +116,7 @@ func (q *Queries) milestoneDependencies(ctx context.Context, a RemoteContextPara
 }
 
 type MilestoneItem struct {
+	InnerManifest  string                `json:"inner_manifest,omitempty"`
 	Inner          map[int64]Publication `json:"inner,omitempty"`
 	Ticket         uuid.UUID             `json:"ticket_id"`
 	Key            string                `json:"key"`
@@ -129,6 +130,8 @@ type MilestoneItem struct {
 	Integration    *IntegrationCheck     `json:"integration,omitempty"`
 }
 type MilestoneProgress struct {
+	History      []GoalReview          `json:"review_history,omitempty"`
+	Review       *GoalReview           `json:"review,omitempty"`
 	Parent       uuid.UUID             `json:"parent_id"`
 	Manifest     string                `json:"manifest"`
 	Deliveries   map[int64]Publication `json:"deliveries"`
@@ -253,6 +256,17 @@ func (q *Queries) MilestoneProgress(ctx context.Context, a RemoteContextParams) 
 			p.Implemented++
 			continue
 		case x.Type == "milestone":
+			child := a
+			child.ID = x.Ticket
+			inner, err := q.MilestoneProgress(ctx, child)
+			if err != nil {
+				return p, err
+			}
+			if inner.Review != nil && inner.Review.Status == "validated" && inner.Ready && len(inner.DeliveryGaps) == 0 {
+				x.Status, x.Responsibility, x.Inner, x.InnerManifest = "validated", "milestone", inner.Deliveries, inner.Manifest
+				p.Implemented++
+				continue
+			}
 			x.Status = "inner_validation"
 			x.Responsibility = "milestone"
 		default:
@@ -277,6 +291,9 @@ func (q *Queries) MilestoneProgress(ctx context.Context, a RemoteContextParams) 
 	}
 	p.Ready = len(p.Gaps) == 0 && (p.State == "in_progress" || p.State == "todo")
 	if err = q.publicationStatus(ctx, a, &p, live.CanonicalJson, baseline); err != nil {
+		return p, err
+	}
+	if err = q.readReview(ctx, a, &p); err != nil {
 		return p, err
 	}
 	return p, nil

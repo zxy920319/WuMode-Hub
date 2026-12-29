@@ -188,3 +188,22 @@ Hub 根据当前有效的 integration 自动汇总贡献，逐一核对不同的
 
 3. 在对应仓库用 `gh pr list --state all --head <集成分支> --base main` 先对账。核对来源、目标、清单和 SHA。未存在才用 `gh pr create --head <集成分支> --base main --title <用户目标> --body-file <汇总说明>`。说明列出目标、工单、贡献、五项结果和遗留。按现行 CI、评审和授权合并，使用 `gh pr merge <编号> --merge --match-head-commit <候选提交>`。内层向上层交接，遵守上层保护。目标或候选变化时先更新验证。回执丢失要核对原 PR 和远端，不能重复开单。
 4. 同一 manage 入口提交 kind=milestone_delivery，task 传 manifest、github_id、previous（候选 revision）、head、pr、result（合并 SHA）。内层直接集成可省略 pr。核实后 progress.deliveries 按仓记录 PR、分支、候选、证据和逐票引用，delivery_gaps 列出缺仓或缺合并。多仓仅补缺失部分。身份、父提交、候选、目标或清单不一致时不签发交付。请求结果不明先查进度或重放原请求。合并证明仍需后续实际目标合验。
+
+### 从原始场景收口
+
+负责人重新读里程碑 context 和 milestone_progress，核对原话、环境、清单、逐票成果与 delivery_gaps。合验通过前，不要把已交接的子票单独改为完成。
+
+- 发现问题用 complete，kind=milestone_review，传当前里程碑 ticket_id、row_version、snapshot_id、request_id、summary 和 task。task 包含 manifest、issue。ticket 问题另传 ticket_id 指向原子票，原执行者或合法接手人重新认领、修复和交接。contract 表示负责人协调，omission 表示原目标漏项，addition 表示范围决定归用户，release 表示待发布。新增需求单独跟踪，不能把范围建议当用户决定。
+- 通过时同一入口传 kind=milestone_close、summary、evidence（原 AC 与 goal.status、goal.result、goal.evidence、goal.gaps）及以下 task。负责人负责核实含义和观察真实性。Hub 核对原 Goal、版本、要求的场景、预期与观察是否一致及既有权限。明确要求人工确认的项不能自动签发。
+- 场景按用户原话列出预期。单机测试即使通过也无法替代下例第二台设备的实际观察。每个必需 AC 都要有对应场景和证据。
+
+```json
+{
+ "manifest":"当前清单摘要", "goal":"原始目标全文", "entry":"使用入口",
+ "scenarios":[{"criterion":"AC-1","environment":"测试环境","version":"交付提交或实际运行版本",
+ "expected":["A 上传","B 下载","内容一致"],"observed":["A 上传","B 下载","内容一致"],
+ "passed":true,"evidence":"实际观察记录"}]
+}
+```
+
+同一版本的整改说明放 resolution。普通分组有独立要求时用 groups 按组 UUID 传对应证据。运行交付须先获授权，按已有交付计划及最新 main 完整构建、切换、核对运行版本。任务要求运行时，传 runtime 和相应交付记录，缺授权保留 pending_release，禁止仅凭 PR 收口。非代码票无需补 Git。内层合验通过显示 validated，外层取得主分支证据后统一收口。整批写入在同一事务内完成。回执丢失先查进度、原请求和每票 context，按原键重试。progress.review、review_history、deliveries 和 items 保留合验与交付的对应关系。
