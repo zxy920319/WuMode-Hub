@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import tarfile
 
-REVISION = "6f2140ddbd85faa14716b47b65c55af8272e182a"
+REVISION = "0ac9d14f9654268764b57e8de41f835219c1a42b"
 BROKER = {
     "amd64": "eclipse-mosquitto@sha256:22075095e8790eec5592ff3c213b1974cd51aa458275af2f8b0595af4c385df2",
     "arm64": "eclipse-mosquitto@sha256:44ecf60b9f613d1a6c9f92cdb7e897e52d9a1db1eb10b5398704affcc9d79a02",
