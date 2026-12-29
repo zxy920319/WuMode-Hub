@@ -63,9 +63,9 @@ document.documentElement.lang = zh ? "zh-CN" : "en";
 document.title=location.pathname.startsWith("/app/")?"WuMode Hub":t("Calendar","日历")+" · WuMode Hub";
 const kinds = {
   event: t("Event", "事件"),
-  personal_task: t("Task", "任务"),
+  personal_task: t("Calendar task", "日历任务"),
   recurring_task: t("Recurring", "重复任务"),
-  ticket: t("Ticket", "工单"),
+  ticket: t("Board task", "看板任务"),
 };
 const views = [
   t("Today", "今天"),
@@ -252,6 +252,7 @@ function Editor({
             </select>
           </label>
         )}
+        {!ticket&&!slot&&<small>{t("Calendar entries stay in the calendar, even when assigned to a project. No board task will be created.","日程和日历任务只保存在日历中，选择项目也不会新建看板任务。")}</small>}
         {ticket ? (
           installed && ticketProject ? (
             <a className="calendar-link" href={boardRoute(ticketProject, {ticket:entry.ID})}>
@@ -1381,12 +1382,12 @@ function Calendar() {
           {!!undated.length && (
             <details ref={unscheduled} className="undated" key={projectKey + filter}>
               <summary>
-                {t("Tickets without a date", "未排期工单")} · {undated.length}
+                {t("Tickets without a date", "未排期任务")} · {undated.length}
               </summary>
-              {installed && <input type="search" aria-label={t("Search unscheduled tickets","搜索未排期工单")}
-                placeholder={t("Search by ticket title","按工单标题搜索")} value={ticketQuery}
+              {installed && <input type="search" aria-label={t("Search unscheduled tickets","搜索未排期任务")}
+                placeholder={t("Search by ticket title","按任务标题搜索")} value={ticketQuery}
                 onChange={event => searchTickets(event.target.value)} />}
-              {installed && !matches.length && <p role="status">{t("No matching tickets","没有匹配的工单")}</p>}
+              {installed && !matches.length && <p role="status">{t("No matching tickets","没有匹配的任务")}</p>}
               {matches.map(r=>card(r,""))}
             </details>
           )}

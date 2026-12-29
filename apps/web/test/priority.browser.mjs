@@ -302,6 +302,17 @@ export async function checkPriority(page, projects, rows, mobile){
       return route.fulfill({status:204});
     });
     await page.route(events,r=>r.fulfill({json:created?[created]:[]}));
+    let boardWrites=0;
+    await page.route("**/app/board/edit",route=>{boardWrites++;return route.abort()});
+    await click(button("新建日程"));
+    await editor.getByLabel("类型").selectOption("personal_task");
+    await editor.getByText(/不会新建看板任务/).waitFor();
+    await editor.getByLabel("标题",{exact:true}).fill("日历任务保存核对");
+    await click(editor.getByRole("button",{name:"保存",exact:true}));
+    await page.getByText("日历任务保存核对",{exact:true}).waitFor();
+    assert.equal(created.Kind,"personal_task");
+    assert.equal(boardWrites,0);
+    await page.unroute("**/app/board/edit");
     for (const isProject of [false,true]) {
       await click(button("新建日程"));
       const title=isProject?"项目归属校验":"个人归属校验";

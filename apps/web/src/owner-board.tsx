@@ -2032,7 +2032,7 @@ export function OwnerBoard({
                               placeholder={
                                 scope
                                   ? t("Add a subtask…", "添加子任务…")
-                                  : t("Add a task…", "记录待办…")
+                                  : t("Add a task…", "记录任务…")
                               }
                               maxLength={200}
                               readOnly={busy || retry || loading || !!readError}
