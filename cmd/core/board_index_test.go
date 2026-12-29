@@ -122,31 +122,49 @@ SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*inte
 			t.Fatal(err)
 		}
 		defer conn.Exec(ctx, "UNLISTEN *")
+		// LISTEN is database-wide, even when parallel packages use distinct
+		// schemas. Keep a dedicated sender so we can assert the exact sequence
+		// (including workspace IDs) for every event from these three writes.
+		sender, err := pool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sender.Release()
+		updates := db.New(sender)
 		var ticket uuid.UUID
-		if err = pool.QueryRow(ctx, "SELECT id FROM ticket_work WHERE project_id=$1 AND state='todo' LIMIT 1", p).Scan(&ticket); err != nil {
+		if err = sender.QueryRow(ctx, "SELECT id FROM ticket_work WHERE project_id=$1 AND state='todo' LIMIT 1", p).Scan(&ticket); err != nil {
 			t.Fatal(err)
 		}
 		expect := func(channel, domain string) {
 			t.Helper()
-			n, err := conn.Conn().WaitForNotification(ctx)
-			if err != nil || n.Channel != channel || n.Payload != ws.String()+":"+domain {
-				t.Fatalf("%v %v want %s %s", n, err, channel, domain)
+			for {
+				n, err := conn.Conn().WaitForNotification(ctx)
+				if err != nil {
+					t.Fatalf("waiting for %s %s: %v", channel, domain, err)
+				}
+				if n.PID != sender.Conn().PgConn().PID() {
+					continue
+				}
+				if n.Channel != channel || n.Payload != ws.String()+":"+domain {
+					t.Fatalf("%v want %s %s", n, channel, domain)
+				}
+				return
 			}
 		}
 		args := db.SetTicketDueParams{WorkspaceID: ws, ProjectID: p, ID: ticket, RowVersion: 1, DueDate: pgtype.Date{Time: time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC), Valid: true}}
-		if _, err = q.SetTicketDue(ctx, args); err != nil {
+		if _, err = updates.SetTicketDue(ctx, args); err != nil {
 			t.Fatal(err)
 		}
 		expect("wumode_live", "due:"+p.String()+":"+ticket.String()+":2:2026-12-30")
 		expect("witchup_live", "board")
 		args.RowVersion++
 		args.DueDate = pgtype.Date{}
-		if _, err = q.SetTicketDue(ctx, args); err != nil {
+		if _, err = updates.SetTicketDue(ctx, args); err != nil {
 			t.Fatal(err)
 		}
 		expect("wumode_live", "due:"+p.String()+":"+ticket.String()+":3:")
 		expect("witchup_live", "board")
-		if _, err = pool.Exec(ctx, "UPDATE ticket_work SET row_version=row_version+1,due_date=current_date WHERE project_id=$1 AND id=$2", p, ticket); err != nil {
+		if _, err = sender.Exec(ctx, "UPDATE ticket_work SET row_version=row_version+1,due_date=current_date WHERE project_id=$1 AND id=$2", p, ticket); err != nil {
 			t.Fatal(err)
 		}
 		expect("wumode_live", "board")
