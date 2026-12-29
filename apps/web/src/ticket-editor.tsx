@@ -1,3 +1,4 @@
+import { milestoneOf } from "./milestone";
 import { getResponse } from "./get-json";
 import { postJSON } from "./post-json";
 import { goalAncestors } from "./goal-reference";
@@ -210,10 +211,29 @@ export function EditTicket({
       return;
     }
     const moving = !creating && parent !== initial.parent;
+    const converting = !creating && kind !== initial.kind && (kind === "milestone" || initial.kind === "milestone");
+    if (!pending && converting && (moving || archived !== card.Archived || ticketChanges(initial, {...draft,kind:initial.kind}).contentChanged)) {
+      notify(t("Draft kept. Save other edits before changing the milestone type.", "草稿已保留。请先保存其他修改，再单独转换里程碑类型。"));
+      return;
+    }
     const moveOnly = moving && !contentChanged && archived === card.Archived;
     if (!pending && moving && !moveOnly && (!structural || Object.keys(descendants).length)) {
       notify(t("Save other edits separately from the move.", "请将父任务调整与其他修改分开保存。"));
       return;
+    }
+    if (!pending && (converting || moving)) {
+      const index = new Map(cards.map(c => [c.ID,c]));
+      const before = milestoneOf(index, initial.parent);
+      const after = milestoneOf(index, parent);
+      const affected = card.Type==="milestone" || before?.ID !== after?.ID ||
+        Object.keys(descendants).some(id=>index.get(id)?.Type==="milestone");
+      if (converting || affected) {
+        const action = converting ? (kind==="milestone" ? t("Convert to milestone","改为里程碑") : t("Remove milestone grouping","取消里程碑归组"))
+          : t("Change milestone scope","调整里程碑范围");
+        const impact = t("The affected subtree will be reassessed. Earlier evidence stays in history. Active branches are unchanged.",
+          "将重新核对受影响子树的交付和验收。保留历史记录，进行中的分支不会自动切换。");
+        if (!window.confirm([action+" · "+card.Key+" · "+card.Title,impact].join("\n"))) return;
+      }
     }
     const Reopen = !pending && (moveOnly || creating && !archived && state !== "cancelled")
       ? confirmReopen(cards, parent, moving)
@@ -221,7 +241,10 @@ export function EditTicket({
     if (Reopen === null) return;
     const body =
       pending ||
-      JSON.stringify(archiveOnly ? {
+      JSON.stringify(converting ? {
+        ID: card.ID, Project: project, Request: crypto.randomUUID(),
+        Version: card.Version, Plan: {Type:kind},
+      } : archiveOnly ? {
         ID: card.ID, Project: project, Request: crypto.randomUUID(),
         Version: card.Version, Archived: archived,
       } : moveOnly ? {
@@ -397,15 +420,18 @@ export function EditTicket({
           <summary>{t("Requirements and AI handoff", "验收条件与 AI 交接")}
             {prepared && t(" · Prepared", " · 已准备")}
             {kind === "code" && t(" · Code", " · 代码")}
+            {kind === "milestone" && t(" · Milestone", " · 里程碑")}
             {planEdited && t(" · Edited", " · 有修改")}
           </summary>
           <label>
             {t("Task type", "任务类型")}
             <select disabled={locked || !structural} {...text("kind")}>
-              <option value="general">{t("General", "普通")}</option>
-              <option value="code">{t("Code", "代码")}</option>
+              {(initial.kind!=="milestone" || !initial.branch) && <option value="general">{t("General", "普通")}</option>}
+              {(initial.kind!=="milestone" || !!initial.branch) && <option value="code">{t("Code", "代码")}</option>}
+              <option value="milestone">{t("Milestone","里程碑")}</option>
             </select>
           </label>
+          {kind === "milestone" && <p role="status">{t("Subtasks deliver their own work. The milestone lead tests and verifies the goal together.", "子任务各自完成验收和单测，负责人在里程碑统一测试并核对目标。")}</p>}
           {kind === "code" && (
             <>
               <label>

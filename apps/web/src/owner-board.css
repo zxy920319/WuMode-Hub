@@ -1454,3 +1454,21 @@
 .batch-editor textarea {min-height:6rem;resize:vertical}
 .batch-editor small {color:#82410d}
 .batch-review {padding:8px 0;overflow-wrap:anywhere}
+
+.board-page .milestone-panel {
+  margin: 0 0 24px;
+  padding: 14px 16px;
+  border-inline-start: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+  border-radius: 0 9px 9px 0;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.board-page .milestone-panel p { margin: 6px 0; white-space: pre-wrap; }
+.board-page .milestone-panel progress { display: block; width: 100%; height: 8px; accent-color: var(--accent); margin: 6px 0; }
+.board-page .milestone-panel summary { cursor: pointer; color: var(--accent-dark); padding-block: 9px; }
+.board-page .milestone-panel details { border-top: 1px solid var(--line); margin-top: 8px; }
+.board-page .milestone-panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.board-page .card-meta .milestone-badge { white-space: normal; color: var(--accent-dark); }

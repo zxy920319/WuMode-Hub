@@ -681,6 +681,64 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(await page.locator("dialog[open]").count(), 0);
   assert.equal(await page.evaluate(() => !!history.state?.boardDetail), false);
   const projectID = new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("project");
+  // Milestone conversion uses the same editor and mutation receipt.
+  {
+    await moved.locator(".card-title").click();
+    const edit = page.getByRole("button",{name:"Edit task"});
+    const save = page.getByRole("button",{name:"Save changes"});
+    const kind = page.getByLabel("Task type");
+    const panel = page.locator("dialog[open] .milestone-panel");
+    await edit.click();
+    await page.locator(".task-plan > summary").click();
+    await kind.selectOption("milestone");
+    page.once("dialog", d=>d.dismiss());
+    await save.click();
+    assert.equal(await kind.inputValue(),"milestone");
+    for(const code of [403,409]) {
+      await page.route("**/app/board/edit", r=>r.fulfill({status:code}), {times:1});
+      page.once("dialog", d=>d.accept());
+      await save.click();
+      await page.locator(".edit-ticket [role=alert]:focus").waitFor();
+      assert.equal(await kind.inputValue(),"milestone");
+    }
+    let key;
+    await page.route("**/app/board/edit",async r=>{
+      key=r.request().postDataJSON().Request;
+      const committed=await r.fetch();
+      assert.equal(committed.status(),204);
+      await r.abort();
+    },{times:1});
+    page.once("dialog", d=>d.accept());
+    await save.click();
+    const retry=page.getByRole("button",{name:"Retry save"});
+    await retry.waitFor();
+    const replay=page.waitForRequest(r=>r.url().endsWith("/app/board/edit"));
+    await retry.click();
+    assert.equal((await replay).postDataJSON().Request,key);
+    for(const width of [390,1280]){
+      await page.setViewportSize({width,height:844});
+      await panel.getByText(/Implemented 0.0/).waitFor();
+      await panel.getByText("Family can read shared files").waitFor();
+      const summary=panel.locator("summary").first();
+      await summary.focus();
+      await summary.press("Enter");
+      assert.ok(await summary.evaluate(el=>document.activeElement===el));
+      assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await summary.press("Enter");
+    }
+    await page.reload();
+    await panel.getByText(/Implemented 0.0/).waitFor();
+    await edit.click();
+    await page.locator(".task-plan > summary").click();
+    await kind.selectOption("general");
+    page.once("dialog", d=>d.accept());
+    await save.click();
+    await edit.waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("dialog[open]").waitFor({state:"hidden"});
+    await page.setViewportSize({width:390,height:844});
+    console.log("milestone journey 390 and desktop passed");
+  }
   // Archive and unarchive an already cancelled task through the manual editor.
   for (const [status, archived] of [["cancelled", false], ["cancelled", true], ["cancelled", false], ["todo", false]]) {
     await moved.locator(".card-title").click();
