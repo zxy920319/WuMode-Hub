@@ -132,6 +132,8 @@ function Editor({
   busy: boolean;
 }) {
   const [r, set] = useState(entry);
+  // Keep the inactive inputs local to this editor. Only the active mode is submitted.
+  const times = useRef(new Map<string, Pick<Entry, "Start" | "End">>());
   const end = useRef<HTMLInputElement>(null);
   const zone = useRef<HTMLInputElement>(null);
   const rules = ["FREQ=DAILY","FREQ=WEEKLY","FREQ=MONTHLY"];
@@ -150,6 +152,19 @@ function Editor({
     changed();
     set({ ...r, ...data });
   };
+  function switchMode(kind: Entry["Kind"], allDay: boolean) {
+    const key = (k: Entry["Kind"], day: boolean) => (k === "event" ? "event" : "task") + (day ? "-day" : "-time");
+    times.current.set(key(r.Kind, r.AllDay), { Start: r.Start, End: r.End });
+    const saved = times.current.get(key(kind, allDay));
+    const date = r.Start.slice(0, 10);
+    const start = allDay === r.AllDay ? r.Start : date + (allDay || !date ? "" : "T09:00");
+    patch({
+      Kind: kind, AllDay: allDay,
+      Start: saved?.Start ?? start,
+      End: kind === "event" ? saved?.End ?? "" : "",
+      Rule: kind === r.Kind ? r.Rule : kind === "recurring_task" ? "FREQ=DAILY" : "",
+    });
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -215,13 +230,7 @@ function Editor({
             <select
               disabled={busy}
               value={r.Kind}
-              onChange={(e) =>
-                patch({
-                  Kind: e.target.value as Entry["Kind"],
-                  End: "",
-                  Rule: e.target.value === "recurring_task" ? "FREQ=DAILY" : "",
-                })
-              }
+              onChange={(e) => switchMode(e.target.value as Entry["Kind"], r.AllDay)}
             >
               {(["event", "personal_task", "recurring_task"] as const).map(
                 (k) => (
@@ -277,14 +286,7 @@ function Editor({
               <input
                 type="checkbox"
                 checked={r.AllDay}
-                onChange={(e) => {
-                  const on = e.target.checked;
-                  patch({
-                    AllDay: on,
-                    Start: r.Start.slice(0, 10) + (on ? "" : "T09:00"),
-                    End: "",
-                  });
-                }}
+                onChange={(e) => switchMode(r.Kind, e.target.checked)}
               />
               {t("All day", "全天")}
             </label>
