@@ -127,6 +127,13 @@ export async function checkUX(page,projects,rows,mobile) {
   await checkAutomationRevision(page, click);
   await page.goto("about:blank");
   const b={...task,ID:crypto.randomUUID(),Key:"WU-80",Title:"第二个任务"};
+  const event=(batch,action,actor=null)=>({batch,action,actor,ticket:task.ID,key:"WU-79",at:"2026-12-30T12:00Z",role:actor?"owner":"system"});
+  await page.route("**/app/board/workspace/timeline/*",route=>route.fulfill({json:[
+    event(2,"ticket.changed"),event(2,"ticket.edit","owner"),
+    {...event(2,"ticket.move","owner"),previous:{state:"todo"},props:{state:"in_progress"}},
+    event(1,"ticket.registered"),event(1,"ticket.capture","owner"),
+    {...event(3,"ticket.edit","one"),role:"agent"}, {...event(3,"ticket.changed","two"),role:"agent"},
+  ]}));
   const c={...task,ID:crypto.randomUUID(),Key:"WU-81",Title:"第三个任务"};
   b.Dependencies=[c.ID];task.Dependencies=[b.ID];
   rows[0].push(b,c);
@@ -149,6 +156,15 @@ export async function checkUX(page,projects,rows,mobile) {
         await click(page.locator("#project-menu").getByRole("button",{name:item,exact:true}));
         const dialog=page.locator("dialog.settings-dialog[open]");
         await dialog.getByRole("heading",{name:item,exact:true}).waitFor();
+        if(item==="项目动态"){
+          const list=dialog.locator(".activity-log li");
+          await dialog.getByText("WU-79 从待办移至进行中").waitFor();
+          assert.equal(await list.count(),4);
+          assert.match(await list.nth(1).innerText(),/所有者.*[\s\S]*创建任务/);
+          await list.first().locator("summary").click();
+          assert.equal(await list.first().locator("code:visible").count(),3);
+          await list.first().locator("summary").click();
+        }
         if(item==="已归档内容") await dialog.locator("fieldset").waitFor();
         await checkDialog(dialog);
         if(item==="自定义字段"){
