@@ -14,7 +14,7 @@ export async function checkPriority(page, projects, rows, mobile){
   ]};
   await page.route("**/app/board/"+project+"/delivery",r=>{
     if(!loaded){loaded=true;return r.fulfill({status:503})}
-    return r.fulfill({json:{ProjectStage:"in_use",Inventory:[row,{...row,Product:"Desktop",Target:{Environment:"Win"},Main:null,Pending:0}],Plans:{},Releases:{
+    return r.fulfill({json:{ProjectStage:"in_use",Inventory:[row,{...row,Product:"Desktop",Target:{Environment:"Win"},Main:null,Pending:0}],Plans:{[task.ID]:{ReleaseStatus:"confirm_target",Verified:true,MergeVersion:"merge-88",Units:{}}},Releases:{
     batch:{Product:"Hub",Version:"vTest",Target:{Environment:"RP4"},Tickets:[task.ID],Decision:"pending"}
   }}})});
   await page.route("**/app/board/workspace/reviews?*",r=>r.fulfill({json:history}));
@@ -75,6 +75,17 @@ export async function checkPriority(page, projects, rows, mobile){
       await click(page.locator(".delivery-summary button").filter({hasText:task.Key}).first());
     }
     const modal=page.locator("dialog[open]").last();
+    await click(page.locator("#tab-delivery"));
+    await click(button("仅此版本无需部署"));
+    const review=page.locator(".delivery-exception");
+    await review.getByText(/merge-88/).waitFor();
+    await review.locator("textarea").fill("第一行\n第二行");
+    const confirmation=page.waitForEvent("dialog").then(async d=>{assert.match(d.message(),/第二行/);await d.dismiss()});
+    await click(review.getByText("核对并确认"));
+    await confirmation;
+    await click(review.getByText("返回"));
+    assert.equal(writes.length,0);
+    await click(page.locator("#tab-overview"));
     await modal.getByText("相关记忆",{exact:true}).first().waitFor();
     assert.equal(await modal.getByText("相关记忆",{exact:true}).count(),1);
     await click(modal.getByText("成果历史与后续",{exact:true}));
@@ -83,6 +94,14 @@ export async function checkPriority(page, projects, rows, mobile){
     await modal.getByText("已核对复核记录").waitFor();
     assert.equal(writes.length,1);
     assert.equal(await modal.getByText("相关记忆",{exact:true}).count(),1);
+    await page.goto("about:blank");
+    task.State="cancelled";
+    await page.goto(base+"&ticket="+task.ID);
+    await click(page.locator("#tab-delivery"));
+    await click(button("登记永久放弃"));
+    await review.getByText("永久放弃本任务全部剩余交付").waitFor();
+    await click(review.getByText("返回"));
+    assert.equal(writes.length,1);
     await page.goto("about:blank");
     Object.assign(task,{State:"todo",CanStop:true,Sessions:[{ID:task.ID,Ended:true,Provider:"codex"}],Scope:{items:[{id:"one",text:"尚需验证"}]}});
     await page.goto(base);

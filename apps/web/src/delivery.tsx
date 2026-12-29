@@ -502,17 +502,26 @@ function DeliveryFeedback({d}:{d:Delivery}){
     {d.pending && !d.busy && <button type="button" onClick={d.retry}>{t("Verify and retry","核对并重试")}</button>}
   </>;
 }
+type Exception = { Action:"no_release"|"abandon"|"waive"|"defer"; Product?:string; Version?:string; Steps?:number[]; scope:string };
 export function DeliveryDetail({
+  projectName,
   d,
   c,
   cards,
   updated,
 }: {
+  projectName?:string;
   d: Delivery;
   c: Card;
   cards: Card[];
   updated: () => void;
 }) {
+  const [exception,review]=useState<Exception>();
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    if(exception)dialog.current?.showModal();
+  },[exception]);
+  useEffect(()=>{review(undefined)},[c.ID,d.book?.Revision,d.project]);
   const p = d.plan(c);
   const versions=d.changes.get(c.ID)?.map(x=><p key={x.name+x.sha}>{x.name} · {releaseLabel(x.status)} · <code>{x.sha}</code> {x.reason}</p>);
   if(d.book?.ProjectStage==="archived"||(!p&&versions))return <section className="delivery-detail">{versions}{p?.Reason}</section>;
@@ -549,12 +558,31 @@ export function DeliveryDetail({
     <section className="delivery-detail">
       <h3>交付 · {d.badge(c)}</h3>{versions}
       <p>{p.Reason}</p>
+      {exception&&<dialog className="delivery-exception" ref={dialog} aria-labelledby="exception-title"
+        style={{width:"min(92vw,32rem)",overflowWrap:"anywhere",maxHeight:"85dvh"}}
+        onClose={()=>review(undefined)}>
+        <form onSubmit={e=>{
+          e.preventDefault();
+          const Reason=String(new FormData(e.currentTarget).get("reason")||"").trim();
+          if(!Reason||d.busy||d.pending)return;
+          const {scope,...change}=exception;
+          void d.save({...change,Reason,Tickets:[c.ID]},cards);
+        }}>
+          <h3 id="exception-title">{exception.scope}</h3>
+          <p>{t("Project","项目")} · {projectName||d.project}</p>
+          <p>{c.Key} · {c.Title}</p>
+          <p>{t("Environment / version","环境 / 版本")} · {p.MergeVersion}</p>
+          {Object.entries(p.Units||{}).filter(([k])=>!exception.Product||k===exception.Product)
+            .map(([k,u])=><p key={k}>{k} · {u.Target.Environment} · {u.Version}</p>)}
+          {!Object.keys(p.Units||{}).length&&<p>{t("Environment unconfirmed","环境尚未确认")}</p>}
+          <label>{t("Reason","原因")}<textarea autoFocus name="reason" required rows={4} style={{display:"block",width:"100%"}} onChange={e=>e.currentTarget.setCustomValidity(e.target.value.trim()?"":t("Enter a reason","请填写原因"))}/></label>
+          <button type="button" onClick={()=>dialog.current?.close()}>{t("Back","返回")}</button>
+          <button disabled={d.busy||d.pending}>{t("Review decision","核对并确认")}</button>
+        </form>
+      </dialog>}
       {p.ReleaseStatus==="await_batch"&&<p>开发与发布分开记录。等待集中发布时请核对下列目标环境与版本。</p>}
       {p.ReleaseStatus==="confirm_target"&&<p>尚未确认运行目标。请在项目交付模板核对目标，或由本人明确记录此版本无需部署。</p>}
-      {p.ReleaseStatus==="confirm_target"&&p.Verified&&p.MergeVersion&&<button type="button" disabled={d.busy} onClick={()=>{
-        const Reason=prompt(t("Reason for this version only","仅此版本无需部署的原因"));
-        if(Reason?.trim())void d.save({Action:"no_release",Tickets:[c.ID],Version:p.MergeVersion,Reason},cards);
-      }}>{t("No release for this version","仅此版本无需部署")}</button>}
+      {p.ReleaseStatus==="confirm_target"&&p.Verified&&p.MergeVersion&&<button type="button" disabled={d.busy} onClick={()=>review({Action:"no_release",Version:p.MergeVersion,scope:t("Skip this version only","仅此版本无需部署，后续版本不受影响")})}>{t("No release for this version","仅此版本无需部署")}</button>}
       {c.State === "done" && (
         <button
           type="button"
@@ -567,11 +595,7 @@ export function DeliveryDetail({
       )}
       {!p.Abandoned && c.State === "cancelled" && (
         <button
-          onClick={() => {
-            const Reason = prompt(t("Reason for abandoning delivery","永久放弃交付的原因"));
-            if (Reason!==null)
-              void d.save({ Action: "abandon", Tickets: [c.ID], Reason },cards);
-          }}
+          onClick={()=>review({Action:"abandon",scope:t("Permanently abandon delivery for this task","永久放弃本任务全部剩余交付")})}
         >
           {t("Abandon delivery","登记永久放弃")}
         </button>
@@ -609,22 +633,10 @@ export function DeliveryDetail({
                   i < u.Step ? null : (
                     <div key={i}>
                       {label(s)} {u.Exceptions?.[i]}{" "}
-                      {["waive", "defer"].map((a) => (
+                      {(["waive", "defer"] as const).map((a) => (
                         <button
                           disabled={d.busy} key={a}
-                          onClick={() => {
-                            const Reason = prompt(
-                              k + " · " + label(s) + t(" · Reason required"," · 请填写原因"),
-                            );
-                            if (Reason!==null)
-                              void d.save({
-                                Action: a,
-                                Reason,
-                                Product: k,
-                                Tickets: [c.ID],
-                                Steps: [i],
-                              },cards);
-                          }}
+                          onClick={()=>review({Action:a,Product:k,Steps:[i],scope:(a==="waive"?t("Waive step","豁免此阶段"):t("Defer step","延期此阶段"))+" · "+label(s)})}
                         >
                           {a === "waive" ? t("Waive step","豁免此阶段") : t("Defer step","延期此阶段")}
                         </button>
@@ -635,26 +647,10 @@ export function DeliveryDetail({
               </details>
             )}
             {outstanding(u) &&
-              ["waive", "defer"].map((a) => (
+              (["waive", "defer"] as const).map((a) => (
                 <button
                   disabled={d.busy} key={a}
-                  onClick={() => {
-                    const Reason = prompt(
-                      (a === "waive" ? t("Permanently waive","永久豁免") : t("Defer delivery","先完成，稍后交付")) +
-                        " · " +
-                        k +
-                        " " +
-                        u.Version +
-                        t(" · Reason for remaining steps"," 剩余阶段，请填写原因"),
-                    );
-                    if (Reason!==null)
-                      void d.save({
-                        Action: a,
-                        Reason,
-                        Product: k,
-                        Tickets: [c.ID],
-                      },cards);
-                  }}
+                  onClick={()=>review({Action:a,Product:k,scope:a==="waive"?t("Permanently waive remaining steps","永久豁免剩余阶段"):t("Defer remaining steps","先完成，稍后交付剩余阶段")})}
                 >
                   {a === "waive" ? t("Permanently waive","永久豁免") : t("Defer delivery","先完成，稍后交付")}
                 </button>

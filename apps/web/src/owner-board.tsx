@@ -2715,7 +2715,7 @@ export function OwnerBoard({
                   </a>
             </>}
             delivery={<>
-            <DeliveryDetail d={delivery} c={current} cards={cards} updated={() => { detail.current?.close(); reload(v => v + 1); }} />
+            <DeliveryDetail projectName={projectName} d={delivery} c={current} cards={cards} updated={() => { detail.current?.close(); reload(v => v + 1); }} />
             </>}
             warnings={<>
             {current.Attention && !reason(current) && (
