@@ -202,8 +202,14 @@ export function Memory(props: Props) {
         : disabled ? t("Reading is off in this browser session.","当前浏览器会话未开启读取。")
         : ["401","403","denied"].includes(error) ? t("Access denied. Check your browser session and project.","读取被拒绝，请核对浏览器登录和项目。")
         : error==="index_lag" || error==="409" ? t("The index is catching up. Retry when it is current.","索引尚未追上当前版本，请等待同步后重试。")
-        : t("Memory service unavailable. Retry later.","记忆服务暂不可用，请稍后重试。")
+        : t("Project memory unavailable. You can still edit tasks. My memories is separate. No project content was copied there.","项目记忆服务暂不可用。仍可编辑任务。首页的「我的记忆」单独读取，项目内容不会自动转存。")
       }</p>}
+      {["503","unavailable"].includes(error) && <details>
+        <summary>{t("Check project storage and index","检查项目记忆存储与索引")}</summary>
+        <p>{t("Ask a maintainer to run the read-only status check in the Hub Core container.","维护者可在 Hub Core 容器内运行只读检查。")}</p>
+        <code>/core memory-status</code>
+        <p>{t("For local Git, check the original storage mount and compare Local.GitHead, Local.Head and Index.Active before attempting recovery.","使用本地 Git 时，先检查原存储卷是否挂载，再核对 Local.GitHead、Local.Head 和 Index.Active 是否一致。")}</p>
+      </details>}
       {disabled && navigator.onLine ? (
         <button type="button" disabled={changing} onClick={() => change(locked, "enable")}>
           {t("Allow reading in this browser session","允许本次浏览器会话读取")}

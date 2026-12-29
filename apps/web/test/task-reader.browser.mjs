@@ -146,6 +146,10 @@ export async function checkTaskReader(page, project, rows, mobile) {
     assert.equal(requests,0);
     await press(memory);
     await dialog.getByText("记忆暂不可用 · 重试").waitFor();
+    await dialog.getByText(/项目记忆服务暂不可用/).waitFor();
+    await press(tab("overview"));
+    assert.ok(await dialog.getByRole("button",{name:"编辑任务",exact:true}).isEnabled());
+    await press(memory);
     status=200;
     await press(dialog.getByText("记忆暂不可用 · 重试"));
     const search=dialog.getByPlaceholder("搜索知识与原文");

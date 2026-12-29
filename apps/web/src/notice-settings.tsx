@@ -76,6 +76,7 @@ export function Preferences({
     [enabled, on] = useState(false),
     [event, select] = useState("");
   const [baseline, remember] = useState(initial);
+  const [denied, setDenied] = useState(false);
   const dirty = JSON.stringify(p) !== JSON.stringify(baseline);
   const canDismiss = () => !busy && (!dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？")));
   useImperativeHandle(ref, () => ({canDismiss}));
@@ -86,6 +87,7 @@ export function Preferences({
   const [pushState, report] = useState(t("Checking…", "正在检查…"));
   function update(patch: Partial<Pref>) {
     if (busy) return;
+    setDenied(false);
     set({ ...p, ...patch });
     message("");
   }
@@ -176,21 +178,25 @@ export function Preferences({
       wait(false);
     }
   }
-  async function save() {
+  async function save(withoutDesktop=false) {
     if (!dirty || busy) return;
     wait(true);
     message(t("Saving…", "正在保存…"));
     try {
       if (
-        selected.includes("desktop") &&
+        !withoutDesktop && selected.includes("desktop") &&
         globalThis.Notification?.permission !== "granted" &&
         (await globalThis.Notification?.requestPermission().catch(() => "denied")) !== "granted"
       ) {
+        setDenied(true);
         message(t("Desktop permission denied. No changes were saved.", "桌面权限未获批准，本次所有设置均未保存。"));
         return;
       }
-      await request("preferences", p);
+      setDenied(false);
+      const next = withoutDesktop ? {...p,channels:selected.filter(c=>c!=="desktop")} : p;
+      await request("preferences", next);
       const verified = await request("preferences");
+      if(withoutDesktop && verified.channels?.includes("desktop"))throw Error();
       set(verified);
       remember(verified);
       saved();
@@ -411,8 +417,12 @@ export function Preferences({
       {legacy && <p>{t("Existing schedule follows UTC. The next local time is shown.","旧设置按 UTC 运行，当前显示下一次的当地时间。")}
         <button type="button" onClick={()=>changeZone(zone)}>{t("Keep this local time","固定此当地时间")}</button>
       </p>}
+      {denied && <div>
+        <button type="button" onClick={()=>void save(true)}>{t("Turn off desktop notifications and save other settings","关闭桌面通知并保存其余设置")}</button>
+        <button type="button" onClick={()=>{setDenied(false);message("")}}>{t("Return to editing","返回编辑")}</button>
+      </div>}
       <footer>
-        <button disabled={busy || !dirty} onClick={save}>
+        <button disabled={busy || !dirty} onClick={()=>void save()}>
           {t("Save settings", "保存设置")}
         </button>
         <span role="status">{status}</span>

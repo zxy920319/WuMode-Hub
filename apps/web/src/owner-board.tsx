@@ -478,7 +478,14 @@ export function OwnerBoard({
   }
   useEffect(()=>{
     if(!project || !synced) return;
-    restoreView(savedView.current);
+    const term=initial.current.get("q");
+    const origin=initial.current.get("project");
+    if(term?.trim() && (!origin || origin===project)){
+      search(term);
+      setScope("");
+      setCapturing(false);
+    } else restoreView(savedView.current);
+    initial.current.delete("q");
     savedView.current=null;
   },[project,!!synced]);
   useEffect(()=>{
@@ -1882,6 +1889,10 @@ export function OwnerBoard({
                     })}
                   </details>
                 )}
+                {query.trim() && !visible.length && results.ids && !results.pending && !results.failed &&
+                  <p role="status">{t("No matches in this board scope.","当前看板范围内没有匹配的任务。")}{" "}
+                    <button onClick={clearFilters}>{t("Clear search and filters","清除搜索和筛选")}</button>
+                  </p>}
                 <div className="stages" role="group" aria-label={t("Board columns","看板分栏")}>
                   {stages.map((s, i) => (
                     <button
