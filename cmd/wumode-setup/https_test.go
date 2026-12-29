@@ -224,7 +224,7 @@ func checkLocalHTTPS(t *testing.T, ctx context.Context, i instance, secret []byt
 		t.Setenv("WUMODE_FILE_"+name, dir)
 		t.Setenv("WUMODE_FILE_"+name+"_VOLUME", name)
 	}
-	mounts, e := fileMounts()
+	mounts, e := composeOverrides(false)
 	if e != nil {
 		t.Fatal(e)
 	}

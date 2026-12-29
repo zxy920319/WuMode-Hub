@@ -108,21 +108,69 @@ func TestLoopbackCertificate(t *testing.T) {
 	}
 }
 
+func TestPrivateRestartPolicy(t *testing.T) {
+	for _, name := range []string{"CUSTOM", "NAS"} {
+		t.Setenv("WUMODE_FILE_"+name, "")
+		t.Setenv("WUMODE_FILE_"+name+"_VOLUME", "")
+	}
+	for _, private := range []bool{false, true} {
+		for _, mounted := range []bool{false, true} {
+			path, volume := "", ""
+			if mounted {
+				path, volume = t.TempDir(), "fixture"
+			}
+			t.Setenv("WUMODE_FILE_CUSTOM", path)
+			t.Setenv("WUMODE_FILE_CUSTOM_VOLUME", volume)
+			r, err := composeOverrides(private)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !mounted && !private {
+				if r != nil {
+					t.Fatal("unexpected local overrides")
+				}
+				continue
+			}
+			var cfg struct {
+				Services map[string]struct {
+					Restart string
+					Volumes []json.RawMessage
+				}
+			}
+			if r == nil || json.NewDecoder(r).Decode(&cfg) != nil {
+				t.Fatal("invalid compose overrides")
+			}
+			if (len(cfg.Services["core"].Volumes) == 1) != mounted || len(cfg.Services["db"].Volumes) != 0 {
+				t.Fatal("mounts changed")
+			}
+			for _, name := range []string{"core", "db"} {
+				want := ""
+				if private {
+					want = "unless-stopped"
+				}
+				if cfg.Services[name].Restart != want {
+					t.Fatalf("private=%t: wrong %s restart policy", private, name)
+				}
+			}
+		}
+	}
+}
+
 func TestFileMounts(t *testing.T) {
 	for _, key := range []string{"CUSTOM", "NAS"} {
 		t.Setenv("WUMODE_FILE_"+key, "")
 		t.Setenv("WUMODE_FILE_"+key+"_VOLUME", "")
 	}
-	if r, e := fileMounts(); r != nil || e != nil {
+	if r, e := composeOverrides(false); r != nil || e != nil {
 		t.Fatal("unexpected default bind")
 	}
 	root := t.TempDir()
 	t.Setenv("WUMODE_FILE_CUSTOM", root)
-	if _, e := fileMounts(); e == nil {
+	if _, e := composeOverrides(false); e == nil {
 		t.Fatal("missing volume identifier")
 	}
 	t.Setenv("WUMODE_FILE_CUSTOM_VOLUME", "fixture")
-	r, e := fileMounts()
+	r, e := composeOverrides(false)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -150,7 +198,7 @@ func TestFileMounts(t *testing.T) {
 	}
 	t.Setenv("WUMODE_FILE_NAS", "../outside")
 	t.Setenv("WUMODE_FILE_NAS_VOLUME", "network")
-	if _, e := fileMounts(); e == nil {
+	if _, e := composeOverrides(false); e == nil {
 		t.Fatal("unapproved mount")
 	}
 }
