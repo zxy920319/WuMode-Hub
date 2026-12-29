@@ -8,13 +8,25 @@ param(
     [securestring]$OwnerPassword, [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
-$signer = '75809A309210F8FA716BA6BA331E6A0A873075DD'
 $preview = '{"cli":{"tag":"cli-2026.12.28","files":[{"name":"wumode.exe","url":"https://github.com/zxy920319/WuMode-Cli/releases/download/cli-2026.12.28/wumode.exe","sha256":"aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9","size":13137504,"platform":"windows","arch":"x64"}]},"deck":{"tag":"v0.1.68","files":[{"name":"WuMode-0.1.68-x64.msi","url":"https://github.com/zxy920319/WuMode-Deck/releases/download/v0.1.68/WuMode-0.1.68-x64.msi","sha256":"3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2","size":19079168,"platform":"windows","arch":"x64"}]}}' | ConvertFrom-Json
 
-function Assert-WuModeSignature([string]$Path) {
+function Assert-WuModeSignature([string]$Path, [string]$Release, [string]$Digest) {
+    # An old signer is valid only for the two exact, already published artifacts.
+    $legacy = @{
+        'Cli/releases/download/cli-2026.12.28' = 'aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9'
+        'Deck/releases/download/v0.1.68' = '3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2'
+    }
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    if ($Release -and ($hash -ne $Digest -or ($legacy.ContainsKey($Release) -and $hash -ne $legacy[$Release]))) {
+        throw "SHA-256 mismatch for $Release."
+    }
+    $old = if ($Release) { $legacy.ContainsKey($Release) }
+           else { $hash -eq $legacy['Cli/releases/download/cli-2026.12.28'] }
+    $signer = if ($old) { '75809A309210F8FA716BA6BA331E6A0A873075DD' }
+              else { '7659F19EFED17A64E7D5FF38842D7B8823412D34' }
     $signature = Get-AuthenticodeSignature -LiteralPath $Path
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $signer) {
-        throw 'Untrusted preview signature. Verify the signer with the publisher. No trust store was changed.'
+        throw "Untrusted preview signature. Expected publisher thumbprint $signer. Verify with the publisher. No trust store was changed."
     }
 }
 
@@ -23,8 +35,7 @@ function Get-WuModeAsset([string]$Release, [string]$File, [string]$Digest) {
     $null = New-Item -ItemType Directory -Path $folder
     $path = Join-Path $folder $File
     Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/zxy920319/WuMode-$Release/$File" -OutFile $path -TimeoutSec 180
-    if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $Digest) { throw "SHA-256 mismatch for $File." }
-    Assert-WuModeSignature $path
+    Assert-WuModeSignature $path $Release $Digest
     return $path
 }
 
