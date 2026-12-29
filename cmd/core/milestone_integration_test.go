@@ -7,16 +7,36 @@ import (
 )
 
 type integrationFixture struct {
-	calls  int
-	reject bool
-	second bool
+	calls, pulls  int
+	merged, wrong bool
+	reject        bool
+	second        bool
 }
 
 func (f *integrationFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.calls++
 	path := r.URL.Path
+	extra := strings.HasPrefix(path, "/repos/team/tool/")
+	if extra || path == "/repos/team/tool" {
+		path = strings.Replace(path, "team/tool", "team/result", 1)
+	}
 	var body string
 	switch {
+	case path == "/repos/team/result/git/ref/heads/main":
+		tip := "b"
+		if f.merged {
+			tip = "1"
+		}
+		body = `{"ref":"refs/heads/main","object":{"type":"commit","sha":"` + strings.Repeat(tip, 40) + `"}}`
+	case path == "/repos/team/result/git/commits/"+strings.Repeat("1", 40):
+		body = `{"sha":"` + strings.Repeat("1", 40) + `","parents":[{"sha":"` + strings.Repeat("b", 40) + `"},{"sha":"` + strings.Repeat("f", 40) + `"}]}`
+	case path == "/repos/team/result/pulls/51":
+		f.pulls++
+		target := "main"
+		if f.wrong {
+			target = "other"
+		}
+		body = `{"number":51,"html_url":"https://github.com/team/result/pull/51","state":"closed","merged":true,"merged_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z","merge_commit_sha":"` + strings.Repeat("1", 40) + `","base":{"ref":"` + target + `","repo":{"id":42,"full_name":"team/result"}},"head":{"ref":"ms/dev","sha":"` + strings.Repeat("f", 40) + `","repo":{"id":42}}}`
 	case path == "/repos/team/result":
 		body = `{"id":42,"full_name":"team/result"}`
 	case path == "/repos/team/result/git/commits/"+strings.Repeat("d", 40):
@@ -38,9 +58,12 @@ func (f *integrationFixture) RoundTrip(r *http.Request) (*http.Response, error) 
 		}
 	case strings.HasPrefix(path, "/repos/team/result/compare/"):
 		r.URL.Path = strings.Replace(path, "team/result", "team/demo", 1)
-		return mergeFixture{}.RoundTrip(r)
+		return mergeFixture{rejectChild: f.reject}.RoundTrip(r)
 	default:
 		return nil, io.ErrUnexpectedEOF
+	}
+	if extra || r.URL.Path == "/repos/team/tool" {
+		body = strings.NewReplacer("team/result", "team/tool", `"id":42`, `"id":93`).Replace(body)
 	}
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 }

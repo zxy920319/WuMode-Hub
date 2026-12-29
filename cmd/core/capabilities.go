@@ -161,6 +161,9 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	add("board.context-facts", "context-facts", "", "context-facts", true)
 	add("board.close_parent", "complete", "close_parent", "complete close_parent", true)
 	add("board.milestone_integrate", "manage", "milestone_integrate", "manage milestone_integrate", true)
+	for _, kind := range []string{"milestone_candidate", "milestone_delivery"} {
+		add("board."+kind, "manage", kind, "manage "+kind, true)
+	}
 	add("board.milestone_progress", "manage", "milestone_progress", "manage milestone_progress", true)
 	add("board.milestone_result", "complete", "milestone_result", "complete milestone_result", true)
 	add("board.milestone_results", "manage", "milestone_results", "manage milestone_results", true)

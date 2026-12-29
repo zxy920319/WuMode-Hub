@@ -116,31 +116,36 @@ func (q *Queries) milestoneDependencies(ctx context.Context, a RemoteContextPara
 }
 
 type MilestoneItem struct {
-	Ticket         uuid.UUID         `json:"ticket_id"`
-	Key            string            `json:"key"`
-	Title          string            `json:"title"`
-	Type           string            `json:"type"`
-	State          string            `json:"state"`
-	Version        int64             `json:"version"`
-	Status         string            `json:"status"`
-	Responsibility string            `json:"responsibility"`
-	Result         *MilestoneResult  `json:"result,omitempty"`
-	Integration    *IntegrationCheck `json:"integration,omitempty"`
+	Inner          map[int64]Publication `json:"inner,omitempty"`
+	Ticket         uuid.UUID             `json:"ticket_id"`
+	Key            string                `json:"key"`
+	Title          string                `json:"title"`
+	Type           string                `json:"type"`
+	State          string                `json:"state"`
+	Version        int64                 `json:"version"`
+	Status         string                `json:"status"`
+	Responsibility string                `json:"responsibility"`
+	Result         *MilestoneResult      `json:"result,omitempty"`
+	Integration    *IntegrationCheck     `json:"integration,omitempty"`
 }
 type MilestoneProgress struct {
-	ID          uuid.UUID       `json:"milestone_id"`
-	Goal        string          `json:"goal"`
-	GoalSource  uuid.UUID       `json:"goal_source"`
-	Snapshot    uuid.UUID       `json:"snapshot_id"`
-	Version     int64           `json:"row_version"`
-	State       string          `json:"state"`
-	Total       int             `json:"total"`
-	Implemented int             `json:"implemented"`
-	Ready       bool            `json:"ready_for_validation"`
-	Gaps        []string        `json:"gaps"`
-	Items       []MilestoneItem `json:"items"`
-	Groups      []uuid.UUID     `json:"groups"`
-	Baseline    int64           `json:"baseline_revision"`
+	Parent       uuid.UUID             `json:"parent_id"`
+	Manifest     string                `json:"manifest"`
+	Deliveries   map[int64]Publication `json:"deliveries"`
+	DeliveryGaps []string              `json:"delivery_gaps"`
+	ID           uuid.UUID             `json:"milestone_id"`
+	Goal         string                `json:"goal"`
+	GoalSource   uuid.UUID             `json:"goal_source"`
+	Snapshot     uuid.UUID             `json:"snapshot_id"`
+	Version      int64                 `json:"row_version"`
+	State        string                `json:"state"`
+	Total        int                   `json:"total"`
+	Implemented  int                   `json:"implemented"`
+	Ready        bool                  `json:"ready_for_validation"`
+	Gaps         []string              `json:"gaps"`
+	Items        []MilestoneItem       `json:"items"`
+	Groups       []uuid.UUID           `json:"groups"`
+	Baseline     int64                 `json:"baseline_revision"`
 }
 
 // Descend ordinary groups in post-order. An inner milestone contributes
@@ -200,7 +205,9 @@ func (q *Queries) MilestoneProgress(ctx context.Context, a RemoteContextParams) 
 	if strings.TrimSpace(p.Goal) == "" {
 		p.Gaps = append(p.Gaps, "missing_goal")
 	}
-	_, p.Baseline, err = q.MilestoneBaseline(ctx, a.WorkspaceID, a.ProjectID, a.ID)
+	p.Parent = req.Milestone.Parent
+	var baseline MilestoneBaseline
+	baseline, p.Baseline, err = q.MilestoneBaseline(ctx, a.WorkspaceID, a.ProjectID, a.ID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return p, err
 	}
@@ -269,5 +276,8 @@ func (q *Queries) MilestoneProgress(ctx context.Context, a RemoteContextParams) 
 		p.Gaps = append(p.Gaps, x.Key+":"+x.Status)
 	}
 	p.Ready = len(p.Gaps) == 0 && (p.State == "in_progress" || p.State == "todo")
+	if err = q.publicationStatus(ctx, a, &p, live.CanonicalJson, baseline); err != nil {
+		return p, err
+	}
 	return p, nil
 }

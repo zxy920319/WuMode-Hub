@@ -163,3 +163,28 @@ Core 的 release-once 由受控执行机显式调用，不是后台任务。只�
 用 `manage` 读取 `{"kind":"milestone_progress","ticket_id":"里程碑或子票 UUID"}`，无需请求键。返回最近范围的 goal、goal_source、baseline_revision、implemented、total、items、gaps、ready_for_validation。items 包括责任方、票号、状态、有效交接版本及已核实的集成记录。普通分组展开，内层里程碑只算一个交付项。空目标、无成果、整改或待集成均不能开始合验。23/23 只表示全部交出，需继续查 gaps。此视图不修改工单状态。
 
 同一里程碑内用原 Dependencies 声明依赖。context.dependencies 通过 implementation_id 区分局部成果和正式完成。代码集成后给出 source_commit、共享分支 target_branch 及可消费的 result_commit。非代码票按有效成果复用。上游换版、失效或改属其他里程碑时重新核对快照。明确要求正式交付时，可在原 Plan.DependencyGates 中按依赖 UUID 声明 merged 或 deployed，保留正式完成及对应交付证据要求。普通树保持原有规则。
+
+### 按仓集中验证和交付
+
+1. 负责人先读里程碑 context 再查 milestone_progress。ready_for_validation 为真时，按仓读取基线和最新远端。以主仓为例，在独立集成目录执行 `git fetch origin main`，核对工作树干净和分支身份，再按保护策略把最新 main 合入集成分支，推送后复查两端 SHA。内层使用外层集成分支作目标。目标前移或冲突需重新同步、复核受影响的改动并重测。
+2. 针对同一候选执行集成、E2E、构建、回归和原目标预检。通过后，用 manage 传 kind=milestone_candidate、里程碑 ticket_id、row_version、snapshot_id、request_id 和下列 task。manifest 来自 progress，previous 为本仓上次登记的 revision，首次传 0。checks 的每一项传真实结论和观察记录。
+
+```json
+{
+ "manifest":"当前清单摘要", "previous":0, "github_id":42,
+ "head":"候选提交", "base":"最新目标提交",
+ "checks":{
+   "integration":{"passed":true,"evidence":"记录地址"},
+   "e2e":{"passed":true,"evidence":"记录地址"},
+   "build":{"passed":true,"evidence":"记录地址"},
+   "regression":{"passed":true,"evidence":"记录地址"},
+   "goal":{"passed":true,"evidence":"原始场景和覆盖说明"}
+ },
+ "remaining":"遗留说明"
+}
+```
+
+Hub 根据当前有效的 integration 自动汇总贡献，逐一核对不同的合并提交在候选中可达。已配置的附加仓以 extra 传入实际票号到贡献 SHA 的映射，不能改写主仓自动推导的结果。候选必须包含同步的目标。测试证据由负责人报告，远端提交和 PR 由 Hub 核对。
+
+3. 在对应仓库用 `gh pr list --state all --head <集成分支> --base main` 先对账。核对来源、目标、清单和 SHA。未存在才用 `gh pr create --head <集成分支> --base main --title <用户目标> --body-file <汇总说明>`。说明列出目标、工单、贡献、五项结果和遗留。按现行 CI、评审和授权合并，使用 `gh pr merge <编号> --merge --match-head-commit <候选提交>`。内层向上层交接，遵守上层保护。目标或候选变化时先更新验证。回执丢失要核对原 PR 和远端，不能重复开单。
+4. 同一 manage 入口提交 kind=milestone_delivery，task 传 manifest、github_id、previous（候选 revision）、head、pr、result（合并 SHA）。内层直接集成可省略 pr。核实后 progress.deliveries 按仓记录 PR、分支、候选、证据和逐票引用，delivery_gaps 列出缺仓或缺合并。多仓仅补缺失部分。身份、父提交、候选、目标或清单不一致时不签发交付。请求结果不明先查进度或重放原请求。合并证明仍需后续实际目标合验。
