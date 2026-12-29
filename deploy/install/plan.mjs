@@ -83,6 +83,14 @@ export function createPlan(input) {
   }
 
   const pc = [];
+  if (mode !== "split" || cli || deck) {
+    const options = mode === "local" ? "-Mode Local -Kit $zip -Sha256 $sha256"
+      : mode === "desktop" ? "-Mode Desktop" : "-Mode Existing -Origin $origin -Fingerprint $fingerprint";
+    const command = ".\\setup.ps1 " + options + (cli ? " -Cli" : "") + (deck ? " -Deck" : "") +
+      (mode === "local" && notifications ? " -Notifications" : "");
+    pc.push(t("按同版 install.md 核验 deploy/install/setup.ps1。将下列变量在本机设为已核对的值，有了可信脚本后用 PowerShell 7 x64 执行。已有兼容组件请复用，不调整系统执行策略。\n",
+      "Verify deploy/install/setup.ps1 using the matching install.md. Set the variables locally from verified inputs. Use PowerShell 7 x64, reuse compatible components and preserve execution policy.\n") + command);
+  }
   if (mode === "split" && (cli || deck)) {
     pc.push(network === "lan"
       ? t("从私有局域网验证服务器交接的地址。", "Verify the server handoff address over the private LAN.")
