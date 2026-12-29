@@ -251,9 +251,8 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
        <option value="">{!loaded?t("Loading devices…","正在读取设备…"):devices.length?t("Select device","选择设备"):t("No paired device","暂无已配对设备")}</option>
         {devices.map(d=><option key={d.deviceId} value={d.deviceId}>{deviceName(d,devices)}</option>)}
      </select>
+     {current?.available && version && (external||codex) && <small>{t("Review sends only this ticket and its criteria to ","评审只会将本票内容与验收条件发送至 ")}{codex?"OpenAI":current.model}</small>}
      {current?.available && version && <button type="button" disabled={busy||pending} onClick={()=>{
-       if(external&&!confirm(target+"\n"+t("Sending cannot be undone. ","发送后无法撤回。")+t("Send only the ticket and criteria to ","仅将本票内容与验收条件发送至 ")+current.model+" ?"))return;
-       if(codex&&!confirm(target+"\n"+t("Sending cannot be undone. ","发送后无法撤回。")+t("Start a new Codex session? This sends the ticket title, description, scope and acceptance criteria to OpenAI. Project instructions and linked specs are excluded.","新建 Codex 会话？本次将把任务标题、描述、范围和验收条件发送至 OpenAI。不发送项目指令或关联 Spec。")))return;
        void submit("review",{deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:external?{confirmEndpoint:current.model}:{})});
      }}>{t("Review only","仅评审工单")}</button>}
    </div>}
@@ -293,7 +292,6 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
       {selected==="grok"&&<strong>{t("Grok runs with sandboxing disabled.","Grok 将关闭沙箱运行。")}</strong>}
       {selected==="codebuddy"&&<strong>{t("CodeBuddy automatically approves tool actions.","CodeBuddy 将自动批准工具操作。")}</strong>}
      <button type="button" disabled={busy||!selected||!ready||(canBudget&&!!limit&&!validCap(limit))||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
-       if(!confirm(target+" · "+selected+(canBudget&&limit?" · "+limit+" Token":"")+"\n"+t("Send ticket, instructions, specs and code to this agent and its provider and run commands on the computer? Sent content cannot be recalled.","向此 Agent 及服务商发送任务、指令、Spec 与代码，并允许在电脑上执行命令？发送后不可撤回。")+(permitProjectMerge?t(" Includes branch push, PR and conditional merge under the computer's project policy."," 包括推送分支、创建 PR 及按电脑上的项目策略有条件合并。"):delivery?t(" Includes branch push and draft PR."," 包括推送分支及创建草稿 PR。"):"")))return;
        void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,tokenBudget:canBudget&&limit?Number(limit):undefined,...(permitProjectMerge?{permitProjectMerge:true}:{}),confirmDevelopment:true});
      }}>{t("Run on computer","派发到电脑执行")}</button>
      {!ready && <small>{t("Requires a ready to-do leaf with satisfied dependencies.","仅可派发依赖已满足、已准备的待办子任务。")}</small>}
@@ -307,7 +305,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
          {mode==="workspace" ? <>
           <p>{t("Receive review requests for all current and future projects until you disconnect. This does not grant file access.","这台电脑将接收现有和未来所有项目的审核任务，直到你断开连接。不会开放本机文件。")}</p>
           <button type="button" disabled={busy} onClick={()=>submit("pairWorkspace",{deviceId:incoming,fingerprint})}>{t("Connect this computer","连接这台电脑")}</button>
-         </> : <><p>{t("Allows review requests in this project. Sending a ticket to OpenAI requires a separate confirmation.","允许此设备接收本项目的审核请求。每次发送给 OpenAI 前会另行确认。")}</p>
+         </> : <><p>{t("Allows review requests in this project. Choose the review destination before sending.","允许此设备接收本项目的审核请求。发送前可查看评审目标。")}</p>
          <button type="button" disabled={busy} onClick={()=>submit("pair",{deviceId:incoming,fingerprint})}>{t("Codes match, connect","短码一致，确认连接")}</button></>}
        </div> :
        loaded&&!devices.length&&!offline&&<p>{t("Open Device connection in WuMode Deck settings to pair a computer.","在 WuMode Deck 的「设置 → 设备连接」中配对电脑。")}</p>}

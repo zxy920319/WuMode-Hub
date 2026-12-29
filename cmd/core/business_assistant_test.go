@@ -51,11 +51,11 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 	fp := sha256.Sum256([]byte(secret))
 	exec(`INSERT INTO assistant_devices(workspace_id,project_id,device_id,fingerprint,approved_by,generation,instance_id,lease_id,expires_at,model,development,development_agents)
  VALUES($1,$2,$3,$4,$5,1,$6,$7,clock_timestamp()+interval '10 minutes','local',true,ARRAY['codex'])`, ws, p, device, fp[:], owner, instance, lease)
-	run := func(b db.DeviceBundle, key uuid.UUID, op string, v assistantInput, decision uuid.UUID, want int) json.RawMessage {
+	run := func(b db.DeviceBundle, key uuid.UUID, op string, v assistantInput, want int) json.RawMessage {
 		t.Helper()
 		input, err := json.Marshal(v)
 		must(err)
-		task, err := json.Marshal(businessTask{Operation: "assistant." + op, Input: input, Decision: decision})
+		task, err := json.Marshal(businessTask{Operation: "assistant." + op, Input: input})
 		must(err)
 		req := remote.Request{Kind: "business", Project: p, Native: native, Task: task, Key: key}
 		if want != 200 {
@@ -70,7 +70,7 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 		return out.Context
 	}
 	for _, mode := range []string{"manual", "hook", "development", "record", "repository"} {
-		response := run(fresh, uuid.Nil, "projectHealth."+mode, assistantInput{DeviceID: device}, uuid.Nil, 200)
+		response := run(fresh, uuid.Nil, "projectHealth."+mode, assistantInput{DeviceID: device}, 200)
 		var state struct {
 			Operation string
 			Checks    []healthCheck
@@ -80,47 +80,38 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 			t.Fatal("missing project health", mode)
 		}
 	}
-	run(fresh, uuid.Nil, "projectHealth.manual", assistantInput{DeviceID: uuid.New()}, uuid.Nil, 403)
-	run(fresh, uuid.Nil, "summaryAccess", assistantInput{DeviceID: device}, uuid.Nil, 400)
+	run(fresh, uuid.Nil, "projectHealth.manual", assistantInput{DeviceID: uuid.New()}, 403)
+	run(fresh, uuid.Nil, "summaryAccess", assistantInput{DeviceID: device}, 400)
 	develop := assistantInput{DeviceID: device, LeaseID: lease, TicketID: ticket, SnapshotID: snap, TicketVersion: 1, Agent: "codex"}
-	approve := func(op string, input assistantInput, want int) uuid.UUID {
+	send := func(op string, input assistantInput, want int) uuid.UUID {
 		t.Helper()
 		key := uuid.New()
-		var d struct {
-			Decision uuid.UUID
-			State    string
-		}
-		must(json.Unmarshal(run(fresh, key, op, input, uuid.Nil, 200), &d))
-		if d.Decision == uuid.Nil || d.State != "pending" {
-			t.Fatal("missing owner consent")
-		}
-		var n int
-		must(pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM assistant_dispatches WHERE request_id=$1)+(SELECT count(*) FROM assistant_reviews WHERE review_id=$1)`, key).Scan(&n))
-		if n != 0 {
-			t.Fatal("request started before approval")
-		}
-		call("/owner/business-decision", "", map[string]any{"id": d.Decision, "approve": true}, nil, 204)
-		run(fresh, key, op, input, d.Decision, want)
+		run(fresh, key, op, input, want)
 		if want == 200 {
-			run(fresh, key, op, input, d.Decision, 200)
+			run(fresh, key, op, input, 200)
+			var n int
+			must(pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM assistant_dispatches WHERE request_id=$1)+(SELECT count(*) FROM assistant_reviews WHERE review_id=$1)`, key).Scan(&n))
+			if n != 1 {
+				t.Fatal("expected exactly one dispatch or review")
+			}
 		}
 		return key
 	}
 	stale := develop
 	stale.LeaseID = uuid.New()
-	approve("develop", stale, 409)
-	approve("review", assistantInput{DeviceID: device, LeaseID: lease, TicketID: ticket, SnapshotID: snap}, 200)
+	send("develop", stale, 409)
+	send("review", assistantInput{DeviceID: device, LeaseID: lease, TicketID: ticket, SnapshotID: snap}, 200)
 	web := func(op string, v assistantInput, want int) {
 		t.Helper()
 		v.Action, v.ProjectID = op, p
 		call("/owner/assistant", "", v, nil, want)
 	}
 	for _, action := range []string{"cancelDevelopment", "answerDevelopment", "controlDevelopment"} {
-		run(fresh, uuid.New(), action, assistantInput{TicketID: ticket, Sequence: 1, Reply: "No dispatch ID"}, uuid.Nil, 400)
+		run(fresh, uuid.New(), action, assistantInput{TicketID: ticket, Sequence: 1, Reply: "No dispatch ID"}, 400)
 	}
-	// A decision grants a single dispatch. Cancellation remains a separate command.
-	cancel := assistantInput{TicketID: ticket, RequestID: approve("develop", develop, 200)}
-	run(other, uuid.New(), "cancelDevelopment", cancel, uuid.Nil, 409)
+	// Cancellation remains a separate command.
+	cancel := assistantInput{TicketID: ticket, RequestID: send("develop", develop, 200)}
+	run(other, uuid.New(), "cancelDevelopment", cancel, 409)
 	web("cancelDevelopment", cancel, 200)
 	web("cancelDevelopment", cancel, 200)
 	var cancelled bool
@@ -128,8 +119,8 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 	if !cancelled {
 		t.Fatal("owner cancellation must retain the requester and record exactly one event")
 	}
-	dispatch := approve("develop", develop, 200)
-	if !bytes.Contains(run(fresh, uuid.Nil, "history", assistantInput{TicketID: ticket}, uuid.Nil, 200), []byte(dispatch.String())) {
+	dispatch := send("develop", develop, 200)
+	if !bytes.Contains(run(fresh, uuid.Nil, "history", assistantInput{TicketID: ticket}, 200), []byte(dispatch.String())) {
 		t.Fatal("missing dispatch")
 	}
 	execution := uuid.New()
@@ -158,33 +149,33 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 	}
 	progress(1, "needs_input")
 	answer := assistantInput{TicketID: ticket, RequestID: dispatch, Sequence: 1, Reply: "Continue"}
-	run(other, uuid.New(), "answerDevelopment", answer, uuid.Nil, 409)
+	run(other, uuid.New(), "answerDevelopment", answer, 409)
 	key := uuid.New()
-	run(fresh, key, "answerDevelopment", answer, uuid.Nil, 200)
-	run(fresh, key, "answerDevelopment", answer, uuid.Nil, 200)
-	run(fresh, uuid.New(), "answerDevelopment", answer, uuid.Nil, 409)
+	run(fresh, key, "answerDevelopment", answer, 200)
+	run(fresh, key, "answerDevelopment", answer, 200)
+	run(fresh, uuid.New(), "answerDevelopment", answer, 409)
 	reserve()
 	progress(2, "running")
 	progress(3, "needs_input")
-	run(fresh, uuid.New(), "answerDevelopment", answer, uuid.Nil, 409)
+	run(fresh, uuid.New(), "answerDevelopment", answer, 409)
 	answer.Sequence = 3
 	web("answerDevelopment", answer, 200)
 	reserve()
 	progress(4, "running")
 	control := assistantInput{TicketID: ticket, RequestID: dispatch, Sequence: 4, Control: "pause"}
-	run(other, uuid.New(), "controlDevelopment", control, uuid.Nil, 409)
-	run(fresh, uuid.New(), "controlDevelopment", control, uuid.Nil, 200)
+	run(other, uuid.New(), "controlDevelopment", control, 409)
+	run(fresh, uuid.New(), "controlDevelopment", control, 200)
 	progress(5, "paused")
 	control.Sequence, control.Control = 5, "resume"
-	run(other, uuid.New(), "controlDevelopment", control, uuid.Nil, 409)
+	run(other, uuid.New(), "controlDevelopment", control, 409)
 	key = uuid.New()
-	run(fresh, key, "controlDevelopment", control, uuid.Nil, 200)
+	run(fresh, key, "controlDevelopment", control, 200)
 	reserve()
 	progress(6, "running")
-	run(fresh, key, "controlDevelopment", control, uuid.Nil, 200)
+	run(fresh, key, "controlDevelopment", control, 200)
 	web("controlDevelopment", control, 409)
 	control.Control = "pause"
-	run(fresh, uuid.New(), "controlDevelopment", control, uuid.Nil, 409)
+	run(fresh, uuid.New(), "controlDevelopment", control, 409)
 	control.Sequence, control.Control = 6, "pause"
 	web("controlDevelopment", control, 200)
 	progress(7, "paused")

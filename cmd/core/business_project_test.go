@@ -77,9 +77,9 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
 	call(remote.Prefix+"status", fresh.Hub[p], remote.Request{Project: p, Native: native}, &status, 200)
 	var actor uuid.UUID
 	must(pool.QueryRow(ctx, `SELECT actor_id FROM collaboration_sessions WHERE workspace_id=$1 AND project_id=$2 AND id=$3`, ws, p, status.Session).Scan(&actor))
-	run := func(key uuid.UUID, action string, input any, decision uuid.UUID, want int) json.RawMessage {
+	run := func(key uuid.UUID, action string, input any, want int) json.RawMessage {
 		t.Helper()
-		task := businessTask{Operation: "workspace." + action, Input: encode(input), Decision: decision}
+		task := businessTask{Operation: "workspace." + action, Input: encode(input)}
 		req := remote.Request{Kind: "business", Project: p, Native: native, Task: encode(task), Key: key}
 		if want != 200 {
 			call(remote.Prefix+"manage", fresh.Hub[p], req, nil, want)
@@ -94,14 +94,14 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
 	}
 	read := func(action string, out any) {
 		t.Helper()
-		must(json.Unmarshal(run(uuid.Nil, action, struct{}{}, uuid.Nil, 200), out))
+		must(json.Unmarshal(run(uuid.Nil, action, struct{}{}, 200), out))
 	}
 	write := func(action string, v panelCommand) uuid.UUID {
 		t.Helper()
 		key := uuid.New()
 		for range 2 {
 			var result struct{ OK bool }
-			must(json.Unmarshal(run(key, action, v, uuid.Nil, 200), &result))
+			must(json.Unmarshal(run(key, action, v, 200), &result))
 			if !result.OK {
 				t.Fatal(action, "missing success receipt")
 			}
@@ -136,19 +136,19 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
 	project.Background = "forest"
 	project.Dimming = 40
 	key := write("project", project)
-	run(uuid.New(), "project", project, uuid.Nil, 409)
+	run(uuid.New(), "project", project, 409)
 	changed := project
 	changed.Name = "Different name"
-	run(key, "project", changed, uuid.Nil, 409)
+	run(key, "project", changed, 409)
 	read("project_get", &changed)
 	if changed.ID != p || changed.Version != project.Version+1 || changed.Name != project.Name || changed.Category != project.Category || changed.Background != "forest" || changed.Dimming != 40 {
 		t.Fatal("project update was lost or replayed")
 	}
 	changed.Archived = true
-	run(uuid.New(), "project", changed, uuid.Nil, 400)
+	run(uuid.New(), "project", changed, 400)
 	changed.Archived = false
 	changed.Repository = &repoSetting{URL: "https://github.com/example/other.git", Branch: "main"}
-	run(uuid.New(), "project", changed, uuid.Nil, 400)
+	run(uuid.New(), "project", changed, 400)
 
 	// The archive uses a file version ID, not the project row version.
 	file, version := uuid.New(), uuid.New()
@@ -158,11 +158,11 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
  SELECT workspace_id,project_id,id,current_version,'test.txt','text/plain',0,repeat('0',64),$5,'ready' FROM f`, ws, p, file, version, actor)
 	must(err)
 	archive := panelCommand{ID: file, Archived: true, TargetRef: uuid.NewString()}
-	run(uuid.New(), "archive_file", archive, uuid.Nil, 409)
+	run(uuid.New(), "archive_file", archive, 409)
 	archive.TargetRef = version.String()
 	rejectElsewhere("archive_file", archive)
 	write("archive_file", archive)
-	run(uuid.New(), "archive_file", archive, uuid.Nil, 409)
+	run(uuid.New(), "archive_file", archive, 409)
 	checkArchive := func(archived bool) {
 		t.Helper()
 		var rows []struct {
@@ -183,7 +183,7 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
 	write("archive_file", archive)
 	checkArchive(false)
 
-	// A repository can be connected only after approval of the specific target.
+	// Use the same workspace grant for repository binding and subsequent reads.
 	transport := &businessProjectTransport{t: t, repo: githubapp.RepoInfo{ID: 4711, FullName: "example/workspace", Branch: "main"}, pulls: map[int64]githubapp.Pull{}}
 	now := time.Now().UTC().Truncate(time.Second)
 	for _, n := range []int64{7, 8} {
@@ -194,32 +194,13 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
 	previous := http.DefaultTransport
 	http.DefaultTransport = transport
 	defer func() { http.DefaultTransport = previous }()
-	run(uuid.New(), "sync", panelCommand{ID: uuid.New()}, uuid.Nil, 409)
+	run(uuid.New(), "sync", panelCommand{ID: uuid.New()}, 409)
 	binding := panelCommand{ID: uuid.New(), Name: transport.repo.FullName}
-	request := func(key uuid.UUID) uuid.UUID {
-		t.Helper()
-		var result struct {
-			Decision uuid.UUID
-			State    string
-		}
-		must(json.Unmarshal(run(key, "bind", binding, uuid.Nil, 200), &result))
-		if result.State != "pending" || result.Decision == uuid.Nil {
-			t.Fatal("expected owner confirmation of repository")
-		}
-		call("/owner/business-decision", "", map[string]any{"id": result.Decision, "approve": true}, nil, 204)
-		return result.Decision
-	}
-	oldKey, bindKey := uuid.New(), uuid.New()
-	old, decision := request(oldKey), request(bindKey)
+	run(uuid.New(), "bind", panelCommand{ID: uuid.New()}, 400)
+	bindKey := write("bind", binding)
 	substitute := binding
 	substitute.Name = "example/other"
-	run(bindKey, "bind", substitute, decision, 403)
-	if transport.calls != 0 {
-		t.Fatal("unexpected provider access before approval was applied")
-	}
-	run(bindKey, "bind", binding, decision, 200)
-	run(bindKey, "bind", binding, decision, 200)
-	run(oldKey, "bind", binding, old, 409)
+	run(bindKey, "bind", substitute, 409)
 	if transport.calls != 1 {
 		t.Fatal("replayed provider lookup")
 	}
@@ -230,7 +211,7 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
 	}
 
 	imported := panelCommand{ID: uuid.New(), Body: transport.pulls[7].URL}
-	run(uuid.New(), "import", panelCommand{ID: uuid.New(), Body: "invalid"}, uuid.Nil, 400)
+	run(uuid.New(), "import", panelCommand{ID: uuid.New(), Body: "invalid"}, 400)
 	write("import", imported)
 	if transport.calls != 2 {
 		t.Fatal("replayed import fetched the pull twice")
@@ -245,17 +226,17 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
 	rejectElsewhere("annotate", note)
 	write("annotate", note)
 	note.Note = "Changed"
-	run(uuid.New(), "annotate", note, uuid.Nil, 409)
+	run(uuid.New(), "annotate", note, 409)
 	fact := changeFact{Kind: "check", Coverage: "pass", Summary: "Checked", Evidence: "https://example.test/ci", SHA: rows[0].SHA}
 	revision := panelCommand{ID: uuid.New(), Body: id.String(), Note: string(encode(fact))}
 	rejectElsewhere("fact", revision)
 	write("fact", revision)
 	fact.Coverage = "fail"
 	revision.Note = string(encode(fact))
-	run(uuid.New(), "fact", revision, uuid.Nil, 409)
+	run(uuid.New(), "fact", revision, 409)
 	revision.ID = uuid.New()
 	revision.Body = uuid.NewString()
-	run(uuid.New(), "fact", revision, uuid.Nil, 409)
+	run(uuid.New(), "fact", revision, 409)
 	read("changes", &rows)
 	if len(rows) != 1 || len(rows[0].Notes) != 1 || rows[0].Notes[0].Body != "Follow-up" || rows[0].Notes[0].Actor != actor || len(rows[0].Facts) != 1 || rows[0].Facts[0].Actor != actor || rows[0].Facts[0].Fact.Coverage != "pass" {
 		t.Fatal("incorrect attribution or duplicate delivery evidence")
@@ -265,15 +246,15 @@ func testBusinessProject(t *testing.T, h *ownerServer, call func(string, string,
 	scan := panelCommand{ID: uuid.New()}
 	key = uuid.New()
 	transport.failScan = true
-	run(key, "sync", scan, uuid.Nil, 503)
+	run(key, "sync", scan, 503)
 	must(pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM delivery_sync WHERE workspace_id=$1 AND project_id=$2)`, ws, p).Scan(&ok))
 	if !ok {
 		t.Fatal("failed sync advanced cursor")
 	}
 	transport.failScan = false
-	run(key, "sync", scan, uuid.Nil, 200)
+	run(key, "sync", scan, 200)
 	count := transport.calls
-	run(key, "sync", scan, uuid.Nil, 200)
+	run(key, "sync", scan, 200)
 	if count != transport.calls {
 		t.Fatal("replayed sync made another provider request")
 	}

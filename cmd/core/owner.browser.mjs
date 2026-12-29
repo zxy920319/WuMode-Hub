@@ -2,7 +2,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chromium, request } from 'playwright-core';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { testBusinessDecision } from './business_decision.browser.mjs';
 
 const {password,access,ticket}=JSON.parse(readFileSync(0,'utf8'));
 const url = process.env.OWNER_TEST_ORIGIN + '/owner/';
@@ -29,7 +28,6 @@ try {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   }
   const [a,b]=browsers.map(browser=>browser.contexts()[0].pages()[0]);
-  for (const page of [a,b]) await testBusinessDecision(page,url,shots);
   const nonce=randomBytes(32);
   const cancelled=createHash('sha256').update(randomBytes(32)).digest('hex');
   await b.goto(url+'#connect='+cancelled);

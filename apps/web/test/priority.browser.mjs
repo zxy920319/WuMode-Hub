@@ -316,9 +316,10 @@ export async function checkPriority(page, projects, rows, mobile){
   await device.locator("option").last().waitFor({state:"attached"});
   assert.equal(await device.inputValue(),"");
   await device.selectOption("external");
-  page.once("dialog",d=>d.dismiss());
+  const sent=page.waitForResponse(r=>r.url().endsWith("/owner/assistant")&&r.request().postDataJSON().action==="review");
   await click(button("仅评审工单"));
-  assert.equal(queued,0);
+  assert.equal((await sent).request().postDataJSON().confirmEndpoint,"API · local fixture");
+  assert.equal(queued,1);
   await click(detail.locator("#tab-delivery"));
   await click(detail.locator("summary").filter({hasText:"附件"}).first());
   const drop=detail.locator(".file-drop").first();
