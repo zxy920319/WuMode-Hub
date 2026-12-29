@@ -196,7 +196,30 @@ type diagnosis struct {
 	RenewSoon   *bool  `json:"renew_within_14_days,omitempty"`
 }
 
-func (k kit) diagnose(ctx context.Context, dir string, out io.Writer) error {
+// Keep human guidance off stdout. Only fixed text may cross this boundary.
+func (d diagnosis) advice() string {
+	switch d.Stage {
+	case "instance":
+		return "Check the original kit and instance directory. Keep the installation records."
+	case "docker":
+		return "Start the local Linux Docker engine. Check docker context and unset DOCKER_HOST."
+	case "volumes":
+		return "Check the data mount and original volumes. Do not initialize a replacement."
+	case "services_or_ports":
+		return "Check service health and the configured port for conflicts. If stopped, use --up with the original instance."
+	case "certificate":
+		return "Check the clock, certificate expiry and the original TLS volume. Keep TLS verification enabled."
+	case "https_or_protocol":
+		return "Check the kit version and HTTPS service. Keep the original data and verify access controls."
+	case "ready":
+		if d.SystemTrust != nil && !*d.SystemTrust {
+			return "Service ready, but this system does not trust the certificate. Verify its fingerprint with the owner before changing trust on each client."
+		}
+	}
+	return ""
+}
+
+func (k kit) diagnose(ctx context.Context, dir string, out, guidance io.Writer) error {
 	report := diagnosis{Arch: k.Arch, Build: k.Revision[:12], Stage: "instance"}
 	ready := false
 	i, fresh, err := load(dir)
@@ -208,8 +231,16 @@ func (k kit) diagnose(ctx context.Context, dir string, out io.Writer) error {
 			}
 		}
 	}
-	if json.NewEncoder(out).Encode(report) != nil || !ready {
-		return errors.New("local checks incomplete: see the stage in the diagnostic report")
+	if json.NewEncoder(out).Encode(report) != nil {
+		return errors.New("cannot write diagnostic report")
+	}
+	if !ready {
+		return errors.New("local checks incomplete. " + report.advice())
+	}
+	if hint := report.advice(); hint != "" {
+		if _, err := io.WriteString(guidance, hint+"\n"); err != nil {
+			return errors.New("cannot write diagnostic guidance")
+		}
 	}
 	return nil
 }

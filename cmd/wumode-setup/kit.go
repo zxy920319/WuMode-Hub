@@ -195,7 +195,7 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 	}
 	dir := args[1]
 	if args[0] == "--diagnose" {
-		return k.diagnose(ctx, dir, os.Stdout)
+		return k.diagnose(ctx, dir, os.Stdout, os.Stderr)
 	}
 	if err = localDocker(ctx); err != nil {
 		return err

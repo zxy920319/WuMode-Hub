@@ -47,6 +47,11 @@ def exercise(args, report):
         else:
             require(p.returncode != 0)
         require(item == expected)
+        if args.maintenance:
+            if phase == "stopped":
+                require(b"port for conflicts" in p.stderr)
+            else:
+                require(item["system_trust"] is False and b"fingerprint" in p.stderr)
         report.setdefault("diagnosis", {})[phase] = item
 
     def docker(*cmd):
@@ -112,6 +117,54 @@ def exercise(args, report):
         origin = "https://127.0.0.1:" + str(port)
         browser = Path(__file__).with_name("smoke.browser.mjs")
         cert = home / "local-cert.pem"
+
+        sibling = root / "sibling"
+        sibling_ready = False
+
+        def remove_fixture(directory):
+            record = next((p for p in (directory / "instance.json", directory / "initializing.json") if p.exists()), None)
+            if record:
+                ws = str(UUID(json.loads(record.read_bytes())["Workspace"]))
+                names = ["wumode-" + ws + "-" + part for part in ("db", "keys", "socket", "tls", "memory", "files")]
+                if args.messaging:
+                    names.extend("wumode-" + ws + "-" + p for p in ("message-keys", "message-config", "broker-keys", "messages"))
+                require(before.isdisjoint(names))
+                owned = set(docker("volume", "ls", "-q", "--filter", "label=wumode.install=" + ws).splitlines())
+                require(owned.issubset(names))
+                if record.name == "instance.json":
+                    run(exe, "--down", directory)
+                for name in sorted(owned):
+                    require(not docker("ps", "-aq", "--filter", "volume=" + name))
+                    docker("volume", "rm", name)
+                require(not docker("volume", "ls", "-q", "--filter", "label=wumode.install=" + ws))
+
+        def check_sibling():
+            require((sibling / "instance.json").read_bytes() == sibling_record)
+            require((sibling / "local-cert.pem").read_bytes() == sibling_cert)
+            info = json.loads(run(exe, "--check-local", sibling))
+            require(info["ready"] and info["origin"] != origin)
+            require(sibling_ids == set(docker("ps", "-q", "--filter",
+                                              "label=com.docker.compose.project=" + sibling_project).splitlines()))
+
+        def failure_checks():
+            stage("docker_unavailable")
+            # Only this invocation lacks Docker. No changes to the host daemon.
+            failed = subprocess.run([exe, "--diagnose", home], capture_output=True, timeout=60,
+                                    env=dict(env, PATH=str(root / "empty-path")))
+            require(failed.returncode != 0 and b"local Linux Docker" in failed.stderr)
+            require(json.loads(failed.stdout) == {"arch": arch, "build": manifest["Revision"][:12],
+                                                  "stage": "docker"})
+            stage("stopped_port_conflict")
+            with socket.socket() as occupied:
+                occupied.bind(("127.0.0.1", port))
+                occupied.listen()
+                rejected = subprocess.run([exe, "--up", home], capture_output=True, env=env, timeout=60)
+                require(rejected.returncode != 0 and b"port unavailable" in rejected.stderr)
+                diagnose("stopped")
+            # No public purge operation. An invented destructive flag must fail closed.
+            rejected = subprocess.run([exe, "--purge", home], capture_output=True, env=env, timeout=60)
+            require(rejected.returncode != 0 and b"unknown offline command" in rejected.stderr)
+            check_sibling()
 
         def windows_setup():
             # Only the synthetic owner password goes over stdin, never argv.
@@ -205,7 +258,7 @@ def exercise(args, report):
                     checked["commit"] == report.setdefault("lesson_commit", checked["commit"]))
             report["memory_sessions"] = len(sessions)
             stage("stop_" + phase)
-            if args.windows_local and phase == "fresh":
+            if (args.windows_local or args.maintenance) and phase == "fresh":
                 stage("uninstall_keep_data")
                 run(exe, "--uninstall-keep-data", home)
             else:
@@ -229,10 +282,32 @@ def exercise(args, report):
                           image_identity="config" if actual == configs else "manifest")
             project = "wumode-" + str(UUID(record["Workspace"])) + "-local"
             original_cert = cert.read_bytes()
+            if args.maintenance:
+                stage("second_instance")
+                sibling.mkdir()
+                with socket.socket() as spare:
+                    spare.bind(("127.0.0.1", 0))
+                    second_port = spare.getsockname()[1]
+                require(second_port != port)
+                subprocess.run([exe, offline, sibling], input=secrets.token_urlsafe(36).encode(),
+                               check=True, capture_output=True, timeout=330,
+                               env=dict(env, WUMODE_INSTALL_PORT=str(second_port)))
+                sibling_record = (sibling / "instance.json").read_bytes()
+                sibling_cert = (sibling / "local-cert.pem").read_bytes()
+                sibling_project = "wumode-" + str(UUID(json.loads(sibling_record)["Workspace"])) + "-local"
+                require(sibling_project != project)
+                run(exe, "--up", sibling)
+                sibling_ids = set(docker("ps", "-q", "--filter",
+                                         "label=com.docker.compose.project=" + sibling_project).splitlines())
+                require(len(sibling_ids) == len(roles))
+                check_sibling()
+                sibling_ready = True
             visit("fresh")
             if args.diagnose:
                 diagnose("stopped")
-            if args.windows_local:
+            if args.maintenance:
+                failure_checks()
+            if args.windows_local or args.maintenance:
                 stage("reinstall")
                 if args.windows_script:
                     windows_setup()
@@ -245,21 +320,14 @@ def exercise(args, report):
         finally:
             failed_at = report["stage"]
             stage("cleanup")
-            record = next((p for p in (home / "instance.json", home / "initializing.json") if p.exists()), None)
-            if record:
-                ws = str(UUID(json.loads(record.read_bytes())["Workspace"]))
-                names = ["wumode-" + ws + "-" + part for part in ("db", "keys", "socket", "tls", "memory", "files")]
-                if args.messaging:
-                    names.extend("wumode-" + ws + "-" + p for p in ("message-keys", "message-config", "broker-keys", "messages"))
-                require(before.isdisjoint(names))
-                owned = set(docker("volume", "ls", "-q", "--filter", "label=wumode.install=" + ws).splitlines())
-                require(owned.issubset(names))
-                if record.name == "instance.json":
-                    run(exe, "--down", home)
-                for name in sorted(owned):
-                    require(not docker("ps", "-aq", "--filter", "volume=" + name))
-                    docker("volume", "rm", name)
-                require(not docker("volume", "ls", "-q", "--filter", "label=wumode.install=" + ws))
+            try:
+                remove_fixture(home)
+                if sibling_ready:
+                    check_sibling()
+                    report["second_instance_preserved"] = True
+            finally:
+                if sibling.exists():
+                    remove_fixture(sibling)
             report["cleanup"] = "ok"
             report["stage"] = failed_at
     stage("complete")
@@ -270,6 +338,7 @@ def main():
     parser.add_argument("zip", type=Path)
     parser.add_argument("sha256", help="expected SHA-256 from the trusted distributor")
     parser.add_argument("--simulate-arm64", action="store_true")
+    parser.add_argument("--maintenance", action="store_true", help="test current kits with a second disposable installation")
     parser.add_argument("--diagnose", action="store_true", help="check the shareable JSON allowlist on new kits")
     parser.add_argument("--messaging", action="store_true")
     parser.add_argument("--windows-script", action="store_true",
@@ -277,6 +346,8 @@ def main():
     parser.add_argument("--windows-local", action="store_true",
                         help="also check host listeners and a keep-data uninstall with the Windows kit")
     args = parser.parse_args()
+    if args.maintenance:
+        args.diagnose = True
     report = {"result": "failed", "timeline_seconds": {}, "manual": ["trusted archive hash"],
               "unverified": ["system trust", "wumode agent CLI", "AI", "LAN", "Tailscale", "device reboot"]}
     try:
