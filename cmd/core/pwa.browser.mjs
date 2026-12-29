@@ -219,12 +219,11 @@ export async function testApp(browser, origin, password,access,ticket) {
   const summary=page.locator(".delivery-summary");
   await summary.locator("summary").first().click();
   await summary.locator(".queue-row").filter({hasText:"Parent item"}).click();
-  page.once("dialog", async dialog=>{
-    page.once("dialog", d=>{assert.match(d.message(),/test laptop/);return d.accept()});
-    await dialog.accept("browser fixture");
-  });
+  page.once("dialog", d=>{assert.match(d.message(),/test laptop/);return d.accept()});
   await page.locator("#tab-delivery").click();
   await page.getByRole("button",{name:"Permanently waive"}).click();
+  await page.locator(".delivery-exception textarea").fill("browser fixture");
+  await page.getByRole("button",{name:"Review decision"}).click();
   await page.locator("#reader-delivery").getByText(/Skill · 已豁免/).first().waitFor();
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(async id=>(await (await fetch("/app/board/"+id+"/delivery")).json()).Revision,deliveryProject),2);
