@@ -23,9 +23,17 @@ func listenerAddress() (string, error) {
 	}
 	_, tail := compat.LookupEnv("WUMODE_OWNER_TAILSCALE_ID")
 	origin, err := url.Parse(compat.Getenv("WUMODE_OWNER_ORIGIN"))
+	host := "127.0.0.1"
+	if private := compat.Getenv("WUMODE_DOCKER_PRIVATE"); private != "" {
+		ip, e := netip.ParseAddr(private)
+		if !kitStorage() || e != nil || !ip.Is4() || (!ip.IsPrivate() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)) {
+			return "", errors.New("invalid private kit address")
+		}
+		host = private
+	}
 	if mode != "1" || tail || compat.Getenv("WUMODE_CORE_ADDR") != "" || compat.Getenv("WUMODE_OWNER_PROXY") != "" ||
 		compat.Getenv("WUMODE_OWNER_DATABASE") == "" || compat.Getenv("WUMODE_OWNER_WORKSPACE") == "" ||
-		err != nil || origin.Scheme != "https" || origin.Hostname() != "127.0.0.1" || origin.Port() == "" || origin.String() != "https://"+origin.Host {
+		err != nil || origin.Scheme != "https" || origin.Hostname() != host || origin.Port() == "" || origin.String() != "https://"+origin.Host {
 		return "", errors.New("Docker local requires a dedicated HTTPS 127.0.0.1 origin with port, workspace and database, without a proxy or Tailscale")
 	}
 	if _, err := os.Stat("/.dockerenv"); err != nil {
@@ -74,8 +82,12 @@ func localCertificate(pair tls.Certificate, now time.Time) error {
 	if !now.Before(leaf.NotAfter) {
 		return errors.New("certificate expired: renew the local certificate and restart Core")
 	}
-	if leaf.VerifyHostname("127.0.0.1") != nil {
-		return errors.New("certificate requires the 127.0.0.1 IP subject alternative name")
+	host := compat.Getenv("WUMODE_DOCKER_PRIVATE")
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if leaf.VerifyHostname(host) != nil {
+		return errors.New("certificate requires the selected IP subject alternative name")
 	}
 	return nil
 }

@@ -18,9 +18,12 @@ import (
 
 var errTLS = errors.New("check the protected TLS volume, public certificate and expiration before retrying")
 
-// This is an instance-specific loopback leaf. Never install a trust anchor
+// This is an instance-specific leaf. Never install a trust anchor
 // or put its private key in an archive, host file, argument or environment.
 func newLeaf(now time.Time) ([]byte, []byte, error) {
+	return hostLeaf(now, "127.0.0.1")
+}
+func hostLeaf(now time.Time, host string) ([]byte, []byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, err
@@ -30,7 +33,7 @@ func newLeaf(now time.Time) ([]byte, []byte, error) {
 		return nil, nil, err
 	}
 	cert := &x509.Certificate{SerialNumber: serial, NotBefore: now.Add(-time.Minute), NotAfter: now.AddDate(0, 3, 0),
-		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, KeyUsage: x509.KeyUsageDigitalSignature,
+		IPAddresses: []net.IP{net.ParseIP(host)}, KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, BasicConstraintsValid: true}
 	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
 	if err != nil {
@@ -62,7 +65,7 @@ func (i instance) publicTLS(ctx context.Context) ([]byte, error) {
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
 	now := time.Now()
-	if err != nil || cert.IsCA || cert.VerifyHostname("127.0.0.1") != nil || now.Before(cert.NotBefore) || !now.Before(cert.NotAfter) {
+	if err != nil || cert.IsCA || cert.VerifyHostname(i.host()) != nil || now.Before(cert.NotBefore) || !now.Before(cert.NotAfter) {
 		return nil, errTLS
 	}
 	return pem.EncodeToMemory(block), nil
@@ -93,7 +96,7 @@ func (i instance) localTLS(ctx context.Context, dir string) error {
 	if err != nil || owner != i.Workspace.String() {
 		return errTLS
 	}
-	cert, key, err := newLeaf(time.Now())
+	cert, key, err := hostLeaf(time.Now(), i.host())
 	if err != nil {
 		return errTLS
 	}

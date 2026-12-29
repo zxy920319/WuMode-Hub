@@ -43,7 +43,11 @@ type instance struct {
 	Workspace      uuid.UUID
 	Port           int
 	Core, Postgres string
-	Memory         bool `json:",omitempty"`
+	Memory         bool   `json:",omitempty"`
+	PrivateIP      string `json:",omitempty"`
+	Messaging      bool   `json:",omitempty"`
+	Messenger      string `json:",omitempty"`
+	Broker         string `json:",omitempty"`
 }
 
 func (i instance) name(part string) string { return "wumode-" + i.Workspace.String() + "-" + part }
@@ -87,8 +91,15 @@ func portNumber(raw string) (int, error) {
 }
 
 func checkPort(port int) error {
-	l, err := net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(port))
+	return checkBind("127.0.0.1", port)
+}
+
+func checkBind(host string, port int) error {
+	l, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
+		if host != "127.0.0.1" {
+			return errors.New("private port unavailable: verify server IP, port and conflicting services")
+		}
 		return errors.New("loopback port unavailable: stop the conflicting service or choose WUMODE_INSTALL_PORT before first setup")
 	}
 	return l.Close()
@@ -141,6 +152,9 @@ func load(dir string) (instance, bool, error) {
 	if err != nil || json.Unmarshal(b, &i) != nil || i.Workspace == uuid.Nil || i.Port < 1 || i.Port > 65535 || !imageID.MatchString(i.Core) || !imageID.MatchString(i.Postgres) {
 		return i, false, invalid
 	}
+	if i.PrivateIP != "" && !privateIP(i.PrivateIP) || i.Messaging && (!imageID.MatchString(i.Messenger) || !imageID.MatchString(i.Broker) || i.Broker == i.Messenger) {
+		return i, false, invalid
+	}
 	return i, false, nil
 }
 
@@ -166,6 +180,9 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 	parts := []string{"db", "keys", "socket"}
 	if i.Memory {
 		parts = append(parts, "memory")
+	}
+	if i.Messaging {
+		parts = append(parts, messageParts...)
 	}
 	for _, part := range parts {
 		name := i.name(part)
@@ -199,6 +216,11 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 		}
 		if err = i.runCore(ctx, nil, action); err != nil {
 			return errors.New("Memory unavailable: check free space, UID 65534 write access and original memory volume. Restore matching storage, never replace library.git")
+		}
+	}
+	if i.Messaging {
+		if err = i.prepareMessaging(ctx, mode); err != nil {
+			return err
 		}
 	}
 	if mode == "new" {
@@ -307,10 +329,10 @@ func password(r io.Reader) ([]byte, error) {
 }
 
 func install(ctx context.Context, dir string, input io.Reader) error {
-	return installImages(ctx, dir, input, compat.Getenv("WUMODE_INSTALL_IMAGE"), pgImage)
+	return installImages(ctx, dir, input, compat.Getenv("WUMODE_INSTALL_IMAGE"), pgImage, instance{})
 }
 
-func installImages(ctx context.Context, dir string, input io.Reader, tag, postgres string) error {
+func installImages(ctx context.Context, dir string, input io.Reader, tag, postgres string, selected instance) error {
 	i, fresh, err := load(dir)
 	if err != nil {
 		return err
@@ -326,7 +348,10 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 	if !fresh && port != i.Port {
 		return errors.New("port differs from instance.json: retry with the original configuration")
 	}
-	if err = checkPort(port); err != nil {
+	if !fresh && (i.PrivateIP != selected.PrivateIP || i.Messaging != selected.Messaging || i.Messenger != selected.Messenger || i.Broker != selected.Broker) {
+		return errors.New("use the original network address, kit and messaging selection")
+	}
+	if err = checkBind(selected.host(), port); err != nil {
 		return err
 	}
 	if err = localDocker(ctx); err != nil {
@@ -336,7 +361,8 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 		if tag == "" {
 			return errors.New("set WUMODE_INSTALL_IMAGE to the verified local Core image")
 		}
-		i = instance{Workspace: uuid.New(), Port: port, Memory: postgres != pgImage}
+		i = selected
+		i.Workspace, i.Port, i.Memory = uuid.New(), port, postgres != pgImage
 		if i.Core, err = resolve(ctx, tag); err != nil {
 			return err
 		}

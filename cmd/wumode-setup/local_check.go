@@ -21,7 +21,11 @@ import (
 )
 
 func (i instance) retainedVolumes(ctx context.Context) error {
-	for _, part := range []string{"db", "keys", "tls", "socket", "memory"} {
+	parts := []string{"db", "keys", "tls", "socket", "memory"}
+	if i.Messaging {
+		parts = append(parts, messageParts...)
+	}
+	for _, part := range parts {
 		got, err := docker(ctx, nil, "volume", "inspect", "--format", `{{index .Labels "wumode.install"}}`, i.name(part))
 		if err != nil || got != i.Workspace.String() {
 			return errors.New("missing or mismatched " + part + " volume: keep the original directory and recover the matching storage")
@@ -33,15 +37,28 @@ func (i instance) retainedVolumes(ctx context.Context) error {
 type portBindings map[string][]struct{ HostIP, HostPort string }
 
 func (p portBindings) loopbackOnly(port int) bool {
+	return p.only("127.0.0.1", port)
+}
+func (p portBindings) only(host string, port int) bool {
 	bindings := p["9443/tcp"]
-	return len(p) == 1 && len(bindings) == 1 && bindings[0].HostIP == "127.0.0.1" && bindings[0].HostPort == strconv.Itoa(port)
+	return len(p) == 1 && len(bindings) == 1 && bindings[0].HostIP == host && bindings[0].HostPort == strconv.Itoa(port)
 }
 
 func (i instance) publication(ctx context.Context) error {
 	// Read only image and networking metadata. Do not copy container environments.
 	bad := errors.New("check Docker: expected exactly the local Core port and an isolated database")
 	ids, err := docker(ctx, nil, "ps", "-q", "--filter", "label=com.docker.compose.project="+i.name("local"))
-	if err != nil || len(strings.Fields(ids)) != 2 {
+	expected := 2
+	var network string
+	if i.Messaging {
+		expected += 2
+		core, e := docker(ctx, nil, "ps", "--no-trunc", "-q", "--filter", "label=com.docker.compose.project="+i.name("local"), "--filter", "label=com.docker.compose.service=core")
+		if e != nil || len(core) != 64 {
+			return bad
+		}
+		network = "container:" + core
+	}
+	if err != nil || len(strings.Fields(ids)) != expected {
 		return bad
 	}
 	seen := map[string]bool{}
@@ -55,7 +72,11 @@ func (i instance) publication(ctx context.Context) error {
 		seen[parts[0]] = true
 		switch parts[0] {
 		case i.Core:
-			if parts[1] == "host" || !ports.loopbackOnly(i.Port) {
+			if parts[1] == "host" || !ports.only(i.host(), i.Port) {
+				return bad
+			}
+		case i.Messenger, i.Broker:
+			if !i.Messaging || parts[1] != network || len(ports) != 0 {
 				return bad
 			}
 		case i.Postgres:
@@ -69,7 +90,7 @@ func (i instance) publication(ctx context.Context) error {
 	return nil
 }
 
-// Probe only the installation's loopback endpoint. No session, device identity,
+// Probe only the installation's exact endpoint. No session, device identity,
 // cookies, proxy, redirects, pairing challenge or changes to OS trust.
 func (i instance) checkLocal(ctx context.Context, dir, revision string) error {
 	if err := i.retainedVolumes(ctx); err != nil {
@@ -96,7 +117,7 @@ func (i instance) checkLocal(ctx context.Context, dir, revision string) error {
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(cert)
-	origin := "https://127.0.0.1:" + strconv.Itoa(i.Port)
+	origin := "https://" + i.host() + ":" + strconv.Itoa(i.Port)
 	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -125,10 +146,10 @@ func (i instance) checkLocal(ctx context.Context, dir, revision string) error {
 			return errors.New("check the Hub and CLI protocol versions")
 		}
 	}
-	_, trustErr := cert.Verify(x509.VerifyOptions{DNSName: "127.0.0.1"})
+	_, trustErr := cert.Verify(x509.VerifyOptions{DNSName: i.host()})
 	digest := sha256.Sum256(cert.Raw)
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"revision": revision, "origin": origin, "docker_loopback_only": true, "database_network": "none",
+		"revision": revision, "origin": origin, "docker_loopback_only": i.PrivateIP == "", "database_network": "none", "messaging": i.Messaging,
 		"ready": true, "anonymous_owner_denied": true, "anonymous_agent_denied": true,
 		"certificate_sha256": hex.EncodeToString(digest[:]), "certificate_expires": cert.NotAfter.UTC(),
 		"system_trust": trustErr == nil, "agent_pairing": "not_checked",

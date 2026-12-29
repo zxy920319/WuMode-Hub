@@ -21,6 +21,8 @@ import (
 type kit struct {
 	Schema                         int
 	Revision, Arch, Core, Postgres string
+	Messaging                      bool
+	Messenger, Broker              string
 	Files                          map[string]string
 }
 
@@ -39,6 +41,12 @@ func readKit(root string) (kit, error) {
 		return k, bad
 	}
 	names := []string{"images.tar", "compose.yaml", "memory.yaml", "wumode-setup", "wumode-setup.exe", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"}
+	if k.Messaging {
+		if !imageID.MatchString(k.Messenger) || !imageID.MatchString(k.Broker) || k.Messenger == k.Broker {
+			return k, bad
+		}
+		names = append(names, "messages.yaml")
+	}
 	if len(k.Files) != len(names) {
 		return k, bad
 	}
@@ -82,7 +90,11 @@ func (k kit) loadImages(ctx context.Context, root string) error {
 	if _, err := docker(ctx, nil, "image", "load", "--input", filepath.Join(root, "images.tar")); err != nil {
 		return errors.New("cannot load offline images: check Docker space and archive compatibility")
 	}
-	for _, id := range []string{k.Core, k.Postgres} {
+	images := []string{k.Core, k.Postgres}
+	if k.Messaging {
+		images = append(images, k.Messenger, k.Broker)
+	}
+	for _, id := range images {
 		got, e := docker(ctx, nil, "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", id)
 		if e != nil || got != id+" linux/"+k.Arch {
 			return errors.New("loaded image identity or architecture mismatch")
@@ -116,11 +128,15 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		return err
 	}
 	switch args[0] {
-	case "--offline":
+	case "--offline", "--offline-messaging", "--private", "--private-messaging":
+		selected, e := k.selection(args[0])
+		if e != nil {
+			return e
+		}
 		if err = k.loadImages(ctx, root); err != nil {
 			return err
 		}
-		if err = installImages(ctx, dir, input, k.Core, k.Postgres); err != nil {
+		if err = installImages(ctx, dir, input, k.Core, k.Postgres, selected); err != nil {
 			return err
 		}
 		i, fresh, e := load(dir)
@@ -134,7 +150,7 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		return nil
 	case "--up", "--down", "--check-local", "--uninstall-keep-data":
 		i, fresh, e := load(dir)
-		if e != nil || fresh || !i.Memory || i.Core != k.Core || i.Postgres != k.Postgres {
+		if e != nil || fresh || !i.Memory || i.Core != k.Core || i.Postgres != k.Postgres || i.Messaging && (!k.Messaging || i.Messenger != k.Messenger || i.Broker != k.Broker) {
 			return errors.New("select the matching instance directory and original kit")
 		}
 		if _, e = os.Lstat(filepath.Join(dir, "instance.json")); e != nil {
@@ -150,7 +166,12 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		}
 		action := []string{"down"}
 		if args[0] == "--up" {
-			if err = checkPort(i.Port); err != nil {
+			if i.PrivateIP != "" {
+				if err = checkServerIP(i.PrivateIP); err != nil {
+					return err
+				}
+			}
+			if err = checkBind(i.host(), i.Port); err != nil {
 				return err
 			}
 			if err = i.volumes(ctx, dir); err != nil {
@@ -161,17 +182,23 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 			}
 			action = []string{"up", "--wait", "--wait-timeout", "90", "--pull", "never"}
 		}
-		for name, value := range map[string]string{"WORKSPACE": i.Workspace.String(), "CORE": i.Core, "POSTGRES": i.Postgres, "PORT": strconv.Itoa(i.Port)} {
+		for name, value := range map[string]string{"WORKSPACE": i.Workspace.String(), "CORE": i.Core, "POSTGRES": i.Postgres, "PORT": strconv.Itoa(i.Port), "PRIVATE": i.PrivateIP, "IP": i.host(), "BROKER": i.Broker, "MESSENGER": i.Messenger} {
 			if err := os.Setenv("WUMODE_LOCAL_"+name, value); err != nil {
 				return err
 			}
 		}
 		flags := []string{"compose", "--project-directory", root, "-f", filepath.Join(root, "compose.yaml"), "-f", filepath.Join(root, "memory.yaml"), "-p", i.name("local")}
+		if i.Messaging {
+			flags = append(flags, "-f", filepath.Join(root, "messages.yaml"))
+		}
 		if _, err = docker(ctx, nil, append(flags, action...)...); err != nil {
+			if i.Messaging {
+				return errors.New("Compose failed: inspect db, core, broker and messenger with docker compose ps. Check the original volumes, TLS and service health")
+			}
 			return errors.New("Compose failed: check Docker Compose, external volumes, port and certificate status")
 		}
 		if args[0] == "--up" {
-			host := "127.0.0.1:" + strconv.Itoa(i.Port)
+			host := i.host() + ":" + strconv.Itoa(i.Port)
 			actual, e := docker(ctx, nil, append(flags, "port", "core", "9443")...)
 			if e != nil || strings.TrimSpace(actual) != host || i.publication(ctx) != nil {
 				stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)

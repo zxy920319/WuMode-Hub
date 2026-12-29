@@ -27,6 +27,15 @@ try {
   step = "project";
   const projects = () => page.evaluate(async () => (await fetch("/app/board")).json());
   const title = "Review the local installation";
+  const messages = process.env.WM_SMOKE_MESSAGES === "1";
+  const cursor = () => page.evaluate(async () => (await (await fetch("/app/messenger/changes")).json()).board);
+  if (messages) {
+    step = "notice";
+    await page.waitForFunction(async () => {
+      const notice = await fetch("/app/messenger/active");
+      return notice.ok && (await notice.text()).includes("Offline delivery test");
+    });
+  }
   if (phase === "fresh") {
     const panel = page.locator(".workspace-setup");
     await panel.getByLabel("Project name", { exact: true }).fill("Smoke project");
@@ -36,8 +45,17 @@ try {
     step = "task";
     const field = page.getByLabel("New ticket", { exact: true }).first();
     await field.fill(title);
+    const previous = messages && await cursor();
     await field.press("Enter");
     await page.getByText(title, { exact: true }).first().waitFor();
+    if (messages) {
+      step = "board_event";
+      assert.match(previous, /^[a-f0-9]{32}$/);
+      await page.waitForFunction(async last => {
+        const { board } = await (await fetch("/app/messenger/changes")).json();
+        return board && board !== last;
+      }, previous);
+    }
   }
   step = "readback";
   const rows = await projects();
