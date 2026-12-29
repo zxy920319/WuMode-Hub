@@ -26,6 +26,17 @@ for (const language of ["zh", "en"]) {
           for (const { target, services, text } of steps) {
             const computer = target !== "server";
             const host = target !== "computer";
+            const command = text.split("\n").find(line => line.startsWith(".\\setup.ps1 "));
+            assert.equal(!!command, computer);
+            if (computer) {
+              const role = mode === "local" ? "Local" : mode === "desktop" ? "Desktop" : "Existing";
+              assert.ok(command.startsWith(".\\setup.ps1 -Mode " + role));
+              assert.equal(command.includes(" -Cli"), cli);
+              assert.equal(command.includes(" -Deck"), deck);
+              assert.equal(command.includes(" -Notifications"), host && notifications);
+              assert.equal(command.includes(" -Kit "), host);
+              assert.equal(command.includes(" -Origin "), role === "Existing");
+            }
             assert.equal(text.includes("PostgreSQL"), host);
             assert.equal(text.includes("Git Memory"), host);
             assert.equal(text.includes("Messenger"), host && notifications);

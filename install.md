@@ -23,6 +23,18 @@
 
 ### 电脑
 
+在 Windows x64 上，AI 可使用同版 [setup.ps1](deploy/install/setup.ps1)。先独立核对脚本来源和摘要，遵守本机签名与执行策略。已验证 PowerShell 7。脚本未签名，系统拒绝时停下，不修改执行策略。网页按勾选生成一条调用，以下为三种示例，每次只选一条。
+
+```powershell
+.\setup.ps1 -Mode Existing -Origin $origin -Fingerprint $fingerprint -Cli -Deck
+.\setup.ps1 -Mode Local -Kit $zip -Sha256 $sha256 -Cli
+.\setup.ps1 -Mode Desktop -Deck
+```
+
+已有 Hub 使用服务器交接的私网 IPv4 或解析至局域网、Tailscale IPv4 的 HTTPS 地址和独立核对的 64 位证书 SHA-256。该路径不调用 Docker。独立桌面只需要 Deck 和 WebView2。本机模式使用匹配的官方 ZIP 路径和外部摘要，默认实例目录为 `%LOCALAPPDATA%\WuMode\LocalHub`。首次可用 `-Instance` 指定空目录，重跑沿用原目录、原包和原选项。仅有支持消息的套件才能加 `-Notifications`，不支持时在启动前停止。
+
+加 `-CheckOnly` 可检查所选组件。本机模式会校验并解包，已有 Hub 模式仅匿名检查 TLS、指纹、就绪和协议。选 CLI 时检查已验签客户端的 Skills，缺少时正常运行会安装到用户的 `.local\bin`。Deck 使用 Windows 安装向导。新设备授权、系统信任、实际项目访问和第二次会话验证仍需分别完成。脚本不会修改 PATH 或替用户批准授权。
+
 > 在这台 Windows x64 电脑接入我的已有 Hub。不要创建第二个实例或安装 Docker。先检查现有客户端和授权，按本指南核对官方 CLI、Deck 下载和签名，按选择安装。先验证私有 HTTPS 地址、证书指纹和版本，再引导我亲自确认设备和权限。不要把密码或令牌发到聊天中。核对项目身份和实际权限。连接 AI 时确认所使用工具、费用和外发数据，验证 CLI、Skills、首次读取项目及新会话接续。报告各项实际结果，未验证的步骤单列。
 
 可只选择 CLI 与 Skills，或只选择 Deck。不要把 Deck 的内置客户端当成外部 AI 已能调用的命令。分机时只在本机提供地址，不能使用服务器的 localhost。已有 Hub 无法连接时保留原绑定并排查网络和信任。
@@ -52,6 +64,14 @@ Choose where Hub runs, then select the services. Paste one complete prompt into 
 Selecting notifications also requests Messenger and MQTT containers, synthetic notification retrieval and a board refresh check. Otherwise omit both.
 
 ### Computer prompt
+
+Use the matching [Windows script](deploy/install/setup.ps1) after verifying its source and SHA-256. Tested on PowerShell 7 x64. If policy rejects this unsigned script, stop and retain the policy. The selector generates one command with the selected tools.
+
+- `Existing` checks the private LAN or Tailscale IPv4 HTTPS origin and the independently verified certificate SHA-256, with no Docker dependency.
+- `Local` takes the official ZIP path and external SHA-256. Keep the same kit, options and instance directory on retry. Notifications require a compatible kit.
+- `Desktop -Deck` checks WebView2 and uses the MSI wizard without binding a Hub.
+
+Use `-CheckOnly` to inspect prerequisites. It may extract the local ZIP or probe a private Hub anonymously. Verify project access and a new session separately. The owner handles trust and pairing.
 
 > Connect this Windows x64 computer to my existing Hub. Do not start a server or install Docker. Check existing clients and grants, verify the selected official client releases, and install only the requested tools. Verify private HTTPS reachability, certificate fingerprint and version. I approve new grants myself. Keep secrets out of chat. Verify project identity, permissions and workspace access. For AI, explain costs and data sharing, check CLI and Skills and read the first project in a fresh session. Separate verified results from blockers.
 

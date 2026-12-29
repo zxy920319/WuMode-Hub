@@ -21,6 +21,8 @@ python deploy/offline/smoke.py "<ARM64 ZIP>" <sha256> --simulate-arm64 > smoke-a
 
 ## 记录与排查
 
+在有 PowerShell 7 x64 的 Windows 电脑上，使用 `--windows-local --windows-script` 复验电脑提示词中的本机入口。要求本地引擎没有其他 WuMode 安装卷。脚本使用独立临时目录，首次和保留数据重装后各重复调用一次，验证运行中的实例不会被重复初始化。另用 `deploy/install/check-pc.ps1` 验证错误参数、回环地址和错误摘要均被拒绝。
+
 JSON 中的时间是从开始到各步骤的累计秒数。记录镜像 ID、源码、迁移、浏览器、Docker 和工具版本、端口、模拟标志及未验证项。失败时记录失败阶段和类别，不输出口令、Cookie、页面内容、用户路径或原始 Docker 错误。archive 失败先核对来源与哈希。local_engine 核对上下文。offline 或 start 检查磁盘、资源与 Compose。tls 先检查时钟。browser、login、project、task 或 readback 核对安装包与脚本版本。若 cleanup 失败，或进程被强制终止，先在 Docker 中检查 wumode.install 标签与容器挂载，确认本次新建的对象后单独处理。不要按名称前缀批量清理。
 
 真实 AI 演练需要保留环境时，用相同摘要的 ZIP 按 [安装说明](README.md) 在另一个新目录执行 --offline 和 --up。由本人核对证书和设备指纹，单独授权。不要复用回归脚本中的临时口令、会话或卷。后续只在 #206 记录真实模型任务、成果与接续。在同一交付版本上引用本次安装证据，并记录额外的人工操作。系统证书信任、WuMode Agent CLI 配对、真实 AI、局域网、Tailscale、断电重启和陌生用户验收均需单独验证。

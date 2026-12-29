@@ -94,6 +94,18 @@ def exercise(args, report):
         browser = Path(__file__).with_name("smoke.browser.mjs")
         cert = home / "local-cert.pem"
 
+        def windows_setup():
+            # Only the synthetic owner password goes over stdin, never argv.
+            env.update(WM_SMOKE_ZIP=str(args.zip.absolute()), WM_SMOKE_SHA=digest,
+                       WM_SMOKE_INSTANCE=str(home),
+                       WM_SMOKE_PS=str(Path(__file__).resolve().parents[1] / "install" / "setup.ps1"))
+            result = run("pwsh.exe", "-NoProfile", "-NonInteractive", "-Command",
+                         "$ErrorActionPreference='Stop';"
+                         "$pw=ConvertTo-SecureString ([Console]::ReadLine()) -AsPlainText -Force;"
+                         "& $env:WM_SMOKE_PS -Mode Local -Kit $env:WM_SMOKE_ZIP -Sha256 $env:WM_SMOKE_SHA "
+                         "-Instance $env:WM_SMOKE_INSTANCE -OwnerPassword $pw", data=password)
+            require("Memory writable and indexed" in result and origin + "/owner/" in result)
+
         def verify_windows(phase):
             stage("local_check_" + phase)
             info = json.loads(run(exe, "--check-local", home))
@@ -116,7 +128,11 @@ def exercise(args, report):
 
         def visit(phase):
             stage("start_" + phase)
-            run(exe, "--up", home)
+            if args.windows_script:
+                # The command has already brought up this instance. Repeat while running.
+                windows_setup()
+            else:
+                run(exe, "--up", home)
             stage("binding_" + phase)
             ids = docker("ps", "-q", "--filter", "label=com.docker.compose.project=" + project).splitlines()
             require(len(ids) == 2)
@@ -163,7 +179,11 @@ def exercise(args, report):
 
         try:
             stage("offline")
-            run(exe, "--offline", home, data=password)
+            if args.windows_script:
+                windows_setup()
+                report["powershell"] = True
+            else:
+                run(exe, "--offline", home, data=password)
             record = json.loads((home / "instance.json").read_bytes())
             require(record["Port"] == port and record["Core"] == manifest["Core"] and
                     record["Postgres"] == manifest["Postgres"])
@@ -172,7 +192,10 @@ def exercise(args, report):
             visit("fresh")
             if args.windows_local:
                 stage("reinstall")
-                run(exe, "--offline", home)
+                if args.windows_script:
+                    windows_setup()
+                else:
+                    run(exe, "--offline", home)
                 require(cert.read_bytes() == original_cert and
                         json.loads((home / "instance.json").read_bytes()) == record)
                 report["reinstall_preserved_identity"] = True
@@ -203,6 +226,8 @@ def main():
     parser.add_argument("zip", type=Path)
     parser.add_argument("sha256", help="expected SHA-256 from the trusted distributor")
     parser.add_argument("--simulate-arm64", action="store_true")
+    parser.add_argument("--windows-script", action="store_true",
+                        help="exercise setup.ps1 on an empty local Docker installation")
     parser.add_argument("--windows-local", action="store_true",
                         help="also check host listeners and a keep-data uninstall with the Windows kit")
     args = parser.parse_args()
@@ -210,6 +235,7 @@ def main():
               "unverified": ["system trust", "wumode agent CLI", "AI", "LAN", "Tailscale", "device reboot"]}
     try:
         require(not args.windows_local or os.name == "nt")
+        require(not args.windows_script or (args.windows_local and not args.simulate_arm64))
         exercise(args, report)
         report["result"] = "passed"
     except Exception as error:
