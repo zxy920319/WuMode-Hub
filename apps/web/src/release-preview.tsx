@@ -136,10 +136,6 @@ export function BatchEditor({
     set({ ...draft, [name]: value });
     note("");
   };
-  const attr = (name: string) => ({
-    value: draft[name] || "",
-    onChange: (e: { target: { value: string } }) => edit(name, e.target.value),
-  });
   const changes = (row?.Main || [])
     .filter((m) => m.Status !== "delivered")
     .map(({ Ticket, SHA, PR, Status }) => ({ Ticket, SHA, PR, Status }));
@@ -152,33 +148,40 @@ export function BatchEditor({
     Carry: draft.Carry || "",
     Changes: changes,
   };
-  const commits = (draft.manifest || "").trim().split(/\s+/).filter(Boolean);
+  const known=[...new Set(changes.map(m=>m.SHA).filter(sha=>/^[a-f0-9]{40}$/.test(sha)))];
+  const manifest=draft.manifest??known.join("\n");
+  const commits = manifest.trim().split(/\s+/).filter(Boolean);
   const product = row?.Product || draft.product?.trim(),
     environment = row?.Target.Environment || draft.env?.trim();
-  const errors: string[] = [];
+  const errors = new Map<string,string>();
   if (!row || !binding || row.Target.Repository !== binding.ID)
-    errors.push("请选择已绑定主仓库的目标。没有记录时先同步主线。");
-  if (!product || !environment) errors.push("填写产品和环境。");
-  if (row?.VerifiedAt && !row.Running) errors.push("请先重新核验运行基线。");
+    errors.set("target","请选择已绑定主仓库的目标。没有记录时先同步主线。");
+  if(!product)errors.set("product","请填写产品。");
+  if(!environment)errors.set("env","请填写环境。");
+  if (row?.VerifiedAt && !row.Running) errors.set("target","请先重新核验运行基线。");
   if (
     !commits.length ||
     commits.some((s) => !/^[a-f0-9]{40}$/.test(s)) ||
     commits.length !== new Set(commits).size ||
     changes.some((m) => !commits.includes(m.SHA))
   )
-    errors.push("请提供完整且不重复的主线 SHA 范围，必须包含上列变更。");
-  if (
-    !draft.artifact?.trim() ||
-    Object.keys(fields).some((k) => !draft[k]?.trim()) ||
-    (carried(preview) && !preview.Carry.trim())
-  )
-    errors.push("请补齐制品、风险、证据及例外说明。");
+    errors.set("manifest","请提供完整且不重复的主线 SHA 范围，必须包含上列变更。");
+  for(const [field,label] of Object.entries({artifact:"制品标识",...fields,...(carried(preview)?{Carry:"一并发布的原因"}:{})})){
+    if(!draft[field]?.trim())errors.set(field,"请填写"+label+"。");
+  }
+  const attr=(name:string)=>({
+    name,value:name==="manifest"?manifest:draft[name]||"",
+    "aria-invalid":errors.has(name),
+    "aria-describedby":errors.has(name)?"missing-"+name:undefined,
+    onChange:(e:{target:{value:string}})=>edit(name,e.target.value),
+  });
+  const hint=(name:string)=>errors.has(name)&&<small id={"missing-"+name}>{errors.get(name)}</small>;
   return (
     <form
       className="batch-editor"
       onSubmit={(e) => {
         e.preventDefault();
-        if (errors.length || !row || !binding || !product || !environment)
+        if (errors.size || !row || !binding || !product || !environment)
           return;
         submit({
           Action: "request",
@@ -206,9 +209,15 @@ export function BatchEditor({
     >
       <h3>准备发布</h3>
       <p>保存和提交都不会部署。请勿填写密钥。确认后新增的提交留在下一批。</p>
+      {!!errors.size&&<section aria-label="待核对项">
+        <h4>还有 {errors.size} 项待核对</h4>
+        {[...errors].map(([name,label])=><button type="button" key={name}
+          onClick={e=>(e.currentTarget.form?.elements.namedItem(name) as HTMLElement|null)?.focus()}>{label}</button>)}
+      </section>}
       <label>
         发布目标
         <select
+          name="target" aria-invalid={errors.has("target")} aria-describedby={errors.has("target")?"missing-target":undefined}
           value={key}
           onChange={(e) => {
             pick(e.target.value);
@@ -222,18 +231,18 @@ export function BatchEditor({
               {destination(r)}
             </option>
           ))}
-        </select>
+        </select>{hint("target")}
       </label>
       {!row?.Product && (
         <label>
           产品
-          <input {...attr("product")} />
+          <input {...attr("product")} />{hint("product")}
         </label>
       )}
       {!row?.Target.Environment && (
         <label>
           环境
-          <input {...attr("env")} />
+          <input {...attr("env")} />{hint("env")}
         </label>
       )}
       <p>
@@ -243,32 +252,30 @@ export function BatchEditor({
       <label>
         主线完整提交范围，最新在前。使用 git rev-list --first-parent{" "}
         {row?.Running ? row.Running + ".." : ""}目标SHA
-        <textarea {...attr("manifest")} />
+        <textarea {...attr("manifest")} />{hint("manifest")}
       </label>
       <Contents preview={preview} commits={commits} />
       {carried(preview) && (
         <label>
           一并发布的原因
-          <input {...attr("Carry")} />
+          <input {...attr("Carry")} />{hint("Carry")}
         </label>
       )}
       {Object.entries({ artifact: "制品标识", ...fields }).map(
         ([field, label]) => (
           <label key={field}>
             {label}
-            <input {...attr(field)} />
+            <input {...attr(field)} />{hint(field)}
           </label>
         ),
       )}
-      {errors.map((s) => (
-        <small key={s}>{s}</small>
-      ))}
+      <small>{known.length?"已从台账带入已知变更，请按最新在前核对顺序并补全未关联提交。":"暂无可带入的提交，请先核对主线。"}</small>
       <div>
         <button
           type="button"
           onClick={() => {
             try {
-              sessionStorage.setItem(store, JSON.stringify(draft));
+              sessionStorage.setItem(store, JSON.stringify({...draft,manifest}));
               note("本页会话草稿已保存");
             } catch {
               note("草稿未保存");
@@ -293,7 +300,7 @@ export function BatchEditor({
         <button type="button" onClick={cancel}>
           取消准备
         </button>
-        <button type="submit" disabled={busy || !!errors.length}>
+        <button type="submit" disabled={busy || !!errors.size}>
           提交待授权
         </button>
       </div>
