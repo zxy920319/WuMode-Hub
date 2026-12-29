@@ -191,6 +191,13 @@ try {
     await browser.close();
     process.exit(0);
   }
+  if (process.env.WUMODE_LABEL_TEST) {
+    const {checkLabels}=await import("./labels.browser.mjs");
+    await checkLabels(page,projects[0],rows[0]);
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_PREVIEW_TEST) {
     await checkControlCenter(page,projects,rows);
     assert.deepEqual(errors,[]);
