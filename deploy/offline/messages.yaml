@@ -1,0 +1,69 @@
+# Share only this kit's network namespace. Neither sidecar publishes ports.
+services:
+  core:
+    environment:
+      WUMODE_MESSENGER_ENABLED: "true"
+    volumes:
+      - message-keys:/run/messenger:ro
+  broker:
+    image: "${WUMODE_LOCAL_BROKER:?missing broker image}"
+    user: "1883:1883"
+    network_mode: service:core
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["mosquitto", "-c", "/run/private/broker.conf"]
+    volumes:
+      - broker-keys:/run/private:ro
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8883"]
+      interval: 3s
+      timeout: 2s
+      retries: 12
+  messenger:
+    image: "${WUMODE_LOCAL_MESSENGER:?missing Messenger image}"
+    user: "10001:10001"
+    network_mode: service:core
+    depends_on:
+      broker:
+        condition: service_healthy
+    pull_policy: never
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["python", "-B", "-m", "messenger", "/run/private/service.json", "--bind", "127.0.0.1", "--db", "/data/notices.sqlite"]
+    volumes:
+      - message-config:/run/private:ro
+      - messages:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -B
+        - -c
+        - |
+          import socket, ssl
+          with socket.create_connection(('127.0.0.1',8787),2):
+              pass
+          ctx = ssl.create_default_context(cafile='/run/private/ca.pem')
+          with ctx.wrap_socket(socket.create_connection(('127.0.0.1',8883),2), server_hostname='127.0.0.1'):
+              pass
+      interval: 3s
+      timeout: 4s
+      retries: 12
+volumes:
+  message-keys:
+    external: true
+    name: wumode-${WUMODE_LOCAL_WORKSPACE}-message-keys
+  message-config:
+    external: true
+    name: wumode-${WUMODE_LOCAL_WORKSPACE}-message-config
+  broker-keys:
+    external: true
+    name: wumode-${WUMODE_LOCAL_WORKSPACE}-broker-keys
+  messages:
+    external: true
+    name: wumode-${WUMODE_LOCAL_WORKSPACE}-messages

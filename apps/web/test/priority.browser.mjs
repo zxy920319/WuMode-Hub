@@ -7,15 +7,24 @@ export async function checkPriority(page, projects, rows, mobile){
   const button=(name)=>page.getByRole("button",{name,exact:true});
   await page.setViewportSize(mobile?{width:390,height:844}:{width:1440,height:940});
   let history=[],writes=[],moves=[],stops=[];
-  await page.route("**/app/board/"+project+"/delivery",r=>r.fulfill({json:{Plans:{},Releases:{
+  let loaded=false;
+  const row={Product:"Hub",Target:{Environment:"RP4",FullName:"org/hub",Branch:"main",Repository:1},Pending:1,Running:"runtime-1",Build:"image-2",VerifiedAt:"2026-01-02T03:04:05Z",Main:[
+    {SHA:"a".repeat(40),PR:88,Ticket:task.ID,Status:"pending",Reason:"owner",At:"2026-01-03T03:04:05Z"},
+    {SHA:"b".repeat(40),PR:87,Ticket:"",Status:"delivered",Reason:"probe",At:"2026-01-02T03:04:05Z"}
+  ]};
+  await page.route("**/app/board/"+project+"/delivery",r=>{
+    if(!loaded){loaded=true;return r.fulfill({status:503})}
+    return r.fulfill({json:{ProjectStage:"in_use",Inventory:[row,{...row,Product:"Desktop",Target:{Environment:"Win"},Main:null,Pending:0}],Plans:{[task.ID]:{ReleaseStatus:"confirm_target",Verified:true,MergeVersion:"merge-88",Units:{}}},Releases:{
     batch:{Product:"Hub",Version:"vTest",Target:{Environment:"RP4"},Tickets:[task.ID],Decision:"pending"}
-  }}}));
+  }}})});
   await page.route("**/app/board/workspace/reviews?*",r=>r.fulfill({json:history}));
   await page.route("**/app/board/workspace",r=>{
     const v=r.request().postDataJSON();
     if(v.Action==="stop"){
       stops.push(v);
-      return r.fulfill({status:403});
+      if(stops.length===1)return r.fulfill({status:403});
+      Object.assign(task,{State:"cancelled",Version:task.Version+1,CanStop:false,Scope:{...task.Scope,closed:true}});
+      return r.fulfill({status:204});
     }
     if(v.Action!=="review")return r.fallback();
     writes.push(v);
@@ -29,20 +38,58 @@ export async function checkPriority(page, projects, rows, mobile){
     task.Version++;
     return r.fulfill({status:204});
   });
-  for (const path of ["/app/","/app/classic/"]){
+  {
+    const path="/app/";
     const base="https://fixture.invalid"+path+"#board?project="+project;
     Object.assign(task,{State:"done",Version:1,Editable:true,CanStop:false,Preview:{ID:task.ID,FileCount:0}});
     history=[];writes=[];moves=[];stops=[];
     await page.goto(base);
-    if(path==="/app/"){
+    {
+      await click(page.locator(".delivery-summary").getByRole("button",{name:"重试",exact:true}));
+      await page.locator(".release-inventory").waitFor({state:"attached"});
       await click(page.locator(".next-tabs").getByText("交付",{exact:true}));
+      const compare=page.locator(".release-inventory");
+      await compare.getByText("runtime-1").first().waitFor();
+      await compare.getByLabel("目标").selectOption({index:1});
+      await compare.getByLabel("状态").selectOption("delivered");
+      await compare.getByText("PR #87").waitFor();
+      assert.equal(await compare.locator(".release-line").count(),1);
+      for(const width of (mobile?[320,390]:[768,1060,1440])){
+        await page.setViewportSize({width,height:844});
+        assert.ok(await compare.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      }
+      await compare.getByLabel("状态").selectOption("pending");
+      await compare.getByText("PR #88").waitFor();
+      await click(compare.getByText("准备部署"));
+      const form=page.locator(".batch-editor");
+      assert.equal(await form.locator("textarea").inputValue(),"a".repeat(40));
+      await click(form.getByRole("button",{name:"请填写备份检查。"}));
+      assert.ok(await form.locator('[name=Backup]').evaluate(el=>el===document.activeElement));
+      await form.locator("textarea").fill("b".repeat(40));
+      await form.getByRole("button",{name:/必须包含上列变更/}).waitFor();
+      assert.equal(await form.getByText("提交待授权").isDisabled(),true);
+      await form.locator("textarea").fill("a".repeat(40));
+      await click(form.getByText("保存草稿"));
+      await click(form.getByText("取消准备"));
+      await click(compare.getByText("准备部署"));
+      await click(form.getByText("读取草稿"));
+      assert.equal(await form.locator("textarea").inputValue(),"a".repeat(40));
+      await click(form.getByText("取消准备"));
       await page.getByText("Hub · vTest · RP4").waitFor();
       await click(page.locator(".delivery-summary button").filter({hasText:task.Key}).first());
-    } else {
-      await page.locator("[data-card]").first().waitFor({state:"attached"});
-      await page.locator("[data-card]").first().evaluate(c=>c.click());
     }
     const modal=page.locator("dialog[open]").last();
+    await click(page.locator("#tab-delivery"));
+    await click(button("仅此版本无需部署"));
+    const review=page.locator(".delivery-exception");
+    await review.getByText(/merge-88/).waitFor();
+    await review.locator("textarea").fill("第一行\n第二行");
+    const confirmation=page.waitForEvent("dialog").then(async d=>{assert.match(d.message(),/第二行/);await d.dismiss()});
+    await click(review.getByText("核对并确认"));
+    await confirmation;
+    await click(review.getByText("返回"));
+    assert.equal(writes.length,0);
+    await click(page.locator("#tab-overview"));
     await modal.getByText("相关记忆",{exact:true}).first().waitFor();
     assert.equal(await modal.getByText("相关记忆",{exact:true}).count(),1);
     await click(modal.getByText("成果历史与后续",{exact:true}));
@@ -52,19 +99,19 @@ export async function checkPriority(page, projects, rows, mobile){
     assert.equal(writes.length,1);
     assert.equal(await modal.getByText("相关记忆",{exact:true}).count(),1);
     await page.goto("about:blank");
-    Object.assign(task,{State:"todo",CanStop:true,Scope:{items:[{id:"one",text:"尚需验证"}]}});
+    task.State="cancelled";
+    await page.goto(base+"&ticket="+task.ID);
+    await click(page.locator("#tab-delivery"));
+    await click(button("登记永久放弃"));
+    await review.getByText("永久放弃本任务全部剩余交付").waitFor();
+    await click(review.getByText("返回"));
+    assert.equal(writes.length,1);
+    await page.goto("about:blank");
+    Object.assign(task,{State:"todo",CanStop:true,Sessions:[{ID:task.ID,Ended:true,Provider:"codex"}],Scope:{items:[{id:"one",text:"尚需验证"}]}});
     await page.goto(base);
-    if(path==="/app/")await click(page.locator(".next-tabs").getByText("看板",{exact:true}));
+    await click(page.locator(".next-tabs").getByText("看板",{exact:true}));
     const card=page.locator("[data-card]").first();
     await card.waitFor();
-    if(path!=="/app/"){
-      const menu=page.locator('.project-board button[aria-label="菜单"]');
-      await click(menu);
-      await click(page.getByRole("checkbox",{name:"任务树"}));
-      if(await page.locator(".pop").isVisible())await click(menu);
-      await click(page.locator(".outline summary").first());
-      await card.waitFor();
-    }
     const search=page.locator(".project-board .search input");
     await search.fill("同步");
     await page.getByText("搜索中…").waitFor({state:"hidden"});
@@ -72,10 +119,33 @@ export async function checkPriority(page, projects, rows, mobile){
     await page.getByText("搜索中…").waitFor();
     assert.ok(await card.isVisible());
     await search.fill("");
-    const grip=page.getByRole("button",{name:"移动 "+task.Key,exact:true});
+    const grip=button((mobile?"卡片菜单 ":"移动 ")+task.Key);
+    if(mobile){
+      assert.equal(await button("移动 "+task.Key).count(),0);
+      assert.ok((await grip.boundingBox()).height>=44);
+      const lane=()=>page.locator(".column[data-active]").getAttribute("data-lane");
+      const swipe=async(dx,dy=0)=>{
+        const area=page.locator(".column[data-active]");
+        await area.evaluate((el,[dx,dy])=>{
+          for(const [type,x,y] of [["touchstart",180,300],["touchmove",180+dx,300+dy],["touchend",180+dx,300+dy]]){
+            const touch=new Touch({identifier:1,target:el,clientX:x,clientY:y});
+            el.dispatchEvent(new TouchEvent(type,{bubbles:true,touches:type==="touchend"?[]:[touch],changedTouches:[touch]}));
+          }
+        },[dx,dy]);
+      };
+      await swipe(100);assert.equal(await lane(),"0");
+      await swipe(-90,130);assert.equal(await lane(),"0");
+      await swipe(-110);assert.equal(await lane(),"1");
+      await swipe(-110);await swipe(-110);assert.equal(await lane(),"2");
+      await swipe(110);await swipe(110);assert.equal(await lane(),"0");
+      assert.equal(moves.length,0);
+    }
     await click(grip);
+    if(mobile)await click(button("移动"));
     await page.locator(".move-dialog[open] select").first().selectOption("1");
+    await page.locator(".move-dialog[open]").getByText("移到进行中并由我负责").waitFor();
     await click(button("取消"));
+    assert.equal(task.Assignee,"");
     assert.equal(moves.length,0);
     assert.ok(await grip.evaluate(e=>document.activeElement===e));
     await card.press("Alt+ArrowRight");
@@ -85,16 +155,42 @@ export async function checkPriority(page, projects, rows, mobile){
     await page.locator('[data-lane="1"] [data-card]').first().waitFor();
     await page.waitForFunction(()=>document.activeElement?.matches('[data-lane="1"] [data-card]'));
     await click(card);
-    await click(modal.getByText("按现状关闭",{exact:true}));
+    const cancelSummary=modal.locator("summary").filter({hasText:"取消任务并保留记录"});
+    const confirmCancel=modal.locator("button.danger").filter({hasText:"取消任务并保留记录"});
+    await click(cancelSummary);
+    await modal.getByText(/保留已有记录，不计为验收通过.*外部进程可能仍在运行/).waitFor();
+    await click(button("查看关联会话"));
+    await modal.locator("#task-activity details.session-list[open]").waitFor();
+    await click(modal.locator("#tab-overview"));
+    await click(button("返回任务"));
+    assert.ok(await confirmCancel.isHidden());
+    assert.equal(stops.length,0);
+    assert.equal(task.State,"in_progress");
+    await click(cancelSummary);
     await modal.getByText("尚需验证",{exact:true}).first().waitFor();
     const note=modal.getByLabel("说明（选填）");
     await note.fill("保留说明");
-    await click(button("确认按现状关闭"));
+    await click(confirmCancel);
     await modal.getByText("无权关闭任务").waitFor();
     assert.equal(await note.inputValue(),"保留说明");
     assert.equal(stops.length,1);
+    await click(confirmCancel);
+    await modal.getByText(/任务已取消，记录已保留，不计为验收通过/).waitFor();
+    assert.equal(stops.length,2);
+    assert.equal(stops[1].Note,"保留说明");
+    assert.equal(task.State,"cancelled");
     await page.goto("about:blank");
     console.log(path, mobile?"touch":"desktop", "board, delivery, receipt, move and closure passed");
+  }
+  for(const stage of ["developing","archived"]){
+    await page.route("**/app/board/"+project+"/delivery",r=>r.fulfill({json:{ProjectStage:stage,Plans:{},Inventory:[],Releases:{}}}),{times:1});
+    await page.goto("https://fixture.invalid/app/#board?project="+project);
+    const panel=page.locator(".delivery-summary");
+    await panel.getByText("还没有同步主线或运行证据。").waitFor({state:"attached"});
+    await click(page.locator(".next-tabs").getByText("交付",{exact:true}));
+    if(stage==="developing")await panel.getByText("准备首次部署").waitFor();
+    else assert.equal(await panel.locator(".template-editor,.release-toolbar button").count(),0);
+    await page.goto("about:blank");
   }
   let fail=false;
   const seen=[];
@@ -104,7 +200,8 @@ export async function checkPriority(page, projects, rows, mobile){
     if(fail)return r.fulfill({status:503});
     return r.fallback();
   });
-  for (const path of ["/app/","/app/classic/"]){
+  {
+    const path="/app/";
     const base="https://fixture.invalid"+path;
     await page.goto(base+"#calendar");
     const scope=page.getByLabel("日历项目");
@@ -115,6 +212,46 @@ export async function checkPriority(page, projects, rows, mobile){
     assert.equal(seen.at(-1),project);
     await scope.selectOption(projects[1].ID);
     await page.getByText("项目讨论",{exact:true}).waitFor();
+    const saved={ID:crypto.randomUUID(),Version:1,Kind:"event",Status:"pending",Zone:"UTC",Title:"提醒核对",Project:true};
+    let mode="disabled",attempts=0;
+    const events="**/app/data/*",endpoint="**/app/data";
+    const readSaved=r=>{
+      const day=new URL(r.request().url()).pathname.slice(-10);
+      return r.fulfill({json:[{...saved,Start:day+"T13:00:00",End:day+"T14:00:00"}]});
+    };
+    const postReminder=r=>{
+      const data=r.request().postDataJSON();
+      assert.equal(data.Action,"notify");
+      assert.equal(data.Row.ID,saved.ID);
+      attempts++;
+      if(mode==="disabled")return r.fulfill({status:503,headers:{"X-WuMode-Reminder":"disabled"}});
+      if(mode==="late")return r.fulfill({status:422});
+      Object.assign(saved,{Delivery:"queued",DeliveryDetail:{channel:"messenger"}});
+      return r.abort();
+    };
+    await page.route(events,readSaved);
+    await page.route(endpoint,postReminder);
+    await page.reload();
+    await click(page.getByText("提醒核对",{exact:true}));
+    await click(page.locator(".calendar-preview").getByRole("button",{name:"编辑"}));
+    const send=button("按已保存时间发送私人通知");
+    await click(send);
+    await page.getByText(/日程已保存。此工作区未启用通知/).waitFor();
+    mode="late";
+    await click(send);
+    await page.getByText(/请检查提醒时间是否已过/).waitFor();
+    mode="unknown";
+    await click(send);
+    await page.getByText(/暂时无法确认提醒/).waitFor();
+    await click(button("核对提醒"));
+    await page.getByText(/已查到提醒记录/).waitFor();
+    assert.equal(attempts,3);
+    await page.reload();
+    await page.locator(".entry-reminder").waitFor();
+    assert.equal(await page.locator("article.event").getByText("提醒核对",{exact:true}).count(),1);
+    if(await page.locator(".calendar-preview").isVisible())await click(page.locator(".calendar-preview").getByRole("button",{name:"关闭"}));
+    await page.unroute(events,readSaved);
+    await page.unroute(endpoint,postReminder);
     fail=true;
     await scope.selectOption(project);
     await page.getByText(/日历加载失败/).waitFor();
@@ -126,16 +263,101 @@ export async function checkPriority(page, projects, rows, mobile){
     if(mobile) await page.setViewportSize({width:320,height:410});
     await click(button("新建日程"));
     const editor=page.locator("dialog[open]").last();
-    await editor.getByText(/日历范围.*WuMode Hub/).waitFor();
+    const personalTarget=editor.getByRole("radio",{name:"个人"});
+    const projectTarget=editor.getByRole("radio",{name:/项目.*WuMode Hub/});
+    await projectTarget.waitFor();
+    assert.ok(await personalTarget.isChecked());
+    await editor.getByText(/默认时区/).waitFor();
     await editor.getByLabel("标题",{exact:true}).fill("保留会议");
+    const times=editor.locator('input[type="datetime-local"]');
+    const allDay=editor.getByLabel("全天");
+    const type=editor.getByLabel("类型");
+    const writes=[];
+    const record=req=>{if(req.method()==="POST" && new URL(req.url()).pathname==="/app/data")writes.push(req.url())};
+    page.on("request",record);
+    await times.first().fill("2026-12-30T14:30");
+    await times.last().fill("2026-12-30T16:00");
+    await allDay.check();
+    const dates=editor.locator('input[type="date"]');
+    await dates.last().fill("2027-01-02");
+    await allDay.uncheck();
+    assert.equal(await times.first().inputValue(),"2026-12-30T14:30");
+    assert.equal(await times.last().inputValue(),"2026-12-30T16:00");
+    await type.selectOption("personal_task");
+    assert.equal(await times.count(),1);
+    await times.first().fill("2026-12-30T18:00");
+    await type.selectOption("event");
+    assert.equal(await times.first().inputValue(),"2026-12-30T14:30");
+    assert.equal(await times.last().inputValue(),"2026-12-30T16:00");
+    await allDay.check();
+    assert.equal(await dates.last().inputValue(),"2027-01-02");
+    await allDay.uncheck();
+    await type.selectOption("recurring_task");
+    assert.equal(await times.first().inputValue(),"2026-12-30T18:00");
+    await type.selectOption("event");
+    assert.equal(await times.last().inputValue(),"2026-12-30T16:00");
+    page.off("request",record);
+    assert.deepEqual(writes,[]);
     await editor.locator('input[type="datetime-local"]').last().fill("2020-01-02T03:04");
     await editor.getByText("结束时间必须晚于开始时间").waitFor();
     await editor.getByRole("button",{name:"取消"}).scrollIntoViewIfNeeded();
     await editor.getByLabel("类型").selectOption("recurring_task");
     await editor.getByLabel("重复频率").selectOption("FREQ=WEEKLY");
-    assert.equal(await editor.getByLabel("重复规则").inputValue(),"FREQ=WEEKLY");
+    assert.equal(await editor.getByLabel("重复规则").count(),0);
+    await editor.getByText(/2027-01-06、2027-01-13、2027-01-20/).waitFor();
+    await editor.getByLabel("重复频率").selectOption("custom");
+    const raw=editor.getByLabel("重复规则");
+    assert.equal(await raw.inputValue(),"FREQ=WEEKLY");
+    await raw.fill("FREQ=YEARLY");
+    await editor.getByText(/请核对规则/).waitFor();
+    await raw.fill("FREQ=WEEKLY;COUNT=4");
+    await editor.getByText(/共 4 次/).waitFor();
+    page.once("dialog",d=>d.accept());
+    await editor.getByLabel("重复频率").selectOption("FREQ=DAILY");
+    await editor.getByLabel("重复频率").selectOption("custom");
+    assert.equal(await raw.inputValue(),"FREQ=WEEKLY;COUNT=4");
     page.once("dialog", d=>d.accept());
     await click(editor.getByRole("button",{name:"关闭",exact:true}));
+    let created;
+    await page.route(endpoint,route=>{
+      assert.equal(route.request().headers()["x-wumode-project"],project);
+      created={...route.request().postDataJSON().Row,ID:crypto.randomUUID(),Version:1};
+      return route.fulfill({status:204});
+    });
+    await page.route(events,r=>r.fulfill({json:created?[created]:[]}));
+    let boardWrites=0;
+    await page.route("**/app/board/edit",route=>{boardWrites++;return route.abort()});
+    await click(button("新建日程"));
+    await editor.getByLabel("类型").selectOption("personal_task");
+    await editor.getByText(/不会新建看板任务/).waitFor();
+    await editor.getByLabel("标题",{exact:true}).fill("日历任务保存核对");
+    await click(editor.getByRole("button",{name:"保存",exact:true}));
+    await page.getByText("日历任务保存核对",{exact:true}).waitFor();
+    assert.equal(created.Kind,"personal_task");
+    assert.equal(boardWrites,0);
+    await page.unroute("**/app/board/edit");
+    for (const isProject of [false,true]) {
+      await click(button("新建日程"));
+      const title=isProject?"项目归属校验":"个人归属校验";
+      await editor.getByLabel("标题",{exact:true}).fill(title);
+      await (isProject?projectTarget:personalTarget).check();
+      assert.equal(await editor.getByRole("radio",{checked:true}).count(),1);
+      const zone=editor.getByLabel("时区",{exact:true});
+      await zone.fill("Asia/Shanghai");
+      const start=await times.first().inputValue();
+      await times.last().fill(start.slice(0,10)+"T10:00");
+      await click(editor.getByRole("button",{name:"保存",exact:true}));
+      await click(page.getByText(title,{exact:true}));
+      assert.equal(created.Project,isProject);
+      await click(page.locator(".calendar-preview").getByRole("button",{name:"编辑"}));
+      await zone.waitFor();
+      assert.equal(await zone.inputValue(),"Asia/Shanghai");
+      assert.equal(await times.first().inputValue(),start);
+      assert.ok(await (isProject?projectTarget:personalTarget).isChecked());
+      await click(editor.getByRole("button",{name:"关闭",exact:true}));
+    }
+    await page.unroute(endpoint);
+    await page.unroute(events);
     await click(page.getByRole("button",{name:"月",exact:true}));
     await page.locator('.month button[aria-label*="打开后新建"]').first().waitFor();
     assert.equal(await page.locator(".month button").count(),42);
@@ -154,6 +376,17 @@ export async function checkPriority(page, projects, rows, mobile){
   });
   await page.goto("https://fixture.invalid/app/#waza");
   const waza=page.locator(".pocket");
+  await waza.getByText("提示词库",{exact:true}).waitFor();
+  await click(waza.locator(".primary"));
+  await waza.getByLabel("标题",{exact:true}).fill("保留标题");
+  await waza.getByLabel("提示词正文").fill("示例");
+  await waza.locator("label").filter({hasText:"提示词正文"}).waitFor();
+  await page.goto("https://fixture.invalid/app/#home");
+  await page.locator("#quick-task").waitFor();
+  await page.goto("https://fixture.invalid/app/#waza");
+  assert.equal(await waza.getByLabel("标题",{exact:true}).inputValue(),"保留标题");
+  page.once("dialog", d=>d.accept());
+  await click(waza.getByText("取消",{exact:true}));
   await click(waza.locator("nav button").last());
   await click(waza.locator(".primary"));
   await waza.locator("form input").fill("组合测试");
@@ -209,12 +442,24 @@ export async function checkPriority(page, projects, rows, mobile){
     if(body.action==="history")return r.fulfill({json:{reviews:[],version:"v1"}});
     queued++;return r.fulfill({json:{}});
   });
+  await page.route("**/app/board/release-summary",r=>r.fulfill({json:{[project]:[{...row,Pending:3,Attention:["pending"]},{...row,Product:"Desktop",Target:{Environment:"Win"},Attention:["failed"]}]}}));
   await page.goto(base+"#pending");
+  const group=page.locator(".release-groups details");
+  await group.locator("summary").waitFor();
+  assert.equal(await group.count(),1);
+  await click(group.locator("summary"));
+  assert.equal(await group.locator("a").count(),2);
+  assert.match(await group.textContent(),/差异 4/);
+  const targetURL=await group.locator("a").first().getAttribute("href");
   const missing=page.locator(".next-missing");
   await missing.first().waitFor();
   assert.equal(await missing.count(),1);
   await page.getByLabel("事项类型").selectOption("1");
   assert.equal(await missing.count(),0);
+  assert.equal(await group.count(),0);
+  await page.goto(base+targetURL);
+  await page.locator(".delivery-summary[open] .release-inventory").waitFor();
+  assert.match(await page.locator(".release-inventory").getByLabel("目标").inputValue(),/RP4/);
   await page.goto("about:blank");
   let memoryFailed=true;
   await page.route("**/app/board/memory",r=>{
@@ -223,7 +468,7 @@ export async function checkPriority(page, projects, rows, mobile){
     return r.fulfill({json:{snapshot:"fixture",library:{Nodes:[],Edges:[]},hits:[]}});
   });
   await page.route("**/app/board/files",r=>r.fulfill({json:{context:[]}}));
-  const idea={id:crypto.randomUUID(),title:"设计对照",version:1,context:[],tags:[],original:"原文",status:"Inbox",projects:[project],updated_at:new Date().toISOString()};
+  const idea={id:crypto.randomUUID(),title:"设计对照",version:1,context:[],tags:[],original:"设计对照",status:"Inbox",projects:[project],updated_at:new Date().toISOString()};
   let created,createdCount=0,links=0;
   await page.route("**/app/board/ideas",r=>{
     const v=r.request().postDataJSON();
@@ -239,6 +484,7 @@ export async function checkPriority(page, projects, rows, mobile){
   });
   await page.route("**/app/board/edit",r=>{
     const input=r.request().postDataJSON();
+    assert.equal(input.Description||"","");
     createdCount++;
     created={...task,ID:input.ID,Key:"WU-888",Version:input.Version+1,Title:input.Title};
     return r.fulfill({status:204});
@@ -248,9 +494,13 @@ export async function checkPriority(page, projects, rows, mobile){
   await page.goto(ideaURL);
   await click(button("转为任务"));
   const compose=page.locator("dialog.next-compose[open]");
+  await compose.getByLabel("目标项目").selectOption("");
+  assert.equal(await compose.locator(".next-context strong").innerText(),"转为任务");
   await compose.getByLabel("目标项目").selectOption(project);
   await click(compose.getByText("编辑草稿"));
-  await click(compose.getByText("保存修改"));
+  assert.ok((await compose.getByRole("link",{name:idea.title}).getAttribute("href")).includes(idea.id));
+  await compose.getByText(/不会自动派发/).first().waitFor();
+  await click(compose.getByText("创建任务"));
   await compose.getByText(/WU-888/).waitFor();
   await click(compose.getByText("关联这张任务与想法"));
   await compose.getByText(/只需补关联/).waitFor();
@@ -263,6 +513,7 @@ export async function checkPriority(page, projects, rows, mobile){
   assert.equal(createdCount,1);
   console.log("Task receipt survived denied association and reload · one creation");
   await page.goto("about:blank");
+  task.Description="上传失败时保留的任务正文";
   await page.addInitScript(()=>{Object.defineProperty(window,"localStorage",{get(){throw new DOMException("Denied","SecurityError")}})});
   await page.goto(base+"#board?project="+project+"&ticket="+task.ID);
   const detail=page.locator("dialog[open]").last();
@@ -271,16 +522,21 @@ export async function checkPriority(page, projects, rows, mobile){
   await device.locator("option").last().waitFor({state:"attached"});
   assert.equal(await device.inputValue(),"");
   await device.selectOption("external");
-  page.once("dialog",d=>d.dismiss());
+  const sent=page.waitForResponse(r=>r.url().endsWith("/owner/assistant")&&r.request().postDataJSON().action==="review");
   await click(button("仅评审工单"));
-  assert.equal(queued,0);
+  assert.equal((await sent).request().postDataJSON().confirmEndpoint,"API · local fixture");
+  assert.equal(queued,1);
   await click(detail.locator("#tab-delivery"));
   await click(detail.locator("summary").filter({hasText:"附件"}).first());
   const drop=detail.locator(".file-drop").first();
   const chooser=page.waitForEvent("filechooser");
   await drop.press("Enter");
   await (await chooser).setFiles([]);
-  const search=detail.getByPlaceholder("搜索文件").first();
+  const {checkUploads}=await import("./file-upload.browser.mjs");
+  await checkUploads(page, drop, task.ID);
+  const search=detail.getByRole("searchbox",{name:"搜索文件"}).first();
+  const types=detail.getByRole("combobox",{name:"本页文件类型"}).first();
+  assert.equal(await types.getByRole("option",{name:"图片"}).getAttribute("value"),"image/");
   await search.fill("proof");
   await click(detail.locator("summary").filter({hasText:"附件"}).first());
   await click(detail.locator("summary").filter({hasText:"附件"}).first());

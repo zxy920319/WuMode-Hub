@@ -1,3 +1,4 @@
+import {AutomationForm} from "./automation-form";
 import {useEffect,useRef,useState} from "react";
 import {Activity,Workflow,Plus,ChevronRight,RefreshCw} from "lucide-react";
 import {t} from "./pwa-language";
@@ -26,6 +27,7 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
  const [revision,setRevision]=useState("");
  const [preview,setPreview]=useState<Preview>();
  const [busy,setBusy]=useState(false);
+ const [ready,setReady]=useState(false);
  const [error,setError]=useState("");
  const [saved,setSaved]=useState("");
  const [history,showHistory]=useState<"history"|"pending"|false>(false);
@@ -49,14 +51,20 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
  async function act(work:()=>Promise<void>){
    if(busy||offline)return;
    setBusy(true);setError("");setSaved("");
-   try{await work()}catch(e){setError(e instanceof Error?e.message:t("Check the latest state.","请核对最新状态。"))}
+   try{await work()}catch(e){
+     setError(e instanceof SyntaxError
+       ? t("Check JSON syntax before continuing.", "请检查 JSON 格式后再继续。")
+       : e instanceof TypeError
+         ? t("Connection interrupted. Check the latest state before retrying.", "连接已中断，请先刷新核对结果再重试。")
+         : e instanceof Error ? e.message : t("Check the latest state.","请核对最新状态。"))
+   }
    finally{setBusy(false)}
  }
  async function list(log=history,offset=page){
     if(log)setRuns(await api({kind:log,offset}));
     else setRows(await api({kind:"catalog",offset}));
     if(history!==log||page!==offset)setRun(undefined);
-    setPage(offset);showHistory(log);
+    setPage(offset);showHistory(log);setReady(true);
  }
  async function options(id?:string,rev?:string){
     const value=await api<Options>({kind:"options",id,revision_id:rev||undefined});
@@ -77,7 +85,7 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
    const id=project||opts.projects[0]?.id;
    if(!id)return;
    select({id:crypto.randomUUID(),title:t("New automation","新建自动化"),version:0,revisions:[],active:null});
-   setRevision("");setSample("");setCreation(false);setDirty(true);setPreview(undefined);
+   setSaved("");setRevision("");setSample("");setCreation(false);setDirty(true);setPreview(undefined);
    setText(pretty({protocol_version:1,title:t("Add a label","追加标签"),trigger:"invoke",projects:{[id]:{label:""}},steps:[{id:"load",kind:"load"},{id:"mark",kind:"label",input:"load"}]}));
  }
  async function mutate(kind:string){
@@ -98,52 +106,61 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
    await options(selected?.id,rev||undefined);
    setSaved(t("Permissions updated","授权已更新"));
  }
- const name=opts.projects.find(p=>p.id===project)?.name;
  const len=history?25:50;
  return <div className="hub-shell">
   <HubRail page="automation" csrf={offline?undefined:csrf} project={project}/>
   <main className="automation-center">
-    <header><div><small>{name||t("Workspace","工作区")}</small><h1>{t("Automation","自动化")}</h1></div>
+    <header><div><h1>{t("Automation","自动化")}</h1></div>
       <select aria-label={t("Scope","范围")} value={project} onChange={e=>{if(canLeave())location.hash=e.target.value?"automation?project="+e.target.value:"automation"}}>
         <option value="">{t("Workspace","工作区")}</option>{opts.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
     </header>
     {offline&&<p role="status">{t("Reconnect to manage automation.","联网后可管理自动化。")}</p>}
     {error&&<p role="alert">{error}</p>}{saved&&<p role="status">{saved}</p>}
-    <fieldset disabled={busy||offline}>
+    {!ready && busy && <p role="status">{t("Loading automation…","正在读取自动化…")}</p>}
+    <fieldset disabled={busy||offline} aria-busy={busy}>
     <nav>
       <button aria-pressed={!history} onClick={()=>act(()=>list(false,0))}><Workflow/>{t("Definitions","定义")}</button>
       <button aria-pressed={history==="pending"} onClick={()=>act(()=>list("pending",0))}>{t("Pending","待处理")}</button>
       <button aria-pressed={history==="history"} onClick={()=>act(()=>list("history",0))}><Activity/>{t("Run history","运行历史")}</button>
-      <button aria-label={t("Refresh list","刷新列表")} onClick={()=>act(async()=>{await list();if(!history)await options(selected?.id,rev||undefined)})}><RefreshCw/></button>
+      <button aria-label={t("Refresh list","刷新列表")} onClick={()=>act(async()=>{if(!history)await options(selected?.id,rev||undefined);await list()})}><RefreshCw/></button>
       {!history&&<button className="primary" disabled={!opts.projects.length} onClick={create}><Plus/>{t("New","新建")}</button>}
     </nav>
     <div className="automation-columns">
-     <section className="auto-list">
+     <section className="auto-list" data-alone={history ? !runs.length && !run : !rows.length && !selected}>
       {history?runs.map(r=><button key={r.run_id} aria-pressed={r.run_id===run?.run_id} onClick={()=>setRun(r)}>
         <span><b>{r.title}</b><small>{labels[r.status]||r.status} · {r.effects} {t("changes","项变更")}</small>
         <small>{r.wait_reason&&((labels[r.wait_reason]||r.wait_reason)+" · ")}{new Date(r.created_at).toLocaleString()}</small></span><ChevronRight/></button>):
         rows.map(r=><button data-definition={r.id} key={r.id} aria-pressed={r.id===selected?.id} onClick={()=>canLeave()&&act(()=>read(r))}>
-        <span><b>{r.title}</b><small>{r.active?t("Enabled","已启用"):t("Disabled","未启用")} · {r.revisions.length} {t("revisions","个修订")}</small></span><ChevronRight/></button>)}
-      {!(history?runs:rows).length&&!busy&&<p>{history||page?t("No records on this page.","此页暂无记录。"):t("No definitions yet. Create a draft to start.","尚未配置自动化。请先创建草稿。")}</p>}
+        <span><b>{r.title}</b><small>{r.active ? t("Enabled","已启用") : r.revisions.length ? t("Published · not enabled","已发布 · 未启用") : t("Draft only","仅草稿")}
+          {!!r.revisions.length && <> · {r.revisions.length} {t("revisions","个修订")}</>}</small></span><ChevronRight/></button>)}
+      {ready && !offline && !error && (history||!selected) && !(history?runs:rows).length && !busy && <p className="auto-empty">{history||page?t("No records on this page.","此页暂无记录。"):t("No definitions yet. Create a draft to start.","尚未配置自动化。请先创建草稿。")}</p>}
       <div className="auto-tools">
        {page>0&&<button onClick={()=>act(()=>list(history,page-len))}>{t("Previous","上一页")}</button>}
        {(history?runs:rows).length===len&&<button onClick={()=>act(()=>list(history,page+len))}>{t("Next","下一页")}</button>}
       </div>
      </section>
-     <section className="auto-detail">
+     <section className="auto-detail" hidden={history ? !runs.length && !run : !rows.length && !selected}>
       {history?run?<><a href={boardRoute(run.project_id,{ticket:run.ticket_id})}>{t("Open source ticket","打开来源任务")}</a>
         <AutomationRuns key={run.run_id} csrf={csrf} ticket={run.ticket_id} project={run.project_id} initial={run.run_id}/></>:
         <p>{t("Select a run to inspect its steps and receipts.","选择一次运行查看步骤和回执。")}</p>:selected?<>
 
-       <h2>{selected.title}</h2><small>{selected.id}</small>
+       <h2>{selected.title}</h2><details><summary>{t("Definition ID","定义编号")}</summary>{selected.id}</details>
        <label>{t("Version","版本")}<select value={revision} onChange={e=>{if(canLeave())void act(()=>read(selected,e.target.value))}}>
         <option value="">{t("Draft","草稿")}</option>{selected.revisions.map(id=><option key={id} value={id}>{id===selected.active?"✓ ":""}{id}</option>)}
        </select></label>
-       <label>{t("Definition JSON","定义 JSON")}<textarea spellCheck={false} rows={13} readOnly={!!revision} value={text} onChange={e=>{setText(e.target.value);setPreview(undefined);setDirty(true)}}/></label>
+       <div className="revision-state" role="status" aria-atomic="true">
+        <strong>{revision
+          ? revision === selected.active ? t("Enabled revision","已启用修订") : t("Published revision · not enabled","已发布修订 · 未启用")
+          : dirty ? t("Unsaved draft","未保存的草稿") : t("Saved draft","已保存的草稿")}</strong>
+        {selected.active && selected.active !== revision &&
+          <small>{t("Enabled revision","当前启用修订")} · {selected.active}</small>}
+       </div>
+       <AutomationForm key={selected.id+revision} projects={opts.projects} text={text} readOnly={!!revision}
+         set={value=>{setText(value);setPreview(undefined);setDirty(true);setSaved("")}}/>
        <div className="auto-tools">
         {!revision&&<button onClick={()=>act(()=>mutate("draft"))}>{t("Validate & save","校验并保存")}</button>}
-        {revision&&<button onClick={()=>{const {sources,...recipe}=JSON.parse(text);setText(pretty(recipe));setDirty(true);setPreview(undefined);setRevision("")}}>{t("Copy to draft","复制到草稿")}</button>}
+        {revision&&<button onClick={()=>{const {sources,...recipe}=JSON.parse(text);setText(pretty(recipe));setDirty(true);setSaved("");setPreview(undefined);setRevision("")}}>{t("Copy to draft","复制到草稿")}</button>}
         <a href="#waza">{t("Open Waza","查看招式")}</a>
        </div>
        {!!selected.version&&<><h3>{t("Simulation","模拟")}</h3>
@@ -153,12 +170,15 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
         <button disabled={dirty} onClick={()=>act(async()=>setPreview(await api<Preview>({kind:"preview",id:selected.id,revision_id:revision||undefined,sample_label:sample,sample_create:creation})))}>{t("Simulate","模拟")}</button>
        </div>
        {preview&&<section className="auto-preview">
+        <strong>{t("Simulation results · no changes applied","模拟结果 · 未执行变更")}</strong>
         <dl>{[[t("Matched projects","命中项目"),preview.Hits],[t("Simulated entry points","模拟入口"),preview.Entries],[t("Live entry points","当前生效入口"),preview.ActiveEntries],[t("Possible changes","预计写入"),preview.Expected],[t("AI decisions pending","AI 未知分支"),preview.Unknown],[t("Missing mappings","缺失映射"),preview.Missing],[t("Changed fields","变更字段"),preview.Changes],[t("In flight","在途实例"),[String(preview.InFlight)]]].map(([title,values])=><div key={String(title)}><dt>{title}</dt><dd>{Array.isArray(values)&&values.length?values.join(" / "):"—"}</dd></div>)}</dl>
         <details><summary>{t("Parameters and active version","参数来源与当前启用版本")}</summary><pre>{pretty(preview.parameters)}{pretty(preview.current)}</pre></details>
         <div className="auto-tools">
          {preview.preview&&<button className="primary" disabled={!!revision&&revision===selected.active} onClick={()=>act(()=>mutate(revision?"select":"publish"))}>{revision?t("Enable revision","启用修订"):t("Publish","发布")}</button>}
          {selected.active&&<button onClick={()=>act(()=>mutate("disable"))}>{t("Disable new triggers","停止新触发")}</button>}
-        </div></section>}
+        </div>
+        {selected.active && <small>{t("Disabling new triggers affects the enabled revision. Existing runs continue.","停止新触发只影响当前启用的修订，已有运行会继续。")}</small>}
+       </section>}
        </>}
        {project&&!!selected.version&&<>
         <section className="auto-access">

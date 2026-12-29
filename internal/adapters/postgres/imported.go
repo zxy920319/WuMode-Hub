@@ -24,9 +24,13 @@ var importedContext = strings.NewReplacer("/*dependency_evidence*/", dependencyE
 // LiveContext keeps claim/version metadata outside the immutable requirements.
 // A dependency completion or published revision produces a new digest.
 func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (RemoteContextRow, error) {
+	return q.resolveContext(ctx, arg, true)
+}
+
+func (q *Queries) resolveContext(ctx context.Context, arg RemoteContextParams, materialize bool) (RemoteContextRow, error) {
 	var r RemoteContextRow
-	var children *string
-	err := q.db.QueryRow(ctx, importedContext, arg.WorkspaceID, arg.ProjectID, arg.ID).Scan(&r.State, &r.RowVersion, &r.CanonicalJson, &children)
+	var children, milestone *string
+	err := q.db.QueryRow(ctx, importedContext, arg.WorkspaceID, arg.ProjectID, arg.ID).Scan(&r.State, &r.RowVersion, &r.CanonicalJson, &children, &milestone)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return q.RemoteContext(ctx, arg)
 	}
@@ -37,6 +41,15 @@ func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (Rem
 	// SQL snapshot as the parent requirements, ordered by direct child ID.
 	if children != nil {
 		r.CanonicalJson = strings.TrimSuffix(r.CanonicalJson, "}") + `,"child_results_sha256":"` + *children + `"}`
+	}
+	if milestone != nil {
+		r.CanonicalJson = strings.TrimSuffix(r.CanonicalJson, "}") + `,"milestone":` + *milestone + "}"
+		if err = q.milestoneDependencies(ctx, arg, &r); err != nil {
+			return r, err
+		}
+		if err = q.inheritMilestoneBranch(ctx, arg, &r); err != nil {
+			return r, err
+		}
 	}
 	r.CanonicalJson, err = goalContext(r.CanonicalJson)
 	if err != nil {
@@ -65,7 +78,7 @@ func (q *Queries) LiveContext(ctx context.Context, arg RemoteContextParams) (Rem
 	find := func() error {
 		return q.db.QueryRow(ctx, "SELECT id FROM context_snapshots WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND digest="+digest, params...).Scan(&r.SnapshotID)
 	}
-	if err = find(); errors.Is(err, pgx.ErrNoRows) {
+	if err = find(); materialize && errors.Is(err, pgx.ErrNoRows) {
 		_, err = q.db.Exec(ctx, "INSERT INTO context_snapshots(workspace_id,project_id,ticket_id,id,canonical_json,digest) VALUES($1,$2,$3,gen_random_uuid(),$4,"+digest+") ON CONFLICT (workspace_id,project_id,ticket_id,digest) DO NOTHING", params...)
 		if err == nil {
 			err = find()
@@ -106,6 +119,7 @@ func (q *Queries) ReclaimImported(ctx context.Context, a RemoteContextParams, ve
 }
 
 type Requirements struct {
+	Milestone     *MilestoneScope
 	GoalReference *struct{ Applicable bool } `json:"goal_reference"`
 	Inherited     string                     `json:"inherited_target"`
 	Ready         *bool

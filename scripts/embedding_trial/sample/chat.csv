@@ -1,0 +1,97 @@
+﻿arm,query,kind,gold,answer,correct,evidence,target_rank,input,output,ms
+plain,设备断联,paraphrase,R5864,UNKNOWN,0,,,554,189,1869.97
+plain,空气含水量趋势中间缺一截,paraphrase,R3462,UNKNOWN,0,,,566,138,1377.51
+plain,客厅有图像听不见对白,paraphrase,R1976,UNKNOWN,0,,,564,161,1540.57
+plain,大门开锁器快没电,paraphrase,R1581,UNKNOWN,0,,,564,138,1267.95
+plain,下雨了还要给院子浇水吗,paraphrase,R5263,UNKNOWN,0,,,568,175,1696.68
+plain,硬盘装满怎么清理,paraphrase,R2139,UNKNOWN,0,,,558,161,1564.39
+plain,保存后掉线不知道成没成功,paraphrase,R5116,UNKNOWN,0,,,564,170,1802.22
+plain,睡觉时屋里哪些照明可以亮,paraphrase,R8209,UNKNOWN,0,,,564,176,1795.49
+plain,garage door will not close,cross,R6530,UNKNOWN,0,,,560,134,1368.66
+plain,water leaking under kitchen sink,cross,R4607,UNKNOWN,0,,,558,114,1272.27
+plain,bedroom projector overheating,cross,R2450,UNKNOWN,0,,,558,116,1185.15
+plain,guest WiFi QR code,cross,R6120,UNKNOWN,0,,,558,175,1965.4
+plain,washing machine drainage failure,cross,R7410,UNKNOWN,0,,,558,167,1625.12
+plain,verify attachments after database restore,cross,R2067,UNKNOWN,0,,,558,164,1477.28
+plain,猫粮卡住了,cross,R9436,UNKNOWN,0,,,556,183,1767.75
+plain,暖气片不热怎么排气,cross,R1952,UNKNOWN,0,,,564,178,1691.54
+plain,DNS 缓存,literal,R5578,R5578,1,HOME-816,1,581,151,1548.53
+plain,门铃录像,literal,R9322,R9322,1,HOME-817,1,585,167,1389.92
+plain,峰谷电价,literal,R2239,R2239,1,HOME-818,1,584,187,1758.42
+plain,设备撤权,literal,R5214,R5214,1,HOME-819,1,580,152,1437.39
+plain,烟雾探测器,literal,R2454,R2454,1,HOME-820,1,583,186,1970.34
+plain,Docker 日志,literal,R7349,R7349,1,HOME-821,1,579,198,1796.84
+plain,净化器滤芯,literal,R1217,R1217,1,HOME-822,1,586,196,1660.31
+plain,Plex buffering,literal,R1232,R1232,1,HOME-823,1,582,161,1445.97
+plain,HOME-127,id,R5682,R5682,1,HOME-127,1,578,185,1803.93
+plain,HOME-208,id,R7246,R7246,1,HOME-208,1,577,197,1767.47
+plain,HOME-413,id,R8742,R8742,1,HOME-413,1,580,170,1634.85
+plain,HOME-711,id,R9790,R9790,1,HOME-711,1,581,154,1748.75
+plain,泳池的氯含量,negative,UNKNOWN,UNKNOWN,1,,,558,146,1506.56
+plain,wine cellar temperature log,negative,UNKNOWN,UNKNOWN,1,,,558,142,1440.58
+plain,屋顶积雪清理,negative,UNKNOWN,UNKNOWN,1,,,558,157,1559.07
+plain,打印机卡纸,negative,UNKNOWN,UNKNOWN,1,,,554,163,1511.42
+compiler,设备断联,paraphrase,R5864,UNKNOWN,0,,,457,188,1947.67
+compiler,空气含水量趋势中间缺一截,paraphrase,R3462,UNKNOWN,0,,,470,201,1936.26
+compiler,客厅有图像听不见对白,paraphrase,R1976,UNKNOWN,0,,,468,194,2110.78
+compiler,大门开锁器快没电,paraphrase,R1581,UNKNOWN,0,,,467,191,1895.4
+compiler,下雨了还要给院子浇水吗,paraphrase,R5263,UNKNOWN,0,,,471,155,1629.42
+compiler,硬盘装满怎么清理,paraphrase,R2139,UNKNOWN,0,,,462,153,1518.63
+compiler,保存后掉线不知道成没成功,paraphrase,R5116,UNKNOWN,0,,,467,192,1781.4
+compiler,睡觉时屋里哪些照明可以亮,paraphrase,R8209,UNKNOWN,0,,,469,183,1740.87
+compiler,garage door will not close,cross,R6530,UNKNOWN,0,,,462,219,1837.53
+compiler,water leaking under kitchen sink,cross,R4607,UNKNOWN,0,,,461,190,1664.85
+compiler,bedroom projector overheating,cross,R2450,UNKNOWN,0,,,460,163,1772.18
+compiler,guest WiFi QR code,cross,R6120,UNKNOWN,0,,,461,176,2029.21
+compiler,washing machine drainage failure,cross,R7410,UNKNOWN,0,,,460,162,1643.26
+compiler,verify attachments after database restore,cross,R2067,UNKNOWN,0,,,461,152,1476.67
+compiler,猫粮卡住了,cross,R9436,UNKNOWN,0,,,460,161,1660.15
+compiler,暖气片不热怎么排气,cross,R1952,UNKNOWN,0,,,468,168,1690.28
+compiler,DNS 缓存,literal,R5578,R5578,1,HOME-816,1,526,168,1678.2
+compiler,门铃录像,literal,R9322,R9322,1,HOME-817,1,538,180,1660.62
+compiler,峰谷电价,literal,R2239,R2239,1,HOME-818,1,530,134,1475.56
+compiler,设备撤权,literal,R5214,R5214,1,HOME-819,1,529,200,1942.24
+compiler,烟雾探测器,literal,R2454,R2454,1,HOME-820,1,539,152,1544.7
+compiler,Docker 日志,literal,R7349,R7349,1,HOME-821,1,527,118,1236.08
+compiler,净化器滤芯,literal,R1217,R1217,1,HOME-822,1,538,132,1448.78
+compiler,Plex buffering,literal,R1232,R1232,1,HOME-823,1,530,161,1602.4
+compiler,HOME-127,id,R5682,R5682,1,HOME-127,1,524,186,1906.27
+compiler,HOME-208,id,R7246,R7246,1,HOME-208,1,526,171,1892.61
+compiler,HOME-413,id,R8742,R8742,1,HOME-413,1,527,169,1605.27
+compiler,HOME-711,id,R9790,R9790,1,HOME-711,1,529,159,1583.11
+compiler,泳池的氯含量,negative,UNKNOWN,UNKNOWN,1,,,462,94,1085.34
+compiler,wine cellar temperature log,negative,UNKNOWN,UNKNOWN,1,,,461,176,1886.55
+compiler,屋顶积雪清理,negative,UNKNOWN,UNKNOWN,1,,,461,145,1420.75
+compiler,打印机卡纸,negative,UNKNOWN,UNKNOWN,1,,,458,204,2133.38
+hybrid,设备断联,paraphrase,R5864,UNKNOWN,0,HOME-832 HOME-819 HOME-800 HOME-841 HOME-801,3,829,178,1942.68
+hybrid,空气含水量趋势中间缺一截,paraphrase,R3462,R3462,1,HOME-801 HOME-846 HOME-845 HOME-815 HOME-822,1,836,193,2001.18
+hybrid,客厅有图像听不见对白,paraphrase,R1976,R1976,1,HOME-802 HOME-833 HOME-831 HOME-832 HOME-810,1,843,137,1661.53
+hybrid,大门开锁器快没电,paraphrase,R1581,UNKNOWN,0,HOME-803 HOME-127 HOME-835 HOME-841 HOME-829,1,825,168,1916.08
+hybrid,下雨了还要给院子浇水吗,paraphrase,R5263,R5263,1,HOME-804 HOME-834 HOME-809 HOME-846 HOME-812,1,822,106,1298.18
+hybrid,硬盘装满怎么清理,paraphrase,R2139,R2139,1,HOME-805 HOME-845 HOME-842 HOME-812 HOME-821,1,828,262,2753.16
+hybrid,保存后掉线不知道成没成功,paraphrase,R5116,R5116,1,HOME-832 HOME-819 HOME-806 HOME-800 HOME-845,3,830,200,2054.75
+hybrid,睡觉时屋里哪些照明可以亮,paraphrase,R8209,R8209,1,HOME-807 HOME-836 HOME-834 HOME-208 HOME-802,1,842,103,1255.04
+hybrid,garage door will not close,cross,R6530,R6530,1,HOME-808 HOME-127 HOME-711 HOME-841 HOME-803,1,831,132,1706.64
+hybrid,water leaking under kitchen sink,cross,R4607,R4607,1,HOME-809 HOME-840 HOME-846 HOME-812 HOME-815,1,821,116,1321.01
+hybrid,bedroom projector overheating,cross,R2450,R2450,1,HOME-810 HOME-833 HOME-815 HOME-842 HOME-807,1,830,100,1232.07
+hybrid,guest WiFi QR code,cross,R6120,R6120,1,HOME-811 HOME-838 HOME-839 HOME-803 HOME-801,1,831,114,1229.35
+hybrid,washing machine drainage failure,cross,R7410,R7410,1,HOME-812 HOME-840 HOME-846 HOME-809 HOME-801,1,828,144,1612.62
+hybrid,verify attachments after database restore,cross,R2067,R2067,1,HOME-813 HOME-806 HOME-845 HOME-819 HOME-843,1,809,129,1366.57
+hybrid,猫粮卡住了,cross,R9436,R9436,1,HOME-814 HOME-127 HOME-846 HOME-808 HOME-809,1,816,130,1481.25
+hybrid,暖气片不热怎么排气,cross,R1952,R1952,1,HOME-815 HOME-810 HOME-801 HOME-812 HOME-842,1,846,146,1616.83
+hybrid,DNS 缓存,literal,R5578,R5578,1,HOME-816 HOME-823 HOME-811 HOME-838 HOME-821,1,810,105,1134.29
+hybrid,门铃录像,literal,R9322,R9322,1,HOME-817 HOME-127 HOME-803 HOME-835 HOME-208,1,823,138,1546.82
+hybrid,峰谷电价,literal,R2239,R2239,1,HOME-818 HOME-413 HOME-841 HOME-808 HOME-711,1,823,115,1294.3
+hybrid,设备撤权,literal,R5214,R5214,1,HOME-819 HOME-808 HOME-846 HOME-844 HOME-845,1,812,173,1830.03
+hybrid,烟雾探测器,literal,R2454,R2454,1,HOME-820 HOME-837 HOME-801 HOME-810 HOME-800,1,840,306,3050.1
+hybrid,Docker 日志,literal,R7349,R7349,1,HOME-821 HOME-805 HOME-845 HOME-842 HOME-846,1,814,214,2105.51
+hybrid,净化器滤芯,literal,R1217,R1217,1,HOME-822 HOME-812 HOME-810 HOME-820 HOME-840,1,843,104,1247.78
+hybrid,Plex buffering,literal,R1232,R1232,1,HOME-823 HOME-821 HOME-831 HOME-802 HOME-832,1,826,83,982.27
+hybrid,HOME-127,id,R5682,R5682,1,HOME-127,1,524,199,1829.18
+hybrid,HOME-208,id,R7246,R7246,1,HOME-208,1,526,164,1597.05
+hybrid,HOME-413,id,R8742,R8742,1,HOME-413,1,527,148,1331.8
+hybrid,HOME-711,id,R9790,R9790,1,HOME-711,1,529,150,1493.44
+hybrid,泳池的氯含量,negative,UNKNOWN,UNKNOWN,1,HOME-809 HOME-828 HOME-829 HOME-801 HOME-804,,812,96,1194.6
+hybrid,wine cellar temperature log,negative,UNKNOWN,UNKNOWN,1,HOME-828 HOME-842 HOME-801 HOME-805 HOME-821,,826,155,1589.34
+hybrid,屋顶积雪清理,negative,UNKNOWN,UNKNOWN,1,HOME-812 HOME-810 HOME-808 HOME-840 HOME-815,,834,101,1252.21
+hybrid,打印机卡纸,negative,UNKNOWN,UNKNOWN,1,HOME-814 HOME-810 HOME-711 HOME-832 HOME-208,,822,96,1143.27

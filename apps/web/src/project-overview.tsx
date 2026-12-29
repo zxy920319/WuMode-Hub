@@ -1,12 +1,11 @@
-import { useEffect, useState } from "react";
-import { readBoard, type Card } from "./board-client";
+import type { Card } from "./board-client";
 import { t } from "./pwa-language";
 import { ArrowRight, Columns3 } from "lucide-react";
 import { NextWork } from "./next-work";
 
 export function ProjectOverview({
   csrf, code, recorded, capture,
-  project,
+  project, description,
   cards,
   show,
   board,
@@ -16,6 +15,7 @@ export function ProjectOverview({
 }: {
   csrf: string; code:boolean; recorded:string; capture:React.ReactNode;
   project: string;
+  description?: string;
   cards: Card[];
   show: (c: Card) => void;
   board: () => void;
@@ -23,43 +23,33 @@ export function ProjectOverview({
   activity: () => void;
   logout: () => void;
 }) {
-  const [description, set] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    readBoard("/workspace/catalog", controller.signal, logout)
-      .then((rows) => {
-        if (!controller.signal.aborted)
-          set(
-            rows.find((r: { id: string }) => r.id === project)?.description ||
-              "",
-          );
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) set("");
-      });
-    return () => controller.abort();
-  }, [project]);
-  const active = cards.filter((c) => !c.Archived && c.State === "in_progress");
+  const active = cards.filter((c) => !c.Archived && (c.State === "in_progress" || c.State === "blocked"));
+  const blocked = active.filter(c => c.State === "blocked");
+  const preview = [...blocked, ...active.filter(c => c.State !== "blocked")].slice(0,4);
   return (
     <section className="next-overview">
       <NextWork {...{project,csrf,code,cards,show,recorded,capture,logout}} />
       <div>
-        <h2>{t("Project goal", "项目目标")}</h2>
-        {description && <p>{description}</p>}
+        <div className="goal-heading">
+          <h2>{t("Project goal", "项目目标")}</h2>
+          <button onClick={board}>
+            <Columns3 size={16} aria-hidden /> {t("Open board", "打开看板")}
+          </button>
+        </div>
+        {description !== undefined && <p>{description || t("No goal set yet.", "尚未设置项目目标。")}</p>}
         <button onClick={about}>
           {t("About this project", "关于此项目")} <ArrowRight size={16} />
-        </button>
-        <button onClick={board}>
-          <Columns3 size={16} /> {t("Open board", "打开看板")}
         </button>
       </div>
       <div>
         <h2>
           {t("In progress", "进行中")} · {active.length}
         </h2>
-        {active.slice(0, 4).map((c) => (
+        {!active.length && <p>{t("No tasks in progress.", "暂无进行中的任务。")}</p>}
+        {!!blocked.length && <p className="overview-blocked">{t("Blocked","受阻")} · {blocked.length}</p>}
+        {preview.map((c) => (
           <button className="next-progress" key={c.ID} onClick={() => show(c)}>
-            <small>{c.Key}</small> {c.Title}
+            <small>{c.Key}</small><span>{c.Title}{c.State==="blocked" && <span className="overview-blocked">{t("Blocked","受阻")}{c.Reason && " · "+c.Reason}</span>}</span>
           </button>
         ))}
         <button onClick={activity}>

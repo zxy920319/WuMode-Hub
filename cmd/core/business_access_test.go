@@ -255,6 +255,21 @@ func TestBusinessAccess(t *testing.T) {
 		}
 	}
 	syncProjects(fresh, p3)
+	// Deck uses the workspace registration, without a separate receiver grant.
+	summaryTask, err := json.Marshal(businessTask{Operation: "assistant.project-summary", Input: json.RawMessage("{}")})
+	must(err)
+	summaryRequest := remote.Request{Kind: "business", Project: p3, Native: native, Task: summaryTask}
+	var reply remote.Response
+	call(manage, fresh.Hub[p3], summaryRequest, &reply, 200)
+	var summary struct {
+		Project uuid.UUID `json:"project_id"`
+		Name    string    `json:"name"`
+	}
+	must(json.Unmarshal(reply.Context, &summary))
+	if reply.Device != fresh.Device || reply.Session == uuid.Nil || summary.Project != p3 || summary.Name != "Later" {
+		t.Fatal("new project summary not bound to the workspace device")
+	}
+	call(manage, fresh.Hub[p1], summaryRequest, nil, 404)
 	revokedBusiness := testWorkspaceBusiness(t, h, call, fresh, legacy, p1, native)
 	revokedPrompts := testAgentPrompts(t, h, call, fresh, legacy, p1, p2, native)
 	enable := edit(legacy.Device, oldSession, true)
@@ -277,16 +292,22 @@ func TestBusinessAccess(t *testing.T) {
 	// Recheck the already-authorized session at the write boundary after revocation.
 	status(fresh, p1, chat, true)
 	grants := db.Grants{Owners: store, Keys: h.keys}
-	check := func() error {
-		return grants.RecheckRemoteWrite(ctx, q, fresh.Hub[p1], authority.Operation{WorkspaceID: w.String(), ProjectID: p1.String(), Scope: authority.PlanWrite}, initial.Grant, p1, other)
+	check := func(extra ...authority.Scope) error {
+		op := authority.Operation{WorkspaceID: w.String(), ProjectID: p1.String(), Scope: authority.PlanWrite}
+		return grants.RecheckRemoteWrite(ctx, q, fresh.Hub[p1], op, initial.Grant, p1, other, extra...)
 	}
 	must(check())
+	must(check(authority.Read))
+	if check(authority.Read, authority.OwnerOnly) == nil {
+		t.Fatal("an allowed scope masked a denied scope")
+	}
 	call("/owner/agent-access", "", edit(fresh.Device, sid, false), nil, 204)
-	if check() == nil {
+	if check() == nil || check(authority.Read) == nil {
 		t.Fatal("in-flight request still authorized")
 	}
 	revoked := func() {
 		t.Helper()
+		call(manage, fresh.Hub[p3], summaryRequest, nil, 401)
 		for p, token := range fresh.Hub {
 			for _, thread := range []string{native, chat} {
 				call(remote.Prefix+"status", token, remote.Request{Project: p, Native: thread}, nil, 401)

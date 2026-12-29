@@ -33,7 +33,8 @@ func TestRecoveryEnvelope(t *testing.T) {
 		}
 	}
 	ws := uuid.New()
-	raw := append(binary.BigEndian.AppendUint64(ws[:], uint64(time.Now().Unix())), []byte("PGDMPtestdata")...)
+	raw := binary.BigEndian.AppendUint64(ws[:], uint64(time.Now().Unix()))
+	raw = append(binary.BigEndian.AppendUint32(raw, 0), []byte("PGDMPtestdata")...)
 	box := c.Seal(nil, nil, raw, []byte(format))
 	path := filepath.Join(dir, "snapshot")
 	if publishBytes(path, box) != nil || publishBytes(path, nil) == nil {
@@ -76,7 +77,34 @@ func TestInterruptedClone(t *testing.T) {
 	if _, _, e := load(dir); e == nil {
 		t.Fatal("interrupted restore treated as usable")
 	}
-	if e := src.restore(t.Context(), t.TempDir(), nil); e == nil {
+	if e := src.restore(t.Context(), t.TempDir(), snapshot{}); e == nil {
 		t.Fatal("missing clone identity accepted")
+	}
+}
+
+func TestMemoryEnvelopeBounds(t *testing.T) {
+	key := bytes.Repeat([]byte{7}, 32)
+	c, err := recoveryCipher(bytes.NewReader(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := uuid.New()
+	raw := binary.BigEndian.AppendUint64(ws[:], uint64(time.Now().Unix()))
+	memory := append(bytes.Repeat([]byte("a"), 40), []byte("PACKfixture")...)
+	for _, n := range []uint32{1, 40, 44, uint32(len(memory)), ^uint32(0)} {
+		payload := binary.BigEndian.AppendUint32(raw[:len(raw):len(raw)], n)
+		payload = append(append(payload, memory...), []byte("PGDMPtest")...)
+		path := filepath.Join(t.TempDir(), "snapshot")
+		if err := publishBytes(path, c.Seal(nil, nil, payload, []byte(format))); err != nil {
+			t.Fatal(err)
+		}
+		s, err := readBackup(path, c)
+		if n == uint32(len(memory)) {
+			if err != nil || !bytes.Equal(s.memory, memory) || string(s.dump) != "PGDMPtest" {
+				t.Fatal("round trip", err)
+			}
+		} else if err == nil {
+			t.Fatal("invalid Memory boundary", n)
+		}
 	}
 }

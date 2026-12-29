@@ -29,7 +29,7 @@ docker compose -f deploy/local/compose.yaml ps
 
 缺卷或卷标识不符时停止，按原实例恢复。出现证书日期错误时先核对主机时钟，再续签并更换配套文件。出现地址不匹配时核对 IP SAN。出现未知签发机构时核对信任链，避免把错误证书加入系统信任。更换证书后重启 Core 并从客户端重新验证。
 
-停止用 `docker compose -f deploy/local/compose.yaml down`。四个卷均为外部卷。重新运行初始化工具前停止整套服务。
+停止用 `docker compose -f deploy/local/compose.yaml down`。五个卷均为外部卷，包括新安装自动准备的 files 附件卷。把生效的存储与数据库配套备份，切换和恢复见 [FileStore](../../api/filestore.md)。重新运行初始化工具前停止整套服务。
 
 ## 开发者复跑
 

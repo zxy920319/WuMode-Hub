@@ -13,6 +13,7 @@ import (
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -29,6 +30,9 @@ type codeCheckout struct {
 var errVerifyDelivery = errors.New("delivery requires provider verification")
 
 type deliveryCheck struct {
+	runtime        string
+	publication    *db.Publication
+	integration    *db.IntegrationCheck
 	children       []string
 	extra          map[string]fulfillment.Target
 	binding        repository.Binding
@@ -40,8 +44,46 @@ type deliveryCheck struct {
 // Called only after ExecuteOnce has released its connection and request lock.
 func (s *ownerServer) verifyDelivery(ctx context.Context, check *deliveryCheck, merges []remote.Merge) error {
 	check.deadline = time.Now().Add(8 * time.Second)
+	if check.publication != nil {
+		check.deadline = time.Now().Add(45 * time.Second)
+	}
 	ctx, cancel := context.WithDeadline(ctx, check.deadline)
 	defer cancel()
+	if v := check.publication; v != nil {
+		if check.runtime != "" {
+			repo := repository.Remote{ID: v.Repository, FullName: v.Repo.Repository}
+			tip, err := s.github.BranchHead(ctx, repo, "main")
+			if err != nil {
+				return err
+			}
+			if tip != check.runtime {
+				return db.DeliveryGap("verify actual deployment against latest main")
+			}
+			if err = s.github.VerifyAncestor(ctx, repo, v.Result, tip); err != nil {
+				return err
+			}
+			check.verified = true
+			return nil
+		}
+		err := s.verifyPublication(ctx, *v)
+		if errors.Is(err, githubapp.ErrInvalid) {
+			return db.DeliveryGap("verify PR target, candidate and merged revision")
+		}
+		check.verified = err == nil
+		return err
+	}
+	if i := check.integration; i != nil {
+		repo := repository.Remote{ID: i.Repo.GitHubID, FullName: i.Repo.Repository}
+		if err := s.github.VerifyAncestor(ctx, repo, i.Repo.BaseCommit, i.Base); err != nil {
+			return err
+		}
+		err := s.github.VerifyIntegration(ctx, repo, i.WorkBranch, i.Repo.Branch, i.Base, i.Source, i.Before, i.After, i.PR)
+		if errors.Is(err, githubapp.ErrInvalid) {
+			return db.DeliveryGap("verify integration target and merge parents")
+		}
+		check.verified = err == nil
+		return err
+	}
 	for _, m := range merges {
 		err := s.github.VerifyMerged(ctx, githubapp.PRSource{Remote: check.binding.Remote, Number: m.PR}, check.branch, check.target, m.Head, m.Result)
 		if errors.Is(err, githubapp.ErrInvalid) {
@@ -56,6 +98,12 @@ func (s *ownerServer) verifyDelivery(ctx context.Context, check *deliveryCheck, 
 		return err
 	}
 	for product, t := range check.extra {
+		if t.PublicPR != "" {
+			if err := verifyPublicPR(ctx, check.binding.Remote, check.branch, t.PublicPR, last.Additional[product]); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := s.verifyChain(ctx, repository.Remote{ID: t.Repository, FullName: t.FullName}, t.Branch, nil, last.Additional[product]); err != nil {
 			return err
 		}
@@ -70,6 +118,32 @@ func (s *ownerServer) verifyDelivery(ctx context.Context, check *deliveryCheck, 
 	}
 	check.verified = true
 	return ctx.Err()
+}
+
+// A public link is evidence for one ticket, never a repository binding.
+// Both reads use the anonymous path even if the app can access this repo.
+func verifyPublicPR(ctx context.Context, project repository.Remote, branch, link string, hops []remote.Hop) error {
+	name, number, ok := repository.ParsePullLink(link)
+	owner, _, _ := strings.Cut(project.FullName, "/")
+	other, _, _ := strings.Cut(name, "/")
+	if !ok || !strings.EqualFold(owner, other) || strings.EqualFold(name, project.FullName) ||
+		len(hops) != 1 || hops[0].PR != number || hops[0].Target != "main" {
+		return db.DeliveryGap("supply the linked public PR under the project owner, merged directly to main")
+	}
+	info, err := githubapp.LookupPublic(ctx, name)
+	if err != nil {
+		return err
+	}
+	if info.ID == project.ID {
+		return db.ErrInvalidCommand
+	}
+	src := githubapp.PRSource{Remote: repository.Remote{ID: info.ID, FullName: info.FullName}, Number: number}
+	var anonymous *githubapp.App
+	err = anonymous.VerifyMerged(ctx, src, branch, "main", hops[0].Head, hops[0].Result)
+	if errors.Is(err, githubapp.ErrInvalid) {
+		return db.DeliveryGap("verify public PR source branch, commits and reachability on main")
+	}
+	return err
 }
 
 // Each successive PR must actually contain the preceding merge results.
@@ -157,6 +231,9 @@ func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.
 			return nil, db.ErrInvalidCommand
 		}
 		if action == "start" {
+			if r.Milestone != nil && r.Ticket.Target == "" {
+				return nil, q.CheckMilestoneCheckout(ctx, t, r, b, raw)
+			}
 			return nil, nil
 		}
 	}
@@ -177,13 +254,15 @@ func (s *ownerServer) codeGate(check *deliveryCheck, ctx context.Context, q *db.
 	if err != nil {
 		return nil, err
 	}
-	plan, ok := ledger.Plans[t.ID.String()]
-	if !ok {
-		return nil, db.DeliveryGap("record affected products or a no-release reason")
+	plan := ledger.Plans[t.ID.String()]
+	for _, required := range plan.RequiredPRs {
+		if !seen[required] {
+			return nil, db.DeliveryGap("missing_pr:" + strconv.FormatInt(required, 10))
+		}
 	}
 	extra := map[string]fulfillment.Target{}
 	for k, u := range plan.Units {
-		if u.Target.Repository != 0 && u.Target.Repository != b.Remote.ID {
+		if u.Target.PublicPR != "" || u.Target.Repository != 0 && u.Target.Repository != b.Remote.ID {
 			extra[k] = u.Target
 		}
 	}

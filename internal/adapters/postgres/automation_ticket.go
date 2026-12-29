@@ -21,7 +21,7 @@ func (x *runner) input(refresh bool) (BoardEdit, error) {
 	var e BoardEdit
 	e.ID, e.Project = t, p
 	var captureOnly bool
-	err := x.q.db.QueryRow(x.ctx, BoardView+`SELECT tw.row_version, c.id IS NOT NULL AND ed.ticket IS NULL,
+	err := x.q.db.QueryRow(x.ctx, TicketView+`SELECT tw.row_version, c.id IS NOT NULL AND ed.ticket IS NULL,
  coalesce(ed.ticket->>'title',c.title,l.record->>'title',''),
  coalesce(ed.ticket->'definition'->>'description',l.record->'definition'->>'description',''),
  coalesce(ed.ticket->>'priority',l.record->>'priority',''),

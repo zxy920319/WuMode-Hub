@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -53,15 +54,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		must(err)
 	}
 	native := uuid.New()
-	connect := func(extra ...authority.Scope) db.DeviceBundle {
+	connectWithMemory := func(memory bool, extra ...authority.Scope) db.DeviceBundle {
 		var raw [32]byte
 		rand.Read(raw[:])
 		hash := sha256.Sum256(raw[:])
-		must(grants.ApproveDevice(ctx, owner, db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "Same label", Projects: []uuid.UUID{p, q}, Scopes: append([]authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, extra...)}))
+		must(grants.ApproveDevice(ctx, owner, db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "Same label", MemoryRead: memory, Projects: []uuid.UUID{p, q}, Scopes: append([]authority.Scope{authority.Read, authority.Claim, authority.ExecutionStart, authority.ExecutionReport, authority.ExecutionComplete, authority.PlanWrite}, extra...)}))
 		bundle, err := grants.Connect(ctx, hex.EncodeToString(raw[:]), native, "/work", "main")
 		must(err)
 		return bundle
 	}
+	connect := func(extra ...authority.Scope) db.DeviceBundle { return connectWithMemory(false, extra...) }
 	a, b := connect(), connect()
 	// No testing.T calls in request: concurrent attempts report back to the test goroutine.
 	request := func(action, key string, in remote.Request) *httptest.ResponseRecorder {
@@ -126,6 +128,23 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		return startWithChecks(t, device, project, nil, goals...)
 	}
 
+	if root := os.Getenv("WUMODE_RELOCATION_CLI"); root != "" {
+		t.Run("relocate CLI", func(t *testing.T) {
+			d := connectWithMemory(true, authority.VaultManage)
+			in := start(t, d, p)
+			testRelocationCLI(t, store, root, d, in)
+		})
+	}
+	if root := os.Getenv("WUMODE_DOCTOR_CLI"); root != "" {
+		t.Run("doctor CLI", func(t *testing.T) {
+			device := connect()
+			testDoctorCLI(t, store, root, device, start(t, device, p), q, func() {
+				if err := grants.RevokeDevice(ctx, owner, device.Device); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
 	t.Run("device_project_and_native_identity", func(t *testing.T) {
 		sessions := map[uuid.UUID]bool{}
 		for _, d := range []db.DeviceBundle{a, b} {
@@ -199,6 +218,253 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: primary.Device, Revision: settings.Revision, Changes: []db.AccessChange{delta}}))
 		status(t, old, p, native.String())
 	})
+	t.Run("milestone baseline", func(t *testing.T) {
+		id, child := uuid.New(), uuid.New()
+		call := func(action string, in remote.Request, want int) remote.Response {
+			in.Native, in.Project = native.String(), p
+			return send(t, action, a.Hub[p], in, want)
+		}
+		call("manage", remote.Request{Object: id, Key: uuid.New(), Kind: "task", Task: json.RawMessage(`{"Title":"baseline","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
+		call("manage", remote.Request{Object: child, Key: uuid.New(), Kind: "task", Task: json.RawMessage(`{"Title":"noncode","Tags":[],"Move":true,"Parent":"` + id.String() + `"}`)}, 200)
+		current := call("context", remote.Request{Ticket: id}, 200)
+		write := remote.Request{Object: id, Key: uuid.New(), Kind: "milestone_baseline", Snapshot: *current.Snapshot,
+			Task: json.RawMessage(`{"requirements":"r1","contract":"api","verification":"e2e","environment":"test","gaps":["offline"]}`)}
+		call("manage", write, 200)
+		call("manage", write, 200)
+		write.Key = uuid.New()
+		call("manage", write, 409)
+		read := call("manage", remote.Request{Kind: "milestone_baseline_read", Object: child}, 200)
+		var got db.MilestoneBaseline
+		if json.Unmarshal(read.Context, &got) != nil || read.Version != 1 || got.MilestoneID != id || got.Contract != "api" || len(got.Gaps) != 1 || got.GitHubID != 0 {
+			t.Fatal(string(read.Context))
+		}
+	})
+	t.Run("milestone", func(t *testing.T) {
+		testMilestoneTree(t, p, native, func(action string, in remote.Request, want int) remote.Response {
+			return send(t, action, a.Hub[p], in, want)
+		})
+		active := start(t, a, p)
+		convert := remote.Request{Native: native.String(), Project: p, Object: active.Ticket, Version: active.Version,
+			Kind: "task", Key: uuid.New(), Task: json.RawMessage(`{"Plan":{"Type":"milestone"}}`)}
+		send(t, "manage", a.Hub[p], convert, 409)
+		sid, _ := registerBoundSession(t, ctx, db.New(pool), w, p, "reader", "test")
+		_, reader, err := grants.Issue(ctx, owner, db.GrantRequest{Session: sid, Project: p,
+			Scopes: []authority.Scope{authority.Read}, Expires: time.Now().Add(time.Hour)})
+		must(err)
+		convert.Native, convert.Key = "reader", uuid.New()
+		send(t, "manage", reader, convert, 403)
+	})
+	{
+		_, err := pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,42,'team/result','main','merge')", w, q, uuid.New())
+		must(err)
+	}
+	t.Run("milestone code checkout", func(t *testing.T) {
+		id := uuid.New()
+		var secondTicket uuid.UUID
+		call := func(action string, in remote.Request, want int) remote.Response {
+			t.Helper()
+			in.Native, in.Project = native.String(), q
+			if in.Key == uuid.Nil && (action != "manage" || (in.Kind != "milestone_results" && in.Kind != "milestone_progress")) {
+				in.Key = uuid.New()
+			}
+			token := a.Hub[q]
+			if secondTicket != uuid.Nil && in.Ticket == secondTicket && action != "manage" {
+				token = b.Hub[q]
+			}
+			return send(t, action, token, in, want)
+		}
+		call("manage", remote.Request{Object: id, Kind: "task", Task: json.RawMessage(`{"Title":"baseline","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
+		deliveryConfig := func(raw string) {
+			queries := db.New(pool)
+			ledger, err := queries.Fulfillment(ctx, w, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = queries.ChangeDelivery(ctx, db.Command{WorkspaceID: w, ProjectID: q, ActorID: actor}, ledger.Revision, json.RawMessage(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		deliveryConfig(`{"Action":"template","Targets":{"Extra":{"Kind":"git","Repository":93,"FullName":"team/tool","Branch":"ms/dev"}}}`)
+		deliveryConfig(`{"Action":"plan","Version":"one","Tickets":["` + id.String() + `"],"Targets":{"Extra":{}}}`)
+		current := call("context", remote.Request{Ticket: id}, 200)
+		write := remote.Request{Object: id, Kind: "milestone_baseline", Snapshot: *current.Snapshot,
+			Task: json.RawMessage(`{"requirements":"r1","contract":"api","verification":"e2e","environment":"test","gaps":[],"github_id":42,"additional":[{"github_id":93,"repository":"team/tool","branch":"ms/dev","target_branch":"main","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","protection":"direct"}],"repository":"team/result","branch":"ms/dev","target_branch":"main","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","protection":"direct"}`)}
+		call("manage", write, 200)
+		var jobs []remote.Request
+		for i, branch := range []string{"feature/a", "feature/b"} {
+			child := uuid.New()
+			if i == 1 {
+				secondTicket = child
+			}
+			call("manage", remote.Request{Object: child, Kind: "task", Task: json.RawMessage(`{"Title":"code","Tags":[],"Move":true,"Parent":"` + id.String() + `","Description":"code","Plan":{"Type":"code","Prepared":true,"WorkBranch":"` + branch + `","Criteria":["unit"]}}`)}, 200)
+			current = call("context", remote.Request{Ticket: child}, 200)
+			var r db.Requirements
+			if json.Unmarshal(current.Context, &r) != nil || r.Inherited != "ms/dev" {
+				t.Fatal(string(current.Context))
+			}
+			start := remote.Request{Ticket: child, Snapshot: *current.Snapshot, Version: current.Version}
+			start.Version = call("claim", start, 200).Version
+			report := func(path, mode string) json.RawMessage {
+				return json.RawMessage(`{"checkout":"` + path + `","github_id":42,"branch":"` + branch + `","target_branch":"ms/dev","base_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","integration_head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","dirty":false,"milestone_id":"` + id.String() + `","baseline_revision":1,"protection":"` + mode + `"}`)
+			}
+			start.Workspace = report("/a", "pr")
+			call("start", start, 400)
+			start.Workspace = report("/a", "direct")
+			if i == 1 {
+				call("start", start, 409)
+				start.Workspace = report("/b", "direct")
+			}
+			run := call("start", start, 200)
+			if run.Device != []uuid.UUID{a.Device, b.Device}[i] {
+				t.Fatal("wrong contributor")
+			}
+			jobs = append(jobs, remote.Request{Ticket: child, Snapshot: *current.Snapshot, Version: run.Version, Execution: *run.Execution, Kind: "milestone_result", Summary: "unit ok", Evidence: map[string]string{"AC-1": "verified"}, Task: json.RawMessage(`{"result_commit":"cccccccccccccccccccccccccccccccccccccccc","changed_paths":["file"],"unit_tests":{"status":"passed","command":"go test","evidence":"ok"}}`)})
+		}
+		jobs[1].Task = bytes.ReplaceAll(jobs[1].Task, []byte("cccccccccccccccccccccccccccccccccccccccc"), []byte("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))
+		journey := progressJourney{t, call, id}
+		downstream := journey.create("general", jobs[0].Ticket, "")
+		provider := &integrationFixture{}
+		old := http.DefaultTransport
+		http.DefaultTransport = provider
+		defer func() { http.DefaultTransport = old }()
+		for index, job := range jobs {
+			call("complete", job, 200)
+			res := call("manage", remote.Request{Ticket: job.Ticket, Kind: "milestone_results"}, 200)
+			var view db.MilestoneResultView
+			if json.Unmarshal(res.Context, &view) != nil || view.Current == nil || view.Current.Target != "ms/dev" {
+				t.Fatal(string(res.Context))
+			}
+			if index == 0 {
+				journey.ready(downstream, false, "")
+			} else {
+				journey.progress(23, "pending_integration")
+			}
+			in := remote.Request{Ticket: job.Ticket, Snapshot: job.Snapshot, Version: view.Current.Version, Kind: "milestone_integrate", Task: json.RawMessage(`{"result_id":"` + view.Current.ID.String() + `","baseline_revision":1,"before":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","after":"dddddddddddddddddddddddddddddddddddddddd"}`)}
+			if index == 1 {
+				in.Task = bytes.ReplaceAll(in.Task, []byte("dddddddddddddddddddddddddddddddddddddddd"), []byte("ffffffffffffffffffffffffffffffffffffffff"))
+				in.Task = bytes.ReplaceAll(in.Task, []byte("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), []byte("dddddddddddddddddddddddddddddddddddddddd"))
+				provider.second = true
+			}
+			provider.reject = true
+			call("manage", in, 422)
+			provider.reject = false
+			call("manage", in, 200)
+			count := provider.calls
+			call("manage", in, 200)
+			res = call("manage", remote.Request{Ticket: job.Ticket, Kind: "milestone_results"}, 200)
+			if json.Unmarshal(res.Context, &view) != nil || view.Status != "integrated" || view.Integration == nil || count == 0 || provider.calls != count {
+				t.Fatal(string(res.Context), count, provider.calls)
+			}
+			if index == 0 {
+				journey.ready(downstream, true, "dddddddddddddddddddddddddddddddddddddddd")
+				journey.submit(downstream)
+				for range 20 {
+					journey.submit(journey.create("general", uuid.Nil, ""))
+				}
+				journey.progress(22, "missing")
+			}
+		}
+		journey.progress(23, "")
+		journey.publish(provider)
+		journey.closeVerified()
+		journey.id = uuid.New()
+		call("manage", remote.Request{Object: journey.id, Kind: "task", Task: json.RawMessage(`{"Title":"further","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
+		fresh := journey.create("general", uuid.Nil, "")
+		journey.submit(fresh)
+		for _, gate := range []string{"merged", "deployed"} {
+			journey.ready(journey.create("general", fresh, gate), false, "")
+		}
+		inner := journey.create("milestone", uuid.Nil, "")
+		childScope := progressJourney{t, call, inner}
+		childScope.create("general", uuid.Nil, "")
+		if actual := journey.read(); actual.Total != 4 || actual.Implemented != 1 || actual.Ready {
+			t.Fatal(actual.Total, actual.Gaps)
+		}
+		if actual := childScope.read(); actual.Total != 1 || actual.Ready || !slices.Contains(actual.Gaps, "missing_goal") {
+			t.Fatal(actual.Total, actual.Gaps)
+		}
+	})
+	t.Run("milestone nested validation", func(t *testing.T) {
+		j := progressJourney{t, func(action string, in remote.Request, want int) remote.Response {
+			t.Helper()
+			in.Native, in.Project = native.String(), q
+			if in.Key == uuid.Nil && in.Kind != "milestone_progress" {
+				in.Key = uuid.New()
+			}
+			return send(t, action, a.Hub[q], in, want)
+		}, uuid.New()}
+		j.nestedValidation()
+	})
+	t.Run("milestone recovery", func(t *testing.T) {
+		token := a.Hub[q]
+		j := progressJourney{t, func(action string, in remote.Request, want int) remote.Response {
+			t.Helper()
+			in.Native, in.Project = native.String(), q
+			if in.Key == uuid.Nil && in.Kind != "milestone_progress" {
+				in.Key = uuid.New()
+			}
+			return send(t, action, token, in, want)
+		}, uuid.New()}
+		j.call("manage", remote.Request{Object: j.id, Kind: "task", Task: json.RawMessage(`{"Title":"recovery","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
+		group := j.create("general", uuid.Nil, "")
+		childScope := progressJourney{t, j.call, group}
+		child := childScope.create("general", uuid.Nil, "")
+		childScope.submit(child)
+		c := j.call("context", remote.Request{Ticket: j.id}, 200)
+		// A second operator must see the routing decision without reassigning
+		// the original work or mistaking a scope proposal for an approval.
+		for _, tc := range []struct{ issue, status, owner string }{
+			{"contract", "repair", "milestone"},
+			{"omission", "repair", "milestone"},
+			{"addition", "scope_decision", "owner"},
+			{"release", "pending_release", "milestone"},
+		} {
+			raw, _ := json.Marshal(db.GoalReview{Manifest: j.read().Manifest, Issue: tc.issue})
+			j.call("complete", remote.Request{Kind: "milestone_review", Summary: tc.issue, Task: raw, Ticket: j.id, Version: c.Version, Snapshot: *c.Snapshot}, 200)
+			token = b.Hub[q]
+			p := j.read()
+			if p.Review == nil || p.Review.Issue != tc.issue || p.Review.Status != tc.status || p.Review.Responsibility != tc.owner || p.State == "done" || p.Total != 1 {
+				t.Fatal(tc.issue, p.Review, p.State)
+			}
+			token = a.Hub[q]
+		}
+		review := db.GoalReview{Manifest: j.read().Manifest, Issue: "ticket", Ticket: child}
+		issue, _ := json.Marshal(review)
+		j.call("complete", remote.Request{Kind: "milestone_review", Summary: "download failed", Task: issue, Ticket: j.id, Version: c.Version, Snapshot: *c.Snapshot}, 200)
+		if p := j.read(); p.Ready || p.Items[0].Status != "repair" || len(p.History) == 0 {
+			t.Fatal(p.Gaps, p.History)
+		}
+		token = b.Hub[q]
+		childScope.submit(child)
+		c = j.call("context", remote.Request{Ticket: j.id}, 200)
+		p := j.read()
+		proof := db.GoalReview{Manifest: p.Manifest, Goal: p.Goal, Entry: "archive", Scenarios: []db.GoalScenario{{Criterion: "AC-1", Environment: "lab", Version: "v2", Expected: []string{"A", "B"}, Observed: []string{"A", "B"}, Passed: true, Evidence: "verified"}}}
+		close := func(want int) {
+			raw, _ := json.Marshal(proof)
+			j.call("complete", remote.Request{Kind: "milestone_close", Task: raw, Ticket: j.id, Snapshot: *c.Snapshot, Version: c.Version, Summary: "verified", Evidence: map[string]string{"AC-1": "ok", "goal.result": "ok", "goal.status": "achieved", "goal.evidence": "lab", "goal.gaps": "none"}}, want)
+		}
+		close(409)
+		if j.call("context", remote.Request{Ticket: child}, 200).State != "in_progress" {
+			t.Fatal("partial closure")
+		}
+		proof.Groups = map[string]map[string]string{group.String(): {"AC-1": "reviewed"}}
+		close(200)
+		if p := j.read(); p.State != "done" || len(p.History) != 6 || len(p.Deliveries) != 0 {
+			t.Fatal(p.State, p.History)
+		}
+	})
+	t.Run("result_handoff", func(t *testing.T) {
+		testResultHandoff(t, func(action string, second bool, in remote.Request, want int) remote.Response {
+			t.Helper()
+			in.Native, in.Project = native.String(), q
+			token := a.Hub[q]
+			if second {
+				token = b.Hub[q]
+			}
+			return send(t, action, token, in, want)
+		})
+	})
 	t.Run("cancel_archive", func(t *testing.T) {
 		for _, together := range []bool{false, true} {
 			id := uuid.New()
@@ -231,6 +497,140 @@ func TestDeviceTicketMatrix(t *testing.T) {
 				t.Fatal("unarchive must preserve cancellation")
 			}
 		}
+	})
+	t.Run("requirement history", func(t *testing.T) {
+		manage := func(id uuid.UUID, kind string, v int64, data any, want int) remote.Response {
+			t.Helper()
+			body, _ := json.Marshal(data)
+			in := remote.Request{Kind: kind, Object: id, Native: native.String(), Project: p, Version: v, Task: body, Summary: "owner confirmed test decision", Source: "fixture@1", Key: uuid.New()}
+			out := send(t, "manage", a.Hub[p], in, want)
+			if want == 200 && kind != "requirement_view" {
+				replay := send(t, "manage", a.Hub[p], in, 200)
+				if !bytes.Equal(out.Context, replay.Context) {
+					t.Fatal("unstable replay")
+				}
+			}
+			return out
+		}
+		create := func(title string) uuid.UUID {
+			id := uuid.New()
+			manage(id, "task", 0, map[string]any{"Title": title, "Tags": []string{"sample"}, "Description": "keep", "State": "todo"}, 200)
+			return id
+		}
+		view := func(id uuid.UUID) remote.Response { return manage(id, "requirement_view", 0, nil, 200) }
+		link := func(id, to uuid.UUID, rel, coverage string, want int) uuid.UUID {
+			t.Helper()
+			args := map[string]any{"successor": to, "successor_version": view(to).Version, "relation": rel, "coverage": coverage, "scope": "all tests"}
+			out := manage(id, "requirement_link", view(id).Version, args, want)
+			var event struct {
+				ID, Actor uuid.UUID
+				At        time.Time
+			}
+			if want == 200 && (json.Unmarshal(out.Context, &event) != nil || event.ID == uuid.Nil || event.Actor == uuid.Nil || event.At.IsZero()) {
+				t.Fatal("missing audit")
+			}
+			return event.ID
+		}
+		x, y, z, dup := create("first"), create("second"), create("third"), create("first")
+		if !bytes.Contains(view(x).Context, []byte("similar_title")) {
+			t.Fatal("missing candidate")
+		}
+		one := link(x, y, "supersedes", "full", 200)
+		link(y, z, "supersedes", "full", 200)
+		link(z, x, "duplicates", "full", 409)
+		partial := link(dup, z, "duplicates", "partial", 200)
+		manage(dup, "requirement_retire", view(dup).Version, map[string]any{"link": partial, "confirm": true}, 409)
+		if !bytes.Contains(view(dup).Context, []byte(partial.String())) {
+			t.Fatal("missing partial decision")
+		}
+		effective := func(id, want uuid.UUID) {
+			var v struct{ Effective []uuid.UUID }
+			if json.Unmarshal(view(id).Context, &v) != nil || len(v.Effective) != 1 || v.Effective[0] != want {
+				t.Fatal("effective requirement")
+			}
+		}
+		effective(x, z)
+		effective(dup, dup)
+		action := map[string]any{"link": one, "confirm": true}
+		manage(x, "requirement_retire", view(x).Version, map[string]any{"link": one}, 400)
+		manage(x, "requirement_retire", view(x).Version, action, 200)
+		read := func() remote.Response {
+			return send(t, "context", a.Hub[p], remote.Request{Native: native.String(), Project: p, Ticket: x}, 200)
+		}
+		if read().State != "cancelled" {
+			t.Fatal("retirement")
+		}
+		effective(x, z)
+		manage(x, "requirement_withdraw", view(x).Version, map[string]any{"link": one}, 200)
+		manage(x, "requirement_restore", view(x).Version, action, 200)
+		if restored := read(); restored.State != "todo" || !bytes.Contains(restored.Context, []byte("keep")) || !bytes.Contains(restored.Context, []byte("sample")) {
+			t.Fatal("restore")
+		}
+		effective(x, x)
+		if !bytes.Contains(view(x).Context, []byte("requirement_withdraw")) {
+			t.Fatal("lost history")
+		}
+		manage(x, "requirement_link", view(x).Version, map[string]any{"successor": uuid.New(), "successor_version": 1, "relation": "duplicates", "coverage": "full", "scope": "all"}, 409)
+		send(t, "manage", a.Hub[q], remote.Request{Native: native.String(), Project: q, Kind: "requirement_view", Object: x}, 404)
+		stale := create("stale")
+		staleLink := link(stale, z, "duplicates", "full", 200)
+		manage(stale, "task", view(stale).Version, map[string]any{"Title": "revised", "Tags": []string{}}, 200)
+		effective(stale, stale)
+		manage(stale, "requirement_retire", view(stale).Version, map[string]any{"link": staleLink, "confirm": true}, 409)
+		spec := uuid.New()
+		_, specErr := pool.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$3,'spec','Shared','v1')", w, p, spec)
+		if specErr != nil {
+			t.Fatal(specErr)
+		}
+		publish := func(v int64) {
+			_, e := db.New(pool).Publish(ctx, db.PublishParams{WorkspaceID: w, ProjectID: p, ID: spec, RowVersion: v, ActorID: actor, ChangeNote: "review"})
+			if e != nil {
+				t.Fatal(e)
+			}
+		}
+		publish(1)
+		left, right := uuid.New(), uuid.New()
+		for _, id := range []uuid.UUID{left, right} {
+			manage(id, "task", 0, map[string]any{"Title": id.String(), "State": "todo", "Tags": []string{}, "Plan": map[string]any{"Type": "general", "Specs": []uuid.UUID{spec}}}, 200)
+		}
+		if !bytes.Contains(view(left).Context, []byte("shared_spec")) {
+			t.Fatal("missing spec match")
+		}
+		link(left, right, "duplicates", "full", 200)
+		effective(left, right)
+		_, specErr = pool.Exec(ctx, "UPDATE documents SET body='v2',row_version=row_version+1 WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, p, spec)
+		if specErr != nil {
+			t.Fatal(specErr)
+		}
+		publish(3)
+		effective(left, left)
+		base := create("still referenced")
+		dep := link(base, z, "duplicates", "full", 200)
+		manage(uuid.New(), "task", 0, map[string]any{"Title": "dependent", "Tags": []string{}, "Plan": map[string]any{"Type": "general", "Dependencies": []uuid.UUID{base}}}, 200)
+		if !bytes.Contains(view(base).Context, []byte("dependent:")) {
+			t.Fatal("missing dependency")
+		}
+		manage(base, "requirement_retire", view(base).Version, map[string]any{"link": dep, "confirm": true}, 409)
+		prior := create("with delivery")
+		plan := link(prior, z, "duplicates", "full", 200)
+		_, err := pool.Exec(ctx, "INSERT INTO pull_ticket_links(workspace_id,project_id,request_id,github_id,binding_revision,policy_revision,target,pr,pull_id,head,ticket_id,actor_id,reason) VALUES($1,$2,$3,1,1,1,'main',42,1,'head',$4,$5,'fixture')", w, p, uuid.New(), prior, actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manage(prior, "requirement_retire", view(prior).Version, map[string]any{"link": plan, "confirm": true}, 409)
+		busy := start(t, a, p).Ticket
+		active := link(busy, z, "duplicates", "full", 200)
+		manage(busy, "requirement_retire", view(busy).Version, map[string]any{"link": active, "confirm": true}, 409)
+	})
+	t.Run("change log", func(t *testing.T) {
+		in := remote.Request{Kind: "change_log", Native: native.String(), Project: p, Task: json.RawMessage(`{"from":"2026-01-01","limit":10}`)}
+		out := send(t, "manage", a.Hub[p], in, 200)
+		if !bytes.Contains(out.Context, []byte(p.String())) || !bytes.Contains(out.Context, []byte(`"items":[]`)) {
+			t.Fatal("unexpected project")
+		}
+		send(t, "manage", a.Hub[q], in, 404)
+		in.Task = json.RawMessage(`{"limit":101}`)
+		send(t, "manage", a.Hub[p], in, 400)
 	})
 	t.Run("goal_lineage", func(t *testing.T) {
 		root, mid, leaf := uuid.New(), uuid.New(), uuid.New()

@@ -39,6 +39,17 @@
 .automation-center small {display:block;font-size:12px;line-height:1.55;opacity:.8}
 .automation-center [role=alert] {color:var(--danger,#a52b23)}
 .auto-detail label {font-size:14px;display:block;font-weight:550}
+.revision-state {
+  margin-block:8px 14px;
+  padding-left:10px;
+  border-left:3px solid var(--accent);
+  font-size:14px;
+  overflow-wrap:anywhere;
+}
+.revision-state small {margin-top:3px;font-variant-numeric:tabular-nums}
+.auto-detail textarea:read-only {background:var(--well)}
+.auto-preview > small {margin-top:8px}
+.auto-preview :is(dt,dd) {min-width:0;overflow-wrap:anywhere}
 .auto-detail>label,.auto-access label {margin-top:16px}
 .auto-detail textarea,.auto-detail select {display:block;width:100%;margin:7px 0 12px}
 .auto-detail textarea,.automation-center pre,.automation-runs pre {
@@ -63,3 +74,25 @@
   .automation-center nav .primary {margin-left:0}
   .automation-center nav button:not([aria-label]) svg {display:none}
 }
+
+.automation-center nav button { min-height: 44px }
+.automation-center nav button[aria-label] { min-width: 44px }
+.automation-center nav button[aria-pressed] { background: transparent; border-color: transparent; color: var(--muted) }
+.automation-center nav button[aria-pressed=true] { background: var(--accent-pale); color: var(--accent-dark); font-weight: 650 }
+.automation-center .auto-list[data-alone="true"] { grid-column: 1 / -1; max-height: none }
+.automation-center .auto-empty { color: var(--muted); margin: 0; padding-block: 20px; line-height: 1.65 }
+.automation-center .revision-state {
+  background: var(--accent-pale); border: none; padding: 10px 12px; border-radius: 8px; color: var(--accent-dark);
+}
+.automation-center textarea { font: 14px/1.6 var(--mono); tab-size: 2; caret-color: var(--accent) }
+@media (max-width:760px) {
+  .automation-center { padding-bottom: calc(90px + env(safe-area-inset-bottom)) }
+  .automation-center header { margin-bottom: 12px }
+  .automation-center nav { gap: 4px; padding-bottom: 10px }
+  .automation-center nav button { padding: 8px 9px }
+  .automation-center .auto-tools button { min-height: 44px }
+}
+
+.automation-center .auto-detail {min-width:0;overflow-wrap:anywhere}
+.automation-center .auto-detail :is(input:not([type=checkbox]),textarea,select){min-width:0;max-width:100%;box-sizing:border-box}
+.automation-center .auto-detail input:not([type=checkbox]){width:100%;padding:10px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:6px}

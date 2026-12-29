@@ -1,3 +1,18 @@
+.workspace-setup {scroll-margin-top:80px}
+.service-guide {margin-block:12px;overflow-wrap:anywhere}
+.service-guide summary {cursor:pointer;font-weight:650;line-height:44px}
+.service-guide article {display:flex;align-items:baseline;gap:4px 14px;flex-wrap:wrap;border-top:1px solid var(--line,#ddd);padding-block:12px}
+.service-guide article span {font-size:14px;color:var(--muted);margin-left:auto}
+.service-guide article [data-tone=normal]{color:#136346}
+.service-guide article [data-tone=check]{color:#885500}
+.service-guide article [data-tone=fault]{color:#a62336}
+.service-guide article p {width:100%;margin:0;font-size:14px}
+.mobile-recovery {overflow-wrap:anywhere; margin:16px 0; max-width:100%}
+.mobile-recovery summary {cursor:pointer;font-weight:600}
+.mobile-recovery img {display:block;max-width:100%;height:auto;margin:12px auto}
+.mobile-recovery>div {padding:14px;border:1px solid var(--line,#dedbe7);border-radius:10px;margin-bottom:12px}
+.mobile-recovery input, .mobile-recovery select,.mobile-recovery label {max-width:100%;min-width:0;display:block}
+.mobile-recovery>button {white-space:normal;overflow-wrap:anywhere}
 .workspace-setup {
   padding: 16px 0;
   border-block: 1px solid var(--line, #dedbe7);
@@ -37,3 +52,11 @@
 .workspace-setup :is(input, select) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px; }
 .library .workspace-setup a { text-decoration: underline; text-underline-offset: .2em; }
 .workspace-setup p { overflow-wrap: anywhere; }
+
+.service-guide .file-storage {width:100%;min-width:0}
+.file-storage>div {display:grid;gap:8px;margin-block:12px;grid-template-columns:minmax(0,1fr)}
+.workspace-setup .file-storage fieldset {display:grid;gap:2px;grid-template-columns:minmax(0,1fr);margin:4px 0}
+.workspace-setup .file-storage label {display:flex;align-items:center;gap:10px;min-height:44px}
+.workspace-setup .file-storage input[type=radio] {width:18px;height:18px;min-height:0;flex-shrink:0;margin:0}
+.file-storage .storage-actions {display:flex;gap:8px;flex-wrap:wrap}
+.file-storage button {min-height:44px;white-space:normal}

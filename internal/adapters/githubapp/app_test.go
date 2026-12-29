@@ -108,6 +108,29 @@ func TestReadOnlyApp(t *testing.T) {
 	}
 }
 
+func TestLimitedDelay(t *testing.T) {
+	for _, tc := range []struct {
+		retry, remaining, reset string
+		want                    int64
+	}{
+		{"", "0", "160", 60},
+		{"37", "0", "160", 37},
+		{"", "1", "160", 0},
+		{"-1", "0", "100", 0},
+		{"private", "0", "9223372036854775807", 0},
+	} {
+		h := http.Header{}
+		h.Set("Retry-After", tc.retry)
+		h.Set("X-RateLimit-Remaining", tc.remaining)
+		h.Set("X-RateLimit-Reset", tc.reset)
+		err := limited(h, time.Unix(100, 0))
+		var delay RateLimit
+		if !errors.Is(err, ErrLimited) || errors.As(err, &delay) != (tc.want > 0) || delay.Seconds != tc.want {
+			t.Errorf("unexpected delay for %+v", tc)
+		}
+	}
+}
+
 func TestProviderFailures(t *testing.T) {
 	for _, tc := range []struct {
 		code int

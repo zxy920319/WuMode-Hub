@@ -206,6 +206,34 @@ func TestOwnerSessions(t *testing.T) {
 		return data
 	}
 	first, second := list(a), list(b)
+	t.Run("owner file storage", func(t *testing.T) {
+		const path = "file-storage"
+		call(path, nil, "", "", "", 401)
+		call(path, a, `{"action":"test"}`, "invalid", "", 403)
+		call(path, a, `{"action":"test","target":"../etc"}`, first.CSRF, "", 403)
+		call(path, a, `{"action":"test","target":"custom","path":"/etc"}`, first.CSRF, "", 400)
+		root := t.TempDir()
+		t.Setenv("WUMODE_FILE_CUSTOM", root)
+		t.Setenv("WUMODE_FILE_CUSTOM_VOLUME", "private-marker")
+		test := `{"action":"test","target":"custom"}`
+		call(path, a, test, first.CSRF, "", 503)
+		must(os.WriteFile(filepath.Join(root, ".wumode-volume"), []byte("private-marker"), 0600))
+		res := call(path, a, test, first.CSRF, "", 200)
+		var f fileSettings
+		must(json.Unmarshal(res.Body.Bytes(), &f))
+		if f.Proof == "" || strings.Contains(res.Body.String(), "private-marker") || !strings.Contains(res.Header().Get("Cache-Control"), "no-store") {
+			t.Fatal("unsafe or missing proof")
+		}
+		apply := `{"action":"apply","target":"custom","proof":"` + f.Proof + `"}`
+		call(path, a, apply, first.CSRF, "", 200)
+		call(path, a, apply, first.CSRF, "", 409)
+		must(json.Unmarshal(call(path, a, "", "", "", 200).Body.Bytes(), &f))
+		if f.Active != "custom" || !f.Available || f.Revision != 1 {
+			t.Fatal("storage not saved")
+		}
+		_, err = pool.Exec(ctx, "DELETE FROM workspace_file_storage")
+		must(err)
+	})
 	t.Run("personal memory without projects", func(t *testing.T) {
 		const path = "personal-memory"
 		const body = `{"Action":"list"}`
@@ -468,6 +496,12 @@ func TestOwnerSessions(t *testing.T) {
 			t.Setenv("WUMODE_FILE_ROOT", root)
 			t.Setenv("WUMODE_FILE_VOLUME", "browser-fixture")
 			must(os.WriteFile(filepath.Join(root, ".wumode-volume"), []byte("browser-fixture"), 0600))
+			for _, kind := range []string{"CUSTOM", "NAS"} {
+				dir := t.TempDir()
+				t.Setenv("WUMODE_FILE_"+kind, dir)
+				t.Setenv("WUMODE_FILE_"+kind+"_VOLUME", "browser-"+kind)
+				must(os.WriteFile(filepath.Join(dir, ".wumode-volume"), []byte("browser-"+kind), 0600))
+			}
 			cmd := exec.CommandContext(ctx, "node", "owner.browser.mjs")
 			spki := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
 			cmd.Env = []string{"OWNER_TEST_ORIGIN=" + origin, "OWNER_TEST_SPKI=" + base64.StdEncoding.EncodeToString(spki[:])}
@@ -501,7 +535,7 @@ func TestOwnerSessions(t *testing.T) {
 			_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions,memory_actions,memory_settings,memory_proposals,memory_erasure_roots")
 			must(err)
 			// Clear browser-only Ideas before testing the guarded downgrade.
-			_, err = pool.Exec(ctx, "TRUNCATE agent_access_events,idea_artifacts,file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")
+			_, err = pool.Exec(ctx, "TRUNCATE workspace_file_storage,agent_access_events,idea_artifacts,file_refs,file_versions,project_files,idea_provenance,idea_links,idea_events,ideas")
 			must(err)
 			// The browser now redeems a real consent in this disposable schema.
 			// Verify both revocations before removing its fixture for downgrade tests.
@@ -530,8 +564,9 @@ func TestOwnerSessions(t *testing.T) {
 				if original != "Edit original" {
 					t.Fatal("changed imported original")
 				}
-				// Four manual cancellation/archive round-trip edits in addition to the original six.
-				must(pool.QueryRow(ctx, "SELECT title FROM owner_captures c JOIN ticket_work w USING(workspace_id,project_id,id) WHERE c.project_id=$1 AND c.title='Nested capture' AND w.due_date='2026-12-15' AND w.row_version=11", projectID).Scan(&original))
+				// Two type conversions in addition to the previous 10 edits.
+				// The rejected writes and replay must not advance the version.
+				must(pool.QueryRow(ctx, "SELECT title FROM owner_captures c JOIN ticket_work w USING(workspace_id,project_id,id) WHERE c.project_id=$1 AND c.title='Nested capture' AND w.due_date='2026-12-15' AND w.row_version=13", projectID).Scan(&original))
 				var nid uuid.UUID
 				must(pool.QueryRow(ctx, "SELECT id FROM owner_captures WHERE project_id=$1 AND title='Nested capture'", projectID).Scan(&nid))
 				native, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: nid})

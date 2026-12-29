@@ -47,9 +47,22 @@ func validRemote(raw string) bool {
 	}
 	return false
 }
-func appendSetting(ctx context.Context, tx pgx.Tx, ws, p, actor uuid.UUID, old int64, address, branch string, binding *int64, cfg repoSetting) error {
+
+const effectiveSettings = `SELECT e.*,coalesce(m.aliases,'') AS aliases,coalesce(m.strategy,b.merge_method,'merge') AS strategy
+ FROM effective_repositories e
+ LEFT JOIN project_repository_settings m ON (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)
+ LEFT JOIN repository_bindings b ON (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)`
+
+func loadSetting(ctx context.Context, tx pgx.Tx, ws, p uuid.UUID) (repoSetting, *int64, error) {
+	var cfg repoSetting
+	var binding *int64
+	err := tx.QueryRow(ctx, `SELECT canonical_url,integration_branch,version,binding_revision,aliases,strategy FROM (`+effectiveSettings+`) s WHERE workspace_id=$1 AND project_id=$2`, ws, p).Scan(&cfg.URL, &cfg.Branch, &cfg.Version, &binding, &cfg.Aliases, &cfg.Strategy)
+	return cfg, binding, err
+}
+
+func appendSetting(ctx context.Context, tx pgx.Tx, ws, p, actor uuid.UUID, binding *int64, cfg repoSetting) error {
 	_, err := tx.Exec(ctx, `INSERT INTO project_repository_settings(workspace_id,project_id,actor_id,version,canonical_url,integration_branch,binding_revision,aliases,strategy)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, ws, p, actor, old+1, address, branch, binding, cfg.Aliases, cfg.Strategy)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, ws, p, actor, cfg.Version+1, cfg.URL, cfg.Branch, binding, cfg.Aliases, cfg.Strategy)
 	return err
 }
 func saveSetting(ctx context.Context, tx pgx.Tx, ws, actor uuid.UUID, c panelCommand) error {
@@ -60,9 +73,8 @@ func saveSetting(ctx context.Context, tx pgx.Tx, ws, actor uuid.UUID, c panelCom
 	if !validRemote(wanted.URL) || !repository.ValidBranch(wanted.Branch) {
 		return db.ErrInvalidCommand
 	}
-	var old repoSetting
-	var binding *int64
-	if err := tx.QueryRow(ctx, `SELECT canonical_url,integration_branch,version,binding_revision,COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge') FROM effective_repositories e WHERE workspace_id=$1 AND project_id=$2`, ws, c.Project).Scan(&old.URL, &old.Branch, &old.Version, &binding, &old.Aliases, &old.Strategy); err != nil {
+	old, binding, err := loadSetting(ctx, tx, ws, c.Project)
+	if err != nil {
 		return err
 	}
 	if wanted.Strategy == "" {
@@ -104,5 +116,5 @@ func saveSetting(ctx context.Context, tx pgx.Tx, ws, actor uuid.UUID, c panelCom
 		}
 		binding = &rev
 	}
-	return appendSetting(ctx, tx, ws, c.Project, actor, old.Version, wanted.URL, wanted.Branch, binding, wanted)
+	return appendSetting(ctx, tx, ws, c.Project, actor, binding, wanted)
 }

@@ -1,6 +1,11 @@
+import {useDraftGuard} from "./use-draft-guard";
+import { Image } from "lucide-react";
+import "./workspace-panel.css";
+import { getJSON } from "./get-json";
+import { postJSON } from "./post-json";
 import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
-import {modern} from "./experience";
 import {Memory} from "./memory";
+import { MemorySpaces } from "./memory-spaces";
 import { Modal } from "./modal";
 import { FileLibrary } from "./file-library";
 import {useLive} from "./live";
@@ -51,13 +56,84 @@ type Doc = {
   published: number | null;
   revisions: Revision[];
 };
-async function read<T>(path: string): Promise<T> {
-  const res = await fetch(base + path, {
-    cache: "no-store",
-    redirect: "error",
-  });
-  if (!res.ok) throw Error();
-  return res.json();
+
+type DraftCopy = Pick<Doc, "title" | "body">;
+type RestoreStep = { before: DraftCopy; after: DraftCopy; wasDirty: boolean };
+
+// Scoped to the open document version. No draft text goes to persistent storage.
+function RestoreDraft({ doc, version, dirty, replace }: {
+  doc: Doc;
+  version: Revision;
+  dirty: boolean;
+  replace: (value: DraftCopy, dirty: boolean) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [steps, setSteps] = useState<RestoreStep[]>([]);
+  const [previewMode, setPreviewMode] = useState<"restore" | "undo">();
+  const undoing = previewMode === "undo";
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const last = steps.at(-1);
+  const target = undoing && last ? last.before : version;
+  const heading = undoing
+    ? t("Return to the previous draft", "取回上一个草稿")
+    : t(`Restore v${version.revision} as draft`, `恢复 v${version.revision} 为草稿`);
+  const changes = previewMode && publicationDiff(doc.body, target.body);
+  useEffect(() => {
+    if (previewMode) dialog.current?.showModal();
+  }, [previewMode]);
+  function close() {
+    dialog.current?.close();
+    setPreviewMode(undefined);
+  }
+  function apply() {
+    const before = { title: doc.title, body: doc.body };
+    const after = { title: target.title, body: target.body };
+    setSteps([...steps, { before, after, wasDirty: dirty }]);
+    replace(after, true);
+    close();
+    requestAnimationFrame(() => undoButton.current?.focus());
+  }
+  function undo(step: RestoreStep) {
+    if (doc.title !== step.after.title || doc.body !== step.after.body) {
+      // The user edited the restored copy. Protect these new edits as well.
+      setPreviewMode("undo");
+      return;
+    }
+    replace(step.before, step.wasDirty);
+    setSteps(steps.slice(0, -1));
+    requestAnimationFrame(() => (undoButton.current ?? restoreButton.current)?.focus());
+  }
+  return (
+    <>
+      <button ref={restoreButton} type="button" onClick={() => setPreviewMode("restore")}
+        disabled={doc.title === version.title && doc.body === version.body}>
+        {t("Use as draft", "恢复为草稿")}
+      </button>
+      {last && <div className="restore-notice">
+        <span role="status">{t("Draft replaced. Copy kept until saved or discarded.", "已替换草稿。保存或放弃前可取回副本。")}</span>
+        <button ref={undoButton} type="button" onClick={() => undo(last)}>{t("Undo restore", "撤销恢复")}</button>
+      </div>}
+      {changes && <Modal dialog={dialog} className="restore-draft" label={heading} heading={heading} onDismiss={close}
+        footer={<footer>
+          <button type="button" onClick={close}>{t("Cancel", "取消")}</button>
+          <button type="button" className="primary" onClick={apply}>{t("Keep a copy and replace", "保留副本并替换")}</button>
+        </footer>}>
+        <p>{t("Only your open draft changes. The published version stays intact. Undo before saving or discarding.", "只替换当前草稿，已发布版本不变。保存或放弃前可以撤销。")}</p>
+        <div className="restore-compare">
+          {[doc, target].map((value, i) => <section key={i}>
+            <h3>{i ? t("After replacement", "替换后") : t("Current draft", "当前草稿")}</h3>
+            {doc.kind !== "instruction" && <strong>{value.title || t("Untitled", "无标题")}</strong>}
+            <p>{changes.unchanged ? t("Body unchanged", "正文无变化") : t("Changed lines", "正文差异")}</p>
+            {!changes.unchanged && <pre>{(i ? changes.added : changes.removed).join("\n") || t("(empty)", "（空）")}</pre>}
+          </section>)}
+        </div>
+      </Modal>}
+    </>
+  );
+}
+function read<T>(path: string) {
+  return getJSON<T>(base + path);
 }
 type Report = {
   id: string;
@@ -94,9 +170,10 @@ export type Activity = {
 export function WorkspacePanel({
   project,
   csrf,
-  close, seed, created, section,
+  close, seed, created, section, guard,
 }: {
   section?:string;
+  guard?:{current:(()=>boolean)|null};
   seed?: Pick<Project,"name"|"description"|"category"|"background"|"dimming"|"default_ticket_type">;
   created?:(id:string)=>string|undefined;
   project: string;
@@ -105,6 +182,8 @@ export function WorkspacePanel({
 }) {
   const [uncertain,checkProject]=useState('');
   const ref = useRef<HTMLDialogElement>(null);
+  const embedded=!!guard;
+  const page=useRef<HTMLElement>(null);
   const [projects, list] = useState<Project[]>([]),
     [p, select] = useState<Project>(),
     [docs, show] = useState<Doc[]>([]),
@@ -143,29 +222,23 @@ export function WorkspacePanel({
   for (const history of histories.values()) history.sort((a,b) => b.revision - a.revision);
   async function feed(revoke?: string) {
     if (!p || busy || secret) return;
-    if(!revoke && !confirm(p.name+" · "+t("Issue an additional read-only password? Existing subscriptions remain active.","生成额外的只读密码？已有订阅继续有效。")))return;
+    if(!revoke && (activity?.feeds.length !== 0 || error) && !confirm(p.name+" · "+t("Issue an additional read-only password? Existing subscriptions remain active.","生成额外的只读密码？已有订阅继续有效。")))return;
     wait(true);
     hideFeed();
     feedOwner.current=p.id;
     try {
-      const res = await fetch("/owner/feeds", {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(revoke ? { Revoke: revoke } : { Project: p.id }),
-      });
+      const res = await postJSON("/owner/feeds", csrf, revoke ? { Revoke: revoke } : { Project: p.id });
       if (!res.ok) throw Error();
       if (!revoke) {
         const value=(await res.json()).token;
         if(feedOwner.current===p.id) expose(value);
       } else showFeedMessage(t("Subscription revoked","已撤销订阅"));
-      observe(await read<Activity>("/activity/" + p.id));
     } catch {
-      warn(
-        t("Reopen to check subscription status.", "请重新打开核对订阅状态。"),
-      );
+      warn(t("Check subscriptions before retrying.", "请先核对订阅，再决定是否重试。"));
     } finally {
+      // The write may have succeeded even if its response was lost.
+      try { observe(await read<Activity>("/activity/" + p.id)); }
+      catch { warn(t("Reopen to check subscription status.", "请重新打开核对订阅状态。")); }
       wait(false);
     }
   }
@@ -177,6 +250,13 @@ export function WorkspacePanel({
   const [recordEditing, setRecordEditing] = useState(false);
   const discard = () =>
     (!recordEditing && !dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+  useDraftGuard(embedded&&(dirty||recordEditing||!!note.trim()),discard);
+  useEffect(()=>{
+    if(guard){
+      guard.current=()=>!busy&&discard();
+      return ()=>{guard.current=null};
+    }
+  });
   function finishProject(id:string) {
     const destination=created?.(id);
     if(!destination){closePanel();return}
@@ -198,25 +278,31 @@ export function WorkspacePanel({
   // An unsaved document has no server copy to reconcile yet.
   const paused = !!(busy || dirty || recordEditing || note || revision || !p?.row_version || (d && !d.row_version));
   useLive("projects", () => background(v => v + 1), paused);
+  async function refresh(id: string, doc?: string, active = () => true) {
+    const rows = await read<Project[]>("");
+    const next = id ? rows.find(x => x.id === id) : seed ? undefined : rows[0];
+    if (id && !next) throw Error("Unavailable project");
+    const [documents, activity] = next ? await Promise.all([
+      read<Doc[]>("/" + next.id), read<Activity>("/activity/" + next.id),
+    ]) : [[], undefined];
+    const detail = doc && next && documents.some(x => x.id === doc)
+      ? (await read<Doc[]>("/" + next.id + "/" + doc))[0] : undefined;
+    if (!active()) return;
+    list(rows);
+    select(seed && !id ? {
+      id:crypto.randomUUID(),name:seed.name,project_key:seed.name?suggestProject(seed.name,rows.map(x=>x.project_key)).key:"",
+      description:seed.description,category:seed.category,background:seed.background,dimming:seed.dimming,
+      default_ticket_type:seed.default_ticket_type,archived:false,row_version:0,
+      repository:{URL:"",Branch:"main",Strategy:"merge",Version:0},
+    } : next);
+    show(documents);
+    observe(activity);
+    open(detail);
+  }
   useEffect(() => {
     if (!updates || paused || !p) return;
     let active = true;
-    async function reconcile(id: string, doc?: string) {
-      const rows = await read<Project[]>("");
-      const next = rows.find(x => x.id === id);
-      if (!next) throw Error();
-      const documents = await read<Doc[]>("/" + id);
-      const activity = await read<Activity>("/activity/" + id);
-      const detail = doc && documents.some(x => x.id === doc)
-        ? (await read<Doc[]>("/" + id + "/" + doc))[0] : undefined;
-      if (!active) return;
-      list(rows);
-      select(next);
-      show(documents);
-      observe(activity);
-      open(detail);
-    }
-    void reconcile(p.id, d?.id).catch(() => {
+    void refresh(p.id, d?.id, () => active).catch(() => {
       if (active) warn(t("Project refresh failed", "项目刷新失败"));
     });
     return () => { active = false; };
@@ -226,24 +312,7 @@ export function WorkspacePanel({
     warn("");
     try {
       hideFeed();
-      const rows = await read<Project[]>("");
-      const next = id ? rows.find((x) => x.id === id) : seed ? undefined : rows[0];
-      if(id&&!next)throw Error("Unavailable project");
-      const data = next ? await read<Doc[]>("/" + next.id) : [];
-      observe(next ? await read<Activity>("/activity/" + next.id) : undefined);
-      list(rows);
-      if(seed && !id){
-        select({id:crypto.randomUUID(),name:seed.name,project_key:seed.name?suggestProject(seed.name,rows.map(x=>x.project_key)).key:"",
-          description:seed.description,category:seed.category,background:seed.background,dimming:seed.dimming,
-          default_ticket_type:seed.default_ticket_type,archived:false,row_version:0,
-          repository:{URL:"",Branch:"main",Strategy:"merge",Version:0}});
-      }else select(next);
-      show(data);
-      open(
-        doc && next && data.some((x) => x.id === doc)
-          ? (await read<Doc[]>("/" + next.id + "/" + doc))[0]
-          : undefined,
-      );
+      await refresh(id, doc);
       mark(Boolean(seed?.name && !id));
       change("");
       compare(0);
@@ -258,7 +327,7 @@ export function WorkspacePanel({
       wait(false);
     }
   }
-  const [area, selectArea] = useState(modern ? section || "overview" : "overview");
+  const [area, selectArea] = useState(section || "overview");
   const areas = [
     ["overview", t("All","全部")],
     ["about", t("About","关于")],
@@ -270,14 +339,13 @@ export function WorkspacePanel({
     const target = ref.current?.querySelector<HTMLElement>('[data-area="'+area+'"]');
     if (!target) return;
     if (target instanceof HTMLDetailsElement) target.open = true;
-    if (modern) {
-      target.tabIndex = -1;
-      target.focus({preventScroll:true});
-    }
+    target.tabIndex = -1;
+    target.focus({preventScroll:true});
     if (area==="overview") ref.current?.querySelector(".modal-content")?.scrollTo(0,0);
     else target.scrollIntoView({block:"start"});
   }
   useEffect(() => {
+    if(embedded){void load(project);return}
     ref.current?.showModal();
     if (!window.history.state?.workspacePanel)
       window.history.pushState({ workspacePanel: true }, "", location.href);
@@ -285,7 +353,7 @@ export function WorkspacePanel({
   }, []);
   // Target the committed project, even when loading finishes before React paints.
   useEffect(() => {
-    if (p?.row_version && !d && (modern || section)) jumpTo(modern ? area : section!);
+    if (!embedded && p?.row_version && !d) jumpTo(area);
   }, [area, p?.id, d?.id, section]);
   useEffect(() => {
     const origin=location.href, entry=window.history.state;
@@ -366,13 +434,7 @@ export function WorkspacePanel({
     wait(true);
     warn("");
     try {
-      const res = await fetch(base, {
-        method: "POST",
-        cache: "no-store",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify(body),
-      });
+      const res = await postJSON(base, csrf, body);
       if (res.status === 409) {
         const conflict = await res.json().catch(() => null);
         if (Array.isArray(conflict?.affected)) {
@@ -416,86 +478,98 @@ export function WorkspacePanel({
       wait(false);
     }
   }
+  const creating = !d && (p ? !p.row_version : !!seed);
+  const title = creating
+    ? seed?.name ? t("Copy project","复制项目") : t("New project","新建项目")
+    : t("Projects & documents", "项目与文档");
+  useEffect(() => {
+    if (!creating || !p) return;
+    const body = (page.current??ref.current)?.querySelector(".modal-content");
+    body?.scrollTo(0,0);
+    body?.querySelector<HTMLElement>(seed?.name ? "#workspace-name" : ".project-idea textarea")?.focus({preventScroll:true});
+  }, [creating, p?.id]);
   const keyError = p && !/^[A-Z][A-Z0-9]{1,15}$/.test(p.project_key)
-    ? t("Use 2–16 letters or digits, starting with a letter.", "请输入 2 至 16 位英文字母或数字，首位须为字母。")
+    ? t("Use 2–16 letters or digits, starting with a letter.", "2–16 位字母或数字，以字母开头。")
     : p && projects.some((x) => x.id !== p.id && x.project_key === p.project_key)
       ? t("This project key is already in use.", "该项目编号已被占用。")
       : "";
+  const saveButton = p && (
+    <button type="button" className="primary" disabled={busy || !!uncertain || !dirty || !p.name.trim() || !!keyError}
+      onClick={() => save()}>
+      {t("Save project", "保存项目")}
+    </button>
+  );
   const old = d?.revisions[revision],
     diff = old && d ? publicationDiff(old.body, d.body) : null;
-  return (
-    <Modal
-      dialog={ref}
-      className="detail workspace-panel"
-      label={t("Projects & documents", "项目与文档")}
-      heading={<strong data-area="overview">{t("Projects & documents", "项目与文档")}{modern && p?.row_version ? " · "+p.name : ""}</strong>}
-      busy={busy}
-      onDismiss={exit}
-    >
-      {modern && !!p?.row_version && !d && <nav className="workspace-jumps" aria-label={t("Project navigation","项目导航")}>
+  const content=<>
+      {!embedded && !!p?.row_version && !d && <nav className="workspace-jumps" aria-label={t("Project navigation","项目导航")}>
         {areas.map(([id,label])=><button type="button" key={id} aria-pressed={id===area}
           onClick={()=>{
             if (area === id) jumpTo(id);
             else selectArea(id);
           }}>{label}</button>)}
       </nav>}
+      {busy && !p && <p role="status">{t("Loading projects…","正在读取项目…")}</p>}
       {error && <p role="alert">{error}</p>}
       {uncertain && <button disabled={busy} onClick={()=>verifyProject(uncertain)}>{t("Check project ID","核对原项目编号")} · {uncertain}</button>}
-      <fieldset disabled={busy || !!uncertain} data-panel={modern && p?.row_version && !d ? area : undefined}>
-        <select
-          aria-label={t("Manage project", "管理项目")}
-          value={p?.id || ""}
-          onChange={(e) => {
-            const id=e.target.value;
-            e.currentTarget.value=p?.id || "";
-            if(discard())void load(id);
-          }}
-        >
-          {!p?.row_version && (
-            <option value={p?.id}>{t("New project", "新建项目")}</option>
-          )}
-          {projects.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.archived ? t("Archived · ", "已归档 · ") : ""}
-              {x.category ? x.category + " · " : ""}
-              {x.project_key} · {x.name}
-            </option>
-          ))}
-        </select>
-        <button
-          onClick={() => {
-            if (!discard()) return;
-            hideFeed();
-            observe(undefined);
-            select({
-              id: crypto.randomUUID(),
-              name: "",
-              project_key: "",
-              default_ticket_type: "general",
-              description: "",
-              row_version: 0,
-              repository: {
-                URL: "",
-                Branch: "main",
-                Strategy: "merge",
-                Version: 0,
-              },
-              archived: false,
-            });
-            open(undefined);
-            show([]);
-            mark(false);
-          }}
-        >
-          <HubIcon name="Plus" /> {t("New project", "新建项目")}
-        </button>
+      <fieldset disabled={busy || !!uncertain} data-panel={p?.row_version && !d ? area : undefined}>
+        {!creating && <>
+          <select
+            aria-label={t("Manage project", "管理项目")}
+            value={p?.id || ""}
+            onChange={(e) => {
+              const id=e.target.value;
+              e.currentTarget.value=p?.id || "";
+              if(discard())void load(id);
+            }}
+          >
+            {projects.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.archived ? t("Archived · ", "已归档 · ") : ""}
+                {x.category ? x.category + " · " : ""}
+                {x.project_key} · {x.name}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() => {
+              if (!discard()) return;
+              hideFeed();
+              observe(undefined);
+              select({
+                id: crypto.randomUUID(),
+                name: "",
+                project_key: "",
+                default_ticket_type: "general",
+                description: "",
+                row_version: 0,
+                repository: {
+                  URL: "",
+                  Branch: "main",
+                  Strategy: "merge",
+                  Version: 0,
+                },
+                archived: false,
+              });
+              open(undefined);
+              show([]);
+              mark(false);
+            }}
+          >
+            <HubIcon name="Plus" /> {t("New project", "新建项目")}
+          </button>
+        </>}
         {p &&
           (!d ? (
             <>
               {!p.row_version && (
-                <label>
-                  {t("Start with one sentence", "用一句话介绍你的想法")}
+                <label className="project-idea">
+                  <span id="project-idea-label">{t("Start with one sentence", "用一句话介绍你的想法")}</span>
                   <textarea
+                    rows={2}
+                    placeholder={t("For example, plan a move and track each step", "例如，整理搬家清单，跟踪每件事的进度")}
+                    aria-labelledby="project-idea-label"
+                    aria-describedby="project-idea-hint"
                     value={p.description}
                     onChange={(e) => {
                       const idea = e.target.value,
@@ -515,13 +589,14 @@ export function WorkspacePanel({
                       mark(true);
                     }}
                   />
+                  <small id="project-idea-hint">{t("We’ll suggest a name and key. You can also enter them below.", "自动生成项目名称和编号，也可以直接在下方填写。")}</small>
                 </label>
               )}
               {!!p.row_version && (
                 <>
                   <h3>{p.name}</h3>
                   {!p.archived && (
-                    <> <Memory compact key={"mem"+p.id} project={p.id} csrf={csrf}/> <ProjectCharter
+                    <> <Memory compact key={"mem"+p.id} project={p.id} projectName={p.name} csrf={csrf}/> <ProjectCharter
                       key={p.id}
                       project={p.id}
                       projects={projects}
@@ -593,245 +668,252 @@ export function WorkspacePanel({
                 </details>
               )}
               <div className="project-fields">
-              {modern && !!p.row_version && <h3 data-area="settings"><HubIcon name="SlidersHorizontal" />{t("Project settings","项目设置")}</h3>}
-              <label className="full-field">
-                {t("Project key", "项目编号")}
-                <input
-                  aria-invalid={!!keyError}
-                  aria-describedby="project-key-help"
-                  maxLength={16}
-                  placeholder="HUB"
-                  value={p.project_key}
-                  onChange={(e) => {
-                    select({ ...p, project_key: e.target.value.toUpperCase() });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <small id="project-key-help">
-                {keyError || (p.row_version
-                  ? t("Only new tickets use the new prefix. Existing keys stay the same and numbering continues.", "仅新任务使用新前缀，已有任务编号不变，序号继续递增。")
-                  : t("This key is the ticket prefix.", "项目编号将用作任务编号前缀。"))}
-              </small>
-              <label>
-                <span data-area={modern?undefined:"settings"}>{t("Project name", "项目名称")}</span>
-                <input
-                  maxLength={200}
-                  value={p.name}
-                  onChange={(e) => {
-                    select({ ...p, name: e.target.value });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <label>
-                {t("Project category", "项目分类")}
-                <input
-                  value={p.category || ""}
-                  maxLength={80}
-                  onChange={(e) => {
-                    select({ ...p, category: e.target.value });
-                    mark(true);
-                  }}
-                />
-              </label>
-              {modern && <h4>{t("Appearance","外观")}</h4>}
-              <label>
-                {t("Board background", "看板背景")}
-                <select
-                  value={
-                    p.background?.startsWith("data:")
-                      ? "photo"
-                      : p.background || ""
-                  }
-                  onChange={(e) => {
-                    select({ ...p, background: e.target.value });
-                    mark(true);
-                  }}
-                >
-                  <option value="">{t("Default", "默认")}</option>
-                  <option value="mist">{t("Mist", "薄雾")}</option>
-                  <option value="forest">{t("Forest", "森林")}</option>
-                  <option value="dusk">{t("Dusk", "黄昏")}</option>
-                  {p.background?.startsWith("data:") && (
-                    <option value="photo">{t("Photo", "照片")}</option>
-                  )}
-                </select>
-              </label>
-              <label>
-                {t(
-                  "Background photo · PNG or JPEG up to 760 KiB",
-                  "背景照片 · PNG 或 JPEG，上限 760 KiB",
-                )}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 760 * 1024) {
-                      warn(t("Photo too large", "照片过大"));
-                      return;
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      select((old) =>
-                        old?.id === p.id
-                          ? { ...old, background: String(reader.result) }
-                          : old,
-                      );
-                      mark(true);
-                    };
-                    reader.readAsDataURL(file);
-                  }}
-                />
-              </label>
-              <label className="full-field">
-                {t("Dimming", "暗度")} · {p.dimming || 0}%
-                <input
-                  type="range"
-                  min="0"
-                  max="90"
-                  value={p.dimming || 0}
-                  onChange={(e) => {
-                    select({ ...p, dimming: Number(e.target.value) });
-                    mark(true);
-                  }}
-                />
-              </label>
-              {modern && !p.row_version && !p.repository.URL && <p className="full-field">{t("No repository needed. Save now to record work in Hub. You can connect tools later.","只记录工作？直接保存即可。仓库、电脑和 Agent 授权都可以稍后设置。")}</p>}
-              {modern && <h4>{t("Repository (optional)","代码仓库（可选）")}</h4>}
-              <label className="full-field">
-                {t("Primary repository URL", "主仓库地址")}
-                <input
-                  value={p.repository.URL}
-                  placeholder="https://github.com/owner/repo.git"
-                  maxLength={2048}
-                  spellCheck={false}
-                  onChange={(e) => {
-                    select({
-                      ...p,
-                      repository: {
-                        ...p.repository,
-                        URL: e.target.value.trim(),
-                      },
-                    });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <small>
-                {t(
-                  "Optional HTTPS or SSH address. Changing it pauses GitHub sync until reconnected.",
-                  "可选填 HTTPS 或 SSH 地址。更换地址后需重新连接 GitHub 才会继续同步。",
-                )}
-              </small>
-              <label>
-                {t("Integration branch", "整合分支")}
-                <input
-                  value={p.repository.Branch}
-                  required
-                  spellCheck={false}
-                  onChange={(e) => {
-                    select({
-                      ...p,
-                      repository: { ...p.repository, Branch: e.target.value },
-                    });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <label>
-                {t(
-                  "Repository aliases (comma separated)",
-                  "仓库别名（用英文逗号分隔）",
-                )}
-                <input
-                  value={p.repository.Aliases || ""}
-                  maxLength={512}
-                  onChange={(e) => {
-                    select({
-                      ...p,
-                      repository: { ...p.repository, Aliases: e.target.value },
-                    });
-                    mark(true);
-                  }}
-                />
-              </label>
-              <label>
-                {t("Preferred merge method", "首选合并策略")}
-                <select
-                  value={p.repository.Strategy || "merge"}
-                  onChange={(e) => {
-                    select({
-                      ...p,
-                      repository: { ...p.repository, Strategy: e.target.value },
-                    });
-                    mark(true);
-                  }}
-                >
-                  <option value="merge">Merge commit</option>
-                  <option value="squash">Squash</option>
-                  <option value="rebase">Rebase</option>
-                </select>
-              </label>
-              {!!p.row_version && (
+                {!!p.row_version && <h3 data-area="settings"><HubIcon name="SlidersHorizontal" />{t("Project settings","项目设置")}</h3>}
                 <label>
-                  {t("Description", "描述")}
-                  <textarea
-                    value={p.description}
+                  <span>{t("Project name", "项目名称")}</span>
+                  <input
+                    id="workspace-name"
+                    placeholder={t("Project name","填写项目名称")}
+                    required
+                    maxLength={200}
+                    value={p.name}
                     onChange={(e) => {
-                      select({ ...p, description: e.target.value });
+                      select({ ...p, name: e.target.value });
                       mark(true);
                     }}
                   />
                 </label>
-              )}
-              <label>
-                {t("Default type", "默认类型")}
-                <select
-                  value={p.default_ticket_type}
-                  onChange={(e) => {
-                    select({ ...p, default_ticket_type: e.target.value });
-                    mark(true);
-                  }}
-                >
-                  <option value="general">{t("General", "普通")}</option>
-                  <option value="code">{t("Code", "代码")}</option>
-                </select>
-              </label>
-              <button
-                className="primary"
-                disabled={
-                  !dirty || !p.name.trim() || !!keyError
-                }
-                onClick={() => save()}
-              >
-                {t("Save project", "保存项目")}
-              </button>
-              {!!p.row_version && (
-                <>
-                  <button
-                    disabled={dirty}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          p.name +
-                            " · " +
-                            (p.archived
-                              ? t("Restore?", "恢复？")
-                              : t("Archive?", "归档？")),
-                        )
-                      )
-                        void save(false, true);
+                <div className="project-key">
+                  <label>
+                    {t("Project key", "项目编号")}
+                    <input
+                      required
+                      aria-invalid={!!keyError && (dirty || !!p.project_key)}
+                      aria-describedby="project-key-help"
+                      maxLength={16}
+                      placeholder="HUB"
+                      value={p.project_key}
+                      onChange={(e) => {
+                        select({ ...p, project_key: e.target.value.toUpperCase() });
+                        mark(true);
+                      }}
+                    />
+                  </label>
+                  <small id="project-key-help" data-invalid={!!keyError && (dirty || !!p.project_key)}>
+                    {keyError || (p.row_version
+                      ? t("Only new tickets use the new prefix. Existing keys stay the same and numbering continues.", "仅新任务使用新前缀，已有任务编号不变，序号继续递增。")
+                      : t("This key is the ticket prefix.", "项目编号将用作任务编号前缀。"))}
+                  </small>
+                </div>
+                <label>
+                  {t("Project category", "项目分类")}
+                  <input
+                    placeholder={t("Optional","选填")}
+                    value={p.category || ""}
+                    maxLength={80}
+                    onChange={(e) => {
+                      select({ ...p, category: e.target.value });
+                      mark(true);
+                    }}
+                  />
+                </label>
+                <label>
+                  {t("Default type", "默认类型")}
+                  <select
+                    value={p.default_ticket_type}
+                    onChange={(e) => {
+                      select({ ...p, default_ticket_type: e.target.value });
+                      mark(true);
                     }}
                   >
-                    {p.archived
-                      ? t("Restore project", "恢复项目")
-                      : t("Archive project", "归档项目")}
+                    <option value="general">{t("General", "普通")}</option>
+                    <option value="code">{t("Code", "代码")}</option>
+                  </select>
+                </label>
+                {!!p.row_version && (
+                  <label className="full-field">
+                    {t("Description", "描述")}
+                    <textarea
+                      value={p.description}
+                      onChange={(e) => {
+                        select({ ...p, description: e.target.value });
+                        mark(true);
+                      }}
+                    />
+                  </label>
+                )}
+                <div className="project-options full-field" key={p.id+":"+creating}>
+                  {!!p.row_version && !p.archived && <MemorySpaces project={p.id} csrf={csrf} />}
+                  <details open={!creating} className="project-appearance-options">
+                    <summary><Image size={18} aria-hidden />{t("Appearance","外观")}
+                      <small>{p.background?.startsWith("data:") ? t("Photo","照片") :
+                        p.background==="forest" ? t("Forest","森林") : p.background==="mist" ? t("Mist","薄雾") :
+                        p.background==="dusk" ? t("Dusk","黄昏") : t("Default","默认")}</small>
+                      <HubIcon name="ChevronDown" />
+                    </summary>
+                    <div className="project-option-fields">
+                      <label>
+                        {t("Board background", "看板背景")}
+                        <select
+                          value={
+                            p.background?.startsWith("data:")
+                              ? "photo"
+                              : p.background || ""
+                          }
+                          onChange={(e) => {
+                            select({ ...p, background: e.target.value });
+                            mark(true);
+                          }}
+                        >
+                          <option value="">{t("Default", "默认")}</option>
+                          <option value="mist">{t("Mist", "薄雾")}</option>
+                          <option value="forest">{t("Forest", "森林")}</option>
+                          <option value="dusk">{t("Dusk", "黄昏")}</option>
+                          {p.background?.startsWith("data:") && (
+                            <option value="photo">{t("Photo", "照片")}</option>
+                          )}
+                        </select>
+                      </label>
+                      <label>
+                        {t("Background photo", "背景照片")}
+                        <span className="project-upload">
+                          <Image size={16} aria-hidden />
+                          {p.background?.startsWith("data:") ? t("Replace photo","更换照片") : t("Choose a photo","选择照片")}
+                          <input
+                            aria-label={t("Background photo","背景照片")}
+                            aria-describedby="photo-limit"
+                            type="file"
+                            accept="image/png,image/jpeg"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              if (file.size > 760 * 1024) {
+                                warn(t("Choose a photo up to 760 KiB.", "照片过大，请选择不超过 760 KiB 的照片。"));
+                                return;
+                              }
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                select((old) =>
+                                  old?.id === p.id
+                                    ? { ...old, background: String(reader.result) }
+                                    : old,
+                                );
+                                mark(true);
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                          />
+                        </span>
+                        <small id="photo-limit">PNG / JPEG · {t("Up to 760 KiB","上限 760 KiB")}</small>
+                      </label>
+                      <label className="full-field">
+                        {t("Dimming", "暗度")} · {p.dimming || 0}%
+                        <input
+                          type="range"
+                          min="0"
+                          max="90"
+                          value={p.dimming || 0}
+                          onChange={(e) => {
+                            select({ ...p, dimming: Number(e.target.value) });
+                            mark(true);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </details>
+                  <details open={!creating} className="project-repo-options">
+                    <summary><HubIcon name="GitBranch"/>{t("Repository","代码仓库")}
+                      <small>{p.repository.URL ? p.repository.Branch : t("Optional","选填")}</small>
+                      <HubIcon name="ChevronDown" />
+                    </summary>
+                    <div className="project-option-fields">
+                      <label className="full-field">
+                        {t("Primary repository URL", "主仓库地址")}
+                        <input
+                          aria-describedby="project-repo-help"
+                          value={p.repository.URL}
+                          placeholder="https://github.com/owner/repo.git"
+                          maxLength={2048}
+                          spellCheck={false}
+                          onChange={(e) => {
+                            select({
+                              ...p,
+                              repository: {
+                                ...p.repository,
+                                URL: e.target.value.trim(),
+                              },
+                            });
+                            mark(true);
+                          }}
+                        />
+                      </label>
+                      <small id="project-repo-help">
+                        {t(
+                          "Optional HTTPS or SSH address. Changing it pauses GitHub sync until reconnected.",
+                          "可选填 HTTPS 或 SSH 地址。更换地址后需重新连接 GitHub 才会继续同步。",
+                        )}
+                      </small>
+                      <label>
+                        {t("Integration branch", "整合分支")}
+                        <input
+                          value={p.repository.Branch}
+                          required
+                          spellCheck={false}
+                          onChange={(e) => {
+                            select({
+                              ...p,
+                              repository: { ...p.repository, Branch: e.target.value },
+                            });
+                            mark(true);
+                          }}
+                        />
+                      </label>
+                      <label>
+                        {t(
+                          "Repository aliases (comma separated)",
+                          "仓库别名（用英文逗号分隔）",
+                        )}
+                        <input
+                          value={p.repository.Aliases || ""}
+                          maxLength={512}
+                          onChange={(e) => {
+                            select({
+                              ...p,
+                              repository: { ...p.repository, Aliases: e.target.value },
+                            });
+                            mark(true);
+                          }}
+                        />
+                      </label>
+                      <label>
+                        {t("Preferred merge method", "首选合并策略")}
+                        <select
+                          value={p.repository.Strategy || "merge"}
+                          onChange={(e) => {
+                            select({
+                              ...p,
+                              repository: { ...p.repository, Strategy: e.target.value },
+                            });
+                            mark(true);
+                          }}
+                        >
+                          <option value="merge">Merge commit</option>
+                          <option value="squash">Squash</option>
+                          <option value="rebase">Rebase</option>
+                        </select>
+                      </label>
+                    </div>
+                  </details>
+                </div>
+                {!creating && saveButton}
+                {!!p.row_version && (
+                  <button disabled={dirty} onClick={() => {
+                    if (p.archived || confirm(p.name + " · " + t("Archive?", "归档？"))) void save(false, true);
+                  }}>
+                    {p.archived ? t("Restore project", "恢复项目") : t("Archive project", "归档项目")}
                   </button>
-                </>
-              )}
+                )}
+                {p.archived && <small>{t("Restoring makes this project available to authorized agents and resumes valid calendar subscriptions.", "恢复后，已获授权的 Agent 可再次访问此项目，有效的日历订阅也会恢复同步。")}</small>}
               </div>
               {!!p.row_version && (
                 <>
@@ -989,6 +1071,9 @@ export function WorkspacePanel({
                     disabled={p.archived || dirty}
                   />
                   <h3 data-area="docs">Instructions · Specs</h3>
+                  <p>{t("Instructions are ongoing project rules, such as running regression tests before a merge. Tasks use the published instructions.","项目指令（Instructions）写长期规则，例如「合并前运行回归测试」。任务按项目已发布的指令执行。")}</p>
+                  <p>{t("A Spec describes one requirement, such as file upload limits. Publish it, then link it to relevant tasks.","需求规格（Spec）写本次目标和验收条件，例如「一次可上传 10 个附件」。发布后，由相关任务引用。")}</p>
+                  <p>{t("Saving a draft does not publish it or replace the published version.","保存草稿不会发布，也不会替换已发布版本。")}</p>
                   {docs.map((doc) => (
                     <button
                       key={doc.id}
@@ -1067,32 +1152,35 @@ export function WorkspacePanel({
                   onChange={(e) => edit({ ...d, body: e.target.value })}
                 />
               </label>
-              <input
-                aria-label={t("Import Markdown", "导入 Markdown")}
-                type="file"
-                accept=".md,.txt"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  if (file.size > 1048576) {
-                    warn(t("Maximum 1 MiB", "最大 1 MiB"));
-                    return;
-                  }
-                  wait(true);
-                  try {
-                    const body = await file.text();
-                    if (d.body && d.body !== body && !confirm(t(
-                      "Replace the current Markdown with ", "用以下文件替换当前 Markdown 正文？\n"
-                    ) + file.name)) return;
-                    edit({ ...d, body });
-                  } catch {
-                    warn(t("Import failed. Original text kept.", "导入失败，原正文已保留。"));
-                  } finally {
-                    wait(false);
-                  }
-                }}
-              />
+              <span className="project-upload">
+                {t("Import Markdown", "导入 Markdown")} · .md / .txt · 1 MiB
+                <input
+                  aria-label={t("Import Markdown", "导入 Markdown")}
+                  type="file"
+                  accept=".md,.txt"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    if (file.size > 1048576) {
+                      warn(t("Maximum 1 MiB", "最大 1 MiB"));
+                      return;
+                    }
+                    wait(true);
+                    try {
+                      const body = await file.text();
+                      if (d.body && d.body !== body && !confirm(t(
+                        "Replace the current Markdown with ", "用以下文件替换当前 Markdown 正文？\n"
+                      ) + file.name)) return;
+                      edit({ ...d, body });
+                    } catch {
+                      warn(t("Import failed. Original text kept.", "导入失败，原正文已保留。"));
+                    } finally {
+                      wait(false);
+                    }
+                  }}
+                />
+              </span>
               <button
                 disabled={!dirty || p.archived || d.archived}
                 onClick={() => save()}
@@ -1157,13 +1245,12 @@ export function WorkspacePanel({
                     <pre>{old.body}</pre>
                     <small>{old.sha256}</small>
                   </details>
-                  <button
-                    onClick={() =>
-                      edit({ ...d, body: old.body, title: old.title })
-                    }
-                  >
-                    {t("Use as draft", "恢复为草稿")}
-                  </button>
+                  <RestoreDraft key={p.id + "/" + d.id + "/" + d.row_version}
+                    doc={d} version={old} dirty={dirty}
+                    replace={(value, changed) => {
+                      open({ ...d, title: value.title, body: value.body });
+                      mark(changed);
+                    }} />
                   <pre>
                     <del>{diff.removed.join("\n")}</del>
                     {"\n"}
@@ -1174,6 +1261,24 @@ export function WorkspacePanel({
             </>
           ))}
       </fieldset>
+  </>;
+  if(embedded)return <section className="workspace-panel project-inline" ref={page} aria-label={area==="docs"?t("Documents","文档"):t("Settings","设置")}>
+    <div className="modal-content">{content}</div>
+  </section>;
+  return (
+    <Modal
+      dialog={ref}
+      className={"detail workspace-panel" + (creating ? " project-create" : "")}
+      label={title}
+      heading={<strong data-area="overview">{title}{p?.row_version ? " · "+p.name : ""}</strong>}
+      footer={creating && <footer className="project-footer">
+        <button type="button" disabled={busy} onClick={exit}>{t("Cancel","取消")}</button>
+        {saveButton}
+      </footer>}
+      busy={busy}
+      onDismiss={exit}
+    >
+      {content}
     </Modal>
   );
 }

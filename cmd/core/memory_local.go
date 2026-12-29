@@ -10,6 +10,7 @@ import (
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
+	"log/slog"
 	"strconv"
 	"time"
 )
@@ -112,14 +113,29 @@ func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 			return err
 		}
 		var base, head string
+		var writable bool
 		var bound uuid.UUID
-		err = tx.QueryRow(ctx, "SELECT baseline,head,source_id FROM memory_local_refs WHERE workspace_id=$1", w).Scan(&base, &head, &bound)
+		err = tx.QueryRow(ctx, "SELECT baseline,head,source_id,writable FROM memory_local_refs WHERE workspace_id=$1", w).Scan(&base, &head, &bound, &writable)
 		fresh := errors.Is(err, pgx.ErrNoRows)
 		if !fresh && err != nil {
 			return err
 		}
 		if !fresh && bound != idx.Source {
 			return localgit.ErrSource
+		}
+		if action == "memory-kit-bind" {
+			if !kitStorage() || (!fresh && !writable) {
+				return localgit.ErrSource
+			}
+			action = "reconcile"
+			if fresh {
+				// Do not re-enable a deliberately rolled-back binding.
+				var used bool
+				if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM memory_source_state WHERE workspace_id=$1 AND active_snapshot IS NOT NULL)", w).Scan(&used); err != nil || used {
+					return localgit.ErrSource
+				}
+				action = "memory-local-enable"
+			}
 		}
 		if fresh {
 			if action != "memory-local-enable" {
@@ -149,7 +165,25 @@ func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 			}
 			head = pending
 		} else if tip != head {
-			return localgit.ErrSource
+			// A local edit has no pending lesson receipt. Only reconcile a
+			// fast-forward of an existing writable binding, under the writer lock.
+			if !writable || (action != "memory-sync" && action != "reconcile") {
+				return localgit.ErrSource
+			}
+			if err = repo.CheckAdvance(ctx, head, tip); err != nil {
+				return err
+			}
+			head = tip
+		}
+		// Never advance past a pending receipt until it has been indexed.
+		if writable && pending == "" && action == "reconcile" && kitStorage() {
+			missing, checkErr := s.kitMissing(ctx, idx)
+			if checkErr == nil && missing {
+				head, err = s.kitAdvance(ctx, tx, head)
+				if err != nil {
+					return err
+				}
+			}
 		}
 		active, e := idx.Active(ctx)
 		if e != nil || active.CommitSha != head || action == "memory-rebuild" || action == "memory-sync" || fresh {
@@ -162,6 +196,9 @@ func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 			}, repo.Tree, action == "memory-rebuild"); err != nil {
 				return err
 			}
+		}
+		if actual, e := repo.Head(ctx); e != nil || actual != head {
+			return localgit.ErrSource
 		}
 		if pending != "" {
 			if _, err = tx.Exec(ctx, "UPDATE memory_writes SET state='indexed' WHERE workspace_id=$1 AND commit_sha=$2", w, pending); err != nil {
@@ -191,11 +228,7 @@ func (m *workSession) validateCommit(sha string) error {
 	if err != nil {
 		return err
 	}
-	rows, err := m.tx.Query(m.ctx, "SELECT id::text FROM projects WHERE workspace_id=$1", m.ws)
-	if err != nil {
-		return err
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	ids, err := db.QueryRows(m.ctx, m.tx, pgx.RowTo[string], "SELECT id::text FROM projects WHERE workspace_id=$1", m.ws)
 	if err != nil {
 		return err
 	}
@@ -205,4 +238,45 @@ func (m *workSession) validateCommit(sha string) error {
 	}
 	_, err = knowledge.LoadCorpus(m.ctx, tree, func(id string) bool { return known[id] }, knowledge.CorpusLimit)
 	return err
+}
+
+// Avoid a full sync (and a new generation) when the branch is unchanged.
+func (s *ownerServer) pollLocalMemory(ctx context.Context) error {
+	progress, err := s.localProgress(ctx)
+	if err != nil {
+		return err
+	}
+	if !progress.Writable {
+		return nil
+	}
+	if progress.Head == progress.GitHead && progress.Pending == "" {
+		if !kitStorage() {
+			return nil
+		}
+		missing, e := s.kitMissing(ctx, s.store.MemoryIndex(0, "main"))
+		if e == nil && !missing {
+			return nil
+		}
+	}
+	return s.finishMemory(ctx)
+}
+
+func (s *ownerServer) watchLocalMemory(ctx context.Context) {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	warned := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			attempt, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			err := s.pollLocalMemory(attempt)
+			cancel()
+			if err != nil && !warned {
+				slog.Warn("local Memory main not reconciled; inspect memory-status and branch history")
+			}
+			warned = err != nil
+		}
+	}
 }

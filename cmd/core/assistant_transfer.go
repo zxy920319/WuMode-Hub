@@ -63,7 +63,7 @@ func (s *ownerServer) transferDevelopment(w http.ResponseWriter, r *http.Request
  JOIN collaboration_sessions src ON (src.workspace_id,src.project_id,src.id)=(t.workspace_id,t.project_id,t.session_id)
  WHERE (a.workspace_id,a.project_id,a.ticket_id,a.request_id,a.execution,a.snapshot_id,a.seq)=($1,$2,$3,$4,$5,$6,$7)
  AND a.state='claimed' AND a.phase IN ('paused','retryable','needs_input') AND a.control='' AND a.device_id<>$10 AND a.agent=$15 AND a.delivery=$16
- AND a.token_budget=0
+ AND a.context_binding IS NULL AND a.token_budget=0
  AND (a.transfer IS NULL OR (a.transfer->>'until')::timestamptz<=clock_timestamp())
  AND NOT EXISTS(SELECT FROM assistant_dispatches WHERE request_id=$8)
  AND (t.workspace_id,t.project_id,t.id,t.row_version,t.state)=($1,$2,$3,$13,'in_progress')
@@ -87,7 +87,7 @@ func developmentTransferOffer(ctx context.Context, tx pgx.Tx, ws uuid.UUID, in a
 	err := tx.QueryRow(ctx, `WITH pending AS (
  SELECT a.request_id FROM assistant_dispatches a JOIN assistant_devices d
  ON (d.workspace_id,d.project_id,d.device_id)=(a.workspace_id,a.project_id,$3::uuid)
- WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.state='claimed' AND a.transfer IS NOT NULL AND a.token_budget=0
+ WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.state='claimed' AND a.transfer IS NOT NULL AND a.context_binding IS NULL AND a.token_budget=0
  AND a.transfer->>'device'=$3::uuid::text AND a.transfer->>'lease'=$4::uuid::text
  AND a.transfer->>'client'=d.transfer_client::text AND a.agent=ANY(d.development_agents) AND (NOT a.delivery OR d.can_deliver)
  AND (a.transfer->>'until')::timestamptz>clock_timestamp() AND NOT a.transfer ? 'key'

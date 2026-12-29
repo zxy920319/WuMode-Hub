@@ -127,7 +127,7 @@ try {
       .toISOString()
       .slice(0, 10);
   });
-  await phone.getByLabel("Due date").fill(today);
+  await phone.getByLabel("Due date", {exact:true}).fill(today);
   await save(phone);
   await phone.locator(".agenda .ticket").waitFor();
   assert.equal(await phone.locator(".ticket.done").count(), 0);
@@ -161,14 +161,14 @@ try {
   const nextWalk = phone.locator(".recurring_task:not(.done) .summary").first();
   await nextWalk.click();
   await phone.getByLabel("Apply to").selectOption("future");
-  await phone.getByLabel("Repeat rule").fill("FREQ=WEEKLY");
+  await phone.getByLabel("Frequency").selectOption("FREQ=WEEKLY");
   await save(phone);
   await nextWalk.waitFor();
   assert.equal(await phone.locator(".recurring_task:not(.done)").count(), 2);
   await nextWalk.click();
   await phone.getByLabel("Apply to").selectOption("future");
   assert.equal(
-    await phone.getByLabel("Repeat rule").inputValue(),
+    await phone.getByLabel("Frequency").inputValue(),
     "FREQ=WEEKLY",
   );
   phone.once("dialog", d=>d.accept());

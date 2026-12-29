@@ -46,8 +46,6 @@
 .library select,
 .library input,
 .project-links a,
-.project-search input,
-.project-search button,
 .project-path button {
   border: 1px solid #dedbe7;
   background: white;
@@ -59,7 +57,6 @@
 }
 .library button,
 .library summary,
-.project-search summary,
 .project-path button {
   cursor: pointer;
 }
@@ -172,35 +169,6 @@
 .library section.project-tools {
   margin: 32px 0;
 }
-.project-search {
-  position: relative;
-}
-.project-search summary {
-  font: bold 22px system-ui;
-  list-style: none;
-  padding: 4px;
-}
-.project-search > div {
-  display: grid;
-  position: absolute;
-  top: 100%;
-  right: 0;
-  width: min(78vw, 295px);
-  max-height: 55vh;
-  overflow: auto;
-  background: white;
-  padding: 14px;
-  z-index: 30;
-  box-shadow: 0 8px 32px #24163833;
-  border-radius: 12px;
-  gap: 6px;
-}
-.project-search input,
-.project-search button {
-  min-width: 0;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
 .project-path {
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -212,6 +180,3 @@
 .project-path [aria-current] {
   font-weight: 700;
 }
-
-.board-page .rail .project-shortcut{display:block;color:inherit;background:transparent;border:0;text-align:left;width:100%;padding:7px 12px;font:inherit;cursor:pointer;border-radius:8px}
-.board-page .rail .project-shortcut:hover{background:#453260}

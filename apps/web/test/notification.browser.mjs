@@ -84,7 +84,7 @@ export async function testNotices(page, project) {
     window.Notification = { requestPermission: async () => "denied" };
     window.dispatchEvent(new Event("online"));
   });
-  const input = page.getByRole("textbox", { name: "新待办" });
+  const input = page.getByRole("textbox", { name: "新任务" });
   await input.fill("保留我的草稿");
   await bell.getByText("2").waitFor();
   await bell.locator("svg").waitFor();

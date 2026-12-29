@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -149,6 +151,9 @@ func TestBusinessSessionCLI(t *testing.T) {
 		must(err)
 		h.keys = testKeys{}
 		h.app = &installedCalendar{project: original}
+		if os.Getenv("WUMODE_TEST_EXECUTION_REVIEW") == "1" || os.Getenv("WUMODE_TEST_RELEASE_JOURNEY") == "1" {
+			must(h.installApp("../../apps/web/calendar-dist", ""))
+		}
 		handler.Store(h)
 	}
 	restart()
@@ -167,13 +172,13 @@ func TestBusinessSessionCLI(t *testing.T) {
 	post("", map[string]any{"ID": ticket, "Project": original, "Title": "Shared work"})
 	post("/edit", db.BoardEdit{ID: ticket, Project: original, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
 	var syncCalls atomic.Int32
-	var loseCreate, loseResponse, loseReport, offlineReport atomic.Bool
+	var loseCreate, loseResponse, loseReport, offlineReport, loseComplete atomic.Bool
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == remote.Prefix+"report" && offlineReport.Load() {
 			panic(http.ErrAbortHandler)
 		}
 		dropACK := r.URL.Path == remote.Prefix+"sync-access" && syncCalls.Add(1) == 2
-		if dropACK || r.URL.Path == remote.Prefix+"manage" && loseCreate.Swap(false) || r.URL.Path == remote.Prefix+"sync-access" && loseResponse.Swap(false) || r.URL.Path == remote.Prefix+"report" && loseReport.Swap(false) {
+		if r.URL.Path == remote.Prefix+"complete" && loseComplete.Swap(false) || dropACK || r.URL.Path == remote.Prefix+"manage" && loseCreate.Swap(false) || r.URL.Path == remote.Prefix+"sync-access" && loseResponse.Swap(false) || r.URL.Path == remote.Prefix+"report" && loseReport.Swap(false) {
 			rec := httptest.NewRecorder()
 			handler.Load().ServeHTTP(rec, r)
 			if rec.Code != 200 {
@@ -188,11 +193,22 @@ func TestBusinessSessionCLI(t *testing.T) {
 	defer server.Close()
 	cert := filepath.Join(dir, "fixture.pem")
 	must(os.WriteFile(cert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600))
+	candidate, previous := exe, os.Getenv("WUMODE_TEST_PREVIOUS_EXE")
+	if previous != "" {
+		if !filepath.IsAbs(previous) || previous == candidate {
+			t.Fatal("supply distinct absolute Client paths")
+		}
+		exe = previous
+	}
 	run := func(id uuid.UUID, ok bool, input string, args ...string) []byte {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, exe, args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "APPDATA="+dir, "LOCALAPPDATA="+dir, "XDG_CONFIG_HOME="+dir, "USERPROFILE="+dir, "HOME="+dir, "WUMODE_SESSION_ID="+id.String(), "CODEX_THREAD_ID="+id.String())
+		if previous != "" {
+			// A generic shell session must not inherit Codex identity.
+			cmd.Env = append(cmd.Env, "CODEX_THREAD_ID=", "CODEX_SESSION_ID=", "CODEX_HOME="+dir)
+		}
 		cmd.Stdin = strings.NewReader(input)
 		out, err := cmd.CombinedOutput()
 		if bytes.Contains(out, []byte(token)) || bytes.Contains(out, []byte("wu2_")) {
@@ -203,8 +219,28 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		return out
 	}
-	run(chat, true, "", "config", origin, original.String(), cert)
-	run(chat, true, token, "login")
+	if previous != "" {
+		// Local desktop credential selection does not need a Hub login.
+		local := uuid.NewString()
+		printed := run(chat, true, "", "desktop", "init", original.String(), local, origin, cert)
+		if got := run(other, true, "", "desktop", "check-binding", original.String(), local, origin); !bytes.Equal(printed, got) || bytes.Contains(got, []byte("wd1_")) {
+			t.Fatal("local binding read failed")
+		}
+		run(chat, false, "{}", "--project", original.String(), "status")
+	}
+	run(chat, true, "", "--project", original.String(), "config", origin, original.String(), cert)
+	run(chat, true, token, "--project", original.String(), "login")
+	if previous != "" {
+		// The original binary configured this disposable profile. Neither
+		// version should need to pair again when switched on PATH.
+		exe = candidate
+		testClientCompatibility(t, run, chat, other, original, ticket, origin, cert, func(old bool) {
+			exe = candidate
+			if old {
+				exe = previous
+			}
+		})
+	}
 	run(chat, true, "", "skill", "list")
 	run(chat, true, "", "skill", "sync", "wumode")
 	guide, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "wumode", "SKILL.md"))
@@ -213,7 +249,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 		t.Fatal("missing capability guidance")
 	}
 	t.Log("skill list and skill sync wumode installed the bundled guide in a disposable profile")
-	checkRevokedBusiness := testBusinessCLI(t, run, server, browser, original, ticket, chat, other, guide)
+	checkRevokedBusiness := testBusinessCLI(t, run, original, ticket, chat, other, guide)
 	command := func(id, project uuid.UUID, action string, request remote.Request, ok bool) []byte {
 		t.Helper()
 		input, err := json.Marshal(request)
@@ -228,6 +264,177 @@ func TestBusinessSessionCLI(t *testing.T) {
 			t.Fatal("wrong session")
 		}
 		return response
+	}
+	testUnboundDelivery(t, run, original, chat, other)
+	t.Run("milestone handoff", func(t *testing.T) {
+		parent, child := uuid.New(), uuid.New()
+		write := func(id uuid.UUID, version int64, payload string) remote.Response {
+			return read(chat, original, "manage", remote.Request{
+				Object: id, Version: version, Key: uuid.New(), Kind: "task", Task: json.RawMessage(payload),
+			})
+		}
+		created := write(parent, 0, `{"Title":"Transfer","Tags":[],"Goal":"Read on B","Plan":{"Type":"general","Criteria":["Same file"]}}`)
+		write(parent, created.Version, `{"Plan":{"Type":"milestone"}}`)
+		write(child, 0, `{"Title":"Upload","Tags":[],"Move":true,"Parent":"`+parent.String()+`","Description":"Write file","Plan":{"Type":"general","Prepared":true,"Criteria":["Write A"]}}`)
+		got := read(other, original, "context", remote.Request{Ticket: child})
+		c := readMilestone(t, got.Context)
+		if got.Session == created.Session || c.Scope == nil || c.Scope.ID != parent || c.Scope.Source != parent ||
+			c.Scope.GoalVersion != 2 || len(c.Ancestors) != 1 || c.Ancestors[0].ID != parent ||
+			c.Ancestors[0].Definition.Goal != "Read on B" || len(c.Ancestors[0].Definition.Acceptance) != 1 ||
+			c.Ancestors[0].Definition.Acceptance[0].Text != "Same file" {
+			t.Fatal("CLI handoff lost milestone context")
+		}
+		// Local checks alone can pass while the recipient still has no file.
+		source := filepath.Join(t.TempDir(), "sample")
+		dest := filepath.Join(t.TempDir(), "sample")
+		content := []byte("milestone\x00fixture")
+		must(os.WriteFile(source, content, 0600))
+		check := func(path string) {
+			t.Helper()
+			data, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(data, content) {
+				t.Fatal("file comparison failed", err)
+			}
+		}
+		check(source)
+		submit := func(session uuid.UUID, summary string) {
+			t.Helper()
+			view := read(session, original, "context", remote.Request{Ticket: child})
+			req := remote.Request{Ticket: child, Version: view.Version, Snapshot: *view.Snapshot, Key: uuid.New()}
+			req.Version = read(session, original, "claim", req).Version
+			req.Key, req.Workspace = uuid.New(), json.RawMessage(`{"checkout":"isolated"}`)
+			run := read(session, original, "start", req)
+			result := remote.Request{Ticket: child, Key: uuid.New(), Snapshot: req.Snapshot, Version: run.Version,
+				Execution: *run.Execution, Kind: "milestone_result", Summary: summary, Evidence: map[string]string{"AC-1": summary}}
+			if loseComplete.Load() {
+				command(session, original, "complete", result, false)
+			}
+			read(session, original, "complete", result)
+			read(session, original, "complete", result)
+		}
+		progress := func() db.MilestoneProgress {
+			t.Helper()
+			var p db.MilestoneProgress
+			must(json.Unmarshal(read(other, original, "manage", remote.Request{Kind: "milestone_progress", Ticket: parent}).Context, &p))
+			web := httptest.NewRecorder()
+			handler.Load().board(web, httptest.NewRequest("GET", boardPath+"/"+original.String()+"/"+parent.String()+"/milestone", nil), actor)
+			var board db.MilestoneProgress
+			if web.Code != 200 || json.Unmarshal(web.Body.Bytes(), &board) != nil || !reflect.DeepEqual(p, board) {
+				t.Fatalf("Web and CLI disagree, HTTP %d", web.Code)
+			}
+			return p
+		}
+		review := func(p db.MilestoneProgress, issue, observed string, ok bool) {
+			t.Helper()
+			view := read(other, original, "context", remote.Request{Ticket: parent})
+			in := remote.Request{Ticket: parent, Version: view.Version, Key: uuid.New(), Snapshot: *view.Snapshot}
+			v := db.GoalReview{Manifest: p.Manifest, Issue: issue}
+			if issue != "" {
+				v.Ticket = child
+				in.Kind, in.Summary = "milestone_review", "B missing file"
+			} else {
+				s := db.GoalScenario{Criterion: "AC-1", Environment: "temporary directories", Version: p.Items[0].Result.ID.String(),
+					Expected: []string{"write A", "read B", "equal bytes"}, Observed: []string{"write A", observed, "equal bytes"}, Passed: true, Evidence: "bytes.Equal"}
+				v.Goal, v.Entry, v.Scenarios = p.Goal, "sample", []db.GoalScenario{s}
+				in.Kind, in.Summary = "milestone_close", observed
+				in.Evidence = map[string]string{"AC-1": "equal bytes", "goal.status": "achieved", "goal.result": observed, "goal.evidence": "bytes.Equal", "goal.gaps": "none"}
+			}
+			in.Task, err = json.Marshal(v)
+			must(err)
+			if ok {
+				read(other, original, "complete", in)
+				read(other, original, "complete", in)
+			} else {
+				command(other, original, "complete", in, false)
+			}
+		}
+		loseComplete.Store(true)
+		submit(chat, "A local check passed")
+		first := progress()
+		if loseComplete.Load() || !first.Ready || first.Total != 1 || first.Items[0].Result == nil {
+			t.Fatal("missing handoff after interruption")
+		}
+		if _, err := os.Stat(dest); !os.IsNotExist(err) {
+			t.Fatal("expected B to be missing")
+		}
+		review(first, "", "read A", false)
+		if p := progress(); len(p.History) != 0 || p.State != "in_progress" {
+			t.Fatal("wrong observation accepted")
+		}
+		review(first, "ticket", "", true)
+		if p := progress(); p.Ready || p.Items[0].Status != "repair" {
+			t.Fatal("no repair requested")
+		}
+		data, err := os.ReadFile(source)
+		must(err)
+		must(os.WriteFile(dest, data, 0600))
+		submit(other, "A export passed")
+		check(dest)
+		second := progress()
+		if !second.Ready || second.Manifest == first.Manifest || second.Items[0].Result.ID == first.Items[0].Result.ID {
+			t.Fatal("repair did not renew handoff")
+		}
+		var results db.MilestoneResultView
+		must(json.Unmarshal(read(chat, original, "manage", remote.Request{Kind: "milestone_results", Ticket: child}).Context, &results))
+		if len(results.History) != 2 || results.Current == nil || results.Current.ID != second.Items[0].Result.ID {
+			t.Fatal("lost or duplicate handoff")
+		}
+		review(second, "", "read B", true)
+		restart()
+		if p := progress(); p.State != "done" || len(p.History) != 2 || p.Review == nil || p.Review.Status != "achieved" ||
+			read(chat, original, "context", remote.Request{Ticket: child}).State != "done" {
+			t.Fatal("closure did not survive restart")
+		}
+	})
+	if os.Getenv("WUMODE_TEST_TICKET_HOOK") == "1" {
+		entry := uuid.New()
+		post("", map[string]any{"ID": entry, "Project": original, "Title": "Round trip"})
+		post("/edit", db.BoardEdit{ID: entry, Project: original, Version: 1, Request: uuid.New(), Title: "Round trip", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
+		current := func() remote.Response { return read(chat, original, "context", remote.Request{Ticket: entry}) }
+		first := current()
+		hook := func(action string, ok bool, input any, flags ...string) []byte {
+			t.Helper()
+			body, err := json.Marshal(input)
+			must(err)
+			return run(chat, ok, string(body), append([]string{"--project", original.String(), "ticket-hook", action, first.TicketKey}, flags...)...)
+		}
+		hook("start", true, nil)
+		if current().Assigned {
+			t.Fatal("preview claimed work")
+		}
+		hook("start", true, nil, "--apply")
+		active := current()
+		if active.Execution == nil {
+			t.Fatal("no execution")
+		}
+		hook("start", true, nil, "--apply")
+		if *current().Execution != *active.Execution {
+			t.Fatal("duplicate start")
+		}
+		if !bytes.Contains(hook("stop", true, map[string]any{}), []byte("AC-1")) {
+			t.Fatal("stop must list missing acceptance")
+		}
+		input := map[string]any{"request_id": uuid.New(), "row_version": active.Version, "execution_id": active.Execution, "snapshot_id": active.Snapshot, "summary": "Review complete"}
+		hook("report", true, input)
+		active = current()
+		input["row_version"], input["request_id"] = active.Version, uuid.New()
+		hook("complete", false, input)
+		input["evidence"] = map[string]string{"AC-1": "verified from fixture"}
+		input["execution_id"] = uuid.New()
+		hook("complete", false, input)
+		input["execution_id"] = active.Execution
+		loseComplete.Store(true)
+		hook("complete", false, input)
+		if current().State != "done" || loseComplete.Load() {
+			t.Fatal("expected committed completion before loss")
+		}
+		restart()
+		if !bytes.Contains(hook("complete", true, input), []byte("reconciled")) {
+			t.Fatal("reconciled result missing")
+		}
+		input["summary"] = "different"
+		hook("complete", false, input)
+		t.Log("ticket-hook preview, authorized start, repeat, report, stop, stale execution, lost completion and restart verified")
 	}
 	labels := remote.Request{Kind: "labels"}
 	write := func(id, p uuid.UUID, name string) {
@@ -267,6 +474,31 @@ func TestBusinessSessionCLI(t *testing.T) {
 	req.Version = read(chat, original, "claim", req).Version
 	req.Key, req.Workspace = uuid.New(), json.RawMessage(`{"checkout":"isolated"}`)
 	started := read(chat, original, "start", req)
+	if os.Getenv("WUMODE_TEST_EXECUTION_REVIEW") == "1" {
+		deviceID := enrolled.Device.String()
+		run(chat, true, "", "--device", deviceID, "--project", original.String(), "config", origin, original.String(), cert)
+		run(chat, true, token, "--device", deviceID, "--project", original.String(), "login")
+		turn := uuid.NewString()
+		for _, kind := range []string{"PreModelRequest", "PreToolUse", "PostToolUse", "Stop"} {
+			payload, _ := json.Marshal(map[string]string{"hook_event_name": kind, "session_id": chat.String(), "turn_id": turn, "tool_use_id": "example"})
+			run(chat, true, string(payload), "--device", deviceID, "--project", original.String(), "activity", "codex")
+		}
+		run(chat, true, "", "--device", deviceID, "--project", original.String(), "activity", "sync")
+		filter, _ := json.Marshal(map[string]uuid.UUID{"ticket_id": ticket})
+		result := read(chat, original, "manage", remote.Request{Kind: "activity_snapshot", Task: filter})
+		var view struct{ Executions []executionReview }
+		must(json.Unmarshal(result.Context, &view))
+		if len(view.Executions) != 1 || view.Executions[0].Execution != *started.Execution || view.Executions[0].Review.Calls != 1 {
+			t.Fatal("missing attributed call")
+		}
+		digest := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+		input, _ := json.Marshal(map[string]any{"cookie": ownerCookie, "value": browser, "origin": origin, "project": original, "ticket": ticket, "spki": base64.StdEncoding.EncodeToString(digest[:]), "record": view.Executions[0]})
+		probe := exec.CommandContext(ctx, "node", "execution_review.browser.mjs")
+		probe.Stdin = bytes.NewReader(input)
+		probe.Stderr = os.Stderr
+		must(probe.Run())
+		t.Log("execution review CLI/Edge matched the same authorized execution and call")
+	}
 	offered := read(other, original, "context", remote.Request{Ticket: ticket})
 	if started.Execution == nil || offered.Continuable == nil || *offered.Continuable != *started.Execution {
 		t.Fatal("missing eligible continuation")
@@ -363,6 +595,22 @@ func TestBusinessSessionCLI(t *testing.T) {
 	}
 	count(0)
 	t.Log("recovered an interrupted post-commit response and acknowledged it after readback")
+	if os.Getenv("WUMODE_TEST_RELEASE_JOURNEY") == "1" {
+		running := runJourney(t, pool, w, recovered, actor)
+		snapshot := read(chat, recovered, "manage", remote.Request{Kind: "delivery_status"})
+		var status db.DeliveryLedger
+		must(json.Unmarshal(snapshot.Context, &status))
+		if len(status.Inventory) != 1 || status.Inventory[0].Running != running || status.Inventory[0].Pending != 1 || status.Releases["rollback"].Phase != "rollback" {
+			t.Fatal("CLI inventory differs")
+		}
+		digest := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
+		input, _ := json.Marshal(map[string]any{"cookie": ownerCookie, "value": browser, "origin": origin, "project": recovered, "spki": base64.StdEncoding.EncodeToString(digest[:]), "running": running})
+		probe := exec.CommandContext(ctx, "node", "release_journey.browser.mjs")
+		probe.Stdin = bytes.NewReader(input)
+		probe.Stderr = os.Stderr
+		must(probe.Run())
+		t.Log("CLI/Edge matched live release, pending delta, rollback and workspace")
+	}
 	var sessions int
 	must(pool.QueryRow(ctx, "SELECT count(DISTINCT resolved_session_id) FROM agent_grant_audit WHERE workspace_id=$1 AND resolved_session_id IN ($2,$3)", w, a.Session, b.Session).Scan(&sessions))
 	if sessions != 2 {
@@ -383,6 +631,11 @@ func TestBusinessSessionCLI(t *testing.T) {
 	count(0)
 	restart()
 	checkRevokedBusiness()
+	if previous != "" {
+		exe = previous
+		run(chat, false, "{}", "--project", original.String(), "status")
+		exe = candidate
+	}
 	if !bytes.Contains(ticketCommand(other, false, "sync"), []byte("conflict")) {
 		t.Fatal("revoked offline write was not stopped")
 	}

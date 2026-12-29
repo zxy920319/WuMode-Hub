@@ -86,3 +86,14 @@ Owner 模式下，WUMODE_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WUM
 - HTTP 503 携带 `WuMode-Memory-State: index_lag` 表示索引落后，稍后重新查询。其他 503 检查服务或来源，409 核对请求版本或重新取得快照。401、403 是访问拒绝，旧凭据不再回读。不要将索引变化当作设备信任变化。
 
 浏览器 `/app/board/memory` 仍单独核对本次登录和所选项目。403 携带 `WuMode-Memory-State: browser_disabled` 时可开启本次浏览器读取。其他拒绝不显示授权按钮。关闭浏览器读取不改变 Agent 工作区授权。切换页面、离线或权限变化时清理旧视图，恢复连接后重新读取。
+
+## 共享定稿的复盘摘录（#497）
+
+在复盘原件上保存修订后，本人可展开「共享定稿摘录」，填写项目内标题、结论、适用条件和证据引用，确认后仅在当前项目共享。保存复盘本身不会共享摘录。请先去掉私密内容，Hub 不自动复制 Idea、讨论、报告正文、执行记录或附件，也无法判定手动填写的内容是否适合共享。结论不改变建议审批、行动票或效果记录。
+
+- 浏览器使用 `POST /owner/personal-memory`，要求本人会话、CSRF 和本次浏览器对项目的读取授权。传 `Action=publish_review`、`Project`、`ID`（复盘 UUID）、`Revision`（最新原件版本）、`RequestID`、`Confirm=true` 和 `Title/Body/Context/Evidence`。撤回使用 `withdraw_review` 和新请求号，省略四项内容。Agent 不能执行这两项操作。
+- 同一项目与复盘沿用同一经验 ID。回执含 `Commit`、经验 `ID/Revision` 及原件 `ReviewID/SourceRevision`。中断后按原请求号查回执或原样重试。返回 `saved_pending_index` 时先等待索引恢复，再核对同一提交。同一原件版本重复提交相同摘录只返回原提交。替换摘录或撤回后重新共享，请先修订原件。
+- 在项目 Memory 的「经验」按票号或主题搜索，点「打开复盘原件」查看对应版本。CLI 核对 `memory status` 后向同一项目前缀的 `memory work` 传 `{"Action":"lessons","Query":"DEMO-001"}`，用 `{"Action":"history","ID":"<经验 UUID>"}` 查看修订。也可用 `memory search` 和 `memory document` 读取当前快照。原件另按 Hub 权限访问。
+- 原件修订后旧摘录退出默认搜索，新版共享后可查此前版本。撤回会删除当前 Git 文件，隐藏撤回及以前的版本，并使旧索引直链失效。Git 历史和读者已有的离线副本仍会保留。回滚到不支持复盘过滤的版本前，先撤回共享并核对索引，避免旧版将其视为普通经验。
+
+在独立测试数据库设置 `WUMODE_TEST_POSTGRES` 后运行 `go test -count=1 -v ./cmd/core -run '^TestMemoryWork$'`。Windows 可附加 `WUMODE_TEST_CLI_ROOT` 指向 WuMode-Cli 源码目录，并在 `npm run build -w @wumode/web` 后设置 `WUMODE_TEST_REVIEW_BROWSER=1`，使用 Edge 和两个独立 CLI 会话联验。测试使用临时托管 Git 和 HTTPS 服务。

@@ -1,0 +1,453 @@
+{
+  "pi": {
+    "startup_s": 2.16048456900171,
+    "first": [
+      1,
+      22,
+      [
+        190.12,
+        190.12
+      ],
+      0.19
+    ],
+    "query": [
+      56,
+      1340,
+      [
+        197.69,
+        266.85
+      ],
+      11.967
+    ],
+    "full": [
+      48,
+      1397,
+      [
+        988.16,
+        1358.81
+      ],
+      12.551
+    ],
+    "max_rss": 1310,
+    "max_temp": 79.3,
+    "min_free": 4434,
+    "swap_mib": [
+      39
+    ],
+    "sample_baseline": [
+      31,
+      31,
+      [
+        9.35,
+        12.72
+      ],
+      63.35,
+      10.3
+    ],
+    "sample_startup": [
+      4,
+      4,
+      [
+        12.79,
+        16.71
+      ],
+      63.35,
+      60.0
+    ],
+    "sample_warmup": [
+      1,
+      1,
+      [
+        10.88,
+        10.88
+      ],
+      62.8,
+      50.6
+    ],
+    "sample_query": [
+      18,
+      18,
+      [
+        13.02,
+        18.48
+      ],
+      72.15,
+      64.5
+    ],
+    "sample_full": [
+      20,
+      20,
+      [
+        14.23,
+        19.27
+      ],
+      75.45,
+      64.4
+    ],
+    "sample_title": [
+      6,
+      6,
+      [
+        19.5,
+        22.97
+      ],
+      73.25,
+      72.8
+    ],
+    "sample_body": [
+      15,
+      15,
+      [
+        14.96,
+        20.11
+      ],
+      76.0,
+      64.7
+    ],
+    "sample_batch100": [
+      29,
+      29,
+      [
+        13.79,
+        21.27
+      ],
+      79.3,
+      65.2
+    ]
+  },
+  "paced": {
+    "startup_s": 1.5331440310110338,
+    "first": [
+      1,
+      22,
+      [
+        372.19,
+        372.19
+      ],
+      0.372
+    ],
+    "query": [
+      56,
+      1340,
+      [
+        372.9,
+        441.37
+      ],
+      21.329
+    ],
+    "batch100": [
+      100,
+      3519,
+      [
+        2198.05,
+        2611.24
+      ],
+      56.757
+    ],
+    "wall100": 99.975,
+    "max_rss": 1354,
+    "max_temp": 71.6,
+    "min_free": 4433,
+    "swap_mib": [
+      39
+    ],
+    "sample_baseline": [
+      31,
+      31,
+      [
+        8.72,
+        13.39
+      ],
+      63.9,
+      11.0
+    ],
+    "sample_startup": [
+      3,
+      3,
+      [
+        9.51,
+        11.63
+      ],
+      63.35,
+      29.4
+    ],
+    "sample_warmup": [
+      4,
+      4,
+      [
+        11.87,
+        27.87
+      ],
+      66.65,
+      42.5
+    ],
+    "sample_query": [
+      93,
+      93,
+      [
+        9.58,
+        18.18
+      ],
+      68.85,
+      22.2
+    ],
+    "sample_batch100": [
+      153,
+      153,
+      [
+        11.36,
+        16.86
+      ],
+      71.6,
+      29.3
+    ],
+    "sample_idle": [
+      16,
+      16,
+      [
+        8.65,
+        12.29
+      ],
+      67.75,
+      11.7
+    ]
+  },
+  "pc1000": {
+    "startup_s": null,
+    "first": [
+      1,
+      22,
+      [
+        58.57,
+        58.57
+      ],
+      0.059
+    ],
+    "query": [
+      56,
+      1340,
+      [
+        65.11,
+        84.41
+      ],
+      3.751
+    ],
+    "full": [
+      48,
+      1397,
+      [
+        304.25,
+        369.61
+      ],
+      3.782
+    ],
+    "batch100": [
+      100,
+      3519,
+      [
+        719.96,
+        800.46
+      ],
+      9.28
+    ],
+    "batch1000": [
+      1000,
+      36013,
+      [
+        762.41,
+        982.72
+      ],
+      98.363
+    ],
+    "wall100": 9.285,
+    "wall1000": 98.394
+  },
+  "compatibility": {
+    "query": 0.9993933439254761,
+    "full": 0.9993711709976196,
+    "paced_query": 1.0,
+    "same_winner": 28
+  },
+  "lexical_ms": [
+    1.0,
+    1.23
+  ],
+  "retrieval": {
+    "lex": {
+      "literal": [
+        8,
+        8
+      ],
+      "paraphrase": [
+        0,
+        0
+      ],
+      "cross": [
+        0,
+        0
+      ]
+    },
+    "title": {
+      "literal": [
+        1,
+        5
+      ],
+      "paraphrase": [
+        5,
+        5
+      ],
+      "cross": [
+        2,
+        6
+      ]
+    },
+    "body": {
+      "literal": [
+        8,
+        8
+      ],
+      "paraphrase": [
+        4,
+        8
+      ],
+      "cross": [
+        8,
+        8
+      ]
+    },
+    "vector": {
+      "literal": [
+        8,
+        8
+      ],
+      "paraphrase": [
+        6,
+        8
+      ],
+      "cross": [
+        8,
+        8
+      ]
+    },
+    "hybrid": {
+      "literal": [
+        8,
+        8
+      ],
+      "paraphrase": [
+        6,
+        8
+      ],
+      "cross": [
+        8,
+        8
+      ]
+    }
+  },
+  "direct": {
+    "plain": {
+      "right": 15,
+      "input": 13600,
+      "output": 598,
+      "ms": [
+        359.99,
+        388.9
+      ],
+      "seconds": 11.55,
+      "state_branch": 32,
+      "failures": 0,
+      "literal": 8,
+      "paraphrase": 0,
+      "cross": 0,
+      "id": 4,
+      "negative": 3
+    },
+    "compiler": {
+      "right": 16,
+      "input": 11053,
+      "output": 636,
+      "ms": [
+        338.1,
+        369.67
+      ],
+      "seconds": 10.9,
+      "state_branch": 32,
+      "failures": 0,
+      "literal": 8,
+      "paraphrase": 0,
+      "cross": 0,
+      "id": 4,
+      "negative": 4
+    },
+    "hybrid": {
+      "right": 30,
+      "input": 20682,
+      "output": 666,
+      "ms": [
+        436.73,
+        475.17
+      ],
+      "seconds": 13.81,
+      "state_branch": 32,
+      "failures": 0,
+      "literal": 8,
+      "paraphrase": 7,
+      "cross": 8,
+      "id": 4,
+      "negative": 3
+    }
+  },
+  "chat": {
+    "plain": {
+      "right": 16,
+      "input": 18176,
+      "output": 5251,
+      "ms": [
+        1594.75,
+        1912.91
+      ],
+      "seconds": 51.25,
+      "state_branch": 32,
+      "failures": 0,
+      "literal": 8,
+      "paraphrase": 0,
+      "cross": 0,
+      "id": 4,
+      "negative": 4
+    },
+    "compiler": {
+      "right": 16,
+      "input": 15629,
+      "output": 5397,
+      "ms": [
+        1671.52,
+        2065.92
+      ],
+      "seconds": 54.44,
+      "state_branch": 32,
+      "failures": 0,
+      "literal": 8,
+      "paraphrase": 0,
+      "cross": 0,
+      "id": 4,
+      "negative": 4
+    },
+    "hybrid": {
+      "right": 30,
+      "input": 25258,
+      "output": 4705,
+      "ms": [
+        1520.13,
+        2396.95
+      ],
+      "seconds": 51.07,
+      "state_branch": 32,
+      "failures": 0,
+      "literal": 8,
+      "paraphrase": 6,
+      "cross": 8,
+      "id": 4,
+      "negative": 4
+    }
+  }
+}

@@ -116,14 +116,10 @@ func (s *ownerServer) memoryLibrary(ctx context.Context, v *db.MemoryView, hub b
 	for id := range v.Documents {
 		ids = append(ids, id)
 	}
-	rows, err := pool.Query(ctx, `SELECT document_id,markdown,coalesce(metadata->>'updated_at',''),coalesce(metadata->>'revision',''),path,
+	docs, err := db.QueryRows(ctx, pool, pgx.RowToStructByPos[sourceDoc], `SELECT document_id,markdown,coalesce(metadata->>'updated_at',''),coalesce(metadata->>'revision',''),path,
  coalesce(metadata#>>'{source,ticket_id}',metadata#>>'{source,task_id}',''),coalesce(metadata#>>'{source,spec_id}',''),
  coalesce(metadata->>'category',''),case when metadata#>>'{source,system}'='witchup' then coalesce(metadata#>>'{source,ref}','') else '' end
  FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$2 AND document_id=ANY($3) ORDER BY 3 DESC,1`, v.Workspace, v.Snapshot, ids)
-	if err != nil {
-		return l, err
-	}
-	docs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sourceDoc])
 	if err != nil {
 		return l, err
 	}
@@ -144,7 +140,7 @@ func (s *ownerServer) memoryLibrary(ctx context.Context, v *db.MemoryView, hub b
 	}
 	aliases := map[string]string{}
 	if hub {
-		rows, err = pool.Query(ctx, `SELECT id::text,title,published::text FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='spec' AND published IS NOT NULL AND NOT archived ORDER BY id`, v.Workspace, v.Project.ID)
+		rows, err := pool.Query(ctx, `SELECT id::text,title,published::text FROM documents WHERE workspace_id=$1 AND project_id=$2 AND kind='spec' AND published IS NOT NULL AND NOT archived ORDER BY id`, v.Workspace, v.Project.ID)
 		if err != nil {
 			return l, err
 		}
@@ -193,7 +189,7 @@ func (s *ownerServer) memoryLibrary(ctx context.Context, v *db.MemoryView, hub b
 	}
 	l.connect(docs, aliases)
 	if hub {
-		rows, err = pool.Query(ctx, `SELECT e.ticket_id::text,x.payload->'evidence' FROM execution_results x JOIN executions e ON (e.workspace_id,e.project_id,e.id)=(x.workspace_id,x.project_id,x.execution_id)
+		rows, err := pool.Query(ctx, `SELECT e.ticket_id::text,x.payload->'evidence' FROM execution_results x JOIN executions e ON (e.workspace_id,e.project_id,e.id)=(x.workspace_id,x.project_id,x.execution_id)
  WHERE x.workspace_id=$1 AND x.project_id=$2 AND e.state='completed' AND (x.payload->>'evidence') LIKE '%[memory:%'`, v.Workspace, v.Project.ID)
 		if err != nil {
 			return l, err

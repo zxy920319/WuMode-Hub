@@ -265,12 +265,19 @@
   width: 100%;
   font-weight: 400;
 }
+.calendar-page .calendar-target {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.calendar-page .calendar-target label,
 .calendar-page .pair label {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+.calendar-page .calendar-target input[type="radio"],
 .calendar-page :where(.calendar-content, .access) input[type="checkbox"] {
+  flex-shrink: 0;
   width: 18px;
   accent-color: var(--accent);
 }

@@ -1,7 +1,11 @@
+import { getJSON, loadJSON } from "./get-json";
+import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
+import {BatchEditor,BatchReview,type Pinned} from "./release-preview";
+import {ReleaseInventory, pendingCount, releaseLabel, type ReleaseTarget} from "./release-inventory";
 import { t } from "./pwa-language";
 import { type Card, url } from "./board-client";
-type Target = { Kind: string; Environment: string; Steps?: string[]; DeckRelease?:boolean; ReleaseVersion?:string };
+import { sameTarget, templateOptions, type Binding, type Target } from "./template-options";
 const sequences: Record<string, string[]> = {
   service: ["deploy", "verify"],
   install: ["install", "verify"],
@@ -24,6 +28,10 @@ type Unit = {
   Evidence: string;
 };
 type Plan = {
+  MergeVersion?:string;
+  Exclusion?:string;
+  ReleaseStatus?:string;
+  Verified?: boolean;
   Git: string;
   Units: Record<string, Unit>;
   Reason: string;
@@ -34,12 +42,18 @@ type Plan = {
   Abandoned: boolean;
 };
 type Ledger = {
+  Inventory?: ReleaseTarget[]|null;
+  ProjectStage?:"developing"|"in_use"|"archived";
+  ReviewStage?:boolean;
+  Repository?: Binding;
   Revision: number;
   Plans: Record<string, Plan>;
   Templates: Record<string, Target>;
   Releases: Record<
     string,
     {
+      Preview?:Pinned;Phase?:string;Receipt?:string;Recovery?:string;Digest?:string;
+      Artifacts?:string[];Commits?:string[];Previous?:string;
       Product: string;
       Version: string;
       Scope: string;
@@ -77,7 +91,7 @@ const labels: Record<string, string> = {
   rollback: "已回滚",
   reverted: "已撤销",
   excluded: "未包含",
-  none: "无需部署",
+  none: "仅记录合并",
   approved: "已授权",
   delivered: "已交付",
   service: "服务",
@@ -125,6 +139,7 @@ function lines(p?: Plan) {
         .join(" · "),
       since: u.Since,
     }));
+  if(p.ReleaseStatus==="confirm_target") a.push({kind:"待确认目标",text:"请确认目标环境或说明此版本无需部署的原因",since:p.Since});
   if (p.Git && p.Git !== "main")
     a.unshift({
       kind: label(p.Git),
@@ -143,24 +158,14 @@ export function useDelivery(project: string, revision: number, csrf: string) {
   useEffect(() => {
     if (!project) return;
     report('');
-    const abort = new AbortController();
-    fetch(url + "/" + project + "/delivery", {
-      cache: "no-store",
-      signal: abort.signal,
-      redirect: "error",
-    })
-      .then(async (r) => {
-        if (!r.ok) throw Error();
-        const book = await r.json();
-        if (!abort.signal.aborted) {
-          set({ project, book });
-          warn("");
-        }
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) warn(t("Could not read delivery records. Refresh to retry.","交付记录读取失败，请刷新"));
-      });
-    return () => abort.abort();
+    return loadJSON<Ledger>(
+      url + "/" + project + "/delivery",
+      book => {
+        set({ project, book });
+        if (!seq) warn("");
+      },
+      () => warn(t("Could not read delivery records. Refresh to retry.","交付记录读取失败，请刷新")),
+    );
   }, [project, revision, seq]);
   async function save(Change: {Action:string;Tickets?:string[];Reason?:string;Product?:string;Release?:string;Stage?:string;[key:string]:unknown}, cards:Card[] = []) {
     if (!book || busy) return;
@@ -170,7 +175,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     const scope=ids.flatMap(id=>Object.entries(book.Plans?.[id]?.Units||{})
       .filter(([name])=>!Change.Product || name===Change.Product)
       .map(([name,u])=>[key(id),name,u.Target.Environment,u.Version].join(" · ")));
-    if(["abandon","defer","waive","decision"].includes(Change.Action)){
+    if(["abandon","defer","waive","decision","no_release"].includes(Change.Action)){
       if(Change.Action!=="decision" && !Change.Reason?.trim()){
         warn(t("A reason is required.","请填写具体原因。"));return;
       }
@@ -178,10 +183,11 @@ export function useDelivery(project: string, revision: number, csrf: string) {
       const risk=Object.entries(book.Plans||{}).filter(([id,p])=>p.Git==="main" && !ids.includes(id) &&
         (product?p.Units?.[product]:true) && p.Abandoned).map(([id])=>key(id));
       const impact:Record<string,string>={
+        no_release:t("No release for this version","仅此版本无需部署")+" · "+String(Change.Version),
         abandon:t("Permanently abandon delivery","永久放弃交付"),
         waive:t("Permanently waive delivery steps","永久豁免交付阶段"),
         defer:t("Allow completion before delivery","允许先完成，稍后交付"),
-        decision:Change.Stage==="approved"?t("Authorize this release","授权本批次发布"):t("Pause release","暂缓发布")
+        decision:Change.Stage==="approved"?t("Authorize this release","授权本批次发布"):Change.Stage==="cancelled"?t("Cancel release","取消发布"):t("Pause release","暂缓发布")
       };
       if(!confirm([impact[Change.Action],batch && [batch.Product,batch.Target.Environment,batch.Version,batch.Scope].join(" · "),
         ...ids.map(key),...scope,Change.Steps && t("Stage index ","阶段索引 ")+String(Change.Steps),
@@ -197,12 +203,17 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     wait(true);warn("");report("");
     try {
       const read=async()=>{
-        const res=await fetch(url+"/"+project+"/delivery",{cache:"no-store",redirect:"error"});
-        if(!res.ok) throw Error();
-        const latest:Ledger=await res.json();
+        const latest = await getJSON<Ledger>(url + "/" + project + "/delivery");
         set({project,book:latest});
         if(latest.Revision===JSON.parse(body).Revision) return false;
         pending.current.delete(project);
+        if (Change.Action==="template") {
+          const [name,target]=Object.entries(Change.Targets as Record<string,Target>)[0];
+          if (sameTarget(latest.Templates?.[name],target) && (latest.Repository?.Revision||0)===Change.BindingRevision) {
+            report(t("Saved and checked","已保存并回读")+" · "+[name,label(target.Kind),target.Environment,target.FullName||latest.Repository?.FullName].filter(Boolean).join(" · "));
+          } else warn(t("The saved values differ. Check the latest settings before saving again.","回读值与输入不一致，请核对最新配置后再保存。"));
+          return true;
+        }
         report(t("Ledger changed. Verify the decision in the history.","交付台账已更新，请核对历史与实际决定。"));
         return true;
       };
@@ -211,7 +222,10 @@ export function useDelivery(project: string, revision: number, csrf: string) {
         headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body}).catch(()=>null);
       if(response && response.status>=400 && response.status<500){
         pending.current.delete(project);
-        warn(t("Rejected or changed. Check permission and version.","已拒绝或版本冲突，请核对权限与版本。"));
+        warn(response.status===403 || response.status===401 ? t("Check owner access and sign in again.","请核对本人权限并重新登录。") :
+          t("Settings changed or invalid. Review the current values and retry.","版本冲突或配置无效，请核对最新配置后重试。"));
+        if(response.status===409)refresh(x=>x+1);
+        return;
       }
       if(!await read() && pending.current.has(project)) throw Error();
     } catch { warn(t("Unconfirmed. Retry checks the ledger first.","结果未知，重试将先查台账再沿用原请求。")); }
@@ -221,10 +235,20 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     const body=pending.current.get(project);
     if(body) void save(JSON.parse(body).Change);
   };
+  const changes = new Map<string,{name:string;status:string;reason:string;sha:string}[]>();
+  for(const row of book?.Inventory||[])for(const m of row.Main||[]){
+    if(!m.Ticket)continue;
+    const items=changes.get(m.Ticket)||[];
+    items.push({name:[row.Product,row.Target.Environment].filter(Boolean).join(" · "),status:m.Status,reason:m.Reason,sha:m.SHA});
+    changes.set(m.Ticket,items);
+  }
   const plan = (c: Card) => book?.Plans?.[c.ID];
   function badge(c: Card) {
     if (!book) return "";
     const p = plan(c);
+    const entries=changes.get(c.ID);
+    if(entries?.length) return [...new Set(entries.map(x=>[x.name,book.ProjectStage==="developing"&&["confirm_target","await_batch","waiting"].includes(x.status)?"已合入 main":releaseLabel(x.status)].filter(Boolean).join(" · ")))].join(" / ");
+    if (book.ProjectStage==="developing" && !Object.keys(p?.Units||{}).length) return p?.Verified?"已合入 main":"";
     if (!p)
       return c.Type === "code"
         ? c.State === "done"
@@ -232,30 +256,27 @@ export function useDelivery(project: string, revision: number, csrf: string) {
           : "待判断交付"
         : "";
     if (p.Abandoned) return "已放弃";
+    if(p.ReleaseStatus==="owner_no_release")return "已合入 main · 本人确认无需部署";
+    if(p.ReleaseStatus==="confirm_target")return label(p.Git)+" · 待确认发布目标";
     if (p.Git === "main" && !Object.keys(p.Units || {}).length)
-      return "已合入 main · 无需部署";
+      return "已合入 main · 待核对交付范围";
     return (
       [
         label(p.Git),
         ...Object.entries(p.Units || {}).map(([k, u]) => k + " · " + stage(u)),
       ]
         .filter(Boolean)
-        .join(" / ") || "无需额外交付"
+        .join(" / ") || "待核对交付范围"
     );
   }
   async function archive(c: Card) {
     try {
-      const res = await fetch(url + "/edit", {
-        method: "POST",
-        redirect: "error",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({
-          Project: project,
-          Request: crypto.randomUUID(),
-          ID: c.ID,
-          Version: c.Version,
-          Archived: !c.Archived,
-        }),
+      const res = await postJSON(url + "/edit", csrf, {
+        Project: project,
+        Request: crypto.randomUUID(),
+        ID: c.ID,
+        Version: c.Version,
+        Archived: !c.Archived,
       });
       if (res.status === 422) {
         warn("暂不能归档 · " + (await res.json()).delivery);
@@ -269,7 +290,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     }
   }
   return {
-    archive, busy, receipt, retry, pending:pending.current.has(project),
+    project,changes,reload:()=>{warn("");refresh(n=>n+1)},archive, busy, receipt, retry, pending:pending.current.has(project),
     book,
     plan,
     save,
@@ -277,6 +298,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
     badge,
     overview: (c: Card) => {
       const p = plan(c);
+      if(changes.has(c.ID))return {title:badge(c),context:label(p?.Git||"")};
       const units = Object.entries(p?.Units || {});
       const unit = units.find(([, u]) => outstanding(u));
       if (!p || p.Abandoned || !unit) return { title: badge(c), context: "" };
@@ -296,15 +318,18 @@ export function useDelivery(project: string, revision: number, csrf: string) {
 }
 type Delivery = ReturnType<typeof useDelivery>;
 export function DeliverySummary({
+  page=false,
   d,
   cards,
   open,
 }: {
   d: Delivery;
   cards: Card[];
+  page?:boolean;
   open: (c: Card) => void;
 }) {
   const [filter, choose] = useState("");
+  const [preparing,prepare]=useState<ReleaseTarget|null|undefined>();
   const items = cards
     .map((c) => ({ c, rows: lines(d.plan(c)) }))
     .filter((x) => x.rows.length)
@@ -316,22 +341,30 @@ export function DeliverySummary({
   const kinds = new Set(items.flatMap((x) => x.rows.map((r) => r.kind)));
   const matches = (kind: string) =>
     items.filter((x) => !kind || x.rows.some((r) => r.kind === kind));
-  if (!d.book && d.error) return <p role="alert">{d.error}</p>;
-  if (!d.book) return null;
+  if (!d.book && d.error) return <details className="delivery-summary" open><summary>交付</summary><DeliveryFeedback d={d}/></details>;
+  if (!d.book) return page?<p role="status">{t("Loading delivery records…","交付记录读取中…")}</p>:null;
+  const inventory=d.book.Inventory||[];
   return (
-    <details className="delivery-summary">
+    <details className="delivery-summary" key={page?"page":"summary"} open={page||undefined}>
       <summary>
-        待交付 {items.length}　
+        {d.book.ProjectStage==="developing"?"开发中 · 项目成果":d.book.ProjectStage==="archived"?"已归档 · 交付历史":d.book.ProjectStage==="in_use"?"已投入使用 · 待发布":"待交付"} {inventory.length?(d.book.ProjectStage==="in_use"?pendingCount(inventory):inventory.reduce((n,r)=>n+(r.Main?.length||0),0)):items.length}　
         {[...kinds].map((k) => k + " " + matches(k).length).join(" · ")}
       </summary>
       <DeliveryFeedback d={d}/>
-      {!items.length && !Object.keys(d.book.Releases || {}).length &&
+      {d.book.ReviewStage&&<p role="status">{t("Imported history is incomplete. Check running versions.","导入记录不完整，请核对实际运行版本。")}</p>}
+      {d.book.ProjectStage==="developing"&&<p>{t("No release configuration needed for development. Configure a target to prepare your first release.","开发时无需配置部署。准备首次发布时再添加目标，验证运行成功后自动转为已投入使用。")}</p>}
+      <ReleaseInventory prepare={target=>prepare(target||null)} rows={inventory} project={d.project} stage={d.book.ProjectStage} cards={cards} open={open}/>
+      {preparing!==undefined&&d.book.ProjectStage!=="archived"&&<BatchEditor key={d.project+JSON.stringify(preparing?.Target)} rows={inventory} initial={preparing} binding={d.book.Repository} busy={d.busy} project={d.project} cancel={()=>prepare(undefined)} submit={change=>void d.save(change,cards)}/>}
+      {!inventory.length && !items.length && !Object.keys(d.book.Releases || {}).length &&
         <p>{t("No delivery plans or releases recorded for this project.", "此项目尚未登记交付批次或待交付计划。")}</p>}
       {Object.entries(d.book.Releases || {}).reverse().map(([id, batch]) =>
         <section key={id}>
           <strong>{batch.Product} · {batch.Version} · {batch.Target.Environment}</strong>
           <p>{batch.Scope} · {labels[batch.Decision] || batch.Decision || t("Awaiting decision","等待决定")}</p>
-          {batch.Tickets.map(ticket=>{
+          {batch.Phase&&<p>{({build:"构建中",test:"测试中",backup:"检查备份",transfer:"传输中",activate:"激活中",verify:"待验证",unknown:"结果未知",delivered:"已交付",failed:"交付失败",rollback:"已回滚"} as Record<string,string>)[batch.Phase]||batch.Phase} · {batch.Digest} · {batch.Receipt} {batch.Recovery}</p>}
+          {batch.Preview&&<BatchReview preview={batch.Preview} previous={batch.Previous||""} commits={batch.Commits||[]} artifact={batch.Artifacts?.[0]||""}
+            disabled={d.busy} decide={d.book?.ProjectStage!=="archived"&&batch.Decision==="pending"?Stage=>void d.save({Action:"decision",Release:id,Version:batch.Version,Product:batch.Product,Environment:batch.Target.Environment,Scope:batch.Scope,Stage},cards):undefined} />}
+          {(batch.Tickets||[]).map(ticket=>{
             const card=cards.find(c=>c.ID===ticket);
             return card ? <button type="button" key={ticket} onClick={()=>open(card)}>{card.Key} · {card.Title}</button> : <small key={ticket}>{ticket} </small>;
           })}
@@ -359,39 +392,76 @@ export function DeliverySummary({
           {rows.map((x) => x.text).join(" / ")}
         </button>
       ))}
-      <details>
-        <summary>项目交付模板</summary>
-        {Object.entries(d.book.Templates || {}).map(([k, t]) => (
+      {d.book.ProjectStage!=="archived"&&<details className="template-editor">
+        <summary>{t("Project delivery templates","项目交付模板")}</summary>
+        <p>{t("Just merging code or trying it locally? Skip this step. WuMode checks the project PR and can verify a linked public PR under the same GitHub owner on the same work branch, merged directly to main.",
+          "只合并代码或在本机试用，可以跳过。WuMode 会核对项目的 PR。同一 GitHub 账号或组织下，其他公开仓库同名工作分支直接合入 main 的 PR，也能随工单一起核对。")}</p>
+        <p>{t("Save a template for repeat installations, releases or other repositories. Saving never starts a release.",
+          "需要反复安装、发布或使用其他仓库时，再保存模板。保存不会启动发布。")}</p>
+        <TemplateForm d={d} book={d.book}/>
+      </details>}
+    </details>
+  );
+}
+
+function TemplateForm({d,book}:{d:Delivery;book:Ledger}) {
+  const options=templateOptions(book.Templates,book.Plans);
+  const [picked,pick]=useState(()=>options.length===1 ? options[0] : undefined);
+  const [kind,chooseKind]=useState(picked?.target.Kind||"git");
+  const [binding,bind]=useState(book.Repository);
+  const stale=(binding?.Revision||0)!==(book.Repository?.Revision||0);
+  const target=picked?.target;
+  const [manual,other]=useState(!!target?.Repository);
+  const [automatic,auto]=useState(!!target?.DeckRelease);
+  const [key,reset]=useState(0);
+  return <>
+        {binding && <p>{t("Project repository","项目仓库")} · {binding.FullName} → {binding.Target}</p>}
+        {stale && <button type="button" onClick={()=>bind(book.Repository)}>
+          {t("Repository changed. Use current binding","仓库已变更，使用最新绑定")} · {book.Repository?.FullName||t("Unbound","未绑定")}
+        </button>}
+        {!!options.length && <label>{t("Start from","选择已有目标")}
+          <select value={options.findIndex(o=>o.name===picked?.name && sameTarget(picked?.target,o.target))} onChange={e=>{
+            const choice=options[Number(e.target.value)];
+            pick(choice); chooseKind(choice?.target.Kind||"git");other(!!choice?.target.Repository);
+            auto(!!choice?.target.DeckRelease);reset(x=>x+1);
+          }}>
+            <option value="-1">{t("New template","新建模板")}</option>
+            {options.map(({name,target,saved},i)=><option value={i} key={i}>
+              {[name,label(target.Kind),target.Environment,target.FullName||binding?.FullName,target.Branch,saved?t("Saved","已保存"):t("Previously delivered","曾交付")].filter(Boolean).join(" · ")}
+            </option>)}
+          </select>
+        </label>}
+        {Object.entries(book.Templates || {}).map(([k, t]) => (
           <p key={k}>
             {k} · {label(t.Kind)} · {t.Environment}{t.DeckRelease && " · Deck → wumode-release.yml · " + (t.ReleaseVersion || "Git SHA")}
           </p>
         ))}
-        <form
+        <form key={key}
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
             const k = String(f.get("product")).trim();
             const Kind = f.get("kind");
             void d.save({
-              Action: "template",
+              Action: "template", BindingRevision:binding?.Revision||0,
               Targets: {
                 [k]: {
                   Kind,
-                  Environment: f.get("env"),
+                  Environment: f.get("env") || "",
                   DeckRelease: f.has("automatic"),
                   ReleaseVersion: f.has("automatic") ? String(f.get("version")).trim() : "",
                   Repository: Number(f.get("repo")),
-                  FullName: f.get("fullName"),
-                  Branch: f.get("branch"),
+                  FullName: String(f.get("fullName")||"").trim(),
+                  Branch: String(f.get("branch")||"").trim(),
                   Steps:
-                    Kind === "custom" ? String(f.get("steps")).split(",") : [],
+                    Kind === "custom" ? String(f.get("steps")).split(",").map(x=>x.trim()) : [],
                 },
               },
             });
           }}
         >
-          <label>{t("Product","交付物名称")}<input required name="product" placeholder={t("Product","交付物名称")} /></label>
-          <label>{t("Template","模板")}<select name="kind">
+          <label>{t("Product","交付物名称")}<input required pattern=".*\S.*" defaultValue={picked?.name||""} name="product" placeholder={t("Product","交付物名称")} /></label>
+          <label>{t("Template","模板")}<select name="kind" value={kind} onChange={e=>{chooseKind(e.target.value);auto(false)}}>
             {[
               "service",
               "install",
@@ -407,44 +477,56 @@ export function DeliverySummary({
               </option>
             ))}
           </select></label>
-          <label>{t("Environment","目标环境或位置")}<input name="env" placeholder={t("Environment","目标环境或位置")} /></label>
-          <label><input type="checkbox" name="automatic" />{t("Request a release after a verified Deck PR merge","Deck 核验 PR 合并后申请发布")}</label>
-          <label>{t("Optional version, defaults to the merge SHA","可选版本号，默认取合并提交 SHA")}<input name="version" maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" placeholder="v1.2.3" /></label>
+          {kind!=="none" && kind!=="git" && <label>{t("Environment","目标环境或位置")}<input required defaultValue={target?.Environment||""} name="env" placeholder={t("Environment","目标环境或位置")} /></label>}
+          {!manual && sequences[kind] && <>
+          <label><input type="checkbox" checked={automatic} onChange={e=>auto(e.target.checked)} disabled={manual||!sequences[kind]} name="automatic" />{t("Request a release after a verified Deck PR merge","Deck 核验 PR 合并后申请发布")}</label>
+          <label>{t("Optional version, defaults to the merge SHA","可选版本号，默认取合并提交 SHA")}<input disabled={!automatic} defaultValue={target?.ReleaseVersion||""} name="version" maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*" placeholder="v1.2.3" /></label>
           <small>{t("One target per project. Requires a local opt-in and batch approval before wumode-release.yml runs. Use a service, package, desktop, install or site template. Save the same product unchecked to disable.",
             "每个项目可选一个服务、包、桌面、安装或站点目标。执行电脑需单独启用，每批授权后才运行 wumode-release.yml。取消勾选并保存同名交付物可停用。")}</small>
-          <details>
-            <summary>其他仓库</summary>
-            <label>{t("GitHub ID","GitHub 数字 ID")}<input name="repo" type="number" placeholder={t("GitHub ID","GitHub 数字 ID")} /></label>
-            <label>{t("owner/repo","owner/repo")}<input name="fullName" placeholder={t("owner/repo","owner/repo")} /></label>
-            <label>{t("Delivery work branch","交付工作分支")}<input name="branch" placeholder={t("Delivery work branch","交付工作分支")} /></label>
-          </details>
-          <label>{t("Steps separated by commas","自定义阶段，英文逗号分隔")}<input name="steps" placeholder={t("Steps separated by commas","自定义阶段，英文逗号分隔")} /></label>
-          <button>保存模板</button>
+          </>}
+          <label><input type="checkbox" checked={manual} onChange={e=>{other(e.target.checked);auto(false)}}/>{t("Other repository (advanced)","其他仓库（高级）")}</label>
+          <fieldset hidden={!manual} disabled={!manual}>
+            <label>{t("GitHub ID","GitHub 数字 ID")}<input required min="1" defaultValue={target?.Repository||""} name="repo" type="number" placeholder={t("GitHub ID","GitHub 数字 ID")} /></label>
+            <label>{t("owner/repo","owner/repo")}<input required defaultValue={target?.FullName||""} name="fullName" placeholder={t("owner/repo","owner/repo")} /></label>
+            <label>{t("Delivery work branch","交付工作分支")}<input required defaultValue={target?.Branch||""} name="branch" placeholder={t("Delivery work branch","交付工作分支")} /></label>
+          </fieldset>
+          <label hidden={kind!=="custom"}>{t("Steps separated by commas","自定义阶段，英文逗号分隔")}<input required={kind==="custom"} defaultValue={target?.Steps?.join(",")||""} name="steps" placeholder={t("Steps separated by commas","自定义阶段，英文逗号分隔")} /></label>
+          <button disabled={stale||d.busy||d.pending}>{t("Save template","保存模板")}</button>
         </form>
-      </details>
-    </details>
-  );
+        <DeliveryFeedback d={d}/>
+  </>;
 }
 function DeliveryFeedback({d}:{d:Delivery}){
   return <>
     {d.busy && <p role="status">{t("Checking ledger…","正在核对交付台账…")}</p>}
-    {d.error && <p role="alert">{d.error}</p>}
+    {d.error && <p role="alert">{d.error} {!d.pending&&<button type="button" onClick={d.reload}>{t("Retry","重试")}</button>}</p>}
     {d.receipt && <p role="status">{d.receipt}</p>}
     {d.pending && !d.busy && <button type="button" onClick={d.retry}>{t("Verify and retry","核对并重试")}</button>}
   </>;
 }
+type Exception = { Action:"no_release"|"abandon"|"waive"|"defer"; Product?:string; Version?:string; Steps?:number[]; scope:string };
 export function DeliveryDetail({
+  projectName,
   d,
   c,
   cards,
   updated,
 }: {
+  projectName?:string;
   d: Delivery;
   c: Card;
   cards: Card[];
   updated: () => void;
 }) {
+  const [exception,review]=useState<Exception>();
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    if(exception)dialog.current?.showModal();
+  },[exception]);
+  useEffect(()=>{review(undefined)},[c.ID,d.book?.Revision,d.project]);
   const p = d.plan(c);
+  const versions=d.changes.get(c.ID)?.map(x=><p key={x.name+x.sha}>{x.name} · {releaseLabel(x.status)} · <code>{x.sha}</code> {x.reason}</p>);
+  if(d.book?.ProjectStage==="archived"||(!p&&versions))return <section className="delivery-detail">{versions}{p?.Reason}</section>;
   if (!p)
     return c.State === "done" && c.Type === "code" && d.book ? (
       <details>
@@ -476,8 +558,33 @@ export function DeliveryDetail({
     ) : null;
   return (
     <section className="delivery-detail">
-      <h3>交付 · {d.badge(c)}</h3>
+      <h3>交付 · {d.badge(c)}</h3>{versions}
       <p>{p.Reason}</p>
+      {exception&&<dialog className="delivery-exception" ref={dialog} aria-labelledby="exception-title"
+        style={{width:"min(92vw,32rem)",overflowWrap:"anywhere",maxHeight:"85dvh"}}
+        onClose={()=>review(undefined)}>
+        <form onSubmit={e=>{
+          e.preventDefault();
+          const Reason=String(new FormData(e.currentTarget).get("reason")||"").trim();
+          if(!Reason||d.busy||d.pending)return;
+          const {scope,...change}=exception;
+          void d.save({...change,Reason,Tickets:[c.ID]},cards);
+        }}>
+          <h3 id="exception-title">{exception.scope}</h3>
+          <p>{t("Project","项目")} · {projectName||d.project}</p>
+          <p>{c.Key} · {c.Title}</p>
+          <p>{t("Environment / version","环境 / 版本")} · {p.MergeVersion}</p>
+          {Object.entries(p.Units||{}).filter(([k])=>!exception.Product||k===exception.Product)
+            .map(([k,u])=><p key={k}>{k} · {u.Target.Environment} · {u.Version}</p>)}
+          {!Object.keys(p.Units||{}).length&&<p>{t("Environment unconfirmed","环境尚未确认")}</p>}
+          <label>{t("Reason","原因")}<textarea autoFocus name="reason" required rows={4} style={{display:"block",width:"100%"}} onChange={e=>e.currentTarget.setCustomValidity(e.target.value.trim()?"":t("Enter a reason","请填写原因"))}/></label>
+          <button type="button" onClick={()=>dialog.current?.close()}>{t("Back","返回")}</button>
+          <button disabled={d.busy||d.pending}>{t("Review decision","核对并确认")}</button>
+        </form>
+      </dialog>}
+      {p.ReleaseStatus==="await_batch"&&<p>开发与发布分开记录。等待集中发布时请核对下列目标环境与版本。</p>}
+      {p.ReleaseStatus==="confirm_target"&&<p>尚未确认运行目标。请在项目交付模板核对目标，或由本人明确记录此版本无需部署。</p>}
+      {p.ReleaseStatus==="confirm_target"&&p.Verified&&p.MergeVersion&&<button type="button" disabled={d.busy} onClick={()=>review({Action:"no_release",Version:p.MergeVersion,scope:t("Skip this version only","仅此版本无需部署，后续版本不受影响")})}>{t("No release for this version","仅此版本无需部署")}</button>}
       {c.State === "done" && (
         <button
           type="button"
@@ -490,11 +597,7 @@ export function DeliveryDetail({
       )}
       {!p.Abandoned && c.State === "cancelled" && (
         <button
-          onClick={() => {
-            const Reason = prompt(t("Reason for abandoning delivery","永久放弃交付的原因"));
-            if (Reason!==null)
-              void d.save({ Action: "abandon", Tickets: [c.ID], Reason },cards);
-          }}
+          onClick={()=>review({Action:"abandon",scope:t("Permanently abandon delivery for this task","永久放弃本任务全部剩余交付")})}
         >
           {t("Abandon delivery","登记永久放弃")}
         </button>
@@ -507,6 +610,9 @@ export function DeliveryDetail({
             <strong>
               {k} · {u.Version} · {u.Target.Environment} · {stage(u)}
             </strong>
+            {u.Target.PublicPR && <p>
+              {p.Verified ? t("Merge verified","已核对合并") : t("Awaiting merge verification","等候核对合并")} · {u.Target.PublicPR}
+            </p>}
             <p>
               {u.Exception === "defer" ? "先完成，稍后交付 · " : ""}
               {u.Reason} {u.Evidence}
@@ -529,22 +635,10 @@ export function DeliveryDetail({
                   i < u.Step ? null : (
                     <div key={i}>
                       {label(s)} {u.Exceptions?.[i]}{" "}
-                      {["waive", "defer"].map((a) => (
+                      {(["waive", "defer"] as const).map((a) => (
                         <button
                           disabled={d.busy} key={a}
-                          onClick={() => {
-                            const Reason = prompt(
-                              k + " · " + label(s) + t(" · Reason required"," · 请填写原因"),
-                            );
-                            if (Reason!==null)
-                              void d.save({
-                                Action: a,
-                                Reason,
-                                Product: k,
-                                Tickets: [c.ID],
-                                Steps: [i],
-                              },cards);
-                          }}
+                          onClick={()=>review({Action:a,Product:k,Steps:[i],scope:(a==="waive"?t("Waive step","豁免此阶段"):t("Defer step","延期此阶段"))+" · "+label(s)})}
                         >
                           {a === "waive" ? t("Waive step","豁免此阶段") : t("Defer step","延期此阶段")}
                         </button>
@@ -555,26 +649,10 @@ export function DeliveryDetail({
               </details>
             )}
             {outstanding(u) &&
-              ["waive", "defer"].map((a) => (
+              (["waive", "defer"] as const).map((a) => (
                 <button
                   disabled={d.busy} key={a}
-                  onClick={() => {
-                    const Reason = prompt(
-                      (a === "waive" ? t("Permanently waive","永久豁免") : t("Defer delivery","先完成，稍后交付")) +
-                        " · " +
-                        k +
-                        " " +
-                        u.Version +
-                        t(" · Reason for remaining steps"," 剩余阶段，请填写原因"),
-                    );
-                    if (Reason!==null)
-                      void d.save({
-                        Action: a,
-                        Reason,
-                        Product: k,
-                        Tickets: [c.ID],
-                      },cards);
-                  }}
+                  onClick={()=>review({Action:a,Product:k,scope:a==="waive"?t("Permanently waive remaining steps","永久豁免剩余阶段"):t("Defer remaining steps","先完成，稍后交付剩余阶段")})}
                 >
                   {a === "waive" ? t("Permanently waive","永久豁免") : t("Defer delivery","先完成，稍后交付")}
                 </button>

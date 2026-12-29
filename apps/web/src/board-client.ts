@@ -1,6 +1,8 @@
+import { getResponse } from "./get-json";
 import { t } from "./pwa-language";
 export const url = "/app/board";
 export type Project = {
+  Description?: string;
   Category?: string;
   Background?: string;
   Dimming?: number;
@@ -10,6 +12,7 @@ export type Project = {
 };
 export type Card = {
   CompletedAt?: string;
+  CompletionMove?: {at:string; owner:boolean; note?:string};
   Preview?: {ID:string; FileCount:number; Cover?:import("./file-library").FileKey};
   FileCount?: number;
   Cover?: import("./file-library").FileKey;
@@ -54,6 +57,7 @@ export type Card = {
   ClosedAsIs?: boolean;
   CanStop?: boolean;
   Assignee: string;
+  CompletedBy?: "Owner" | "Agent";
   Historical: boolean;
   Archived: boolean;
   Tags: string[];
@@ -63,6 +67,7 @@ export type Card = {
     ID: string;
     At: string;
     Summary: string;
+    CurrentCriteria?: { id: string; text: string; check?: {version: string; environment: string; method: string} }[];
     Evidence?: Record<string, string> | null;
     Merges?: { pr: number; result: string; contribution?: string }[] | null;
   }[];
@@ -113,11 +118,7 @@ export async function readBoard(
   signal: AbortSignal,
   onUnauthorized: () => void,
 ) {
-  const res = await fetch(url + path, {
-    cache: "no-store",
-    redirect: "error",
-    signal,
-  });
+  const res = await getResponse(url + path, signal);
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw Error(String(res.status));
   return await res.json();

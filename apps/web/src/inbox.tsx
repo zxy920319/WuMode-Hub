@@ -1,8 +1,8 @@
 import {useConnection} from "./live";
 import { FileLibrary } from "./file-library";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bell, X, Settings } from "lucide-react";
+import { Bell, X, Settings, Inbox as InboxIcon, CircleAlert } from "lucide-react";
 import { language, t } from "./pwa-language";
 import { boardRoute } from "./board-route";
 import { Preferences, type Pref } from "./notice-settings";
@@ -57,12 +57,35 @@ const tabs = [
   t("Needs action", "待处理"),
   t("History", "历史"),
 ];
+export type NoticeIssue = "disabled" | "expired" | "denied" | "unknown";
+export type NoticeStatus = {count?:number; checked?:number; issue?:NoticeIssue; retry?:()=>void};
+export function NoticeSummary({status}:{status:NoticeStatus}) {
+  const {count,checked,issue,retry}=status;
+  if(issue==="disabled")return null;
+  if(issue==="unknown")return <div role="status">
+    {t("Could not load notifications","通知未能加载")}{" "}
+    <button onClick={retry}>{t("Retry notifications","重试通知")}</button>
+    {checked && <small>{t("Last checked","上次核对")} · {new Date(checked).toLocaleString(language())} · {t("Needs action","待处理")} {count}</small>}
+  </div>;
+  if(issue)return <small>{noticeHint(issue)}</small>;
+  return <button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>
+    {t("Actionable notices","待处理通知")} · {count ?? t("Checking…","正在核对…")}
+  </button>;
+}
+export function noticeHint(issue:NoticeIssue) {
+  switch(issue) {
+    case "disabled": return t("Notifications are off. Use the board for tasks or ask the administrator to enable Messenger for reminders.","通知未启用。可在看板查看任务，需要提醒时请联系管理员启用 Messenger。");
+    case "expired": return t("Session expired. Sign in to Hub again.","登录已过期，请重新登录 Hub。");
+    case "denied": return t("No notification access. Check your account or contact the administrator.","没有通知访问权限，请核对账号或联系管理员授权。");
+    default: return t("Notifications unavailable. Retry.", "通知暂不可用，请重试。");
+  }
+}
 export function Inbox({
   csrf,
   attention,
 }: {
   csrf: string;
-  attention?: (n: number) => void;
+  attention?: (status:NoticeStatus) => void;
 }) {
   const connection=useConnection();
   const [loaded,mark]=useState(false),[batch,report]=useState(""), [failed,setRetry]=useState<{rows:Notice[];action:string;choice?:string|number}>();
@@ -74,15 +97,32 @@ export function Inbox({
     [past, history] = useState<Notice[]>([]),
     [tab, view] = useState(0),
     [settings, configure] = useState(false),
-    [error, warn] = useState(""),
+    [issue, warn] = useState<NoticeIssue>(),
     [busy, wait] = useState(false),
     [names, projects] = useState<Record<string, string>>({});
   const [initial, preferences] = useState<Pref>();
+  const error = issue && noticeHint(issue);
+  const [settingsError, settingsFailed] = useState(false);
+  const [historyError, historyFailed] = useState(false);
+  const [historyLoaded, historyReady] = useState(false);
+  const [loadingHistory, readingHistory] = useState(false);
+  const historyVersion = useRef(0);
+  const lastChecked=useRef<NoticeStatus>({});
+  const returnScroll = useRef<number | null>(null);
+  // The dialog opens before its async rows exist. Restore once the drawer
+  // has rendered the refreshed list, history and project names.
+  useLayoutEffect(() => {
+    if (returnScroll.current === null || !dialog.current?.open) return;
+    dialog.current.scrollTop = returnScroll.current;
+    returnScroll.current = null;
+  }, [names]);
+  const service=useRef<(issue?:NoticeIssue)=>void>(()=>{});
   const generation = useRef(0),
     popups = useRef(new Map<string, { rev: number; popup: Notification }>());
   const request: RequestJSON = async (name, body) => {
     const response = await fetch("/app/messenger/" + name, {
       method: body ? "POST" : "GET",
+      signal: AbortSignal.timeout(8000),
       cache: "no-store",
       redirect: "error",
       ...(body
@@ -95,33 +135,49 @@ export function Inbox({
           }
         : {}),
     });
-    if (!response.ok) throw Error(String(response.status));
+    if (!response.ok) throw Error(response.status===503 && response.headers.get("X-WuMode-Messenger")==="disabled" ? "disabled" : String(response.status));
     return response.json();
   };
-  async function refresh() {
+  async function loadHistory() {
+    const version=++historyVersion.current;
+    readingHistory(true);
+    try {
+      const archive=await request("history");
+      if(version!==historyVersion.current)return;
+      if(!Array.isArray(archive))throw Error();
+      history(archive);
+      historyReady(true);
+      historyFailed(false);
+    } catch {
+      if(version===historyVersion.current){history([]);historyReady(false);historyFailed(true)}
+    } finally {
+      if(version===historyVersion.current)readingHistory(false);
+    }
+  }
+  async function refresh(onlyActive=false) {
     const version = ++generation.current;
     try {
       const rows = await request("active");
       if (version !== generation.current) return;
       if (!Array.isArray(rows)) throw Error();
+      service.current();
       set(rows);mark(true);
-      attention?.(grouped(rows.filter(pending)).length);
-      warn("");
+      lastChecked.current={count:grouped(rows.filter(pending)).length,checked:Date.now()};
+      attention?.(lastChecked.current);
+      warn(undefined);
+      if (onlyActive) return;
       if (dialog.current?.open) {
-        const [archive, available] = await Promise.all([
-          request("history"),
-          fetch("/app/board", { cache: "no-store" }).then((r) => r.json()),
-        ]);
-        if (version !== generation.current) return;
-        history(archive);
-        projects(
-          Object.fromEntries(
-            available.map((p: { ID: string; Name: string }) => [p.ID, p.Name]),
-          ),
-        );
+        void loadHistory();
+        void fetch("/app/board", { cache: "no-store" }).then(r=>r.ok?r.json():[])
+          .then(available=>{
+            if(version===generation.current)projects(Object.fromEntries(
+              available.map((p: { ID: string; Name: string }) => [p.ID, p.Name]),
+            ));
+          }).catch(()=>{if(version===generation.current)projects({})});
       }
       if (globalThis.Notification?.permission === "granted") {
-        const notices: Notice[] = await request("desktop");
+        const notices: Notice[] = await request("desktop").catch(()=>[]);
+        if(!Array.isArray(notices))return;
         if (version !== generation.current) return;
         for (const [id, entry] of popups.current)
           if (!notices.some((n) => n.id === id && n.revision === entry.rev)) {
@@ -145,17 +201,19 @@ export function Inbox({
     } catch(e) {
       if(version!==generation.current)return;
       mark(false);
-      if(["401","403"].includes((e as Error).message)){
+      const code=(e as Error).message;
+      const reason=code==="401"?"expired":code==="403"?"denied":code==="disabled"?"disabled":"unknown";
+      service.current(reason);
+      if(reason!=="unknown"){
+        historyVersion.current++;
+        historyReady(false);readingHistory(false);historyFailed(false);
         set([]);history([]);projects({});setRetry(undefined);report("");
       }
       // A stream refresh can fail while preferences are being edited.
       // Keep that independent form mounted until the user dismisses it.
-      if (!settingsGuard.current) {
-        preferences(undefined);
-        configure(false);
-      }
-      attention?.(-1);
-      warn(t("Notifications unavailable. Retry.", "通知暂不可用，请重试。"));
+      if(reason!=="unknown")lastChecked.current={};
+      attention?.({...lastChecked.current,issue:reason,retry:()=>void refresh(true)});
+      warn(reason);
       for (const entry of popups.current.values()) entry.popup.close();
       popups.current.clear();
     }
@@ -169,36 +227,57 @@ export function Inbox({
     return true;
   }
   useEffect(() => {
-    mark(false);set([]);history([]);report("");setRetry(undefined);attention?.(-1);
-    let stopped = false, healthy = false,
-      socket: WebSocket | undefined,
-      retry = 0,
-      delay = 1500;
-    const connect = () => {
-      if (stopped || !navigator.onLine || !window.WebSocket || (socket&&socket.readyState<2)) return;
+    lastChecked.current={};
+    mark(false);set([]);history([]);report("");setRetry(undefined);attention?.({});
+    let stopped=false, socket: WebSocket | undefined, retry=0, handshake=0, failures=0, streamFailures=0;
+    const visible=()=>!stopped && !document.hidden && navigator.onLine;
+    function disconnect(){
       clearTimeout(retry);
+      clearTimeout(handshake);
+      const current=socket;
+      socket=undefined;
+      current?.close();
+    }
+    function backoff(stream=true){
+      disconnect();
+      if(!visible() || (!stream && failures>=3))return;
+      const delay=3000 * 2**(stream?streamFailures++:failures++);
+      retry=window.setTimeout(()=>{if(visible()) void refresh()},delay);
+    }
+    // Only a successful active read can authorize a subscription. Board
+    // sync and its fallback polling never start a Messenger connection.
+    service.current=(issue)=>{
+      clearTimeout(retry);
+      if(!visible() || issue){
+        if(issue==="unknown")backoff(false);
+        else disconnect();
+        return;
+      }
+      failures=0;
+      if(socket && socket.readyState<2)return;
+      if(!window.WebSocket || streamFailures>=3){
+        retry=window.setTimeout(()=>{if(visible()) void refresh()},30000);
+        return;
+      }
       try {socket = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
           location.host +
           "/app/messenger/stream",
       );
-      }catch {healthy=false;retry=window.setTimeout(connect,delay);return}
+      }catch {backoff();return}
       const current=socket;
+      handshake=window.setTimeout(()=>{if(socket===current)backoff()},12000);
       socket.onmessage = (e) => {
         if(stopped||socket!==current)return;
         if (e.data === "refresh") {
-          healthy = true;
-          delay = 1500;
+          clearTimeout(handshake);
+          streamFailures=0;
           void refresh();
         }
       };
       socket.onclose = () => {
         if(stopped||socket!==current)return;
-        healthy = false;
-        if (!stopped) {
-          retry = window.setTimeout(connect, delay);
-          delay = Math.min(30000, delay * 2);
-        }
+        backoff();
       };
     };
     const show = () => open(2);
@@ -208,17 +287,29 @@ export function Inbox({
     const push = (e: MessageEvent) => {
       if (e.data === "witchup-inbox") open();
     };
-    const resync = () => {if(stopped)return;void refresh(); if(!socket||socket.readyState>=2)connect()};
+    const resync = () => {
+      if(!visible()){disconnect();return}
+      streamFailures=0;
+      failures=0;
+      clearTimeout(retry);
+      void refresh();
+    };
+    const channel=new BroadcastChannel("wumode-notice-preferences");
+    channel.onmessage=resync;
+    window.addEventListener("offline",disconnect);
     window.addEventListener("witchup-notice-settings", openSettings);
     window.addEventListener("witchup-pending", show);
     window.addEventListener("online", resync);
     navigator.serviceWorker?.addEventListener?.("message", push);
-    const restore=()=>{
-      const saved=window.history.state?.noticePosition;
-      if(saved && !dialog.current?.open){
-        window.history.replaceState({...window.history.state,noticePosition:undefined},"");
-        open(saved.tab);
-        requestAnimationFrame(()=>{if(dialog.current)dialog.current.scrollTop=saved.y});
+    const sourcePage = location.hash.split("?")[0];
+    const restore = () => {
+      // popstate precedes the router's hashchange. Leave a different page's
+      // return position for its own Inbox to consume when it mounts.
+      if (location.hash.split("?")[0] !== sourcePage) return;
+      const saved = window.history.state?.noticePosition;
+      if (saved && !dialog.current?.open && open(saved.tab)) {
+        returnScroll.current = saved.y;
+        window.history.replaceState({...window.history.state, noticePosition: undefined}, "");
       }
     };
     window.addEventListener("popstate",restore);
@@ -227,21 +318,20 @@ export function Inbox({
       window.history.replaceState(null, "", "#home");
       open();
     } else resync();
-    connect();
-    const resume = () => { if (!document.hidden) resync() };
-    document.addEventListener("visibilitychange", resume);
-    const timer = setInterval(() => { if (!healthy) resume() }, 30000);
+    document.addEventListener("visibilitychange", resync);
     return () => {
       stopped = true;window.removeEventListener("popstate",restore);
       generation.current++;
+      historyVersion.current++;
       window.removeEventListener("witchup-notice-settings", openSettings);
       window.removeEventListener("witchup-pending", show);
       window.removeEventListener("online", resync);
       navigator.serviceWorker?.removeEventListener?.("message", push);
-      document.removeEventListener("visibilitychange", resume);
-      clearInterval(timer);
-      clearTimeout(retry);
-      socket?.close();
+      document.removeEventListener("visibilitychange", resync);
+      window.removeEventListener("offline",disconnect);
+      channel.close();
+      service.current=()=>{};
+      disconnect();
       for (const e of popups.current.values()) e.popup.close();
       popups.current.clear();
     };
@@ -262,9 +352,8 @@ export function Inbox({
       await refresh();
       if(bad.length){
         setRetry({rows:bad,action,choice});
-        warn(t("Change unconfirmed. Check the latest state.","更改未确认，请核对最新状态。"));
       }
-      report(summary()+(bad.length?t(" · Verify "," · 待核对 ")+bad.map(n=>n.title).join("、"):"")+
+      report(summary()+(bad.length?t(" · Change unconfirmed. Check the latest state. "," · 更改未确认，请核对最新状态。 ")+bad.map(n=>n.title).join("、"):"")+
         (action==="respond"?t(" · A receipt alone does not confirm execution."," · 收到回执不代表业务执行成功。"):""));
     } finally {wait(false)}
   }
@@ -273,12 +362,15 @@ export function Inbox({
     (failed.action!=="acknowledged"||!n.acknowledged)))||[];
   async function options() {
     wait(true);
+    configure(true);
+    settingsFailed(false);
+    if(!settingsGuard.current)preferences(undefined);
     try {
       const prefs = await request("preferences");
+      if(!prefs || typeof prefs!=="object" || Array.isArray(prefs))throw Error();
       preferences(prefs);
-      configure(true);
     } catch {
-      warn(t("Settings unavailable", "无法读取设置"));
+      settingsFailed(true);
     } finally {
       wait(false);
     }
@@ -301,7 +393,7 @@ export function Inbox({
           year: "numeric",
         })
       : t("Earlier", "此前");
-  const count = grouped(unread).length;
+  const count = loaded ? grouped(unread).length : 0;
   const stale=!loaded||connection!=="connected";
   const status=!loaded?t("Notifications unconfirmed","通知待核对"):t("Live updates interrupted · showing last results","实时连接中断 · 当前为上次结果");
   return (
@@ -311,19 +403,21 @@ export function Inbox({
         ref={bell}
         className="notice-bell"
         onClick={() => open()}
-        title={stale?status:undefined} data-stale={stale}
+        title={error || (stale?status:undefined)} data-stale={stale}
         aria-label={t("Notifications", "通知") + (count ? " · " + count : "")}
+        aria-haspopup="dialog"
       >
         <Bell size={19} aria-hidden="true" />
         {count > 0 && <b>{count}</b>}
-        {stale && <small aria-hidden="true">!</small>}
+        {stale && issue!=="disabled" && <CircleAlert className="notice-warning" size={14} aria-hidden />}
       </button>
       {createPortal(
-        <dialog closedby="any"
+        <dialog closedby={busy ? "closerequest" : "any"} aria-busy={busy}
           className="notice-drawer"
           onCancel={(event) => { if (!canDismiss()) event.preventDefault(); }}
           ref={dialog}
           onClose={() => {
+            returnScroll.current = null;
             configure(false);
             bell.current?.focus();
           }}
@@ -348,7 +442,7 @@ export function Inbox({
             ) : (
               <button
                 aria-label={t("Notification settings", "通知设置")}
-                disabled={busy}
+                disabled={busy || !!issue && issue!=="unknown"}
                 onClick={options}
               >
                 <Settings size={18} />
@@ -361,37 +455,53 @@ export function Inbox({
               <X size={20} />
             </button>
           </header>
-          {stale && <p role="status">{status}</p>}
+          {stale && !error && <p role="status">{status}</p>}
           {batch && <p role="status">{batch}</p>}
           {failed && loaded && !!retryRows.length && <button disabled={busy} onClick={()=>{
             if(failed.action==="respond"&&!confirm(retryRows[0].title+" · "+retryRows[0].message+" · "+failed.choice+" · "+t("Resubmit this decision?","再次提交决定？")))return;
             void act(retryRows,failed.action,failed.choice);
           }}>{t("Retry unconfirmed","仅重试未确认项")} · {retryRows.length}</button>}
-          {error && (
-            <p role="alert">
+          {settings && settingsError && <p role="alert">
+            {t("Settings unavailable", "无法读取设置")}{" "}
+            <button disabled={busy} onClick={options}>{t("Retry","重试")}</button>
+          </p>}
+          {!settings && tab===3 && historyError && <p role="alert">
+            {t("History unavailable","无法读取通知历史")}{" "}
+            <button disabled={busy||loadingHistory} onClick={()=>void loadHistory()}>{t("Retry","重试")}</button>
+          </p>}
+          {!settings && (tab!==3 || issue!=="unknown") && error && (
+            <p role={issue==="disabled"?"status":"alert"}>
               {error}{" "}
-              <button onClick={() => void refresh()}>
+              {issue==="unknown" && <button onClick={() => void refresh(true)}>
                 {t("Retry", "重试")}
-              </button>
+              </button>}
             </p>
           )}
-          {settings && initial ? (
+          {settings ? initial ? (
             <Preferences
               ref={settingsGuard}
               initial={initial}
               request={request}
               names={names}
               events={[...new Set([...active, ...past].map((n) => n.type))]}
-              saved={() => void refresh()}
+              saved={() => {
+                const channel=new BroadcastChannel("wumode-notice-preferences");
+                channel.postMessage("saved");
+                channel.close();
+              }}
             />
-          ) : (
+          ) : busy && <p role="status">{t("Loading settings…","正在读取设置…")}</p> : (
             <>
               <nav>
                 {tabs.map((name, i) => (
                   <button
                     key={i}
+                    disabled={i===3 && !!issue && issue!=="unknown"}
                     aria-pressed={tab === i}
-                    onClick={() => view(i)}
+                    onClick={() => {
+                      view(i);
+                      if(i===3 && !loadingHistory && !historyError && !historyLoaded)void loadHistory();
+                    }}
                   >
                     {name}
                   </button>
@@ -402,8 +512,13 @@ export function Inbox({
                   {t("Mark all read", "全部已读")}
                 </button>
               )}
-              {loaded && !items.length && !error && (
-                <p>{t("No notifications here", "暂无通知")}</p>
+              {tab===3 && !historyLoaded && !historyError && loadingHistory && <p role="status">{t("Loading history…","正在读取通知历史…")}</p>}
+              {(tab===3 ? historyLoaded && !historyError : loaded && !error) && !items.length && (
+                <div className="notice-empty" role="status">
+                  <InboxIcon size={28} aria-hidden />
+                  <p>{t("No notifications here", "暂无通知")}</p>
+                  {tab !== 0 && <button onClick={()=>view(0)}>{t("View all notifications","查看全部通知")}</button>}
+                </div>
               )}
               {items.map((n, i) => {
                 const link = n.project

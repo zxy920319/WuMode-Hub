@@ -3,10 +3,12 @@ import { type Card, readBoard } from "./board-client";
 import { useLive } from "./live";
 import { t } from "./pwa-language";
 import { TicketSession } from "./ticket-sessions";
+import { HandoffPreview } from "./handoff-preview";
 
 export function WorkDetail({
   project,
   ticket,
+  ticketKey,
   state,
   session,
   csrf,
@@ -14,6 +16,7 @@ export function WorkDetail({
 }: {
   project: string;
   ticket: string;
+  ticketKey?: string;
   state: string;
   session?: { id: string; device: string; agent: string };
   csrf: string;
@@ -30,7 +33,7 @@ export function WorkDetail({
       .then(([next]: Card[]) => {
         if (signal.aborted) return;
         setCard(
-          next && next.ID === ticket && !next.Archived && next.State === state
+          next && next.ID === ticket && (!ticketKey || next.Key===ticketKey) && !next.Archived && next.State === state
             ? next
             : null,
         );
@@ -39,7 +42,7 @@ export function WorkDetail({
         if (!signal.aborted) setCard(null);
       });
     return () => controller.abort();
-  }, [project, ticket, state, revision, logout]);
+  }, [project, ticket, ticketKey, state, revision, logout]);
   if (card === undefined)
     return <p role="status">{t("Loading ticket…", "正在读取工单…")}</p>;
   if (!card)
@@ -109,7 +112,10 @@ export function WorkDetail({
           />
         ))
       ) : (
-        <p>{t("No linked sessions.", "暂无关联会话。")}</p>
+        <>
+          <p>{t("No linked sessions.", "暂无关联会话。")}</p>
+          <HandoffPreview project={project} ticket={ticket} ticketKey={card.Key} version={card.Version} csrf={csrf}/>
+        </>
       )}
     </div>
   );

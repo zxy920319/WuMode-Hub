@@ -8,6 +8,7 @@ import (
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -39,6 +40,8 @@ func (f changeFact) valid() bool {
 	switch f.Kind {
 	case "link":
 		return f.Ticket != uuid.Nil && (f.Coverage == "full" || f.Coverage == "partial" || f.Coverage == "none")
+	case "archive_only", "include_change":
+		return shaPattern.MatchString(f.SHA)
 	case "rollback":
 		return f.Reverts != uuid.Nil
 	case "check", "review", "release", "deployment", "runtime":
@@ -74,6 +77,18 @@ func (s *ownerServer) recordFactIn(ctx context.Context, pool businessStore, owne
 		if err != pgx.ErrNoRows {
 			return err
 		}
+		if f.Kind == "archive_only" || f.Kind == "include_change" {
+			if f.SHA != merged {
+				return db.ErrInvalidCommand
+			}
+			var allowed bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM actors WHERE workspace_id=$1 AND id=$2 AND role='owner' AND NOT disabled)", ws, owner).Scan(&allowed); err != nil {
+				return err
+			}
+			if !allowed {
+				return db.ErrInvalidCommand
+			}
+		}
 		if f.Kind == "rollback" {
 			if f.Reverts == id {
 				return db.ErrInvalidCommand
@@ -93,24 +108,18 @@ func (s *ownerServer) recordFactIn(ctx context.Context, pool businessStore, owne
 				return pgx.ErrNoRows
 			}
 			if f.Kind == "link" {
-				var criteria []struct {
+				type criterion struct {
 					ID string `json:"id"`
 				}
-				err = tx.QueryRow(ctx, db.BoardView+`SELECT (SELECT ticket_key FROM ticket_numbers WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id),coalesce((coalesce(ed.ticket,lr.record)->>'task_version')::bigint,1),coalesce(coalesce(ed.ticket,lr.record)->'definition'->'acceptance','[]')
+				var criteria []criterion
+				err = tx.QueryRow(ctx, db.TicketView+`SELECT (SELECT ticket_key FROM ticket_numbers WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id),coalesce((coalesce(ed.ticket,lr.record)->>'task_version')::bigint,1),coalesce(coalesce(ed.ticket,lr.record)->'definition'->'acceptance','[]')
  FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id
  LEFT JOIN legacy_records lr ON lr.workspace_id=w.workspace_id AND lr.collection='tickets' AND lr.source_id=w.id::text AND lr.record->>'project_id'=w.project_id::text
- LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3`, ws, c.Project, f.Ticket).Scan(&f.Subject, &f.Version, &criteria)
 				if err != nil {
 					return err
 				}
-				found := f.Criterion == ""
-				for _, ac := range criteria {
-					if ac.ID == f.Criterion {
-						found = true
-					}
-				}
-				if !found {
+				if f.Criterion != "" && !slices.Contains(criteria, criterion{f.Criterion}) {
 					return db.ErrInvalidCommand
 				}
 			}

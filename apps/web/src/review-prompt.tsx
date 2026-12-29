@@ -1,3 +1,4 @@
+import { postJSON } from "./post-json";
 import { useState } from "react";
 import { t } from "./pwa-language";
 
@@ -29,13 +30,7 @@ export function PromptFromReview({
     wait(true);
     keep(payload);
     try {
-      const response = await fetch("/app/board/waza", {
-        method: "POST",
-        headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
-        body: payload,
-        redirect: "error",
-        signal: AbortSignal.timeout(8000),
-      });
+      const response = await postJSON("/app/board/waza", csrf, payload, AbortSignal.timeout(8000));
       if (!response.ok) {
         if ([400, 401, 403, 422].includes(response.status)) keep(undefined);
         throw Error();

@@ -11,6 +11,46 @@ func apply(t *testing.T, b *Book, c Change, owner bool) {
 		t.Fatalf("%s: %v", c.Action, err)
 	}
 }
+
+func TestMainBeforeFirstRelease(t *testing.T) {
+	b := new(Book)
+	apply(t, b, Change{Action: "verified", Tickets: []string{"a"}, Evidence: "merge proof"}, false)
+	p := b.Plans["a"]
+	if !p.Verified || p.Git != "main" || p.Pending() || p.Reason != "" || len(p.Units) != 0 {
+		t.Fatal(p)
+	}
+}
+func TestPublicPRIsTicketOnly(t *testing.T) {
+	const url = "https://github.com/team/tool/pull/31"
+	target := Target{Kind: "git", PublicPR: url}
+	plan := Change{Action: "plan", Tickets: []string{"a"}, Version: "v1", Targets: map[string]Target{"Cli": target}}
+	b := new(Book)
+	apply(t, b, plan, false)
+	if len(b.Templates) != 0 || b.Plans["a"].Verified || b.Plans["a"].Units["Cli"].Pending() || b.Plans["a"].Units["Cli"].Target.PublicPR != url {
+		t.Fatal("ticket reference created a template, verified receipt or release")
+	}
+	if b.Apply(Change{Action: "template", Targets: plan.Targets}, true, time.Now()) == nil {
+		t.Fatal("persisted a ticket PR as a template")
+	}
+	for _, bad := range []Target{
+		{Kind: "git", PublicPR: "https://github.com/team/tool/pull/31?redirect"},
+		{Kind: "git", PublicPR: "https://example.com/team/tool/pull/31"},
+		{Kind: "git", PublicPR: url, Repository: 3, FullName: "team/tool", Branch: "main"},
+		{Kind: "git", PublicPR: url, DeckRelease: true},
+		{Kind: "service", PublicPR: url, Environment: "prod"},
+		{PublicPR: url},
+	} {
+		c := plan
+		c.Targets = map[string]Target{"Cli": bad}
+		if new(Book).Apply(c, false, time.Now()) == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	apply(t, b, Change{Action: "template", Targets: map[string]Target{"Cli": {Kind: "service", Environment: "prod"}}}, true)
+	if b.Apply(plan, false, time.Now()) == nil {
+		t.Fatal("shadowed owner template")
+	}
+}
 func TestDeckReleaseTemplate(t *testing.T) {
 	target := Target{DeckRelease: true, Kind: "service", Environment: "staging", ReleaseVersion: "v1.0"}
 	template := Change{Action: "template", Targets: map[string]Target{"App": target}}

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { AlignLeft, Plus, ArrowLeft, Copy as CopyIcon, Layers, FileText } from "lucide-react";
+import { postJSON } from "./post-json";
+import { CopyButton } from "./copy-button";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Plus, ArrowLeft, GripVertical, ArrowUp, ArrowDown, Layers, FileText } from "lucide-react";
 import { TaskFrom } from "./task-from";
-import { modern } from "./experience";
 import { HubRail } from "./hub-rail";
 import { problem } from "./ideas";
 import { t } from "./pwa-language";
@@ -24,14 +25,7 @@ async function request<T>(
   data: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch("/app/board/waza", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-    body: JSON.stringify(data),
-    signal,
-    cache: "no-store",
-    redirect: "error",
-  });
+  const response = await postJSON("/app/board/waza", csrf, data, signal);
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
 }
@@ -150,15 +144,14 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
     return steps.join("\n\n");
   }
   const current = items?.find(item => item.id === selected) ?? items?.[0];
-  const visible = modern ? items?.filter(item => item === current) : items;
+  const visible = current ? [current] : [];
   const retry = t("Retry", "重试");
   return (
     <div className="hub-shell collection-shell">
       <HubRail page="waza" csrf={offline ? undefined : csrf} />
-      <main className={modern ? "pocket waza-library" : "pocket"}>
+      <main className="pocket waza-library">
         <header>
-          {!modern && <AlignLeft aria-hidden size={29} />}
-          <h1>{t("Waza","招式")}</h1>
+          <h1>{t("Prompt library","提示词库")}</h1>
         </header>
         <nav>
           {[false, true].map((value) => (
@@ -177,11 +170,11 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                 refresh((v) => v + 1);
               }}
             >
-              {value ? t("Combo", "组合技 Combo") : t("Waza", "招式 Waza")}
+              {value ? t("Combo", "组合技") : t("Waza", "招式")}
             </button>
           ))}
         </nav>
-        <small>{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","将常用提示词存为招式，例如“整理会议决定”。")}</small>
+        <small className="waza-help">{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","一条招式就是一条可复用的提示词。组合技把多条招式按顺序放在一起。")}</small>
         {offline ? (
           <p role="status">
             {t("Reconnect to access prompts.", "恢复连接后可管理提示词。")}
@@ -220,6 +213,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                     });
                 }}
               >
+                <label>{t("Title","标题")}
                 <input
                   style={{ width: "100%" }}
                   required
@@ -231,6 +225,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                   value={draft.title}
                   onChange={(e) => edit({ ...draft, title: e.target.value })}
                 />
+                </label>
                 {combo ? (
                   <Steps
                     choices={choices}
@@ -239,6 +234,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                     update={(steps) => edit({ ...draft, steps })}
                   />
                 ) : (
+                  <label>{t("Prompt","提示词正文")}
                   <textarea
                     required
                     rows={12}
@@ -248,7 +244,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                     disabled={!!pending}
                     value={draft.body}
                     onChange={(e) => edit({ ...draft, body: e.target.value })}
-                  />
+                  /></label>
                 )}
                 <footer>
                   <button
@@ -321,15 +317,15 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                 {items?.length === 0 && (
                   <p>
                     {query || offset
-                      ? t("No results", "没有匹配的提示词")
+                      ? t("No matches. Try a shorter search.", "未找到匹配项，请缩短关键词后再试。")
                       : combo
                         ? t("Create a prompt, then add a combo.","先保存一条招式，再新增组合技。")
                         : t("Choose New prompt to start.","选择“新增提示词”开始记录。")}
                   </p>
                 )}
-                <div className={modern && items?.length ? "waza-browser" : undefined}
+                <div className={items?.length ? "waza-browser" : undefined}
                   data-reading={reading} data-single={items?.length === 1}>
-                  {modern && (items?.length || 0) > 1 && (
+                  {(items?.length || 0) > 1 && (
                     <div ref={directory} className="waza-index" aria-label={combo ? t("Combos","组合技目录") : t("Prompts","招式目录")} role="group">
                       {items?.map(item => (
                         <button key={item.id} aria-current={current === item ? "true" : undefined}
@@ -354,21 +350,20 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                   )}
                   {visible?.map(item => (
                     <article key={item.id}>
-                      {modern && (items?.length || 0) > 1 && (
+                      {(items?.length || 0) > 1 && (
                         <button className="waza-back" onClick={() => {
                           setReading(false);
                           requestAnimationFrame(() => directory.current?.querySelector<HTMLButtonElement>("[aria-current]")?.focus());
                         }}><ArrowLeft size={16} aria-hidden/>{t("Back to list","返回列表")}</button>
                       )}
                       <div className="waza-title">
-                        <strong ref={modern ? titleRef : undefined} tabIndex={modern ? -1 : undefined}>{item.title}</strong>
-                        {!modern && !combo && <p style={{whiteSpace:"pre-wrap"}}>{item.body}</p>}
+                        <strong ref={titleRef} tabIndex={-1}>{item.title}</strong>
                       </div>
-                      {!combo && <Copy read={() => Promise.resolve(item.body)} />}
-                      {modern && combo && <Copy read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
-                      {modern && <div className="next-waza-actions">
+                      {!combo && <CopyButton manual className="waza-copy" read={() => item.body} />}
+                      {combo && <CopyButton manual className="waza-copy" read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
+                      <div className="next-waza-actions">
                         <TaskFrom csrf={csrf} disabled={!!pending} label={t("Use for a task","用于任务")} title={item.title} description={()=>bodyFor(item)}/>
-                      </div>}
+                      </div>
                       <button disabled={!!pending} onClick={() => edit(item)}>
                         {t("Edit", "编辑")}
                       </button>
@@ -394,7 +389,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                       >
                         {t("Delete", "删除")}
                       </button>
-                      {modern && !combo && <p className="waza-body">{item.body}</p>}
+                      {!combo && <p className="waza-body">{item.body}</p>}
                       {combo && (
                         <ol
                           style={{
@@ -443,28 +438,6 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
     </div>
   );
 }
-function Copy({ read,label }: { read: () => Promise<string>;label?:string }) {
-  const [message, setMessage] = useState("");
-  return (
-    <button
-      type="button"
-      className="waza-copy"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(await read());
-          setMessage(t("Copied", "已复制"));
-        } catch {
-          setMessage(t("Copy failed", "复制失败"));
-        }
-        setTimeout(() => setMessage(""), 2000);
-      }}
-    >
-      {modern && <CopyIcon size={15} aria-hidden/>}
-      <span aria-live="polite">{message || label || t("Copy", "复制")}</span>
-    </button>
-  );
-}
-
 function Step({
   csrf,
   id,
@@ -495,7 +468,7 @@ function Step({
         </summary>
         <p style={{ whiteSpace: "pre-wrap" }}>{body}</p>
       </details>
-      <Copy read={read} />
+      <CopyButton manual className="waza-copy" read={read} />
     </section>
   );
 }
@@ -512,13 +485,33 @@ function Steps({
   update: (steps: string[]) => void;
 }) {
   const [drag, start] = useState<number>();
-  function move(from: number, to: number) {
+  const [target, setTarget] = useState<number>();
+  const list = useRef<HTMLFieldSetElement>(null);
+  const focus = useRef<{ index: number; direction: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!focus.current) return;
+    const { index, direction } = focus.current;
+    focus.current = null;
+    const row = list.current?.querySelectorAll("section")[index];
+    const button = row?.querySelector<HTMLButtonElement>('[data-move="' + direction + '"]:enabled')
+      ?? row?.querySelector<HTMLButtonElement>("[data-move]:enabled");
+    button?.focus();
+  }, [steps]);
+
+  function finishDrag() {
+    start(undefined);
+    setTarget(undefined);
+  }
+  function move(from: number, to: number, direction?: string) {
+    if (from === to) return;
+    if (direction) focus.current = { index: to, direction };
     const result = steps.slice();
     result.splice(to, 0, ...result.splice(from, 1));
     update(result);
   }
   return (
     <fieldset
+      ref={list}
       disabled={disabled}
       style={{ border: 0, padding: 0, minWidth: 0, marginBlock: 16 }}
     >
@@ -542,43 +535,50 @@ function Steps({
         <section
           key={i + id}
           draggable={!disabled}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            cursor: "grab",
-            marginBlock: 8,
-          }}
+          className="combo-step"
+          data-drop={drag !== undefined && drag !== i && target === i
+            ? drag < i ? "after" : "before"
+            : undefined}
           onDragStart={(e) => {
             e.dataTransfer.setData("text/plain", String(i));
             start(i);
           }}
-          onDragEnd={() => start(undefined)}
-          onDragOver={(e) => e.preventDefault()}
+          onDragEnd={finishDrag}
+          onDragOver={(e) => {
+            if (disabled || drag === undefined) return;
+            e.preventDefault();
+            setTarget(i);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTarget(undefined);
+          }}
           onDrop={(e) => {
             e.preventDefault();
             if (!disabled && drag !== undefined) move(drag, i);
-            start(undefined);
+            finishDrag();
           }}
         >
-          <span style={{ flex: 1, minWidth: 0 }}>
-            ⠿ {i + 1}. {choices.find((p) => p.id === id)?.title || id}
+          <GripVertical size={16} aria-hidden />
+          <span>
+            {i + 1}. {choices.find((p) => p.id === id)?.title || id}
           </span>
           <button
             type="button"
             disabled={!i}
             aria-label={t("Move up", "上移")}
-            onClick={() => move(i, i - 1)}
+            data-move="up"
+            onClick={() => move(i, i - 1, "up")}
           >
-            ↑
+            <ArrowUp size={18} aria-hidden />
           </button>
           <button
             type="button"
             disabled={i === steps.length - 1}
             aria-label={t("Move down", "下移")}
-            onClick={() => move(i, i + 1)}
+            data-move="down"
+            onClick={() => move(i, i + 1, "down")}
           >
-            ↓
+            <ArrowDown size={18} aria-hidden />
           </button>
           <button
             type="button"

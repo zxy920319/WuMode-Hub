@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
@@ -66,25 +67,17 @@ func (q *Queries) TicketIdeas(ctx context.Context, w, p, t uuid.UUID, offset int
 	if offset < 0 {
 		return nil, ErrInvalidCommand
 	}
-	rows, err := q.db.Query(ctx, `SELECT id,max(ver) FROM (
+	refs, err := QueryRows(ctx, q.db, func(row pgx.CollectableRow) (backgroundItem, error) {
+		var ref backgroundItem
+		err := row.Scan(&ref.ID, &ref.Linked)
+		return ref, err
+	}, `SELECT id,max(ver) FROM (
  SELECT idea_id id,idea_version ver FROM idea_provenance a WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND removed_at IS NULL
  AND NOT EXISTS(SELECT FROM idea_provenance b WHERE b.workspace_id=$1 AND b.project_id=$2 AND b.replaces=a.id)
  UNION ALL SELECT src,since_version FROM idea_links WHERE workspace_id=$1 AND project_id=$2 AND target=$3 AND kind='ticket' AND until_version IS NULL
  ) x GROUP BY id ORDER BY id LIMIT 5 OFFSET $4`, w, p, t, offset)
-	if err != nil {
+	if err != nil || len(refs) == 0 {
 		return nil, err
-	}
-	defer rows.Close()
-	var refs []backgroundItem
-	for rows.Next() {
-		var ref backgroundItem
-		if err = rows.Scan(&ref.ID, &ref.Linked); err != nil {
-			return nil, err
-		}
-		refs = append(refs, ref)
-	}
-	if rows.Err() != nil || len(refs) == 0 {
-		return nil, rows.Err()
 	}
 	out := &IdeaBackground{}
 	size := 0
