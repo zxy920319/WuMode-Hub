@@ -62,9 +62,11 @@ type MilestoneBaseline struct {
 }
 
 type MilestoneScope struct {
-	ID      uuid.UUID `json:"ticket_id"`
-	Parent  uuid.UUID `json:"parent_id"`
-	Version int64     `json:"task_version"`
+	GoalSource    uuid.UUID `json:"goal_source"`
+	GoalAvailable bool      `json:"goal_available"`
+	ID            uuid.UUID `json:"ticket_id"`
+	Parent        uuid.UUID `json:"parent_id"`
+	Version       int64     `json:"task_version"`
 }
 
 func (q *Queries) MilestoneBaseline(ctx context.Context, w, p, id uuid.UUID) (MilestoneBaseline, int64, error) {

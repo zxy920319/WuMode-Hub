@@ -157,3 +157,9 @@ Core 的 release-once 由受控执行机显式调用，不是后台任务。只�
 助手用 Git merge-tree 检查冲突，以两个父提交建合并提交，再普通推送。分支前移要重新核对目标和受影响测试。冲突交原票整改，跨模块约定由负责人协调。禁止强推。回执不明时用相同参数复查远端第一父链。保护要求 PR 时，按仓库原流程从工作分支向集成分支提 PR，保留合并提交，遵循检查、评审和授权。保护拒绝、无法读取规则或无法证明双亲时保留缺口。
 
 负责人用具备 execution:complete 的会话向 manage 提交 kind=milestone_integrate、ticket_id、row_version（成果 version）、snapshot_id、request_id，task 为助手输出的 integration（result_id、baseline_revision、before、after），保护路径补 pr 编号。Hub 核实仓库、上游基线、双亲、目标可达性和适用的 PR，再锁定重核版本。回读 milestone_results 的 status=integrated、integration 和 current。证据只代表该版本的内部汇合。回执不明先查结果或重放同一请求。
+
+### 里程碑进度与下游
+
+用 `manage` 读取 `{"kind":"milestone_progress","ticket_id":"里程碑或子票 UUID"}`，无需请求键。返回最近范围的 goal、goal_source、baseline_revision、implemented、total、items、gaps、ready_for_validation。items 包括责任方、票号、状态、有效交接版本及已核实的集成记录。普通分组展开，内层里程碑只算一个交付项。空目标、无成果、整改或待集成均不能开始合验。23/23 只表示全部交出，需继续查 gaps。此视图不修改工单状态。
+
+同一里程碑内用原 Dependencies 声明依赖。context.dependencies 通过 implementation_id 区分局部成果和正式完成。代码集成后给出 source_commit、共享分支 target_branch 及可消费的 result_commit。非代码票按有效成果复用。上游换版、失效或改属其他里程碑时重新核对快照。明确要求正式交付时，可在原 Plan.DependencyGates 中按依赖 UUID 声明 merged 或 deployed，保留正式完成及对应交付证据要求。普通树保持原有规则。

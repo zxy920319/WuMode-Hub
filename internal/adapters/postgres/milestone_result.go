@@ -182,6 +182,15 @@ func (q *Queries) MilestoneResults(ctx context.Context, a RemoteContextParams) (
 		return view, err
 	}
 	if r := view.Current; r != nil {
+		var defect bool
+		if err = q.db.QueryRow(ctx, "SELECT EXISTS(SELECT FROM outstanding_defects WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3)", a.WorkspaceID, a.ProjectID, a.ID).Scan(&defect); err != nil {
+			return view, err
+		}
+		if defect {
+			view.Current = nil
+			view.Status = "repair"
+			return view, nil
+		}
 		if r.ResultCommit == "" {
 			view.Status = "implemented"
 			return view, nil
