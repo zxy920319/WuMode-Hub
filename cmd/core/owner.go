@@ -53,6 +53,8 @@ var dialogDismissJS []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	certFrom         time.Time
+	certUntil        time.Time
 	readiness        readinessCache
 	homeHealth       db.HomeReader
 	monitor          *monitorGateway
@@ -323,7 +325,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		s.login(w, r)
 		return
-	case "GET /owner/setup", "POST /owner/setup", "GET /owner/file-storage", "POST /owner/file-storage":
+	case "GET /owner/setup", "POST /owner/setup", "GET /owner/file-storage", "POST /owner/file-storage", "GET /owner/maintenance":
 	case "POST /owner/mobile-recovery":
 	case "POST /owner/personal-memory":
 	case "POST /owner/assistant", "POST /owner/consent", "POST /owner/consent/status", "POST /owner/desktop/pair", "POST /owner/desktop/revoke":
@@ -368,6 +370,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
+		if r.URL.Path == "/owner/maintenance" {
+			s.maintenance(w, r)
+			return
+		}
 		if r.URL.Path == "/owner/file-storage" {
 			s.storageSettings(w, r)
 			return

@@ -22,6 +22,10 @@ try {
     ? route.continue() : route.abort());
   step = "login";
   await page.goto(origin + "/owner/#access");
+  const expectedBuild = process.env.WM_SMOKE_STATUS;
+  if (expectedBuild) {
+    assert.equal(await page.evaluate(async () => (await fetch("/owner/maintenance")).status), 401);
+  }
   assert.equal(await page.evaluate(async () => (await fetch("/app/board")).status), 401);
   await page.getByLabel("Owner password").fill(readFileSync(0, "utf8"));
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -102,12 +106,45 @@ try {
     return { commit: Items[0].Commit, session: current };
   }, { Project: rows[0].ID, phase });
   assert.match(memory.commit, /^[a-f0-9]{40}$/);
+  if (expectedBuild) {
+    step = "maintenance";
+    const data = await page.evaluate(async () => {
+      const r = await fetch("/owner/maintenance", {cache:"no-store"});
+      if (!r.ok || r.headers.get("cache-control") !== "no-store") throw Error();
+      return r.json();
+    });
+    assert.deepEqual(Object.keys(data).sort(), ["backup","certificate","checked_at","expires_at","files","memory","revision"]);
+    assert.equal(data.revision, expectedBuild);
+    assert.equal(data.files, "reachable");
+    assert.equal(data.memory, "indexed");
+    assert.equal(data.certificate, "within_validity");
+    assert.equal(data.backup, "check_on_host");
+    const settings = await context.newPage();
+    settings.setDefaultTimeout(9000);
+    await settings.setViewportSize(phase==="fresh" ? {width:1280,height:800} : {width:390,height:844});
+    await settings.goto(origin + "/app/#projects?settings=services");
+    const panel = settings.locator(".maintenance");
+    await panel.getByText(expectedBuild.slice(0,12), {exact:true}).waitFor();
+    await panel.getByText(/Local index matches/).waitFor();
+    await panel.getByText(/--backup-status/).waitFor();
+    assert.ok(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth));
+    const refresh = panel.getByRole("button",{name:"Check server"});
+    for (const [status, message] of [[403,/Sign in as the owner/],[503,/Status unavailable/],[200,/Status expired/]]) {
+      await settings.route("**/owner/maintenance", r=>r.fulfill({status,json:{...data,checked_at:"2000-01-01T00:00:00Z"}}),{times:1});
+      await refresh.click();
+      await panel.getByText(message).waitFor();
+      assert.equal(await panel.locator("dl").count(),0);
+    }
+    await refresh.click();
+    await panel.getByText(expectedBuild.slice(0,12),{exact:true}).waitFor();
+    await settings.close();
+  }
   await page.goto(origin + "/app/#board?project=" + rows[0].ID);
   await page.getByText(title, { exact: true }).first().waitFor();
   step = "calendar";
   await page.goto(origin + "/app/#calendar?project=" + rows[0].ID);
   await page.getByRole("button", { name: "New entry", exact: true }).waitFor();
-  console.log(JSON.stringify({ browser: channel + " " + browser.version(), commit: memory.commit,
+  console.log(JSON.stringify({ browser: channel + " " + browser.version(), commit: memory.commit, maintenance:!!expectedBuild,
     sessionHash: createHash("sha256").update(memory.session).digest("hex") }));
 } catch {
   console.error(step);

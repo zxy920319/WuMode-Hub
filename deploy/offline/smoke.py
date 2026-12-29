@@ -81,6 +81,7 @@ def exercise(args, report):
             require(set(archive.namelist()) == expected and len(archive.namelist()) == len(expected))
             archive.extractall(root)
         manifest = json.loads((root / "manifest.json").read_bytes())
+        env["WM_SMOKE_STATUS"] = manifest["Revision"] if args.server_status else ""
         require(not args.messaging or manifest.get("Messaging"))
         offline = "--offline-messaging" if args.messaging else "--offline"
         env["WM_SMOKE_MESSAGES"] = "1" if args.messaging else "0"
@@ -239,10 +240,13 @@ def exercise(args, report):
             except subprocess.CalledProcessError as e:
                 # The browser only emits a fixed step name on failure.
                 step = e.stderr.decode(errors="ignore").strip()
-                if step in {"launch", "login", "project", "task", "readback", "calendar", "memory", "notice", "board_event", "observer", "board_refresh"}:
+                if step in {"launch", "login", "project", "task", "readback", "calendar", "memory", "notice", "board_event", "observer", "board_refresh", "maintenance"}:
                     stage(phase + "_" + step)
                 raise
             checked = json.loads(result)
+            if args.server_status:
+                require(checked.get("maintenance") is True)
+                report["server_status_" + phase] = True
             if args.messaging:
                 report["notice_read_" + phase] = True
                 if phase == "fresh":
@@ -339,6 +343,7 @@ def main():
     parser.add_argument("sha256", help="expected SHA-256 from the trusted distributor")
     parser.add_argument("--simulate-arm64", action="store_true")
     parser.add_argument("--maintenance", action="store_true", help="test current kits with a second disposable installation")
+    parser.add_argument("--server-status", action="store_true", help="compare owner API and service panel in current kits")
     parser.add_argument("--diagnose", action="store_true", help="check the shareable JSON allowlist on new kits")
     parser.add_argument("--messaging", action="store_true")
     parser.add_argument("--windows-script", action="store_true",

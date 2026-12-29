@@ -198,6 +198,9 @@ func run(ctx context.Context, addr string) error {
 					return err
 				}
 			}
+			if pair.Leaf != nil {
+				owner.certFrom, owner.certUntil = pair.Leaf.NotBefore, pair.Leaf.NotAfter
+			}
 			if tailMode {
 				return owner.serveTailnet(ctx, listener, pair, tailID)
 			}

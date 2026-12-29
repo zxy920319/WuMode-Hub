@@ -1,4 +1,5 @@
 import { FileStorage } from "./file-storage";
+import { Maintenance } from "./maintenance";
 import { useEffect, useState } from "react";
 import { presenceRows } from "./assistant-presence";
 import { service } from "./home-health";
@@ -77,6 +78,7 @@ export function ServiceGuide({csrf,flags,failed,linked,refresh,busy,revision}:{
       </div>
       <p>{failed?t("Settings unavailable. Only guidance and accessible status are shown.","无法读取设置，仅展示说明及有权查看的状态。"):
         t("Configuration does not confirm installation, access or delivery.","配置状态不能确认目标电脑的安装情况、权限或送达结果。")}</p>
+      <Maintenance key={revision}/>
       {rows.map(([name,scope,[label,tone],help,url,action])=><article key={name}>
         <div><strong>{name}</strong> · {scope}</div>
         <span data-tone={tone}>{label}</span>

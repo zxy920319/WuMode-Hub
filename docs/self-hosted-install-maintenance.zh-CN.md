@@ -172,3 +172,19 @@ go test ./cmd/core -count=1 -v -run '^(TestBusinessSessionCLI|TestOwnerSessions)
 | 仅改文档 | 文档地图、相关指南与站点使用的副本 | `npm run docs:build`、`npm run docs:check`、相对链接及示例。若改了随附指南，重新核对其摘要 |
 
 代码变更另跑 `npm run check` 及受影响的专项检查。通过 PR 记录实际命令、结果、未覆盖范围和合并提交。保留每次交付的已核验材料，避免验证记录和下载版本错位。
+
+## 在线核对运行实例
+
+在工作区设置打开「服务与连接」里的「自托管 Hub」。点击「核对服务器」只重读这一部分。离线套件显示运行中 Core 的提交短号，可对照包内 manifest.json 的 Revision。未注入版本的旧镜像显示未知。文件状态只检查当前位置可访问性，写入请到文件存储单独测试。Memory 检查本地 Git、受管提交、待写入项和索引，不包含任何经验内容。证书按服务启动时加载的证书判断有效期，反向代理入口需独立检查。客户端是否信任仍由客户端核对。
+
+有现成受保护的所有者会话时可从同一 HTTPS 来源读取 `GET /owner/maintenance`。请求使用现有所有者会话，响应禁止缓存。不要抄出 Cookie。不要使用 Agent 令牌。无权访问或超时后先恢复登录或服务，不得沿用旧状态。服务返回 401、403 或 503 时不使用响应体中的历史值。
+
+|字段|含义|
+|---|---|
+|checked_at、revision|本次检查开始时间和可选的完整提交号。超过五分钟、时钟明显超前或时间无效时重新检查。|
+|files|reachable 表示当前存储可访问，unavailable 需核对挂载和存储设置。|
+|memory|indexed 为可写且索引一致。pending、read_only、unavailable 分别提示同步未完成、只读、不可用。external 与 not_configured 不证明外部索引就绪。|
+|certificate、expires_at|within_validity、renew_soon、outside_validity、unknown。14 天内到期即提示续期。无法观测时省略截止时间。|
+|backup|check_on_host。Core 不持有主机归档及其密钥，无法确认最后一次备份。请在主机按原套件说明运行 --backup-status，单独演练还原。|
+
+升级、备份、诊断和恢复按[套件说明](../deploy/offline/README.md)选择正确的模式。开发验证时可在隔离环境给 [smoke.py](../deploy/offline/smoke.py) 添加 `--server-status`，核对首次启动与重启后的匿名拒绝、授权响应、桌面与窄屏，以及无权访问、服务异常、过期和重试。
