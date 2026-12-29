@@ -1,6 +1,6 @@
 # Milestone 集中交付与复跑记录
 
-对应 WuMode Hub #574、Spec 第 2 版。联验使用 #582 合并版 `813d9fccfe80ac4cfd9591ebc187acdd0e5c35e7` 加 #583 的测试与回执修复。开发这些功能时，#574 是普通父卡，仍逐票走仓库原有 PR 门禁。
+对应 WuMode Hub #574、Spec 第 2 版。联验使用 #582 合并版 `813d9fccfe80ac4cfd9591ebc187acdd0e5c35e7` 加 #583 的测试、回执和焦点修复。开发这些功能时，#574 是普通父卡，仍逐票走仓库原有 PR 门禁。
 
 ## 怎么用
 
@@ -41,7 +41,7 @@ go test -count=1 -v ./cmd/core -run '^(TestOwnerSessions|TestCalendarBrowser|Tes
 | MS-03 | 矩阵 milestone_baseline、milestone_code_checkout 和 CLI。下游在上游集成后读到提交号。换会话保留 Goal、AC 和成果历史，显式 merged、deployed 依赖未放行。 |
 | MS-04 | 矩阵 milestone_code_checkout。两份代码贡献共用一条合并证明，成功请求及其重放共读取一次 PR 详情。缺贡献、错误目标及过期清单被拦。其他 Git 核查另计。 |
 | MS-05 | CLI 和 TestUserScenario。A 端本地读回一致，B 端缺文件，同端观察无法通过。退回原票后由另一会话补交，B 端逐字节一致才合验。A、B 是临时目录，未使用两台物理设备。 |
-| MS-06 | CLI 与浏览器。断开已提交响应后重放，整改前后各保留一个成果。重启服务后 Web 接口与 CLI 记录一致。矩阵拒绝只读写入及旧版本，浏览器覆盖取消、窄屏、错误保稿和恢复。 |
+| MS-06 | CLI 与浏览器。断开已提交响应后重放，整改前后各保留一个成果。重启服务后 Web 接口与 CLI 记录一致。矩阵拒绝只读写入及旧版本，浏览器覆盖取消、错误保稿和恢复。390 与 1280 像素宽度下，键盘展开证据后主动触发刷新，焦点和展开状态均保留。 |
 | MS-07 | 矩阵 milestone_recovery、milestone_code_checkout 和 TestMilestoneManualCheck。无代码可收口。缺 Goal、分组证据或本人确认时无法自动通过。 |
 | MS-08 | TestLocalPreparation、TestSerialIntegration 和矩阵。真实临时 Git 裸库、独立工作区产生两次内部合并，重试无额外合并。前移、冲突、强制 PR 均拦截。矩阵另用两个设备身份交出代码。 |
 | MS-09 | 矩阵和 TestNestedMilestoneCandidate。第二仓核实失败保留首仓证明，恢复仅补第二仓。内层两项经验证后外层只计一项，外层收口后四卡完成。候选测试拒绝内层重复指向 main。 |
