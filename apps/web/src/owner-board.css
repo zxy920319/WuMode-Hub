@@ -789,6 +789,9 @@
 .board-page .task-plan > label {
   margin-block: .6rem;
 }
+.edit-ticket div.ticket-extra {display:contents}
+.edit-ticket details.ticket-extra>summary {cursor:pointer;line-height:44px;font-weight:600}
+.edit-ticket details.ticket-extra[open]>:not(summary){margin-block:12px}
 .board-page .edit-ticket,
 .board-page .edit-ticket label {
   display: grid;

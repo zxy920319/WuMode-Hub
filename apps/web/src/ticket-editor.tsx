@@ -317,7 +317,7 @@ export function EditTicket({
       if (sent.ID !== card.ID || sent.Project !== project ||
           !Number.isSafeInteger(sent.Version) || next?.ID !== card.ID ||
           !Number.isSafeInteger(next.Version) || next.Version <= sent.Version ||
-          next.Version < card.Version) throw Error();
+          next.Version < card.Version || (creating && !next.Key)) throw Error();
       clearDraft();
       saved(next, next.Version > sent.Version + 1);
     } catch {
@@ -331,6 +331,7 @@ export function EditTicket({
       setBusy(false);
     }
   }
+  const Extra=creating?"details":"div";
   return (
     <form
       className="edit-ticket"
@@ -351,13 +352,15 @@ export function EditTicket({
         />
       </label>
       <label>
+        {t("Description", "说明")}
+        <textarea rows={5} {...text("description")} readOnly={locked} />
+      </label>
+      <Extra className="ticket-extra">
+      {creating&&<summary>{t("Additional settings","补充设置")}</summary>}
+      <label>
         {t("Goal (optional)", "目标（可选）")}
         <textarea rows={3} {...text("goal")} readOnly={locked}
           placeholder={t("What will users be able to do, or what result can they verify?", "完成后，使用者能做什么，或将产生什么可以确认的结果？")} />
-      </label>
-      <label>
-        {t("Description", "说明")}
-        <textarea rows={5} {...text("description")} readOnly={locked} />
       </label>
       {(sources.length > 0 || source) && <label>
         {t("Reference an ancestor goal (optional)", "引用上级目标（可选）")}
@@ -521,6 +524,7 @@ export function EditTicket({
           ))}
         </select>
       </label>
+      </Extra>
       {stale && (
         <details>
           <summary>{t("Previous local draft", "旧版草稿")}</summary>
@@ -553,7 +557,7 @@ export function EditTicket({
         <button className="primary" disabled={busy || issue || !title.trim()}>
           {pending
             ? t("Retry save", "重试保存")
-            : t("Save changes", "保存修改")}
+            : creating?t("Create task","创建任务"):t("Save changes", "保存修改")}
         </button>
         <button
           type="button"
