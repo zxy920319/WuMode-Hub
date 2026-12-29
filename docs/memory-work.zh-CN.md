@@ -10,6 +10,18 @@
 
 个人包可勾选导出为 `wumode-personal-v1` JSON。导入支持该 JSON、每行一个条目的 JSONL、Markdown、纯文本和包含这些文件的 ZIP。每包最多 100 条，文件及解压后总量各不超过 1 MiB。按小批次导出。检查预览，冲突需明确确认。已忘记的 ID 不得回导。手动整理只建议停用内容相同的副本，保留原件和历史。没有定时整理。项目另用 `wumode-lessons-v1`，选定后只生成本项目候选。源权限、原始证据计数和发布状态均不带入。
 
+## 管理项目的记忆空间
+
+在「项目设置 → 记忆空间」允许本次会话读取，查看当前归属。只选加入空间会保留已有归属，同时选择迁出和加入可迁移，只选迁出可退出。预览列出变更后归属与所涉共享文档数量，单独确认后生效。请先调整共享宪章的来源项目，再让该来源项目迁出。项目 UUID、私有记录和独立文档授权不变。首次登记会在同一提交中创建项目入口，撤销归属仍保留该入口。
+
+获授权的业务设备还需当前项目的 Memory、`project:manage` 和 `plan:write` 权限。使用原项目连接，先核对 `memory status`，再依次向 `wumode memory work` 的标准输入传 JSON。CLI 使用当前绑定项目，不能指定其他项目。
+
+1. `{"Action":"space_list"}` 返回当前版本 Commit、可写状态 Writable、空间目录 Spaces、当前归属 Before 和变更记录 History。每页 25 条，Offset 从 0 开始。目录不含其他项目的私有记录。
+2. `{"Action":"space_preview","Commit":"上一步的提交号","Origin":"","Space":"wumode"}` 使用空间 ID。Origin 为要退出的空间，Space 为要加入的空间。核对 After、共享宪章和资料访问变化，确认获得这次变更的授权。
+3. 保留相同的 Commit、Origin、Space，把 Action 改为 `space_apply`，带上返回的 Preview、新的 RequestID（UUID）和 `"Decision":"explicit"`。本人网页另需 Project 和 `"Confirm":true`。授权、可写状态与版本在提交时重新核对。预览失效或版本冲突时刷新并重新预览。
+
+Hub 通过本地受管 Git 更新 `registry/projects.yaml`，校验整库并在索引切换后返回 `searchable`。收到 `saved_pending_index` 或结果未知时，用 `{"Action":"receipt","Receipt":"原 RequestID"}` 对账，必要时原样重发。网页可点「核对原请求」。提交号仍为最近一次变更时，可点「预览撤销」再确认。版本前移后按最新归属反向选择并预览，不回退整个仓库。
+
 ## 接口与重试
 
 本人通过同源 HTTPS、本人会话和 CSRF 调用 `POST /owner/personal-memory`。使用新版 CLI 时，可将 `{"Command":{"Action":"list"}}` 从标准输入送到 `wumode memory owner https://your-hub`。选择项目还需在外层明确设置 `EnableProjectMemory` 为 true，内层设置 Project UUID。此命令只用于本人会话，凭据不得放到命令行。

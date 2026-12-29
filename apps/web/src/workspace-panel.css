@@ -131,6 +131,17 @@ dialog.workspace-panel [role="alert"] {
 .workspace-panel .project-options details[open] > summary svg:last-child { transform: rotate(180deg) }
 .workspace-panel .project-option-fields { padding: 6px 0 24px }
 .workspace-panel .project-option-fields > small { margin-top: -12px }
+.workspace-panel .memory-spaces .full-field { overflow-wrap: anywhere; line-height: 1.55 }
+.workspace-panel .space-impact { border-left: 3px solid var(--accent); padding-left: 12px }
+.workspace-panel .space-last { color: var(--muted); font-size: 13px }
+.workspace-panel .space-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end }
+.hub-next .workspace-panel .space-actions button {
+  min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px;
+  background: white; color: var(--ink);
+}
+.hub-next .workspace-panel .space-actions button.primary:enabled { color: white; background: var(--accent) }
+.hub-next .workspace-panel .space-actions button:enabled:hover { background: var(--accent-pale) }
+.hub-next .workspace-panel .space-actions button.primary:enabled:hover { background: var(--accent-dark) }
 .hub-next dialog.workspace-panel .project-footer {
   display: flex; flex: none; justify-content: flex-end; gap: 12px;
   padding: 14px var(--gutter) calc(14px + env(safe-area-inset-bottom));
