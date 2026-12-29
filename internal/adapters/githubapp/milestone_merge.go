@@ -37,7 +37,7 @@ func (a *App) BranchHead(ctx context.Context, r repository.Remote, branch string
 // Verify the exact first and second parents. Merely finding a SHA on an
 // unrelated ref, or observing a target advance, is insufficient.
 func (a *App) VerifyIntegration(ctx context.Context, r repository.Remote, branch, target, base, source, before, after string, pr int64) error {
-	if !validSHA(source) || !validSHA(before) || !validSHA(after) || !repository.ValidBranch(branch) || !repository.ValidBranch(target) || target == "main" || branch == target {
+	if !validSHA(source) || !validSHA(before) || !validSHA(after) || !repository.ValidBranch(branch) || !repository.ValidBranch(target) || target == "main" && pr <= 0 || branch == target {
 		return ErrInvalid
 	}
 	var identity struct {
@@ -59,6 +59,13 @@ func (a *App) VerifyIntegration(ctx context.Context, r repository.Remote, branch
 	}
 	if commit.SHA != after || len(commit.Parents) != 2 || commit.Parents[0].SHA != before || commit.Parents[1].SHA != source {
 		return ErrInvalid
+	}
+	if target == "main" {
+		// At publication the candidate already contains the checked base.
+		// Its identity and the two parents above bind that exact verification.
+		if pr > 0 {
+			return a.VerifyMerged(ctx, PRSource{Remote: r, Number: pr}, branch, target, source, after)
+		}
 	}
 	if err := a.VerifyAncestor(ctx, r, base, before); err != nil {
 		return err

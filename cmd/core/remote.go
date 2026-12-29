@@ -46,7 +46,7 @@ func entryScope(action, kind string) authority.Scope {
 			scope = authority.Read
 		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
 			scope = authority.ProjectManage
-		case "milestone_integrate":
+		case "milestone_candidate", "milestone_delivery", "milestone_integrate":
 			scope = authority.ExecutionComplete
 		case "delivery":
 			scope = authority.ExecutionReport
@@ -751,6 +751,18 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 					return db.Reply{}, nil, err
 				}
 				return q.ChatMove(ctx, cmd, in)
+			}
+			if in.Kind == "milestone_candidate" || in.Kind == "milestone_delivery" {
+				return q.PublishMilestone(ctx, cmd, in, func(pub db.Publication) error {
+					if check.publication == nil {
+						check.publication = &pub
+						return errVerifyDelivery
+					}
+					if !check.verified || !check.publication.Matches(pub) {
+						return pgx.ErrNoRows
+					}
+					return nil
+				})
 			}
 			if in.Kind == "milestone_integrate" {
 				return q.IntegrateMilestone(ctx, cmd, in, func(i db.IntegrationCheck) error {

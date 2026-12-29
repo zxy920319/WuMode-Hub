@@ -263,15 +263,28 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		call := func(action string, in remote.Request, want int) remote.Response {
 			t.Helper()
 			in.Native, in.Project = native.String(), q
-			if action != "manage" || (in.Kind != "milestone_results" && in.Kind != "milestone_progress") {
+			if in.Key == uuid.Nil && (action != "manage" || (in.Kind != "milestone_results" && in.Kind != "milestone_progress")) {
 				in.Key = uuid.New()
 			}
 			return send(t, action, a.Hub[q], in, want)
 		}
 		call("manage", remote.Request{Object: id, Kind: "task", Task: json.RawMessage(`{"Title":"baseline","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
+		deliveryConfig := func(raw string) {
+			queries := db.New(pool)
+			ledger, err := queries.Fulfillment(ctx, w, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = queries.ChangeDelivery(ctx, db.Command{WorkspaceID: w, ProjectID: q, ActorID: actor}, ledger.Revision, json.RawMessage(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		deliveryConfig(`{"Action":"template","Targets":{"Extra":{"Kind":"git","Repository":93,"FullName":"team/tool","Branch":"ms/dev"}}}`)
+		deliveryConfig(`{"Action":"plan","Version":"one","Tickets":["` + id.String() + `"],"Targets":{"Extra":{}}}`)
 		current := call("context", remote.Request{Ticket: id}, 200)
 		write := remote.Request{Object: id, Kind: "milestone_baseline", Snapshot: *current.Snapshot,
-			Task: json.RawMessage(`{"requirements":"r1","contract":"api","verification":"e2e","environment":"test","gaps":[],"github_id":42,"repository":"team/result","branch":"ms/dev","target_branch":"main","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","protection":"direct"}`)}
+			Task: json.RawMessage(`{"requirements":"r1","contract":"api","verification":"e2e","environment":"test","gaps":[],"github_id":42,"additional":[{"github_id":93,"repository":"team/tool","branch":"ms/dev","target_branch":"main","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","protection":"direct"}],"repository":"team/result","branch":"ms/dev","target_branch":"main","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","protection":"direct"}`)}
 		call("manage", write, 200)
 		var jobs []remote.Request
 		for i, branch := range []string{"feature/a", "feature/b"} {
@@ -342,6 +355,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			}
 		}
 		journey.progress(23, "")
+		journey.publish(provider)
 		for _, gate := range []string{"merged", "deployed"} {
 			journey.ready(journey.create("general", jobs[0].Ticket, gate), false, "")
 		}
