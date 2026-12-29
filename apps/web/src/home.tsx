@@ -172,11 +172,18 @@ export function Home({
     return () => ctrl.abort();
   }, [offline, revision, today]);
   const available = projects.some((p) => p.ID === project);
+  const projectStep=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    // Never redirect an existing draft or an unconfirmed write to another project.
+    if(!project && !pending && projects.length===1 && !failed && !offline)select(projects[0].ID);
+  },[project,pending,projects,failed,offline]);
   const fullEditor = useRef<HTMLButtonElement>(null);
   function fullTask(){
-    if(!available || busy || pending || offline)return;
+    if(busy || pending || offline)return;
+    if(!available){projectStep.current?.showModal();return}
     persist(project,title,"");
     if(title && readSession(storageKey,session)?.title!==title){
+      projectStep.current?.close();
       say(t("Draft storage unavailable. Copy the title first.","无法暂存，请先复制标题。"));return;
     }
     window.history.replaceState({
@@ -340,6 +347,13 @@ export function Home({
           >
             <input
               id="quick-task" aria-label={t("New task", "新待办")}
+              onKeyDown={e=>{
+                if(e.key==="Enter" && !e.nativeEvent.isComposing && !available && !pending){
+                  e.preventDefault();
+                  say(t("Select a project first. Your title is kept.","请先选择项目，标题已保留。"));
+                  e.currentTarget.form?.querySelector("select")?.focus();
+                }
+              }}
               placeholder={t("Capture a task…", "记下一件待办…")}
               maxLength={200}
               value={title}
@@ -348,11 +362,12 @@ export function Home({
             />
             <select
               aria-label={t("Project", "项目")}
+              aria-required="true"
               value={available ? project : ""}
               disabled={busy || !!pending}
               onChange={(e) => { select(e.target.value); say(""); }}
             >
-              {!available && <option value="" disabled>{t("Choose project", "请选择项目")}</option>}
+              {!available && <option value="" disabled>{t("Project (required)", "项目（必选）")}</option>}
               {projects.map((p) => (
                 <option key={p.ID} value={p.ID}>
                   {p.Name}
@@ -366,9 +381,22 @@ export function Home({
           </form>
           <div className="capture-options">
             <a href="#ideas">{t("Save an idea without a project","记想法，无需项目")}</a>
-            <button ref={fullEditor} type="button" disabled={!available || busy || !!pending || offline} onClick={fullTask}>{t("Full task editor","完整新建任务")}</button>
+            <button ref={fullEditor} type="button" disabled={!projects.length || busy || !!pending || offline} onClick={fullTask}>{t("Full task editor","完整新建任务")}</button>
           </div>
-          {!loading && !!title && !available && (
+          <dialog className="settings-dialog capture-project" ref={projectStep} aria-labelledby="capture-project-title">
+            <h2 id="capture-project-title">{t("New task","新建任务")}</h2>
+            <label>{t("Title","标题")}<input value={title} maxLength={200} onChange={e=>edit(e.target.value)}/></label>
+            <label>{t("Project (required)","项目（必选）")}
+              <select value={available?project:""} required onChange={e=>{select(e.target.value);say("")}}>
+                <option disabled value="">{t("Choose a project","请选择项目")}</option>
+                {projects.map(p=><option key={p.ID} value={p.ID}>{p.Name}</option>)}
+              </select>
+            </label>
+            <p>{t("Choose the project to load its task fields.","选择项目后继续填写该项目的任务字段。")}</p>
+            <button type="button" onClick={()=>projectStep.current?.close()}>{t("Back","返回")}</button>
+            <button type="button" disabled={!available || offline} onClick={fullTask}>{t("Continue editing","继续填写")}</button>
+          </dialog>
+          {!loading && !!title && !available && !notice && (
             <p>{pending
               ? t("The original project is unavailable. Check again or stop retrying before choosing another project.", "原项目不可用，请核对或放弃重试后再选择其他项目。")
               : t("Choose an available project to save this task.", "请选择可用项目后再保存，标题已保留。")}</p>
