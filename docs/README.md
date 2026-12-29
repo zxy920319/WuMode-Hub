@@ -1,5 +1,7 @@
 # Documentation map
 
+[Hub 网页与 PWA 统一交互规范](interaction-standard.zh-CN.md) 是设计、开发、评审和回归验证的必读依据，涵盖草稿、批量操作、服务状态、恢复和无障碍。
+
 [AI installation prompts / AI 安装提示词](../install.md) covers device selection, service dependencies, private handoff and release checks.
 
 [Docker 离线初始化与中断恢复](offline-setup.zh-CN.md) 说明新实例的输入、数据卷、首个 Owner 和验证范围。[发行物检查](distribution-audit.zh-CN.md) 记录个人环境隔离及跨组件边界。
