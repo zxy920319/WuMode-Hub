@@ -158,6 +158,28 @@ export async function checkSetup(page,fixture,mobile){
   await page.locator(".setup-bar button").click();
   const panel=page.locator(".mobile-recovery");
   await panel.locator("summary").click();
+  const address=panel.getByLabel("新 Hub 地址");
+  const checkAddress=panel.getByRole("button",{name:"核对地址"});
+  const previews=[];
+  const preview=async dialog=>{previews.push(dialog.message());await dialog.dismiss()};
+  page.on("dialog",preview);
+  const originalURL=page.url();
+  for(const entry of ["http://hub.example","https://u:p@hub.example","https://hub.example/a","https://hub.example/a/..","https://hub.example?","https://hub.example/#x"]){
+    await address.fill(entry);
+    await checkAddress.click();
+    await panel.getByRole("alert").waitFor();
+  }
+  assert.equal(previews.length,0);
+  for(const entry of ["https://hub.example","https://hub.example/"]){
+    await address.fill(entry);
+    await checkAddress.click();
+    assert.equal(page.url(),originalURL);
+  }
+  page.off("dialog",preview);
+  assert.equal(previews.length,2);
+  assert.equal(previews[0],previews[1]);
+  assert.ok(previews[0].endsWith("https://hub.example"));
+  assert.equal(await panel.getByRole("alert").count(),0);
   const generate=panel.getByRole("button",{name:/生成恢复二维码/});
   const link=panel.locator("a[download]");
   async function checkExpired(count){
