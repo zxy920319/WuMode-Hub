@@ -226,7 +226,11 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		if entry == "" {
 			entry = "manage " + kind + " " + name
 		}
-		add(key, "manage", kind, entry, name != "capabilities")
+		var extra []authority.Scope
+		if spaceAction(name) {
+			extra = []authority.Scope{authority.ProjectManage, authority.PlanWrite}
+		}
+		add(key, "manage", kind, entry, name != "capabilities", extra...)
 		op := ops[key]
 		if personal {
 			op.Target = "workspace"
@@ -239,6 +243,9 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			}
 		}
 		ops[key] = op
+	}
+	for _, name := range []string{"space_list", "space_preview", "space_apply"} {
+		memory("memory."+name, name, "memory work", true, false)
 	}
 	for _, name := range strings.Fields("capabilities receipt lessons history changes diff export propose feedback save events reviews review pending activity preview import") {
 		memory("memory."+name, name, "", name == "pending" || name == "activity" || name == "preview" || name == "import", false)

@@ -305,7 +305,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			cmd.Project = in.Project
 		}
 		s.memoryWork(w, r, cmd, workCaller{grant: id.Grant, actor: session.ActorID, session: sid, device: session.DeviceID, project: in.Project, mayWrite: scopes[authority.PlanWrite], readOnly: in.Kind == "memory_read", recheck: func(q *db.Queries) error {
-			if err := checkScopes(ctx, q, scope); err != nil {
+			var extra []authority.Scope
+			if spaceAction(cmd.Action) {
+				extra = []authority.Scope{authority.ProjectManage, authority.PlanWrite}
+			}
+			if err := checkScopes(ctx, q, scope, extra...); err != nil {
 				return err
 			}
 			return q.CheckMemorySession(ctx, workspace, session.DeviceID, in.Project, id.Grant)

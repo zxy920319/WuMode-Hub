@@ -5,6 +5,7 @@ import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
 import {Memory} from "./memory";
+import { MemorySpaces } from "./memory-spaces";
 import { Modal } from "./modal";
 import { FileLibrary } from "./file-library";
 import {useLive} from "./live";
@@ -742,6 +743,7 @@ export function WorkspacePanel({
                   </label>
                 )}
                 <div className="project-options full-field" key={p.id+":"+creating}>
+                  {!!p.row_version && !p.archived && <MemorySpaces project={p.id} csrf={csrf} />}
                   <details open={!creating} className="project-appearance-options">
                     <summary><Image size={18} aria-hidden />{t("Appearance","外观")}
                       <small>{p.background?.startsWith("data:") ? t("Photo","照片") :

@@ -73,6 +73,19 @@ Back up the Memory volume together with the matching database, keys, certificate
 // Register prepares a validated fast-forward. Only Hub project IDs become
 // paths. Neither existing documents nor space memberships can be replaced.
 func (r *Repo) Register(ctx context.Context, parent string, projects []uuid.UUID) (string, error) {
+	return r.updateRegistry(ctx, parent, projects, uuid.Nil, nil)
+}
+
+// SetSpaces only edits the selected Hub project's membership. A project
+// missing from an older library gets its entry in the same commit.
+func (r *Repo) SetSpaces(ctx context.Context, parent string, projects []uuid.UUID, target uuid.UUID, spaces []string) (string, error) {
+	if target == uuid.Nil {
+		return "", ErrSource
+	}
+	return r.updateRegistry(ctx, parent, projects, target, spaces)
+}
+
+func (r *Repo) updateRegistry(ctx context.Context, parent string, projects []uuid.UUID, target uuid.UUID, spaces []string) (string, error) {
 	tree, err := r.Tree(ctx, parent)
 	if err != nil {
 		return "", err
@@ -107,6 +120,9 @@ func (r *Repo) Register(ctx context.Context, parent string, projects []uuid.UUID
 	}
 	additions := map[string][]byte{}
 	for _, project := range projects {
+		if target != uuid.Nil && target != project {
+			continue
+		}
 		id := project.String()
 		if _, ok := corpus.Registry.Projects[id]; ok {
 			continue
@@ -134,7 +150,11 @@ source: {system: hub, ref: '%[1]s'}
 # Project %[1]s
 `, id, time.Now().UTC().Format(time.RFC3339)))
 	}
-	if len(additions) == 0 {
+	if target != uuid.Nil {
+		if !known[target.String()] || !replaceSpaces(list, target.String(), spaces) {
+			return "", ErrSource
+		}
+	} else if len(additions) == 0 {
 		return parent, nil
 	}
 	list.Style = 0
@@ -142,7 +162,11 @@ source: {system: hub, ref: '%[1]s'}
 	if err != nil {
 		return "", err
 	}
-	commit, err := r.kitCommit(ctx, parent, additions)
+	message := "Initialize local Memory records"
+	if target != uuid.Nil {
+		message = "Update Memory space membership for " + target.String()
+	}
+	commit, err := r.commitFiles(ctx, parent, additions, message)
 	if err != nil {
 		return "", err
 	}
@@ -155,6 +179,33 @@ source: {system: hub, ref: '%[1]s'}
 }
 
 func (r *Repo) kitCommit(ctx context.Context, parent string, files map[string][]byte) (string, error) {
+	return r.commitFiles(ctx, parent, files, "Initialize local Memory records")
+}
+
+func replaceSpaces(list *yaml.Node, project string, spaces []string) bool {
+	for _, entry := range list.Content {
+		var id struct {
+			ID string `yaml:"project_id"`
+		}
+		if entry.Decode(&id) != nil || id.ID != project {
+			continue
+		}
+		for i := 0; i+1 < len(entry.Content); i += 2 {
+			if entry.Content[i].Value == "spaces" {
+				return entry.Content[i+1].Encode(spaces) == nil
+			}
+		}
+		var key, value yaml.Node
+		if key.Encode("spaces") != nil || value.Encode(spaces) != nil {
+			return false
+		}
+		entry.Content = append(entry.Content, &key, &value)
+		return true
+	}
+	return false
+}
+
+func (r *Repo) commitFiles(ctx context.Context, parent string, files map[string][]byte, message string) (string, error) {
 	dir, err := os.MkdirTemp(r.dir, "kit-index-")
 	if err != nil {
 		return "", err
@@ -183,5 +234,5 @@ func (r *Repo) kitCommit(ctx context.Context, parent string, files map[string][]
 	if parent != "" {
 		args = append(args, "-p", parent)
 	}
-	return r.hash(ctx, index, []byte("Initialize local Memory records\n"), args...)
+	return r.hash(ctx, index, []byte(message+"\n"), args...)
 }

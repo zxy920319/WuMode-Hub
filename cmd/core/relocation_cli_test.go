@@ -45,21 +45,7 @@ func testRelocationCLI(t *testing.T, store db.Owners, root string, b db.DeviceBu
 		return server
 	}
 	old, next := serve(), serve()
-	dir := t.TempDir()
-	exe, helper := filepath.Join(dir, "client.exe"), filepath.Join(dir, "fixture.test.exe")
-	for _, args := range [][]string{{"build", "-o", exe, "./cmd/wumode"}, {"test", "-c", "-o", helper, "./cmd/wumode"}} {
-		cmd := exec.CommandContext(t.Context(), "go", args...)
-		cmd.Dir = root
-		cmd.Stderr = os.Stderr
-		must(cmd.Run())
-	}
-	data, err := json.Marshal(map[string]any{"Origin": old.URL, "Roots": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: old.Certificate().Raw}), "Bundle": b})
-	must(err)
-	setup := exec.CommandContext(t.Context(), helper, "-test.run=^TestMemoryFixtureProfiles$")
-	setup.Dir = dir
-	setup.Env = append(os.Environ(), "WUMODE_TEST_MEMORY_FIXTURE=1")
-	setup.Stdin = bytes.NewReader(data)
-	must(setup.Run())
+	dir, exe := isolatedRelocationClient(t, root, old, b)
 	project, native := in.Project, in.Native
 	run := func(body any, want string, args ...string) []byte {
 		t.Helper()
@@ -108,4 +94,30 @@ func testRelocationCLI(t *testing.T, store db.Owners, root string, b db.DeviceBu
 	if count != 1 {
 		t.Fatalf("expected one report, got %d", count)
 	}
+}
+
+func isolatedRelocationClient(t *testing.T, root string, old *httptest.Server, b db.DeviceBundle) (string, string) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	exe, helper := filepath.Join(dir, "wumode.exe"), filepath.Join(dir, "fixture.test.exe")
+	for _, args := range [][]string{{"build", "-o", exe, "./cmd/wumode"}, {"test", "-c", "-o", helper, "./cmd/wumode"}} {
+		cmd := exec.CommandContext(t.Context(), "go", args...)
+		cmd.Dir = root
+		cmd.Stderr = os.Stderr
+		must(cmd.Run())
+	}
+	data, err := json.Marshal(map[string]any{"Origin": old.URL, "Roots": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: old.Certificate().Raw}), "Bundle": b})
+	must(err)
+	setup := exec.CommandContext(t.Context(), helper, "-test.run=^TestMemoryFixtureProfiles$")
+	setup.Dir = dir
+	setup.Env = append(os.Environ(), "WUMODE_TEST_MEMORY_FIXTURE=1")
+	setup.Stdin = bytes.NewReader(data)
+	must(setup.Run())
+	return dir, exe
 }
