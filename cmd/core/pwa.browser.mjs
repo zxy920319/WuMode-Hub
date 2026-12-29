@@ -28,10 +28,10 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByText("Open board").click();
   async function history() {
-    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator(".board-refine summary").click();
     await page.getByLabel("Archived & cancelled").check();
     await page.getByLabel("Include descendants").check();
-    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator(".board-refine summary").click();
     await page.locator(".stages button").nth(2).click();
   }
   await page.getByText("Parent item", { exact: true }).waitFor();
@@ -129,8 +129,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await pocket.close();
   await responsiveBoard(page, app);
   await checkDrawer(page);
-  await page.locator(".next-bottom").getByRole("button",{name:"More"}).click();
-  await page.locator(".next-dialog[open]").getByRole("link",{name:"Projects",exact:true}).click();
+  await page.locator(".next-bottom").getByRole("link",{name:"Projects",exact:true}).click();
   const catalog=page.locator(".library");
   const sourceCard=catalog.locator("article").filter({has:page.getByRole("link",{name:"Home",exact:true})});
   await checkDrawer(page);
@@ -962,7 +961,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.locator(".next-tabs").getByText("Reviews",{exact:true}).click();
   await page.locator(".next-reviews").getByText("One review per ticket").waitFor();
   await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
-  await page.locator('.next-bottom a[href="#board?reviews=1"]').click();
+  await page.locator(".next-bottom").getByRole("button",{name:"More"}).click();
+  await page.locator('.next-dialog[open] a[href="#board?reviews=1"]').click();
   await review.getByLabel("Search reports").fill("delivery evidence");
   await review.getByText("One review per ticket").waitFor();
   await review.getByText("Close",{exact:true}).click();

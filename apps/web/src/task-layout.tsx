@@ -10,9 +10,10 @@ type Slots = Record<
   | "parents" | "properties" | "childrenLink" | "editor" | "notice" | "fields"
   | "goal" | "description" | "memory" | "criteria" | "files"
   | "move" | "sibling" | "background" | "actions" | "delivery" | "warnings" | "references"
-  | "contributions" | "outcomes" | "activity", ReactNode
+  | "contributions" | "outcomes", ReactNode
 >;
 type Props = Slots & {
+  activity:(openScope:()=>void)=>ReactNode;
   review: (showSessions: () => void) => ReactNode;
   card: Card;
   record: Card | null;
@@ -57,6 +58,8 @@ function Reader(p: Props) {
   const [active, select] = useState<Section>("overview");
   const [opened, remember] = useState<Section[]>([]);
   const tabs = useRef<HTMLDivElement>(null);
+  const [fromEstimate,returnLink]=useState(false);
+  const scope=useRef<HTMLElement>(null);
   const [preview,showPreview] = useState(false);
   const recent = record?.Activity?.[0];
   const [lastRead, markRead] = useState(recent);
@@ -221,6 +224,14 @@ function Reader(p: Props) {
         </div>
       </div>
       <div {...panel("checks")} className="reader-pane">
+        {!p.failed&&!p.offline&&!!record?.TaskScope?.length&&<section ref={scope} id="task-scope" tabIndex={-1} aria-labelledby="scope-heading">
+          <h3 id="scope-heading">{t("Full scope","完整范围")} · {card.Key} · {record.TaskScope.length}</h3>
+          <ol>{record.TaskScope.map((line,i)=><li key={i}>{line}</li>)}</ol>
+          {fromEstimate&&<button type="button" onClick={()=>{
+            jump("activity");returnLink(false);
+            requestAnimationFrame(()=>document.querySelector<HTMLElement>('#task-activity a[href="#task-scope"]')?.focus());
+          }}>{t("Return to estimate","返回派发估算")}</button>}
+        </section>}
         {record && !p.failed && !p.offline && noEvidence && <p>{t("No acceptance criteria or evidence on file.","暂无验收标准或证据。")}</p>}
         {p.criteria}{p.outcomes}
       </div>
@@ -233,7 +244,10 @@ function Reader(p: Props) {
         {p.offline || p.failed ? <p role="alert">{t("Activity unavailable","暂时无法读取活动")}</p>
           : !record && <p role="status">{t("Loading activity…","正在读取活动…")}</p>}
         {card.Progress && !record?.Activity?.some(line=>line.endsWith(card.Progress)) && <Excerpt text={card.Progress}/>}
-        {(card.State!=="todo" || opened.includes("activity")) && p.activity}
+        {(card.State!=="todo" || opened.includes("activity")) && p.activity(()=>{
+          returnLink(true);jump("checks");
+          requestAnimationFrame(()=>{scope.current?.focus();scope.current?.scrollIntoView({block:"start"})});
+        })}
       </div>
       <div {...panel("memory")} className="reader-pane">
         {p.offline ? <p role="alert">{t("Reconnect to read memory.","恢复连接后可查看相关记忆。")}</p>

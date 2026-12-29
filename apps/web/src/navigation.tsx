@@ -197,6 +197,7 @@ export function Navigation({
       <X size={20} />
     </button>
   );
+  const inMore=["ideas","reviews","waza","automation"].includes(page);
   return (
     <>
       <nav
@@ -233,10 +234,6 @@ export function Navigation({
           <img src={logo} alt="" />
           {destinations.find((d) => d[0] === page)?.[1]}
         </strong>}
-        <div className="next-mobile-links">
-          {list[3]}
-          {list[5]}
-        </div>
         <button
           className="next-find"
           type="button"
@@ -252,9 +249,11 @@ export function Navigation({
       <nav className="next-bottom" aria-label={t("Main navigation", "主导航")}>
         {list[0]}
         {list[1]}
-        {page === "board" ? list[8] : list[2]}
-        {page === "calendar" ? list[7] : list[4]}
-        <button type="button" aria-haspopup="dialog" data-active={page === "automation"}
+        <a href="#projects" aria-current={page==="projects"||page==="board"?"page":undefined}>
+          <Layers aria-hidden size={18}/>{t("Projects","项目")}
+        </a>
+        {list[7]}
+        <button type="button" aria-haspopup="dialog" data-active={inMore} aria-current={inMore?"page":undefined}
           onClick={() => more.current?.showModal()}>
           <Ellipsis size={20} />
           {t("More", "更多")}
@@ -265,9 +264,7 @@ export function Navigation({
           <strong>{t("More", "更多")}</strong>
           {dismiss}
         </div>
-        {page==="board" && list[2]}
-        {page==="calendar" && list[4]}
-        {list.slice(6)}
+        {list.slice(3,7)}
         {account}
       </dialog>
       {searching && (

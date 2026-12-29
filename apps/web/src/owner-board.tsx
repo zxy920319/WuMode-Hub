@@ -29,7 +29,7 @@ import { HubIcon } from "./hub-icon";
 import "./owner-board.css";
 import "./project-surface.css";
 import { TaskLayout, ActivityLog } from "./task-layout";
-import { Archive, Bot, BookOpen, CircleCheck, Download, Ellipsis, FileText, FolderCog, History, Info, ListTree, Settings2, Tags, TextCursorInput, Database } from "lucide-react";
+import { Archive, Bot, BookOpen, CircleCheck, Download, Ellipsis, FolderCog, History, Info, ListTree, Settings2, Tags, TextCursorInput, Database } from "lucide-react";
 import { ResultReviews } from "./result-reviews";
 import { ExecutionReview } from "./execution-review";
 import { TicketContributions } from "./delivery-facts";
@@ -498,6 +498,16 @@ export function OwnerBoard({
   const menuPanel = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false),
     [expanded, expand] = useState(true);
+  const [moreItems,showHint]=useState(false);
+  useEffect(()=>{
+    const panel=menuPanel.current;
+    if(!panel)return;
+    const check=()=>showHint(panel.scrollHeight-panel.clientHeight-panel.scrollTop>3);
+    const observer=new ResizeObserver(check);
+    observer.observe(panel);
+    panel.addEventListener("scroll",check);
+    return ()=>{observer.disconnect();panel.removeEventListener("scroll",check);showHint(false)};
+  },[menu]);
   function toggle(open: boolean) {
     if (!open && menuPanel.current?.contains(document.activeElement))
       menuButton.current?.focus({preventScroll: true});
@@ -1544,58 +1554,12 @@ export function OwnerBoard({
                     {item.title || item.id.slice(0, 8)}
                   </button>
                 ))}
-                  <small>{t("Resources","资料")}</small>
-                  <button disabled={!ready||busy||!!title} onClick={()=>{toggle(false);sectionPanel("docs")}}><FileText aria-hidden />Instructions · Spec</button>
+                  <small>{t("Connections","连接")}</small>
                   <button disabled={!ready} onClick={()=>{toggle(false);openMemory(true)}}><Database aria-hidden />Memory</button>
                   <button disabled={!ready} onClick={()=>{toggle(false);openAssistant()}}><Bot aria-hidden />WuMode Deck</button>
                   <button disabled={!project || offline || loading} onClick={()=>{toggle(false);showSettings(true);settings.current?.showModal()}}>
                     <Settings2 aria-hidden />{t("Settings", "设置")}
                   </button>
-                <small>{t("Filters", "筛选")}</small>
-                <select
-                  aria-label={t("Status", "状态")}
-                  value={state}
-                  onChange={(e) => {
-                    setState(e.target.value);
-                    if (e.target.value === "cancelled") setHistory(true);
-                  }}
-                >
-                  <option value="">{t("All states", "全部状态")}</option>
-                  {Object.entries(labels).map(([v, n]) => (
-                    <option key={v} value={v}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-                {filter(
-                  t("All priorities", "所有优先级"),
-                  cards.map((c) => c.Priority),
-                  priority,
-                  setPriority,
-                )}
-                <FieldFilter m={props}/>
-                {filter(
-                  t("All tags", "所有标签"),
-                  cards.flatMap((c) => c.Tags ?? []),
-                  tag,
-                  setTag,
-                )}
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={history}
-                    onChange={(e) => setHistory(e.target.checked)}
-                  />
-                  {t("Archived & cancelled", "含归档与取消")}
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={all}
-                    onChange={(e) => setAll(e.target.checked)}
-                  />
-                  {t("Include descendants", "包含下级")}
-                </label>
                 <small>{t("View", "视图")}</small>
                 <label>
                   <input
@@ -1658,14 +1622,7 @@ export function OwnerBoard({
                   <option value="en">English</option>
                 </select>
                 <Install onPrompt={() => toggle(false)} />
-                <button
-                  onClick={() => {
-                    clearFilters();
-                    toggle(false);
-                  }}
-                >
-                  {t("Reset filters", "重置筛选")}
-                </button>
+                <span className="menu-hint" hidden={!moreItems}>{t("Scroll for more ↓","向下滚动查看更多 ↓")}</span>
               </div>
             )}
             </div>
@@ -1854,6 +1811,59 @@ export function OwnerBoard({
                     </div>
                   </div>
                 </div>
+                <details className="board-refine" onKeyDown={e=>{
+                  if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus()}
+                }}>
+                  <summary>{t("Board filters","看板筛选")}{filterCount>0?" · "+filterCount:""}</summary>
+                  <div>
+                    <select
+                  aria-label={t("Status", "状态")}
+                  value={state}
+                  onChange={(e) => {
+                    setState(e.target.value);
+                    if (e.target.value === "cancelled") setHistory(true);
+                  }}
+                >
+                  <option value="">{t("All states", "全部状态")}</option>
+                  {Object.entries(labels).map(([v, n]) => (
+                    <option key={v} value={v}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+                {filter(
+                  t("All priorities", "所有优先级"),
+                  cards.map((c) => c.Priority),
+                  priority,
+                  setPriority,
+                )}
+                <FieldFilter m={props}/>
+                {filter(
+                  t("All tags", "所有标签"),
+                  cards.flatMap((c) => c.Tags ?? []),
+                  tag,
+                  setTag,
+                )}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={history}
+                    onChange={(e) => setHistory(e.target.checked)}
+                  />
+                  {t("Archived & cancelled", "含归档与取消")}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={all}
+                    onChange={(e) => setAll(e.target.checked)}
+                  />
+                  {t("Include descendants", "包含下级")}
+                </label>
+
+                    <button onClick={clearFilters}>{t("Reset filters","重置筛选")}</button>
+                  </div>
+                </details>
                 {activeFilters}
                 {outline && (
                   <details className="outline" open onToggle={e=>{if(!e.currentTarget.open)tree(false)}}>
@@ -2786,7 +2796,7 @@ export function OwnerBoard({
               </section>
             )}
             </>}
-            activity={<>
+            activity={openScope=><>
           {!editing && <aside id="task-activity" className="task-activity">
             <h2><HubIcon name="Activity" />{t("Activity & execution", "活动与执行")}</h2>
             {!offline && !draft && !failed && <ExecutionReview key={"review-"+project+current.ID} project={project} ticket={current.ID} logout={logout}/>}
@@ -2809,7 +2819,7 @@ export function OwnerBoard({
             )}
             {!offline && !failed && !current.Archived && current.State === "todo" &&
               record?.ID === current.ID && record.Version === current.Version &&
-              <WorkEstimate key={current.ID} card={record} />}
+              <WorkEstimate key={current.ID} card={record} openScope={openScope} />}
             {!current.Archived && (
               <AssistantReview key={"assistant-"+project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
             )}
