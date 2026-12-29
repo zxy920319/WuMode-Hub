@@ -2,6 +2,7 @@ import {Check, Laptop, ShieldCheck,Unplug} from "lucide-react";
 import {useLive} from "./live";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { t } from "./pwa-language";
+import {ModePicker, ModeStatus, type ContextMode, type ModeReceipt} from "./context-mode";
 import { DeckHandoff } from "./deck-handoff";
 
 type Question={text:string;context?:string;options?:string[];recommended?:string};
@@ -22,7 +23,7 @@ function Decision({question:q,busy,answer,buffer}:{buffer?:{get:()=>string;set:(
  </form>
 }
 const validCap=(value:string,min=1)=>/^\d{1,13}$/.test(value)&&Number(value)>=min&&Number(value)<=1_000_000_000_000;
-type Dispatch={tokenBudget?:number;id:string;device:string;agent?:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string;delivery?:boolean;transferring?:string;
+type Dispatch=ModeReceipt & {tokenBudget?:number;id:string;device:string;agent?:string;state:string;sequence:number;codexThread?:string;question?:Question;tests:string;execution?:string;delivery?:boolean;transferring?:string;
  updated?:string;control?:string;events?:{tokenBudget?:number;action:string;question?:string;text:string;at:string}[];
  result?:{stage?:string;summary?:string;changes?:string;commit?:string;pr?:string;checkpoint?:{branch:string;head:string;local:number}}};
 function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(action:string,reply?:string,tokenBudget?:number)=>void}){
@@ -66,7 +67,7 @@ function RunDetails({run,busy,command}:{run:Dispatch;busy:boolean;command:(actio
   </div>
  </div>
 }
-type Device = {online?:boolean;lastReport?:string;budgetVersion?:number;summaryRead?:boolean;summaryVersion?:number;developmentAgents?:string[];computer?:string;canDeliver?:boolean;canTransfer?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
+type Device = {context_modes?:Record<string,string>;online?:boolean;lastReport?:string;budgetVersion?:number;summaryRead?:boolean;summaryVersion?:number;developmentAgents?:string[];computer?:string;canDeliver?:boolean;canTransfer?:boolean;workspace:boolean;development:boolean; deviceId:string; leaseId:string; available:boolean; model:string};
  const tools=[["codex","Codex"],["dsh","DeepSeek Harness"],["agy","Antigravity"],["grok","Grok"],["codebuddy","CodeBuddy"]];
 function computer(d:Device,all:Device[]){
  const name=(row:Device)=>row.computer?.trim()||t("Unnamed device","未命名设备");
@@ -114,7 +115,7 @@ function Transfer({run,devices,busy,submit,removeLimit}:{run:Dispatch;removeLimi
   </>}
  </details>
 }
-type Entry = {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
+type Entry = ModeReceipt & {reviewId:string; version:string; deviceId:string; generatedAt:string; model:string; state:string; report:Record<string,string[]>|null};
 const statuses:Record<string,string>={queued:t("Queued","排队中"),running:t("Reviewing","审核中"),stale:t("Expired","已失效"),unknown:t("Needs reconciliation","待核对")};
 const fields = {issues:t("Issues","问题"),evidence:t("Evidence","原文依据"),impact:t("Impact","影响"),suggestions:t("Suggestions","建议"),unverified:t("Not verified","待核实")};
 
@@ -150,6 +151,10 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const [delivery,setDelivery]=useState(false);
  const [limit,setLimit]=useState("");
  const [allowMerge,setAllowMerge]=useState(false);
+ const [reviewMode,setReviewMode]=useState<ContextMode>("");
+ const [developmentMode,setDevelopmentMode]=useState<ContextMode>("");
+ const [brief,setBrief]=useState("");
+ useEffect(()=>{setBrief("");setReviewMode("");setDevelopmentMode("")},[project,ticket]);
  const [agent,setAgent]=useState("");
  const [version,setVersion]=useState("");
  const [offline,setOffline]=useState(false);
@@ -212,6 +217,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      if(action==="pair"||action==="pairWorkspace")choose((body as {deviceId:string}).deviceId);
    }catch(err){
      const errors:Record<string,string>={
+       context_unavailable:t("Mode unavailable or required material cannot be sent. Check the tool and task, then retry.","模式不可用或必要材料无法发送。请核对工具、任务内容和长度后重试。"),
        transfer:t("Handoff unavailable. Verify ownership, budget, target lease and the original checkpoint.","当前无法交接。请核对执行归属、预算、目标电脑连接和原机工作树。"),
        offline:t("Device offline or permission revoked.","设备已离线、租约变化或授权已撤销。"),
        changed:t("Ticket or instructions changed. Review before retrying.","任务状态、版本、指令或 Spec 已变化，请重新核对。"),
@@ -235,6 +241,9 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const selected=choices.length===1 ? choices[0][0] : choices.some(([id])=>id===agent)?agent:"";
  const canBudget=selected==="codex"&&current?.budgetVersion===1;
  const codex=current?.model==="Codex (OpenAI)";
+ const reviewTool=codex?"codex":external?"api":"local";
+ const reviewBlocked=!!reviewMode&&(!current?.context_modes?.["review."+reviewTool+"."+reviewMode]||reviewMode==="clean"&&(!brief.trim()||new TextEncoder().encode(brief).length>6000));
+ const developmentBlocked=!!developmentMode&&!current?.context_modes?.["develop."+selected+"."+developmentMode];
  const pending=entries.some(e=>e.version===version && ["running","queued"].includes(e.state));
  return <section className="assistant-review" data-device-panel={!ticket||undefined}>
    {!ticket&&!queueDrafts&&<div className="deck-choices">
@@ -256,15 +265,21 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
        <option value="">{!loaded?t("Loading devices…","正在读取设备…"):devices.length?t("Select device","选择设备"):t("No paired device","暂无已配对设备")}</option>
         {devices.map(d=><option key={d.deviceId} value={d.deviceId}>{deviceName(d,devices)}</option>)}
      </select>
-     {current?.available && version && (external||codex) && <small>{t("Review sends only this ticket and its criteria to ","评审只会将本票内容与验收条件发送至 ")}{codex?"OpenAI":current.model}</small>}
-     {current?.available && version && <button type="button" disabled={busy||pending} onClick={()=>{
-       void submit("review",{deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:external?{confirmEndpoint:current.model}:{})});
+     {current?.available && version && <ModePicker purpose="review" mode={reviewMode} change={setReviewMode} modes={current.context_modes} tool={reviewTool} busy={busy}/>}
+     {current?.available && reviewMode==="clean" && <label className="context-mode">{t("Independent review brief","独立评审材料")}
+       <textarea value={brief} rows={4} disabled={busy} onChange={e=>setBrief(e.target.value)} placeholder={t("Neutral goal, test object, constraints and success criteria. Omit solutions and secrets.","填写中性目标、测试对象、约束和成功条件。请勿包含解法或密钥。")}/>
+       {new TextEncoder().encode(brief).length>6000&&<small role="alert">{t("Limit the brief to 6,000 bytes.","材料超过 6,000 字节，请缩短。")}</small>}
+     </label>}
+     {current?.available && version && reviewMode==="clean" && codex && <small>{t("Only your brief goes to OpenAI in a new, temporary session.","仅将你填写的材料发送到 OpenAI 的新临时会话。")}</small>}
+     {current?.available && version && reviewMode!=="clean" && (external||codex) && <small>{t("Review sends only this ticket and its criteria to ","评审只会将本票内容与验收条件发送至 ")}{codex?"OpenAI":current.model}</small>}
+     {current?.available && version && <button type="button" disabled={busy||offline||pending||reviewBlocked} onClick={()=>{
+       void submit("review",{...(reviewMode?{context_mode:reviewMode}:{}),...(reviewMode==="clean"?{clean_brief:brief}:{}),deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:external?{confirmEndpoint:current.model}:{})});
      }}>{t("Review only","仅评审工单")}</button>}
    </div>}
    {queueDrafts&&!dispatch&&!offline&&<p role="status">{!version?t("Checking…","正在核对…"):t("Check the full task for the latest status.","请打开完整任务核对当前状态。")}</p>}
    {ticket && dispatch && <div className="assistant-bar">
       <strong>{t("Development","开发请求")} · {tools.find(([id])=>id===(dispatch.agent??"codex"))?.[1]??t("Unknown agent","未知工具")}</strong>
-     <small title={dispatch.id}>{dispatch.id.slice(0,8)} → {devices.find(d=>d.deviceId===dispatch.device)?.computer||dispatch.device.slice(0,8)}</small>
+     <ModeStatus run={dispatch}/><small title={dispatch.id}>{dispatch.id.slice(0,8)} → {devices.find(d=>d.deviceId===dispatch.device)?.computer||dispatch.device.slice(0,8)}</small>
       {(dispatch.agent??"codex")==="codex" && dispatch.codexThread && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(dispatch.codexThread) &&
        <a className="open-codex-session" href={"codex://threads/"+dispatch.codexThread} title={t("Use on the computer running this task","请在执行任务的电脑上打开")}>{t("Open in local Codex","在本机 Codex 打开会话")}</a>}
      {dispatch.state==="queued"?<>
@@ -273,7 +288,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      </>:dispatch.state==="cancelled"?t("Cancelled","已取消"):<span>{{paused:t("Paused","已暂停"),resuming:t("Waiting to resume","等待电脑恢复原任务"),retryable:t("Can resume","可恢复"),publishing:t("Preparing PR","正在交付"),needs_input:t("Needs you","需要你处理"),answered:t("Answer saved · waiting for computer","回答已保存 · 等待电脑继续"),waiting:t("Waiting · automatic retry","等待外部条件 · 自动重试"),done:t("Closed","已关票"),expired:t("Expired","已失效"),reserved:t("Reserved","已领取"),running:t("Running","执行中"),unknown:t("Reconcile","待核对"),failed:t("Failed","失败"),stopped:t("Stopped","已停止"),review:t("Review changes","待核对修改")}[dispatch.state]} {dispatch.tests==="passed"?t("Tests passed","测试通过"):dispatch.tests==="failed"?t("Tests failed","测试失败"):["review","done"].includes(dispatch.state)?t("Tests unverified","测试未核实"):null}</span>}
    </div>}
    {ticket&&dispatch&&<RunDetails key={dispatch.id} run={dispatch} busy={busy||offline} command={(control,reply,tokenBudget)=>void submit("controlDevelopment",{ticketId:ticket,requestId:dispatch.id,sequence:dispatch.sequence,control,reply,tokenBudget})}/>}
-   {!queueDrafts&&ticket&&dispatch&&<Transfer key={keyForReply} run={dispatch} devices={devices} busy={busy||offline}
+   {!queueDrafts&&ticket&&dispatch&&!dispatch.context_binding&&<Transfer key={keyForReply} run={dispatch} devices={devices} busy={busy||offline}
       removeLimit={()=>void submit("controlDevelopment",{ticketId:ticket,requestId:dispatch.id,execution:dispatch.execution,sequence:dispatch.sequence,confirmDevelopment:true,control:"removeBudget"})}
       submit={(d,reply)=>void submit("transferDevelopment",{
     ticketId:ticket,dispatch:dispatch.id,execution:dispatch.execution,sequence:dispatch.sequence,deviceId:d.deviceId,leaseId:d.leaseId,
@@ -285,6 +300,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
         <option value="">{t("Select development agent","选择开发 Agent")}</option>
         {choices.map(([id,label])=><option key={id} value={id}>{label}</option>)}
      </select>}
+     {selected&&<ModePicker purpose="develop" mode={developmentMode} change={setDevelopmentMode} modes={current.context_modes} tool={selected} busy={busy}/>}
      {canBudget&&<details>
        <summary>{t("Run budget (optional)","本次预算（可选）")}{limit?" · "+limit+" Token":""}</summary>
        <label>{t("Token limit","Token 上限")} <input type="text" inputMode="numeric" value={limit} disabled={busy} maxLength={13} placeholder={t("No limit","不设置")} onChange={e=>setLimit(e.target.value.trim())}/></label>
@@ -296,8 +312,8 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
       <small>{t("The agent may send the ticket, instructions, specs and code to its provider and run commands on the computer. A worktree does not restrict file access. Unclaimed requests expire in 2 minutes.","所选工具可向服务商发送工单、指令、Spec 和代码，并在电脑上执行命令。工作树不限制文件访问。两分钟未领取自动失效。")}</small>
       {selected==="grok"&&<strong>{t("Grok runs with sandboxing disabled.","Grok 将关闭沙箱运行。")}</strong>}
       {selected==="codebuddy"&&<strong>{t("CodeBuddy automatically approves tool actions.","CodeBuddy 将自动批准工具操作。")}</strong>}
-     <button type="button" disabled={busy||!selected||!ready||(canBudget&&!!limit&&!validCap(limit))||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
-       void submit("develop",{ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,tokenBudget:canBudget&&limit?Number(limit):undefined,...(permitProjectMerge?{permitProjectMerge:true}:{}),confirmDevelopment:true});
+     <button type="button" disabled={busy||offline||developmentBlocked||!selected||!ready||(canBudget&&!!limit&&!validCap(limit))||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
+       void submit("develop",{...(developmentMode?{context_mode:developmentMode}:{}),ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,tokenBudget:canBudget&&limit?Number(limit):undefined,...(permitProjectMerge?{permitProjectMerge:true}:{}),confirmDevelopment:true});
      }}>{t("Run on computer","派发到电脑执行")}</button>
      {!ready && <small>{t("Requires a ready to-do leaf with satisfied dependencies.","仅可派发依赖已满足、已准备的待办子任务。")}</small>}
    </div>}
@@ -331,7 +347,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
    {!queueDrafts&&entries.map(e=><details key={e.reviewId}>
      <summary>{e.model} · {e.report?t("Review report","审核报告"):statuses[e.state]||e.state}
      {e.version!==version && t(" · Older version — review again"," · 旧版本，请复核")}</summary>
-     <small>{e.deviceId} · {e.version} · {e.generatedAt && new Date(e.generatedAt).toLocaleString()}</small>
+     <ModeStatus run={e}/><small>{e.deviceId} · {e.version} · {e.generatedAt && new Date(e.generatedAt).toLocaleString()}</small>
      {e.report && Object.entries(fields).map(([field,label])=><div key={field}><strong>{label}</strong><p>{e.report![field].join("\n")||"—"}</p></div>)}
    </details>)}
  </section>

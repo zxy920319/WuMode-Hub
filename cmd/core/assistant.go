@@ -21,6 +21,12 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
+	ContextMode                                         contextMode          `json:"context_mode,omitempty"`
+	CleanBrief                                          string               `json:"clean_brief,omitempty"`
+	ContextModes                                        map[string]string    `json:"context_modes,omitempty"`
+	ContextProtocol                                     int                  `json:"context_protocol,omitempty"`
+	ContextReceipt                                      *contextBinding      `json:"context_receipt,omitempty"`
+	ContextReads                                        []string             `json:"context_reads,omitempty"`
 	BudgetVersion                                       int                  `json:"budgetVersion,omitempty"`
 	TokenBudget                                         *int64               `json:"tokenBudget,omitempty"`
 	TransferClient                                      uuid.UUID            `json:"transferClient,omitzero"`
@@ -56,21 +62,22 @@ type assistantInput struct {
 	Capabilities                                        []string
 }
 type assistantDevice struct {
-	BudgetVersion     int        `json:"budgetVersion,omitempty"`
-	CanTransfer       bool       `json:"canTransfer"`
-	SummaryRead       bool       `json:"summaryRead"`
-	SummaryVersion    int64      `json:"summaryVersion"`
-	DevelopmentAgents []string   `json:"developmentAgents"`
-	CanDeliver        bool       `json:"canDeliver"`
-	Computer          string     `json:"computer"`
-	Workspace         bool       `json:"workspace"`
-	Development       bool       `json:"development"`
-	DeviceID          uuid.UUID  `json:"deviceId"`
-	LeaseID           uuid.UUID  `json:"leaseId"`
-	Model             string     `json:"model"`
-	Available         bool       `json:"available"`
-	Online            bool       `json:"online"`
-	LastReport        *time.Time `json:"lastReport,omitempty"`
+	ContextModes      map[string]string `json:"context_modes,omitempty"`
+	BudgetVersion     int               `json:"budgetVersion,omitempty"`
+	CanTransfer       bool              `json:"canTransfer"`
+	SummaryRead       bool              `json:"summaryRead"`
+	SummaryVersion    int64             `json:"summaryVersion"`
+	DevelopmentAgents []string          `json:"developmentAgents"`
+	CanDeliver        bool              `json:"canDeliver"`
+	Computer          string            `json:"computer"`
+	Workspace         bool              `json:"workspace"`
+	Development       bool              `json:"development"`
+	DeviceID          uuid.UUID         `json:"deviceId"`
+	LeaseID           uuid.UUID         `json:"leaseId"`
+	Model             string            `json:"model"`
+	Available         bool              `json:"available"`
+	Online            bool              `json:"online"`
+	LastReport        *time.Time        `json:"lastReport,omitempty"`
 }
 
 const assistantLive = "revoked_at IS NULL AND expires_at>clock_timestamp() AND model<>''"
@@ -96,6 +103,10 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 	var err error
 	p, d := in.ProjectID, in.DeviceID
 	op := in.Action
+	if !validAssistantContextFields(in, owner == uuid.Nil) {
+		w.WriteHeader(400)
+		return
+	}
 	native := owner == uuid.Nil
 	respond := func(value any) {
 		if tx.Commit(ctx) != nil {
@@ -133,7 +144,7 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if !native && op == "list" {
-		list, e := db.QueryRows(ctx, tx, pgx.RowToStructByPos[assistantDevice], `SELECT budget_version,transfer_client IS NOT NULL,summary_read,summary_version,
+		list, e := db.QueryRows(ctx, tx, pgx.RowToStructByPos[assistantDevice], `SELECT CASE WHEN expires_at>clock_timestamp() THEN context_modes ELSE '{}'::jsonb END,budget_version,transfer_client IS NOT NULL,summary_read,summary_version,
  CASE WHEN development AND expires_at>clock_timestamp() THEN development_agents ELSE ARRAY[]::text[] END,
  can_deliver,COALESCE((SELECT COALESCE(NULLIF(m.label,''),NULLIF(d.label,''))
    FROM execution_devices d LEFT JOIN execution_devices m
@@ -310,7 +321,7 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 				w.WriteHeader(503)
 				return
 			}
-			out = map[string]any{"generation": gen, "pending": pending, "developmentVersion": 2, "budgetVersion": 1, "automationVersion": a.Protocol, "transferVersion": 1}
+			out = map[string]any{"generation": gen, "pending": pending, "context_protocol": 1, "developmentVersion": 2, "budgetVersion": 1, "automationVersion": a.Protocol, "transferVersion": 1}
 		case "register", "renew", "unregister":
 			if in.Generation != gen || (op == "register" && active && !matches) {
 				w.WriteHeader(409)
@@ -338,7 +349,14 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 			if automated && op != "unregister" {
 				provider = "local"
 			}
-			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET budget_version=$16,transfer_client=nullif($15::uuid,'00000000-0000-0000-0000-000000000000'),automation_provider=$14,generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8,development=$10,computer=left($11::text,64),can_deliver=$12,development_agents=$13 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register", len(agents) > 0, in.Computer, in.Delivery && len(agents) > 0, agents, provider, in.TransferClient, in.BudgetVersion)
+			if op == "unregister" || in.ContextModes == nil {
+				in.ContextModes = map[string]string{}
+			}
+			if !validContextModes(in, agents) {
+				w.WriteHeader(400)
+				return
+			}
+			tag, e := tx.Exec(ctx, "UPDATE assistant_devices SET context_modes=$17,budget_version=$16,transfer_client=nullif($15::uuid,'00000000-0000-0000-0000-000000000000'),automation_provider=$14,generation=$4,instance_id=$5,lease_id=$6,expires_at=CASE WHEN $7 THEN NULL ELSE clock_timestamp()+interval '30 seconds' END,model=$8,development=$10,computer=left($11::text,64),can_deliver=$12,development_agents=$13 WHERE "+key+" AND ($9 OR (instance_id=$5 AND lease_id=$6 AND expires_at>clock_timestamp()))", ws, p, d, gen, in.InstanceID, lease, op == "unregister", in.Model, op == "register", len(agents) > 0, in.Computer, in.Delivery && len(agents) > 0, agents, provider, in.TransferClient, in.BudgetVersion, in.ContextModes)
 			if e != nil || tag.RowsAffected() != 1 {
 				w.WriteHeader(409)
 				return

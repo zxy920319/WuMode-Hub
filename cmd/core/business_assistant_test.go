@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 	q := db.New(pool)
 	ticket, snap := uuid.New(), uuid.New()
 	must(q.RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: ws, ProjectID: p, ID: ticket}))
-	raw := fmt.Sprintf(`{"ready":true,"leaf":true,"ticket":{"title":"Confirm dispatch","id":"%s","type":"general","completion_gate":"work_completed","definition":{"acceptance":[{"id":"AC-1","text":"Can restore a paused task","required":true}]}}}`, ticket)
+	raw := fmt.Sprintf(`{"ready":true,"leaf":true,"instruction":{"revision":1,"body":"Mandatory project rules"},"ticket":{"title":"Confirm dispatch","id":"%s","type":"general","completion_gate":"work_completed","definition":{"acceptance":[{"id":"AC-1","text":"Can restore a paused task","required":true}]}}}`, ticket)
 	must(q.StoreSnapshot(ctx, db.StoreSnapshotParams{WorkspaceID: ws, ProjectID: p, TicketID: ticket, ID: snap, CanonicalJson: raw, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(raw))), CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}))
 	var status remote.Response
 	call(remote.Prefix+"status", fresh.Hub[p], remote.Request{Project: p, Native: native}, &status, 200)
@@ -119,7 +120,13 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 	if !cancelled {
 		t.Fatal("owner cancellation must retain the requester and record exactly one event")
 	}
+	develop.ContextMode = "normal"
+	send("develop", develop, 409)
+	exec(`UPDATE assistant_devices SET context_modes='{"develop.codex.normal":"v1","develop.codex.native":"v1"}' WHERE device_id=$1`, device)
 	dispatch := send("develop", develop, 200)
+	changed := develop
+	changed.ContextMode = "native"
+	run(fresh, dispatch, "develop", changed, 409)
 	if !bytes.Contains(run(fresh, uuid.Nil, "history", assistantInput{TicketID: ticket}, 200), []byte(dispatch.String())) {
 		t.Fatal("missing dispatch")
 	}
@@ -132,22 +139,39 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 		call("/assistant/v1/"+op, secret, v, &response, 200)
 		return response
 	}
+	if !bytes.Contains(nativeCall("reserve", assistantInput{}), []byte("idle")) {
+		t.Fatal("legacy Deck took bound task")
+	}
+	var receipt *contextBinding
 	reserve := func() {
 		t.Helper()
-		if !bytes.Contains(nativeCall("reserve", assistantInput{}), []byte(dispatch.String())) {
+		body := nativeCall("reserve", assistantInput{ContextProtocol: 1})
+		var offer struct {
+			Binding  *contextBinding `json:"context_binding"`
+			Material string
+		}
+		must(json.Unmarshal(body, &offer))
+		if offer.Binding == nil || offer.Binding.Mode != "normal" || !offer.Binding.Compiled || !strings.Contains(offer.Material, "Mandatory project rules") || receipt != nil && !matchesContext(receipt, offer.Binding) {
+			t.Fatal("lost context on resume")
+		}
+		receipt = offer.Binding
+		if !bytes.Contains(body, []byte(dispatch.String())) {
 			t.Fatal("wrong dispatch resumed")
 		}
 	}
 	reserve()
 	progress := func(seq int64, phase string) {
 		t.Helper()
-		v := assistantInput{Execution: execution, Sequence: seq, Phase: phase, Tests: "unverified"}
+		v := assistantInput{ContextProtocol: 1, ContextReceipt: receipt, Execution: execution, Sequence: seq, Phase: phase, Tests: "unverified"}
 		if phase == "needs_input" {
 			v.Question = &developmentQuestion{Text: "Continue?"}
 		}
 		nativeCall("progress", v)
 	}
 	progress(1, "needs_input")
+	if !bytes.Contains(run(fresh, uuid.Nil, "history", assistantInput{TicketID: ticket}, 200), []byte(`"effective_mode":"normal"`)) {
+		t.Fatal("missing effective mode")
+	}
 	answer := assistantInput{TicketID: ticket, RequestID: dispatch, Sequence: 1, Reply: "Continue"}
 	run(other, uuid.New(), "answerDevelopment", answer, 409)
 	key := uuid.New()
@@ -182,7 +206,7 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 	control.Sequence, control.Control = 7, "stop"
 	web("controlDevelopment", control, 200)
 	var ok bool
-	must(pool.QueryRow(ctx, `SELECT requested_by=$2 AND phase='stopped' AND state='reported' AND jsonb_array_length(events)=6
+	must(pool.QueryRow(ctx, `SELECT requested_by=$2 AND context_effective AND phase='stopped' AND state='reported' AND jsonb_array_length(events)=6
  AND events->0->>'actor'=$2::uuid::text AND events->1->>'actor'=$3::uuid::text AND events->5->>'actor'=$3::uuid::text
  FROM assistant_dispatches WHERE request_id=$1`, dispatch, actor, owner).Scan(&ok))
 	if !ok {
