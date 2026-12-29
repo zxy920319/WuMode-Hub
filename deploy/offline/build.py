@@ -48,6 +48,17 @@ def image_id(ref, platform):
     return identity
 
 
+def set_public_modes(context):
+    # Docker preserves POSIX modes. The scratch image serves these files as UID 65534.
+    if os.name != "posix":
+        return
+    web = context / "calendar-dist"
+    web.chmod(0o755)
+    for path in web.rglob("*"):
+        path.chmod(0o755 if path.is_dir() else 0o644)
+    (context / "ca-certificates.crt").chmod(0o644)
+
+
 def package(arch, revision, dest, tmp, messenger):
     platform = "linux/" + arch
     print("Packaging", platform, revision, flush=True)
@@ -71,6 +82,7 @@ def package(arch, revision, dest, tmp, messenger):
         run("docker", "run", "--rm", "--network=none", "--pull=never",
             "--platform", platform, "--entrypoint", "cat", pg,
             "/etc/ssl/certs/ca-certificates.crt", stdout=file)
+    set_public_modes(context)
     iid = tmp / ("id-" + arch)
     run("docker", "build", "--network=none", "--pull=false", "--provenance=false",
         "--platform", platform, "--label", "org.opencontainers.image.revision=" + revision,
