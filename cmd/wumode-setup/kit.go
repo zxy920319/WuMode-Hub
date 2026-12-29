@@ -24,6 +24,7 @@ type kit struct {
 	Messaging                      bool
 	Messenger, Broker              string
 	Files                          map[string]string
+	ImageManifests                 map[string]string // config digest -> OCI manifest digest
 }
 
 func readKit(root string) (kit, error) {
@@ -37,14 +38,11 @@ func readKit(root string) (kit, error) {
 	data, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(data, &k) != nil || k.Schema != 1 ||
 		(k.Arch != "amd64" && k.Arch != "arm64") || !regexp.MustCompile("^[0-9a-f]{40}$").MatchString(k.Revision) ||
-		!imageID.MatchString(k.Core) || !imageID.MatchString(k.Postgres) || k.Core == k.Postgres {
+		!k.validImageIDs() {
 		return k, bad
 	}
 	names := []string{"images.tar", "compose.yaml", "memory.yaml", "wumode-setup", "wumode-setup.exe", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"}
 	if k.Messaging {
-		if !imageID.MatchString(k.Messenger) || !imageID.MatchString(k.Broker) || k.Messenger == k.Broker {
-			return k, bad
-		}
 		names = append(names, "messages.yaml")
 	}
 	if len(k.Files) != len(names) {
@@ -78,7 +76,76 @@ func checkFile(path, want string) error {
 	return nil
 }
 
-func (k kit) loadImages(ctx context.Context, root string) error {
+func (k kit) imageIDs() []string {
+	ids := []string{k.Core, k.Postgres}
+	if k.Messaging {
+		ids = append(ids, k.Messenger, k.Broker)
+	}
+	return ids
+}
+
+func (k kit) validImageIDs() bool {
+	ids := k.imageIDs()
+	if k.ImageManifests != nil && len(k.ImageManifests) != len(ids) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if !imageID.MatchString(id) || seen[id] {
+			return false
+		}
+		seen[id] = true
+		if k.ImageManifests != nil {
+			m := k.ImageManifests[id]
+			if !imageID.MatchString(m) || seen[m] {
+				return false
+			}
+			seen[m] = true
+		}
+	}
+	return true
+}
+
+// Different Docker stores expose different immutable IDs for the same image.
+// Select one complete set, never a mixture or a tag. Older kits have only configs.
+func (k kit) manifestIDs() kit {
+	m := k.ImageManifests
+	k.Core, k.Postgres = m[k.Core], m[k.Postgres]
+	if k.Messaging {
+		k.Messenger, k.Broker = m[k.Messenger], m[k.Broker]
+	}
+	return k
+}
+
+func (k kit) matches(i instance) bool {
+	if k.ImageManifests != nil && i.Core == k.ImageManifests[k.Core] {
+		k = k.manifestIDs()
+	}
+	return i.Core == k.Core && i.Postgres == k.Postgres &&
+		(!i.Messaging || k.Messaging && i.Messenger == k.Messenger && i.Broker == k.Broker)
+}
+
+func (k kit) resolveImages(inspect func(string) (string, error)) (kit, error) {
+	options := []kit{k}
+	if k.ImageManifests != nil {
+		options = append(options, k.manifestIDs())
+	}
+	for _, candidate := range options {
+		valid := true
+		for _, id := range candidate.imageIDs() {
+			if got, err := inspect(id); err != nil || got != id+" linux/"+k.Arch {
+				valid = false
+				break
+			}
+		}
+		if valid {
+			return candidate, nil
+		}
+	}
+	return kit{}, errors.New("loaded image identity or architecture mismatch: use a verified kit matching the Docker image store")
+}
+
+func (k *kit) loadImages(ctx context.Context, root string) error {
 	arch, err := docker(ctx, nil, "version", "--format", "{{.Server.Arch}}")
 	simulation := arch == "amd64" && k.Arch == "arm64" && os.Getenv("DOCKER_DEFAULT_PLATFORM") == "linux/arm64"
 	if err != nil || k.Arch != arch && !simulation {
@@ -90,16 +157,13 @@ func (k kit) loadImages(ctx context.Context, root string) error {
 	if _, err := docker(ctx, nil, "image", "load", "--input", filepath.Join(root, "images.tar")); err != nil {
 		return errors.New("cannot load offline images: check Docker space and archive compatibility")
 	}
-	images := []string{k.Core, k.Postgres}
-	if k.Messaging {
-		images = append(images, k.Messenger, k.Broker)
+	resolved, err := k.resolveImages(func(id string) (string, error) {
+		return docker(ctx, nil, "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", id)
+	})
+	if err != nil {
+		return err
 	}
-	for _, id := range images {
-		got, e := docker(ctx, nil, "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", id)
-		if e != nil || got != id+" linux/"+k.Arch {
-			return errors.New("loaded image identity or architecture mismatch")
-		}
-	}
+	*k = resolved
 	return nil
 }
 
@@ -139,8 +203,8 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 				return e
 			}
 			if !fresh {
-				if previous.Core != k.Core || previous.Postgres != k.Postgres || previous.PrivateIP != selected.PrivateIP ||
-					previous.Messaging != selected.Messaging || previous.Messenger != selected.Messenger || previous.Broker != selected.Broker {
+				if !k.matches(previous) || previous.PrivateIP != selected.PrivateIP ||
+					previous.Messaging != selected.Messaging {
 					return errors.New("keep the original kit, private address and messaging selection")
 				}
 				running, e := docker(ctx, nil, "ps", "-q", "--filter", "label=com.docker.compose.project="+previous.name("local"))
@@ -154,6 +218,9 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		}
 		if err = k.loadImages(ctx, root); err != nil {
 			return err
+		}
+		if selected.Messaging {
+			selected.Messenger, selected.Broker = k.Messenger, k.Broker
 		}
 		if err = installImages(ctx, dir, input, k.Core, k.Postgres, selected); err != nil {
 			return err
@@ -175,7 +242,7 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 		return nil
 	case "--up", "--down", "--check-local", "--uninstall-keep-data":
 		i, fresh, e := load(dir)
-		if e != nil || fresh || !i.Memory || i.Core != k.Core || i.Postgres != k.Postgres || i.Messaging && (!k.Messaging || i.Messenger != k.Messenger || i.Broker != k.Broker) {
+		if e != nil || fresh || !i.Memory || !k.matches(i) {
 			return errors.New("select the matching instance directory and original kit")
 		}
 		if _, e = os.Lstat(filepath.Join(dir, "instance.json")); e != nil {

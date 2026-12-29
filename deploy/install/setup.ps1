@@ -181,7 +181,16 @@ function Invoke-WuModeLocal {
         $state = Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
         $ws = [guid]$state.Workspace
         if ([bool]$state.Messaging -ne [bool]$Notifications) { throw 'Keep the original notification selection when retrying.' }
-        if ($state.Core -ne $manifest.Core -or $state.Postgres -ne $manifest.Postgres) {
+        $roles = @('Core','Postgres')
+        if ($Notifications) { $roles += 'Messenger','Broker' }
+        $configs = $true
+        $manifests = $null -ne $manifest.ImageManifests
+        foreach ($role in $roles) {
+            $id = $manifest.$role
+            $configs = $configs -and $id -and $state.$role -eq $id
+            $manifests = $manifests -and $state.$role -and $state.$role -eq $manifest.ImageManifests.$id
+        }
+        if (!$configs -and !$manifests) {
             throw 'Different kit. Retry with the original ZIP and instance directory. No upgrade performed.'
         }
         $ids = docker.exe ps -q --filter "label=com.docker.compose.project=wumode-$ws-local"

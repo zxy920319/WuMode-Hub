@@ -1,5 +1,6 @@
 """Build local candidate ZIPs from one clean commit. Never push or deploy."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -59,6 +60,72 @@ def set_public_modes(context):
     (context / "ca-certificates.crt").chmod(0o644)
 
 
+def normalize_images(path, identities, arch):
+    """Keep docker-save metadata for classic stores and index every untagged OCI image."""
+    def blob(descriptor):
+        return "blobs/" + descriptor["digest"].replace(":", "/")
+
+    dest = path.with_suffix(".tmp")
+    manifests = {}
+    configs = {}
+    with tarfile.open(path) as source:
+        entries = json.load(source.extractfile("manifest.json"))
+        if len(entries) != len(identities) or any(e.get("RepoTags") for e in entries):
+            raise ValueError("expected only untagged images")
+        # A classic docker save of multiple IDs can list just the first in index.json.
+        # Match the actual OCI manifests by configuration AND ordered layer paths.
+        sizes = {}
+        candidates = []
+        for item in source:
+            if not item.isfile() or not item.name.startswith("blobs/sha256/"):
+                continue
+            with source.extractfile(item) as data:
+                digest = "sha256:" + hashlib.file_digest(data, "sha256").hexdigest()
+            if item.name != "blobs/" + digest.replace(":", "/") or digest in sizes:
+                raise ValueError("unexpected image blob")
+            sizes[digest] = item.size
+            if item.size <= 1024 * 1024:
+                try:
+                    doc = json.load(source.extractfile(item))
+                except (ValueError, UnicodeError):
+                    continue
+                if isinstance(doc, dict) and doc.get("schemaVersion") == 2 and "layers" in doc and "config" in doc:
+                    candidates.append((digest, doc))
+        roots = []
+        for entry in entries:
+            matches = [(digest, doc) for digest, doc in candidates
+                       if blob(doc["config"]) == entry["Config"] and
+                       [blob(layer) for layer in doc["layers"]] == entry["Layers"]]
+            if len(matches) != 1:
+                raise ValueError("missing or ambiguous image manifest")
+            digest, doc = matches[0]
+            config = doc["config"]["digest"]
+            if any(sizes.get(d["digest"]) != d["size"] for d in [doc["config"], *doc["layers"]]):
+                raise ValueError("missing or truncated image blob")
+            metadata = json.load(source.extractfile(entry["Config"]))
+            if metadata.get("os") != "linux" or metadata.get("architecture") != arch:
+                raise ValueError("image platform mismatch")
+            # The build daemon may itself identify this image by either digest.
+            identity, = set(identities).intersection((config, digest))
+            configs[identity] = config
+            manifests[config] = digest
+            roots.append(dict(mediaType=doc["mediaType"], digest=digest, size=sizes[digest],
+                              platform=dict(os="linux", architecture=arch)))
+        if len(configs) != len(identities) or len(manifests) != len(identities):
+            raise ValueError("archive does not match pinned images")
+        with tarfile.open(dest, "w") as target:
+            for item in source.getmembers():
+                if item.name != "index.json":
+                    target.addfile(item, source.extractfile(item) if item.isfile() else None)
+            index = json.dumps(dict(schemaVersion=2, mediaType="application/vnd.oci.image.index.v1+json",
+                                    manifests=roots)).encode()
+            info = tarfile.TarInfo("index.json")
+            info.size = len(index)
+            target.addfile(info, io.BytesIO(index))
+    dest.replace(path)
+    return configs, manifests
+
+
 def package(arch, revision, dest, tmp, messenger):
     platform = "linux/" + arch
     print("Packaging", platform, revision, flush=True)
@@ -114,15 +181,12 @@ def package(arch, revision, dest, tmp, messenger):
         shutil.copy("deploy/offline/messages.yaml", kit)
         configs.extend([services["Messenger"], services["Broker"]])
     run("docker", "image", "save", "--output", images, *configs)
-    with tarfile.open(images) as archive:
-        entries = json.load(archive.extractfile("manifest.json"))
-        if any(e.get("RepoTags") for e in entries) or len(entries) != len(configs):
-            raise ValueError("expected only untagged images")
-        ids = {"sha256:" + hashlib.file_digest(archive.extractfile(e["Config"]),
-                                               "sha256").hexdigest() for e in entries}
-        if ids != set(configs):
-            raise ValueError("archive does not match pinned configs")
-    manifest = dict(Schema=1, Revision=revision, Arch=arch, Core=core, Postgres=pg,
+    ids, manifests = normalize_images(images, configs, arch)
+    if services:
+        for name in ("Messenger", "Broker"):
+            services[name] = ids[services[name]]
+    manifest = dict(Schema=1, Revision=revision, Arch=arch, Core=ids[core], Postgres=ids[pg],
+                    ImageManifests=manifests,
                     PostgresSource=PG[arch], PostgresVersion="17.12-alpine", GitSource=GIT[arch],
                     WebRoot="/web/calendar/", WindowsLauncher="amd64", Messaging=bool(services), **services,
                     Migrations=sorted(p.name for p in Path("migrations").glob("*.sql")),
