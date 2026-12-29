@@ -217,6 +217,11 @@ func kitCommand(ctx context.Context, args []string, input io.Reader) error {
 			flags = append(flags, "-f", filepath.Join(root, "messages.yaml"))
 		}
 		if _, err = docker(ctx, nil, append(flags, action...)...); err != nil {
+			if args[0] == "--up" {
+				if e := i.serviceCheck(ctx, false); e != nil {
+					return e
+				}
+			}
 			if i.Messaging {
 				return errors.New("Compose failed: inspect db, core, broker and messenger with docker compose ps. Check the original volumes, TLS and service health")
 			}

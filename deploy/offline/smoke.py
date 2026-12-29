@@ -170,10 +170,14 @@ def exercise(args, report):
             except subprocess.CalledProcessError as e:
                 # The browser only emits a fixed step name on failure.
                 step = e.stderr.decode(errors="ignore").strip()
-                if step in {"launch", "login", "project", "task", "readback", "calendar", "memory", "notice", "board_event"}:
+                if step in {"launch", "login", "project", "task", "readback", "calendar", "memory", "notice", "board_event", "observer", "board_refresh"}:
                     stage(phase + "_" + step)
                 raise
             checked = json.loads(result)
+            if args.messaging:
+                report["notice_read_" + phase] = True
+                if phase == "fresh":
+                    report["board_cursor_and_second_page"] = True
             report["browser"] = checked["browser"]
             stage("memory_" + phase)
             require(checked["sessionHash"] not in sessions)

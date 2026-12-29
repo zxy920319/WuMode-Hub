@@ -96,6 +96,9 @@ func (i instance) checkLocal(ctx context.Context, dir, revision string) error {
 	if err := i.retainedVolumes(ctx); err != nil {
 		return err
 	}
+	if err := i.serviceCheck(ctx, true); err != nil {
+		return err
+	}
 	if err := i.publication(ctx); err != nil {
 		return err
 	}
@@ -149,7 +152,7 @@ func (i instance) checkLocal(ctx context.Context, dir, revision string) error {
 	_, trustErr := cert.Verify(x509.VerifyOptions{DNSName: i.host()})
 	digest := sha256.Sum256(cert.Raw)
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"revision": revision, "origin": origin, "docker_loopback_only": i.PrivateIP == "", "database_network": "none", "messaging": i.Messaging,
+		"revision": revision, "origin": origin, "docker_loopback_only": i.PrivateIP == "", "database_network": "none", "messaging": i.Messaging, "memory_writable_and_indexed": true,
 		"ready": true, "anonymous_owner_denied": true, "anonymous_agent_denied": true,
 		"certificate_sha256": hex.EncodeToString(digest[:]), "certificate_expires": cert.NotAfter.UTC(),
 		"system_trust": trustErr == nil, "agent_pairing": "not_checked",

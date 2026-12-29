@@ -37,7 +37,18 @@ services:
       - message-config:/run/private:ro
       - messages:/data
     healthcheck:
-      test: ["CMD", "python", "-B", "-c", "import socket; socket.create_connection(('127.0.0.1',8787),2).close()"]
+      test:
+        - CMD
+        - python
+        - -B
+        - -c
+        - |
+          import socket, ssl
+          with socket.create_connection(('127.0.0.1',8787),2):
+              pass
+          ctx = ssl.create_default_context(cafile='/run/private/ca.pem')
+          with ctx.wrap_socket(socket.create_connection(('127.0.0.1',8883),2), server_hostname='127.0.0.1'):
+              pass
       interval: 3s
       timeout: 4s
       retries: 12

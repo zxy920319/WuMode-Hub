@@ -13,9 +13,17 @@
 | 已有 Hub | 只在电脑接入。只用浏览器时直接打开可信地址，不安装任何程序。 |
 | 独立桌面版 | 只在 Windows x64 安装 Deck，不创建或绑定 Hub。 |
 
-**发行限制**　[Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) 只有源码。缺少匹配的官方套件时，停止相关安装并报告缺少的附件。不要猜下载链接、临时构建替代或把本机套件当私服套件。[离线候选包说明](deploy/offline/README.md) 只适用于已独立核验的本机候选包。本分支构建的新版离线套件内置本地 Git Memory，仍未打包 Messenger 和 MQTT。下文是目标和检查方法，不能据此判定功能已交付。
+**发行限制**　[Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) 只有源码。缺少匹配的官方套件时，停止相关安装并报告缺少的附件。不要猜下载链接、临时构建替代或把本机套件当私服套件。[离线候选包说明](deploy/offline/README.md) 只适用于已独立核验的对应候选包。本版源码可构建内置本地 Git Memory 的普通套件，也可选含 Messenger 和 MQTT 的消息套件。下文是目标和检查方法，不能据此判定功能已交付。
 
 ### 服务器
+
+使用 Linux amd64 或 arm64、Bash 和本机 Docker Engine 及 Compose v2+。先核对官方 ZIP 的独立 SHA-256、匹配版本的 [setup-server.sh](deploy/install/setup-server.sh) 及来源，解压到独立目录并保留执行权限。AI 在服务器本地设置三个变量，分别指向解压目录、独立实例目录和当前机器的私有 IPv4。选择通知时才加最后的开关。
+
+```bash
+bash setup-server.sh "$kit" "$instance" "$ip" --notifications
+```
+
+使用有访问限制的局域网或已登录的 tailscale0 地址。先核对主机防火墙、Docker 转发和路由器，确保只允许预期客户端访问，不配置公网映射。首次设置在终端输入密码。仅使用返回的 origin、revision、证书 SHA-256 和检查结果交接，不发送实例目录或密钥。服务端自检不能证明另一台电脑已经信任或可访问。详见[私服与消息说明](deploy/offline/README.md#私有服务器与可选消息)。
 
 > 在这台私有 Linux 服务器上检查架构、Docker、Compose v2+、磁盘、端口和已有实例。按本指南的发行核验步骤，只用与架构和私有访问方式匹配的可信套件部署 Hub、PostgreSQL 和本地 Git Memory。复用已确认的实例，保留数据和授权，不开放公网。引导我在本机设置密码并核对证书。检查首个项目、Memory 的写入和索引状态。仅在授权的空测试实例中验证重启后按来源读回项目经验。将验证结果、私有 HTTPS 地址、版本和指纹核对方式交给我，不传密钥、令牌或配对凭据。失败时说明停在哪一步和如何恢复。
 
@@ -55,9 +63,11 @@ Choose where Hub runs, then select the services. Paste one complete prompt into 
 - **Existing Hub** — connect from the computer only. For browser-only access, open the trusted address directly.
 - **Standalone desktop** — install Deck on Windows x64 with WebView2. Leave Hub unbound.
 
-**Availability** — [Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) shipped source only. New local kits built from this source include Git Memory. Messaging is still separate. A prompt describes requested checks and does not prove availability.
+**Availability** — [Hub 2026.12.28](https://github.com/zxy920319/WuMode-Hub/releases/tag/hub-2026.12.28) shipped source only. Kits built from this source include Git Memory. An optional build includes Messenger and MQTT. A prompt describes requested checks and does not prove availability.
 
 ### Server prompt
+
+On Linux amd64 or arm64, verify the official ZIP against an independent SHA-256 and verify the matching [server script](deploy/install/setup-server.sh). Extract the kit with executable permissions. Run `bash setup-server.sh "$kit" "$instance" "$ip"` with the extraction directory, a dedicated instance directory and an assigned private LAN or tailscale0 IPv4 address. Add `--notifications` only with a messaging kit. Check firewall and forwarding rules first. Share only the HTTPS origin, revision, certificate fingerprint and check results. Verify reachability and trust separately on the client.
 
 > Inspect the OS, CPU architecture, Docker, Compose v2+, ports, storage and existing instances on this private server. Use only a verified official kit supporting this platform and access mode. Follow its matching guide to provision Hub, PostgreSQL and local Git Memory. Reuse an existing verified instance and preserve data. Never expose a public listener. Guide me through local password entry and trust checks. Verify the first project, Memory writability and index status. Test retrieval with source after restart only in an authorized fresh test instance. Give me the verified handoff details or explain the blocker and recovery.
 

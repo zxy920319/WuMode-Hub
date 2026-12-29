@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
@@ -14,6 +15,38 @@ var messageParts = []string{"message-keys", "message-config", "broker-keys", "me
 
 //go:embed prepare_messages.py
 var prepareMessages string
+
+// Inspect only this project's named services, never environments or logs.
+func (i instance) serviceCheck(ctx context.Context, checkMemory bool) error {
+	services := []string{"db", "core"}
+	if i.Messaging {
+		services = append(services, "broker", "messenger")
+	}
+	for _, name := range services {
+		id, e := docker(ctx, nil, "ps", "-q", "--filter", "label=com.docker.compose.project="+i.name("local"), "--filter", "label=com.docker.compose.service="+name)
+		if e != nil || len(strings.Fields(id)) != 1 {
+			return errors.New(name + " not running: inspect the instance compose project, original volumes and port")
+		}
+		health, e := docker(ctx, nil, "inspect", "--type", "container", "--format", "{{.State.Health.Status}}", id)
+		if e != nil || health != "healthy" {
+			return errors.New(name + " not healthy: check its storage, credentials, clock and certificate validity")
+		}
+		if checkMemory && name == "core" {
+			raw, e := docker(ctx, nil, "exec", id, "/core", "memory-status")
+			var state struct {
+				Local struct {
+					Head, GitHead, Pending string
+					Writable               bool
+				}
+				Index struct{ Active string }
+			}
+			if e != nil || json.Unmarshal([]byte(raw), &state) != nil || !state.Local.Writable || state.Local.Pending != "" || state.Local.Head == "" || state.Local.Head != state.Local.GitHead || state.Local.Head != state.Index.Active {
+				return errors.New("check /core memory-status and recover matching Memory and database volumes")
+			}
+		}
+	}
+	return nil
+}
 
 func (i instance) prepareMessaging(ctx context.Context, mode string) error {
 	args := []string{"run", "--rm", "--network=none", "--pull=never", "--read-only", "--user", "0:0", "--security-opt=no-new-privileges"}

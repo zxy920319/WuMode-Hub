@@ -42,6 +42,8 @@ def put(path, content):
 
 
 service = config / "service.json"
+if service.is_symlink() or (broker / "key.pem").is_symlink() or (broker / "cert.pem").is_symlink():
+    sys.exit(1)
 if not service.exists():
     if mode != "new" or any(p.name != "instance" for d in mounts for p in d.iterdir()):
         sys.exit(1)
@@ -57,6 +59,22 @@ if not service.exists():
     }
     put(service, json.dumps(cfg).encode())
 cfg = json.loads(service.read_bytes())
+dbfile = data / "notices.sqlite"
+if dbfile.is_symlink() or (mode != "new" and not dbfile.is_file()):
+    sys.exit(1)
+if not dbfile.exists():
+    # Create the empty store as the service user before finalizing installation.
+    # A missing database on a later run must never silently become an empty inbox.
+    from messenger.store import Store
+    pid = os.fork()
+    if pid == 0:
+        os.setgroups([])
+        os.setgid(10001)
+        os.setuid(10001)
+        Store(str(dbfile), cfg).db.close()
+        os._exit(0)
+    if os.waitpid(pid, 0)[1] != 0:
+        sys.exit(1)
 for token, identity in cfg["credentials"].items():
     put(hub / {"user": "owner", "producer": "producer"}[identity["role"]], token.encode())
 
