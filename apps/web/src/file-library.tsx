@@ -301,7 +301,15 @@ function Shelf(p: Props & {active:boolean}) {
           )}
         </div>
         {loading && <p role="status">{t("Loading files…","正在读取文件…")}</p>}
-        {!loading && !problem && !rows.some(x=>x.mime.startsWith(filter)) && <p>{t("No matching files","没有匹配的文件")}</p>}
+        {!loading && !problem && !rows.some(x=>x.mime.startsWith(filter)) && <div>
+          <p role="status">{offset>0&&!rows.length?t("No files left on this page.","当前页没有文件。"):
+            query||filter? t("No matches on this page.","本页没有符合筛选条件的文件。"):
+            trash?t("The recycle bin is empty.","回收站为空。"):
+            library?t("No project files yet. Select files above or drop them here.","项目还没有文件。请在上方选择文件，或拖放到这里上传。"):
+              t("No attachments yet. Upload files above or link existing project files.","尚未添加附件。请在上方上传，或从项目文件库关联。")}</p>
+          {offset>0&&!rows.length&&<button type="button" onClick={()=>page(0)}>{t("Back to first page","返回首页文件")}</button>}
+          {(query||filter)&&<button type="button" onClick={()=>{search("");choose("");page(0)}}>{t("Clear file filters","清除文件筛选")}</button>}
+        </div>}
         {problem && !retry.current && <button type="button" onClick={()=>reload(v=>v+1)}>{t("Retry","重试")}</button>}
         {problem && (
           <p role="alert">

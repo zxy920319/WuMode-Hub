@@ -29,7 +29,7 @@ import { HubIcon } from "./hub-icon";
 import "./owner-board.css";
 import "./project-surface.css";
 import { TaskLayout, ActivityLog } from "./task-layout";
-import { Archive, Bot, BookOpen, CircleCheck, Download, Ellipsis, FileText, FolderCog, History, Info, ListTree, Settings2, Tags, TextCursorInput, Database } from "lucide-react";
+import { Archive, Bot, BookOpen, CircleCheck, Download, Ellipsis, FolderCog, History, Info, ListTree, Settings2, Tags, TextCursorInput, Database } from "lucide-react";
 import { ResultReviews } from "./result-reviews";
 import { ExecutionReview } from "./execution-review";
 import { TicketContributions } from "./delivery-facts";
@@ -498,6 +498,16 @@ export function OwnerBoard({
   const menuPanel = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false),
     [expanded, expand] = useState(true);
+  const [moreItems,showHint]=useState(false);
+  useEffect(()=>{
+    const panel=menuPanel.current;
+    if(!panel)return;
+    const check=()=>showHint(panel.scrollHeight-panel.clientHeight-panel.scrollTop>3);
+    const observer=new ResizeObserver(check);
+    observer.observe(panel);
+    panel.addEventListener("scroll",check);
+    return ()=>{observer.disconnect();panel.removeEventListener("scroll",check);showHint(false)};
+  },[menu]);
   function toggle(open: boolean) {
     if (!open && menuPanel.current?.contains(document.activeElement))
       menuButton.current?.focus({preventScroll: true});
@@ -1008,6 +1018,10 @@ export function OwnerBoard({
   const dragging = useRef("");
   const pressedCard = useRef("");
   const suppressClick = useRef(0);
+  const swipe=useRef<{x:number;y:number}|null>(null);
+  const actionSheet=useRef<HTMLDialogElement>(null);
+  const [actionID,actionsFor]=useState("");
+  const actionCard=byID.get(actionID);
   const [drop, setDrop] = useState("");
   const [moveFilter, filterMove]=useState("");
   const [activeMove, movingID]=useState("");
@@ -1544,58 +1558,12 @@ export function OwnerBoard({
                     {item.title || item.id.slice(0, 8)}
                   </button>
                 ))}
-                  <small>{t("Resources","资料")}</small>
-                  <button disabled={!ready||busy||!!title} onClick={()=>{toggle(false);sectionPanel("docs")}}><FileText aria-hidden />Instructions · Spec</button>
+                  <small>{t("Connections","连接")}</small>
                   <button disabled={!ready} onClick={()=>{toggle(false);openMemory(true)}}><Database aria-hidden />Memory</button>
                   <button disabled={!ready} onClick={()=>{toggle(false);openAssistant()}}><Bot aria-hidden />WuMode Deck</button>
                   <button disabled={!project || offline || loading} onClick={()=>{toggle(false);showSettings(true);settings.current?.showModal()}}>
                     <Settings2 aria-hidden />{t("Settings", "设置")}
                   </button>
-                <small>{t("Filters", "筛选")}</small>
-                <select
-                  aria-label={t("Status", "状态")}
-                  value={state}
-                  onChange={(e) => {
-                    setState(e.target.value);
-                    if (e.target.value === "cancelled") setHistory(true);
-                  }}
-                >
-                  <option value="">{t("All states", "全部状态")}</option>
-                  {Object.entries(labels).map(([v, n]) => (
-                    <option key={v} value={v}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-                {filter(
-                  t("All priorities", "所有优先级"),
-                  cards.map((c) => c.Priority),
-                  priority,
-                  setPriority,
-                )}
-                <FieldFilter m={props}/>
-                {filter(
-                  t("All tags", "所有标签"),
-                  cards.flatMap((c) => c.Tags ?? []),
-                  tag,
-                  setTag,
-                )}
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={history}
-                    onChange={(e) => setHistory(e.target.checked)}
-                  />
-                  {t("Archived & cancelled", "含归档与取消")}
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={all}
-                    onChange={(e) => setAll(e.target.checked)}
-                  />
-                  {t("Include descendants", "包含下级")}
-                </label>
                 <small>{t("View", "视图")}</small>
                 <label>
                   <input
@@ -1658,14 +1626,7 @@ export function OwnerBoard({
                   <option value="en">English</option>
                 </select>
                 <Install onPrompt={() => toggle(false)} />
-                <button
-                  onClick={() => {
-                    clearFilters();
-                    toggle(false);
-                  }}
-                >
-                  {t("Reset filters", "重置筛选")}
-                </button>
+                <span className="menu-hint" hidden={!moreItems}>{t("Scroll for more ↓","向下滚动查看更多 ↓")}</span>
               </div>
             )}
             </div>
@@ -1688,6 +1649,7 @@ export function OwnerBoard({
       }
     >
       <Navigation page={reviewPanel || reviews.global ? "reviews" : "board"} projectName={projectName}
+        section={reviewPanel||reviews.global?t("Reviews","复盘"):overview?t("Overview","概况"):undefined}
         rail={{expanded:sidebar, toggle:()=>setSidebar(v=>!v),
           recent: recentProjects.length>0 && <div className="recent-boards">
             <small>{t("Recent projects","最近项目")}</small>
@@ -1809,7 +1771,7 @@ export function OwnerBoard({
                 <div className="board-toolbar">
                   <div className="board-label">
                     <div className="next-view">
-                      <button aria-pressed={!outline} onClick={()=>tree(false)}><HubIcon name="Columns3"/>{t("Columns","三列")}</button>
+                      <button aria-pressed={!outline} onClick={()=>tree(false)}><HubIcon name="Columns3"/><span className="wide-columns">{t("Columns","三列")}</span><span className="by-state">{t("By status","按状态")}</span></button>
                       <button aria-pressed={outline} onClick={()=>tree(true)}><ListTree size={17} aria-hidden />{t("Task tree","任务树")}</button>
                     </div>
                     <span id="board-count">
@@ -1853,6 +1815,59 @@ export function OwnerBoard({
                     </div>
                   </div>
                 </div>
+                <details className="board-refine" onKeyDown={e=>{
+                  if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus()}
+                }}>
+                  <summary>{t("Board filters","看板筛选")}{filterCount>0?" · "+filterCount:""}</summary>
+                  <div>
+                    <select
+                  aria-label={t("Status", "状态")}
+                  value={state}
+                  onChange={(e) => {
+                    setState(e.target.value);
+                    if (e.target.value === "cancelled") setHistory(true);
+                  }}
+                >
+                  <option value="">{t("All states", "全部状态")}</option>
+                  {Object.entries(labels).map(([v, n]) => (
+                    <option key={v} value={v}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+                {filter(
+                  t("All priorities", "所有优先级"),
+                  cards.map((c) => c.Priority),
+                  priority,
+                  setPriority,
+                )}
+                <FieldFilter m={props}/>
+                {filter(
+                  t("All tags", "所有标签"),
+                  cards.flatMap((c) => c.Tags ?? []),
+                  tag,
+                  setTag,
+                )}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={history}
+                    onChange={(e) => setHistory(e.target.checked)}
+                  />
+                  {t("Archived & cancelled", "含归档与取消")}
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={all}
+                    onChange={(e) => setAll(e.target.checked)}
+                  />
+                  {t("Include descendants", "包含下级")}
+                </label>
+
+                    <button onClick={clearFilters}>{t("Reset filters","重置筛选")}</button>
+                  </div>
+                </details>
                 {activeFilters}
                 {outline && (
                   <details className="outline" open onToggle={e=>{if(!e.currentTarget.open)tree(false)}}>
@@ -1936,9 +1951,29 @@ export function OwnerBoard({
                     {lanes[1].filter((c) => c.State === "blocked").length}
                   </small>
                 )}
-                {movable && <small id="move-help">{t("Select the grip to move. On a card, Alt + ↑/↓ reorders and Alt + ←/→ changes columns.", "点按卡片把手移动。聚焦卡片后，Alt + ↑/↓ 排序，Alt + ←/→ 换列。")}</small>}
-                {movable && <small>{t("Moving an unassigned task to In progress assigns it to you. Completing it keeps your name in history.","未分配的任务移入进行中后由本人负责，完成后保留完成者记录。")}</small>}
-                <div className="columns">
+                <small className="by-state">{t("Swipe or tap a status to browse. Use the card menu to move a task.","左右滑动或点按状态切列。移动任务请打开卡片菜单。")}</small>
+                {movable&&<details className="move-tips" onKeyDown={e=>{
+                  if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus()}
+                }}>
+                  <summary>{t("Moving tasks and keyboard shortcuts","移动任务与键盘帮助")}</summary>
+                  <p id="move-help">{t("Use the card menu or grip to move. Alt + ↑/↓ reorders and Alt + ←/→ changes columns.","用卡片菜单或把手移动任务。聚焦卡片后，Alt + ↑/↓ 排序，Alt + ←/→ 换列。")}</p>
+                  <p>{t("Moving an unassigned task to In progress assigns it to you. Completing it keeps your name in history.","未分配的任务移入进行中后由本人负责，完成后保留完成者记录。")}</p>
+                </details>}
+                <div className="columns" onTouchStart={e=>{
+                  const p=e.touches[0];
+                  swipe.current=e.touches.length===1 && matchMedia("(max-width:660px)").matches &&
+                    !(e.target as Element).closest("input,textarea,select,summary,.capture,.card-options") ? {x:p.clientX,y:p.clientY}:null;
+                }} onTouchMove={e=>{
+                  const from=swipe.current,p=e.touches[0];
+                  if(from&&(e.touches.length!==1||Math.abs(p.clientY-from.y)>Math.max(14,Math.abs(p.clientX-from.x))))swipe.current=null;
+                }} onTouchCancel={()=>swipe.current=null} onTouchEnd={e=>{
+                  const from=swipe.current,p=e.changedTouches[0];swipe.current=null;
+                  if(!from||e.touches.length)return;
+                  const dx=p.clientX-from.x;
+                  if(Math.abs(dx)<Math.max(55,Math.abs(p.clientY-from.y)*1.6))return;
+                  setStage(Math.max(0,Math.min(lanes.length-1,(capturing?0:stage)+(dx<0?1:-1))));
+                  setCapturing(false);
+                }}>
                   {lanes.map((lane, i) => (
                     <section
                       key={i}
@@ -2162,6 +2197,10 @@ export function OwnerBoard({
                               {!!c.FileCount && <small>{t("Attachments","附件")} · {c.FileCount}</small>}
                               {meta(c)}
                             </button>
+                              <button type="button" className="card-options" aria-haspopup="dialog"
+                                aria-label={t("Card menu ","卡片菜单 ")+c.Key} onClick={e=>{
+                                  e.currentTarget.focus({preventScroll:true});actionsFor(c.ID);actionSheet.current?.showModal();
+                                }}><Ellipsis size={20} aria-hidden/></button>
                               <button type="button" disabled={!movable}
                                 className="grip"
                                 title={t(
@@ -2306,6 +2345,14 @@ export function OwnerBoard({
         {!offline&&<button type="button" onClick={()=>{settings.current?.close();setAssistantOpen(true);assistantPanel.current?.showModal()}}>{t("WuMode Deck devices","WuMode Deck 设备")}</button>}
         {!offline&&<button type="button" onClick={()=>{settings.current?.close();window.dispatchEvent(new Event("witchup-notice-settings"))}}>{t("Notifications","通知")}</button>}
         {settingsOpen && <Devices key={project} csrf={csrf} project={project} />}
+      </dialog>
+      <dialog ref={actionSheet} closedby="any" className="card-sheet" aria-labelledby="card-sheet-title" onClose={()=>actionsFor("")}>
+        <strong id="card-sheet-title">{actionCard?.Key} · {actionCard?.Title}</strong>
+        <button disabled={!actionCard||!movable} onClick={()=>{
+          actionSheet.current?.close();
+          if(actionCard)openMove(actionCard,laneOf(actionCard),"");
+        }}>{t("Move","移动")}</button>
+        <button onClick={()=>actionSheet.current?.close()}>{t("Cancel","取消")}</button>
       </dialog>
       <dialog closedby="any"
         ref={dialog}
@@ -2668,7 +2715,7 @@ export function OwnerBoard({
                   </a>
             </>}
             delivery={<>
-            <DeliveryDetail d={delivery} c={current} cards={cards} updated={() => { detail.current?.close(); reload(v => v + 1); }} />
+            <DeliveryDetail projectName={projectName} d={delivery} c={current} cards={cards} updated={() => { detail.current?.close(); reload(v => v + 1); }} />
             </>}
             warnings={<>
             {current.Attention && !reason(current) && (
@@ -2785,7 +2832,7 @@ export function OwnerBoard({
               </section>
             )}
             </>}
-            activity={<>
+            activity={openScope=><>
           {!editing && <aside id="task-activity" className="task-activity">
             <h2><HubIcon name="Activity" />{t("Activity & execution", "活动与执行")}</h2>
             {!offline && !draft && !failed && <ExecutionReview key={"review-"+project+current.ID} project={project} ticket={current.ID} logout={logout}/>}
@@ -2808,7 +2855,7 @@ export function OwnerBoard({
             )}
             {!offline && !failed && !current.Archived && current.State === "todo" &&
               record?.ID === current.ID && record.Version === current.Version &&
-              <WorkEstimate key={current.ID} card={record} />}
+              <WorkEstimate key={current.ID} card={record} openScope={openScope} />}
             {!current.Archived && (
               <AssistantReview key={"assistant-"+project+current.ID} csrf={csrf} project={project} ticket={current.ID} />
             )}

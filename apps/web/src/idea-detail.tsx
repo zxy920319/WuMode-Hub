@@ -299,7 +299,7 @@ export function IdeaDetail({
       <header>
         <button disabled={busy} onClick={exit}>{t("Close", "关闭")}</button>
         <details><summary>{t("Copy options","复制选项")}</summary>
-        <CopyButton label={t("Copy idea ID","复制想法编号")} read={()=>id}/>
+        <CopyButton manual label={t("Copy idea ID","复制想法编号")} read={()=>id}/>
         <button onClick={() => share(true)}>{t("Copy", "复制")}</button>
         </details>
         <button onClick={() => share(false)}>{t("Download Markdown","下载 Markdown")}</button>
@@ -348,7 +348,8 @@ export function IdeaDetail({
           <strong>{t("Original","原话")}</strong>
           <pre>{v.original}</pre>
           <TaskFrom csrf={csrf} label={t("Create task","转为任务")} disabled={busy||!!retry||!!fresh}
-            title={v.title} project={scope} description={async()=>[v.original,v.summary,t("Idea","想法")+" · "+id+" · v"+v.version].filter(Boolean).join("\n\n")}
+            title={v.title} project={scope} sourceVersion={v.version}
+            description={async()=>[...new Set([v.original,v.summary].map(x=>x?.trim()).filter(x=>x&&x!==v.title.trim()))].join("\n\n")}
             origin={id} link={async(card,dest)=>{
                 const current=await read<Link[]>("idea_links",{project_id:dest});
                 if(current.some(l=>l.kind==="ticket"&&l.target===card.ID))return true;

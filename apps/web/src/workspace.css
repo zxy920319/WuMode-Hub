@@ -128,6 +128,8 @@
 .next-rail .hub-brand img {
   width: 34px;
 }
+.recent-target,.recent-target small {display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board-location b {font-weight:600;white-space:nowrap;flex:none}
 .next-foot {
   border-top: 1px solid #ffffff26;
   padding-top: 12px;
@@ -776,9 +778,11 @@
     gap: 0;
   }
   .next-bar > strong {
-    font-size: 0;
-    gap: 0;
+    font-size: 15px;
+    gap: 6px;
+    white-space:nowrap;
   }
+  .next-bar > strong img {display:none}
   .hub-next .next-mobile-links a {
     white-space: nowrap;
   }

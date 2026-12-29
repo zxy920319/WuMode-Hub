@@ -28,10 +28,10 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByText("Open board").click();
   async function history() {
-    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator(".board-refine summary").click();
     await page.getByLabel("Archived & cancelled").check();
     await page.getByLabel("Include descendants").check();
-    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator(".board-refine summary").click();
     await page.locator(".stages button").nth(2).click();
   }
   await page.getByText("Parent item", { exact: true }).waitFor();
@@ -114,10 +114,11 @@ export async function testApp(browser, origin, password,access,ticket) {
     await pocket.locator(".pocket .primary").click();
     await pocket.getByRole("button",{name:title,exact:true}).click();
     const detail=pocket.locator(".idea-detail");
+    await detail.locator("summary").filter({hasText:"Advanced"}).click();
     await detail.getByLabel("Section",{exact:true}).selectOption("resume");
     await detail.getByLabel("Note",{exact:true}).fill("**Continue here**");
     await detail.getByText("Save note",{exact:true}).click();
-    await detail.locator("strong").first().waitFor();
+    await detail.locator("strong").filter({hasText:"Continue here"}).waitFor();
     await detail.getByText("Timeline",{exact:true}).click();
     await detail.getByText("Compare",{exact:true}).last().click();
     await detail.locator("pre").first().waitFor();
@@ -129,8 +130,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await pocket.close();
   await responsiveBoard(page, app);
   await checkDrawer(page);
-  await page.locator(".next-bottom").getByRole("button",{name:"More"}).click();
-  await page.locator(".next-dialog[open]").getByRole("link",{name:"Projects",exact:true}).click();
+  await page.locator(".next-bottom").getByRole("link",{name:"Projects",exact:true}).click();
   const catalog=page.locator(".library");
   const sourceCard=catalog.locator("article").filter({has:page.getByRole("link",{name:"Home",exact:true})});
   await checkDrawer(page);
@@ -219,18 +219,17 @@ export async function testApp(browser, origin, password,access,ticket) {
   const summary=page.locator(".delivery-summary");
   await summary.locator("summary").first().click();
   await summary.locator(".queue-row").filter({hasText:"Parent item"}).click();
-  page.once("dialog", async dialog=>{
-    page.once("dialog", d=>{assert.match(d.message(),/test laptop/);return d.accept()});
-    await dialog.accept("browser fixture");
-  });
+  page.once("dialog", d=>{assert.match(d.message(),/test laptop/);return d.accept()});
   await page.locator("#tab-delivery").click();
   await page.getByRole("button",{name:"Permanently waive"}).click();
+  await page.locator(".delivery-exception textarea").fill("browser fixture");
+  await page.getByRole("button",{name:"Review decision"}).click();
   await page.locator("#reader-delivery").getByText(/Skill · 已豁免/).first().waitFor();
   await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(async id=>(await (await fetch("/app/board/"+id+"/delivery")).json()).Revision,deliveryProject),2);
   await page.reload();
   await page.locator(".card-title").filter({hasText:"Parent item"}).first().waitFor();
-  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   const propertyPanel = page.locator("dialog.properties-dialog[open]");
   for (const [label, expected] of [["Labels", "Proof label · 0"], ["Custom fields", "Proof field · text"], ["Archived items", "No matches"], ["Project activity", ""]]) {
     await page.locator(".pop").getByText(label, {exact:true}).click();
@@ -962,7 +961,8 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.locator(".next-tabs").getByText("Reviews",{exact:true}).click();
   await page.locator(".next-reviews").getByText("One review per ticket").waitFor();
   await page.locator(".next-tabs").getByText("Board",{exact:true}).click();
-  await page.locator('.next-bottom a[href="#board?reviews=1"]').click();
+  await page.locator(".next-bottom").getByRole("button",{name:"More"}).click();
+  await page.locator('.next-dialog[open] a[href="#board?reviews=1"]').click();
   await review.getByLabel("Search reports").fill("delivery evidence");
   await review.getByText("One review per ticket").waitFor();
   await review.getByText("Close",{exact:true}).click();
@@ -981,7 +981,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     };
     window.dispatchEvent(event);
   });
-  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("button", { name: "Install WuMode Hub" }).click();
   await page.getByRole("button", { name: "Add task" }).click();
   await page.waitForFunction(
@@ -1176,17 +1176,23 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.setViewportSize({width:390,height:844});
   const touch = await page.context().newCDPSession(page);
   await shipment.scrollIntoViewIfNeeded();
-  const grip = await page.getByRole("button",{name:"Move "+shipmentKey,exact:true}).boundingBox();
-  const tab = await page.locator(".stages button").nth(1).boundingBox();
+  const grip = await shipment.boundingBox();
   const sendTouch=(type,box)=>touch.send("Input.dispatchTouchEvent",{type,touchPoints:box?[{x:box.x+box.width/2,y:box.y+box.height/2}]:[]});
   await sendTouch("touchStart",grip);
-  await sendTouch("touchMove",tab);
+  await sendTouch("touchMove",{...grip,x:grip.x-105});
   await sendTouch("touchEnd");
+  await page.locator('.stages button[aria-pressed=true]').filter({hasText:"In progress"}).waitFor();
+  await page.locator(".stages button").first().click();
+  await verifyLane(0);
+  await page.getByRole("button",{name:"Card menu "+shipmentKey,exact:true}).click();
+  await page.locator(".card-sheet").getByText("Move",{exact:true}).click();
+  await page.locator(".move-dialog select").first().selectOption("1");
+  await page.locator(".move-dialog button.primary").click();
   await verifyLane(1);
   await touch.detach();
   await shipment.press("Alt+ArrowLeft");
   await verifyLane(0);
-  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("button", { name: "Install WuMode Hub" }).click();
   await page.locator(".pop .steps").waitFor();
   assert.equal(

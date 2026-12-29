@@ -226,6 +226,14 @@ try {
     await browser.close();
     process.exit(0);
   }
+  if (process.env.WUMODE_SETUP_TEST === "local") {
+    const {checkLocalSetup}=await import("./setup.browser.mjs");
+    await checkLocalSetup(page);
+    assert.deepEqual(errors, []);
+    console.log("Local Hub session and first project passed");
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_SETUP_TEST) {
     const {checkSetup}=await import("./setup.browser.mjs");
     await checkSetup(page, rows[0][0],process.env.WUMODE_SETUP_TEST==="mobile");
@@ -331,12 +339,18 @@ try {
         await page.keyboard.press("Escape");
         await focused();
         await menu.click();
-        const last=button(pop,"重置筛选");
+        assert.equal(await pop.getByText("重置筛选").count(),0);
+        if(width===390)await pop.getByText(/向下滚动查看更多/).waitFor();
+        const last=button(pop,"导出看板 JSON");
         await last.scrollIntoViewIfNeeded();
         await last.focus();
         assert.ok(await last.evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
         await button(pop,"关闭").click();
         await focused();
+        await page.locator(".board-refine summary").click();
+        await page.locator(".board-refine").getByLabel("包含下级").focus();
+        await page.keyboard.press("Escape");
+        assert.ok(await page.locator(".board-refine summary").evaluate(e=>e===document.activeElement));
         await menu.click();
         await button(pop,"关于此项目").click();
         const panel = page.locator("dialog.workspace-panel[open]");
@@ -368,6 +382,14 @@ try {
             const entry=panel.locator("#change-pr-"+n);
             await entry.locator(":scope > summary").click();
             await button(entry,"复制链接").click();
+            if(n===2){
+              const manual=entry.getByRole("dialog",{name:"手动复制"});
+              const input=manual.locator("textarea");
+              await input.waitFor();
+              assert.equal(await input.inputValue(),base+"#board?project="+id+"&change=pr-2");
+              assert.ok(await input.evaluate(el=>document.activeElement===el&&el.selectionStart===0&&el.selectionEnd===el.value.length));
+              await button(manual,"关闭").click();
+            }
             await entry.getByText(n===1?"已复制":"复制失败，重试",{exact:true}).waitFor();
             assert.equal(await page.evaluate(()=>window.copied),base+"#board?project="+id+"&change=pr-1");
             await entry.locator(":scope > summary").click();
@@ -1219,7 +1241,10 @@ if (process.env.WUMODE_DRAFT_TEST) {
   const quick = page.locator(".capture input");
   await quick.fill("未提交草稿");
   await page.locator('.rail a[href="#home"]').click();
-  await page.locator('.hub-rail a[href="#board"]').click();
+  const recentLink=page.locator('.hub-rail a[data-dest="board"]');
+  await recentLink.getByText("最近看板",{exact:false}).waitFor();
+  assert.ok((await recentLink.getAttribute("href")).includes("project="));
+  await recentLink.click();
   await page.waitForFunction(
     () => document.querySelector(".capture input")?.value === "未提交草稿",
   );

@@ -46,7 +46,7 @@ export function TaskFrom({
   title,
   description,
   project = "",
-  link,origin,
+  link,origin,sourceVersion,
   disabled = false,
 }: {
   csrf: string;
@@ -55,6 +55,7 @@ export function TaskFrom({
   description: () => Promise<string>;
   project?: string;
   origin?:string;
+  sourceVersion?:number;
   link?: (card: Card, project: string) => Promise<boolean>;
   disabled?: boolean;
 }) {
@@ -168,12 +169,16 @@ export function TaskFrom({
             >
               <div className="next-context">
                 <strong>
-                  {label} · {destination?.Name}
+                  {label}{destination&&" · "+destination.Name}
                 </strong>
                 <button type="button" onClick={close}>
                   {t("Close", "关闭")}
                 </button>
               </div>
+              {origin&&sourceVersion&&<div style={{overflowWrap:"anywhere"}}>
+                {t("Source idea","来源想法")} · <a target="_blank" rel="noopener" href={"#ideas?"+new URLSearchParams({...(project?{project}:{}),id:origin})}>{title}</a> · v{sourceVersion}
+                <p>{result?t("Link this saved task to keep the idea in its background.","关联后可在任务的「想法背景」中查看来源。"):t("Link the idea after saving. No automatic dispatch.","保存后可关联想法，不会自动派发。")}</p>
+              </div>}
               {result ? (
                 <div role="status">
                   <p>

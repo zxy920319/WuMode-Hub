@@ -237,5 +237,24 @@ export async function checkTaskReader(page, project, rows, mobile) {
   assert.ok(!actions.includes("history"));
   await next.getByText("从 Hub 派发").click();
   await dialog.getByText(/当前任务尚不满足派发条件/).waitFor();
+  for(const size of [2,4,7]){
+    full.TaskScope=Array.from({length:size},(_,i)=>"范围 "+(i+1));
+    await page.reload();
+    await dialog.locator(".reader-next").getByText("从 Hub 派发").click();
+    const estimate=dialog.locator(".work-estimate");
+    await estimate.locator("summary").click();
+    await estimate.getByText(new RegExp("范围条目 "+size)).waitFor();
+    assert.equal(await estimate.locator("li").count(),Math.min(4,size));
+    const more=estimate.getByRole("link",{name:"查看完整范围"});
+    assert.equal(await more.count(),Number(size>4));
+    if(size>4){
+      await more.click();
+      await dialog.locator("#task-scope").waitFor();
+      assert.deepEqual(await dialog.locator("#task-scope li").allTextContents(),full.TaskScope);
+      await dialog.getByText("返回派发估算").click();
+      await more.waitFor();
+      assert.ok(await more.evaluate(el=>el===document.activeElement));
+    }
+  }
   assert.ok(actions.every(a=>["presence","history","list","project-summary"].includes(a)),JSON.stringify(actions));
 }

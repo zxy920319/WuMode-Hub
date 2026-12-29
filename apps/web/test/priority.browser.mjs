@@ -14,7 +14,7 @@ export async function checkPriority(page, projects, rows, mobile){
   ]};
   await page.route("**/app/board/"+project+"/delivery",r=>{
     if(!loaded){loaded=true;return r.fulfill({status:503})}
-    return r.fulfill({json:{ProjectStage:"in_use",Inventory:[row,{...row,Product:"Desktop",Target:{Environment:"Win"},Main:null,Pending:0}],Plans:{},Releases:{
+    return r.fulfill({json:{ProjectStage:"in_use",Inventory:[row,{...row,Product:"Desktop",Target:{Environment:"Win"},Main:null,Pending:0}],Plans:{[task.ID]:{ReleaseStatus:"confirm_target",Verified:true,MergeVersion:"merge-88",Units:{}}},Releases:{
     batch:{Product:"Hub",Version:"vTest",Target:{Environment:"RP4"},Tickets:[task.ID],Decision:"pending"}
   }}})});
   await page.route("**/app/board/workspace/reviews?*",r=>r.fulfill({json:history}));
@@ -75,6 +75,17 @@ export async function checkPriority(page, projects, rows, mobile){
       await click(page.locator(".delivery-summary button").filter({hasText:task.Key}).first());
     }
     const modal=page.locator("dialog[open]").last();
+    await click(page.locator("#tab-delivery"));
+    await click(button("仅此版本无需部署"));
+    const review=page.locator(".delivery-exception");
+    await review.getByText(/merge-88/).waitFor();
+    await review.locator("textarea").fill("第一行\n第二行");
+    const confirmation=page.waitForEvent("dialog").then(async d=>{assert.match(d.message(),/第二行/);await d.dismiss()});
+    await click(review.getByText("核对并确认"));
+    await confirmation;
+    await click(review.getByText("返回"));
+    assert.equal(writes.length,0);
+    await click(page.locator("#tab-overview"));
     await modal.getByText("相关记忆",{exact:true}).first().waitFor();
     assert.equal(await modal.getByText("相关记忆",{exact:true}).count(),1);
     await click(modal.getByText("成果历史与后续",{exact:true}));
@@ -83,6 +94,14 @@ export async function checkPriority(page, projects, rows, mobile){
     await modal.getByText("已核对复核记录").waitFor();
     assert.equal(writes.length,1);
     assert.equal(await modal.getByText("相关记忆",{exact:true}).count(),1);
+    await page.goto("about:blank");
+    task.State="cancelled";
+    await page.goto(base+"&ticket="+task.ID);
+    await click(page.locator("#tab-delivery"));
+    await click(button("登记永久放弃"));
+    await review.getByText("永久放弃本任务全部剩余交付").waitFor();
+    await click(review.getByText("返回"));
+    assert.equal(writes.length,1);
     await page.goto("about:blank");
     Object.assign(task,{State:"todo",CanStop:true,Sessions:[{ID:task.ID,Ended:true,Provider:"codex"}],Scope:{items:[{id:"one",text:"尚需验证"}]}});
     await page.goto(base);
@@ -96,8 +115,29 @@ export async function checkPriority(page, projects, rows, mobile){
     await page.getByText("搜索中…").waitFor();
     assert.ok(await card.isVisible());
     await search.fill("");
-    const grip=page.getByRole("button",{name:"移动 "+task.Key,exact:true});
+    const grip=button((mobile?"卡片菜单 ":"移动 ")+task.Key);
+    if(mobile){
+      assert.equal(await button("移动 "+task.Key).count(),0);
+      assert.ok((await grip.boundingBox()).height>=44);
+      const lane=()=>page.locator(".column[data-active]").getAttribute("data-lane");
+      const swipe=async(dx,dy=0)=>{
+        const area=page.locator(".column[data-active]");
+        await area.evaluate((el,[dx,dy])=>{
+          for(const [type,x,y] of [["touchstart",180,300],["touchmove",180+dx,300+dy],["touchend",180+dx,300+dy]]){
+            const touch=new Touch({identifier:1,target:el,clientX:x,clientY:y});
+            el.dispatchEvent(new TouchEvent(type,{bubbles:true,touches:type==="touchend"?[]:[touch],changedTouches:[touch]}));
+          }
+        },[dx,dy]);
+      };
+      await swipe(100);assert.equal(await lane(),"0");
+      await swipe(-90,130);assert.equal(await lane(),"0");
+      await swipe(-110);assert.equal(await lane(),"1");
+      await swipe(-110);await swipe(-110);assert.equal(await lane(),"2");
+      await swipe(110);await swipe(110);assert.equal(await lane(),"0");
+      assert.equal(moves.length,0);
+    }
     await click(grip);
+    if(mobile)await click(button("移动"));
     await page.locator(".move-dialog[open] select").first().selectOption("1");
     await page.locator(".move-dialog[open]").getByText("移到进行中并由我负责").waitFor();
     await click(button("取消"));
@@ -259,7 +299,19 @@ export async function checkPriority(page, projects, rows, mobile){
     await editor.getByRole("button",{name:"取消"}).scrollIntoViewIfNeeded();
     await editor.getByLabel("类型").selectOption("recurring_task");
     await editor.getByLabel("重复频率").selectOption("FREQ=WEEKLY");
-    assert.equal(await editor.getByLabel("重复规则").inputValue(),"FREQ=WEEKLY");
+    assert.equal(await editor.getByLabel("重复规则").count(),0);
+    await editor.getByText(/2027-01-06、2027-01-13、2027-01-20/).waitFor();
+    await editor.getByLabel("重复频率").selectOption("custom");
+    const raw=editor.getByLabel("重复规则");
+    assert.equal(await raw.inputValue(),"FREQ=WEEKLY");
+    await raw.fill("FREQ=YEARLY");
+    await editor.getByText(/请核对规则/).waitFor();
+    await raw.fill("FREQ=WEEKLY;COUNT=4");
+    await editor.getByText(/共 4 次/).waitFor();
+    page.once("dialog",d=>d.accept());
+    await editor.getByLabel("重复频率").selectOption("FREQ=DAILY");
+    await editor.getByLabel("重复频率").selectOption("custom");
+    assert.equal(await raw.inputValue(),"FREQ=WEEKLY;COUNT=4");
     page.once("dialog", d=>d.accept());
     await click(editor.getByRole("button",{name:"关闭",exact:true}));
     let created;
@@ -390,7 +442,7 @@ export async function checkPriority(page, projects, rows, mobile){
     return r.fulfill({json:{snapshot:"fixture",library:{Nodes:[],Edges:[]},hits:[]}});
   });
   await page.route("**/app/board/files",r=>r.fulfill({json:{context:[]}}));
-  const idea={id:crypto.randomUUID(),title:"设计对照",version:1,context:[],tags:[],original:"原文",status:"Inbox",projects:[project],updated_at:new Date().toISOString()};
+  const idea={id:crypto.randomUUID(),title:"设计对照",version:1,context:[],tags:[],original:"设计对照",status:"Inbox",projects:[project],updated_at:new Date().toISOString()};
   let created,createdCount=0,links=0;
   await page.route("**/app/board/ideas",r=>{
     const v=r.request().postDataJSON();
@@ -406,6 +458,7 @@ export async function checkPriority(page, projects, rows, mobile){
   });
   await page.route("**/app/board/edit",r=>{
     const input=r.request().postDataJSON();
+    assert.equal(input.Description||"","");
     createdCount++;
     created={...task,ID:input.ID,Key:"WU-888",Version:input.Version+1,Title:input.Title};
     return r.fulfill({status:204});
@@ -415,8 +468,12 @@ export async function checkPriority(page, projects, rows, mobile){
   await page.goto(ideaURL);
   await click(button("转为任务"));
   const compose=page.locator("dialog.next-compose[open]");
+  await compose.getByLabel("目标项目").selectOption("");
+  assert.equal(await compose.locator(".next-context strong").innerText(),"转为任务");
   await compose.getByLabel("目标项目").selectOption(project);
   await click(compose.getByText("编辑草稿"));
+  assert.ok((await compose.getByRole("link",{name:idea.title}).getAttribute("href")).includes(idea.id));
+  await compose.getByText(/不会自动派发/).first().waitFor();
   await click(compose.getByText("创建任务"));
   await compose.getByText(/WU-888/).waitFor();
   await click(compose.getByText("关联这张任务与想法"));

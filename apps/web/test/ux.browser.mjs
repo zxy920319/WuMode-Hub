@@ -59,6 +59,7 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.keyboard.press("Escape");
   if (mobile) {
     await page.setViewportSize({width:320,height:844});
+    assert.deepEqual(await page.locator(".next-bottom > *").allTextContents(),["首页","待处理","项目","日历","更多"]);
     await click(page.locator(".next-bottom button"));
     const links = await page.locator("dialog[open] > a").evaluateAll(els =>
       els.map(el => el.getBoundingClientRect().toJSON()));
@@ -267,7 +268,7 @@ export async function checkUX(page,projects,rows,mobile) {
         await click(dialog.getByRole("button",{name:"关闭",exact:true}));
         await dialog.waitFor({state:"hidden"});
       }
-      await click(menu);
+      await click(page.locator(".board-refine summary"));
       await page.getByLabel("按字段排序").selectOption("Size");
       await page.getByLabel("所有标签").selectOption("Alpha");
       await page.getByPlaceholder("筛选字段值").fill("XL");
@@ -307,6 +308,7 @@ export async function checkUX(page,projects,rows,mobile) {
       await page.waitForFunction(()=>!history.state?.boardDetail && !location.hash.includes("ticket="));
       await page.goto(base+"#home");
       await page.locator("html.home-page").waitFor();
+      if(await page.locator(".next-bottom").isVisible())await click(page.locator(".next-bottom button"));
       const reviews=page.locator('a[href="#board?reviews=1"]:visible').first();
       await click(reviews);
       await page.getByRole("dialog",{name:"复盘",exact:true}).waitFor();
