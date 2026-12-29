@@ -248,7 +248,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 		t.Fatal("missing capability guidance")
 	}
 	t.Log("skill list and skill sync wumode installed the bundled guide in a disposable profile")
-	checkRevokedBusiness := testBusinessCLI(t, run, server, browser, original, ticket, chat, other, guide)
+	checkRevokedBusiness := testBusinessCLI(t, run, original, ticket, chat, other, guide)
 	command := func(id, project uuid.UUID, action string, request remote.Request, ok bool) []byte {
 		t.Helper()
 		input, err := json.Marshal(request)

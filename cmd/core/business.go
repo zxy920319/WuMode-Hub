@@ -74,27 +74,6 @@ func (s *ownerServer) business(w http.ResponseWriter, r *http.Request, in remote
 		w.WriteHeader(400)
 		return
 	}
-	if task.Operation == "workspace.record" {
-		var c panelCommand
-		if !strictBusiness(task.Input, &c) {
-			w.WriteHeader(400)
-			return
-		}
-		switch c.Kind {
-		case "approved", "rejected", "deferred":
-			rule.confirm = true
-		}
-	}
-	if !rule.confirm && task.Decision != uuid.Nil {
-		w.WriteHeader(400)
-		return
-	}
-	var lookup uuid.UUID
-	if task.CheckDecision != nil && (!rule.confirm || task.Decision != uuid.Nil ||
-		json.Unmarshal(task.CheckDecision, &lookup) != nil || lookup == uuid.Nil) {
-		w.WriteHeader(400)
-		return
-	}
 	ctx, ws, p := r.Context(), s.store.Workspace, in.Project
 	check := func(ctx context.Context, q *db.Queries) error {
 		err := guard(ctx, q)
@@ -105,11 +84,6 @@ func (s *ownerServer) business(w http.ResponseWriter, r *http.Request, in remote
 	}
 	cmd := db.Command{WorkspaceID: ws, ProjectID: p, ActorID: actor, SessionID: &out.Session, Key: in.Key, Operation: "POST /remote/v1/manage/business", Payload: in.Task}
 	execute := func(ctx context.Context, tx pgx.Tx) (db.Reply, []db.Message, error) {
-		if rule.confirm {
-			if err := approveBusinessOperation(ctx, tx, cmd, task); err != nil {
-				return db.Reply{}, nil, err
-			}
-		}
 		var result any
 		var messages []db.Message
 		var err error
@@ -126,24 +100,9 @@ func (s *ownerServer) business(w http.ResponseWriter, r *http.Request, in remote
 	}
 	var reply db.Reply
 	var err error
-	switch {
-	case rule.confirm && task.Decision == uuid.Nil:
-		err = pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
-			if e := check(ctx, db.New(tx)); e != nil {
-				return e
-			}
-			if lookup != uuid.Nil {
-				var err error
-				reply.Body, err = checkBusinessDecision(ctx, tx, cmd, out.Device, task, lookup)
-				return err
-			}
-			data, e := requestBusinessDecision(ctx, tx, cmd, out.Device, task)
-			reply.Body = data
-			return e
-		})
-	case rule.write:
+	if rule.write {
 		reply, _, err = db.ExecuteCheckedTx(ctx, s.store.Pool, cmd, check, execute)
-	default:
+	} else {
 		err = pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
 			if e := check(ctx, db.New(tx)); e != nil {
 				return e
@@ -264,6 +223,9 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 		if action == "project" && (c.Version == 0 || c.Archived || c.Repository != nil) {
 			return nil, db.ErrInvalidCommand
 		}
+		if action == "bind" && strings.TrimSpace(c.Name) == "" {
+			return nil, db.ErrInvalidCommand
+		}
 		c.Project, c.Action = p, action
 		_, err := s.panelMutation(ctx, tx, cmd.ActorID, c)
 		return map[string]any{"ok": true, "id": c.ID}, err
@@ -286,6 +248,9 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 				return nil, db.ErrInvalidCommand
 			}
 			a.RequestID = cmd.Key
+		}
+		if (op == "review" || op == "develop") && (a.TicketID == uuid.Nil || a.DeviceID == uuid.Nil || a.SnapshotID == uuid.Nil || a.LeaseID == uuid.Nil) {
+			return nil, db.ErrInvalidCommand
 		}
 		a.Action, a.ProjectID = op, p
 		a.ConfirmDevelopment = op == "develop"
