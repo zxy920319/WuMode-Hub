@@ -1008,6 +1008,10 @@ export function OwnerBoard({
   const dragging = useRef("");
   const pressedCard = useRef("");
   const suppressClick = useRef(0);
+  const swipe=useRef<{x:number;y:number}|null>(null);
+  const actionSheet=useRef<HTMLDialogElement>(null);
+  const [actionID,actionsFor]=useState("");
+  const actionCard=byID.get(actionID);
   const [drop, setDrop] = useState("");
   const [moveFilter, filterMove]=useState("");
   const [activeMove, movingID]=useState("");
@@ -1809,7 +1813,7 @@ export function OwnerBoard({
                 <div className="board-toolbar">
                   <div className="board-label">
                     <div className="next-view">
-                      <button aria-pressed={!outline} onClick={()=>tree(false)}><HubIcon name="Columns3"/>{t("Columns","三列")}</button>
+                      <button aria-pressed={!outline} onClick={()=>tree(false)}><HubIcon name="Columns3"/><span className="wide-columns">{t("Columns","三列")}</span><span className="by-state">{t("By status","按状态")}</span></button>
                       <button aria-pressed={outline} onClick={()=>tree(true)}><ListTree size={17} aria-hidden />{t("Task tree","任务树")}</button>
                     </div>
                     <span id="board-count">
@@ -1936,9 +1940,29 @@ export function OwnerBoard({
                     {lanes[1].filter((c) => c.State === "blocked").length}
                   </small>
                 )}
-                {movable && <small id="move-help">{t("Select the grip to move. On a card, Alt + ↑/↓ reorders and Alt + ←/→ changes columns.", "点按卡片把手移动。聚焦卡片后，Alt + ↑/↓ 排序，Alt + ←/→ 换列。")}</small>}
-                {movable && <small>{t("Moving an unassigned task to In progress assigns it to you. Completing it keeps your name in history.","未分配的任务移入进行中后由本人负责，完成后保留完成者记录。")}</small>}
-                <div className="columns">
+                <small className="by-state">{t("Swipe or tap a status to browse. Use the card menu to move a task.","左右滑动或点按状态切列。移动任务请打开卡片菜单。")}</small>
+                {movable&&<details className="move-tips" onKeyDown={e=>{
+                  if(e.key==="Escape"){e.currentTarget.open=false;e.currentTarget.querySelector("summary")?.focus()}
+                }}>
+                  <summary>{t("Moving tasks and keyboard shortcuts","移动任务与键盘帮助")}</summary>
+                  <p id="move-help">{t("Use the card menu or grip to move. Alt + ↑/↓ reorders and Alt + ←/→ changes columns.","用卡片菜单或把手移动任务。聚焦卡片后，Alt + ↑/↓ 排序，Alt + ←/→ 换列。")}</p>
+                  <p>{t("Moving an unassigned task to In progress assigns it to you. Completing it keeps your name in history.","未分配的任务移入进行中后由本人负责，完成后保留完成者记录。")}</p>
+                </details>}
+                <div className="columns" onTouchStart={e=>{
+                  const p=e.touches[0];
+                  swipe.current=e.touches.length===1 && matchMedia("(max-width:660px)").matches &&
+                    !(e.target as Element).closest("input,textarea,select,summary,.capture,.card-options") ? {x:p.clientX,y:p.clientY}:null;
+                }} onTouchMove={e=>{
+                  const from=swipe.current,p=e.touches[0];
+                  if(from&&(e.touches.length!==1||Math.abs(p.clientY-from.y)>Math.max(14,Math.abs(p.clientX-from.x))))swipe.current=null;
+                }} onTouchCancel={()=>swipe.current=null} onTouchEnd={e=>{
+                  const from=swipe.current,p=e.changedTouches[0];swipe.current=null;
+                  if(!from||e.touches.length)return;
+                  const dx=p.clientX-from.x;
+                  if(Math.abs(dx)<Math.max(55,Math.abs(p.clientY-from.y)*1.6))return;
+                  setStage(Math.max(0,Math.min(lanes.length-1,(capturing?0:stage)+(dx<0?1:-1))));
+                  setCapturing(false);
+                }}>
                   {lanes.map((lane, i) => (
                     <section
                       key={i}
@@ -2162,6 +2186,10 @@ export function OwnerBoard({
                               {!!c.FileCount && <small>{t("Attachments","附件")} · {c.FileCount}</small>}
                               {meta(c)}
                             </button>
+                              <button type="button" className="card-options" aria-haspopup="dialog"
+                                aria-label={t("Card menu ","卡片菜单 ")+c.Key} onClick={e=>{
+                                  e.currentTarget.focus({preventScroll:true});actionsFor(c.ID);actionSheet.current?.showModal();
+                                }}><Ellipsis size={20} aria-hidden/></button>
                               <button type="button" disabled={!movable}
                                 className="grip"
                                 title={t(
@@ -2306,6 +2334,14 @@ export function OwnerBoard({
         {!offline&&<button type="button" onClick={()=>{settings.current?.close();setAssistantOpen(true);assistantPanel.current?.showModal()}}>{t("WuMode Deck devices","WuMode Deck 设备")}</button>}
         {!offline&&<button type="button" onClick={()=>{settings.current?.close();window.dispatchEvent(new Event("witchup-notice-settings"))}}>{t("Notifications","通知")}</button>}
         {settingsOpen && <Devices key={project} csrf={csrf} project={project} />}
+      </dialog>
+      <dialog ref={actionSheet} closedby="any" className="card-sheet" aria-labelledby="card-sheet-title" onClose={()=>actionsFor("")}>
+        <strong id="card-sheet-title">{actionCard?.Key} · {actionCard?.Title}</strong>
+        <button disabled={!actionCard||!movable} onClick={()=>{
+          actionSheet.current?.close();
+          if(actionCard)openMove(actionCard,laneOf(actionCard),"");
+        }}>{t("Move","移动")}</button>
+        <button onClick={()=>actionSheet.current?.close()}>{t("Cancel","取消")}</button>
       </dialog>
       <dialog closedby="any"
         ref={dialog}
