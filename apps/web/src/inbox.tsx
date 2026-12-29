@@ -101,6 +101,7 @@ export function Inbox({
     dialog.current.scrollTop = returnScroll.current;
     returnScroll.current = null;
   }, [names]);
+  const service=useRef<(issue?:NoticeIssue)=>void>(()=>{});
   const generation = useRef(0),
     popups = useRef(new Map<string, { rev: number; popup: Notification }>());
   const request: RequestJSON = async (name, body) => {
@@ -144,6 +145,7 @@ export function Inbox({
       const rows = await request("active");
       if (version !== generation.current) return;
       if (!Array.isArray(rows)) throw Error();
+      service.current();
       set(rows);mark(true);
       attention?.(grouped(rows.filter(pending)).length);
       warn(undefined);
@@ -185,6 +187,7 @@ export function Inbox({
       mark(false);
       const code=(e as Error).message;
       const reason=code==="401"?"expired":code==="403"?"denied":code==="disabled"?"disabled":"unknown";
+      service.current(reason);
       if(reason!=="unknown"){
         historyVersion.current++;
         historyReady(false);readingHistory(false);historyFailed(false);
@@ -208,35 +211,55 @@ export function Inbox({
   }
   useEffect(() => {
     mark(false);set([]);history([]);report("");setRetry(undefined);attention?.(-1);
-    let stopped = false, healthy = false,
-      socket: WebSocket | undefined,
-      retry = 0,
-      delay = 1500;
-    const connect = () => {
-      if (stopped || !navigator.onLine || !window.WebSocket || (socket&&socket.readyState<2)) return;
+    let stopped=false, socket: WebSocket | undefined, retry=0, handshake=0, failures=0, streamFailures=0;
+    const visible=()=>!stopped && !document.hidden && navigator.onLine;
+    function disconnect(){
       clearTimeout(retry);
+      clearTimeout(handshake);
+      const current=socket;
+      socket=undefined;
+      current?.close();
+    }
+    function backoff(stream=true){
+      disconnect();
+      if(!visible() || (!stream && failures>=3))return;
+      const delay=3000 * 2**(stream?streamFailures++:failures++);
+      retry=window.setTimeout(()=>{if(visible()) void refresh()},delay);
+    }
+    // Only a successful active read can authorize a subscription. Board
+    // sync and its fallback polling never start a Messenger connection.
+    service.current=(issue)=>{
+      clearTimeout(retry);
+      if(!visible() || issue){
+        if(issue==="unknown")backoff(false);
+        else disconnect();
+        return;
+      }
+      failures=0;
+      if(socket && socket.readyState<2)return;
+      if(!window.WebSocket || streamFailures>=3){
+        retry=window.setTimeout(()=>{if(visible()) void refresh()},30000);
+        return;
+      }
       try {socket = new WebSocket(
         (location.protocol === "https:" ? "wss://" : "ws://") +
           location.host +
           "/app/messenger/stream",
       );
-      }catch {healthy=false;retry=window.setTimeout(connect,delay);return}
+      }catch {backoff();return}
       const current=socket;
+      handshake=window.setTimeout(()=>{if(socket===current)backoff()},12000);
       socket.onmessage = (e) => {
         if(stopped||socket!==current)return;
         if (e.data === "refresh") {
-          healthy = true;
-          delay = 1500;
+          clearTimeout(handshake);
+          streamFailures=0;
           void refresh();
         }
       };
       socket.onclose = () => {
         if(stopped||socket!==current)return;
-        healthy = false;
-        if (!stopped) {
-          retry = window.setTimeout(connect, delay);
-          delay = Math.min(30000, delay * 2);
-        }
+        backoff();
       };
     };
     const show = () => open(2);
@@ -246,7 +269,16 @@ export function Inbox({
     const push = (e: MessageEvent) => {
       if (e.data === "witchup-inbox") open();
     };
-    const resync = () => {if(stopped)return;void refresh(); if(!socket||socket.readyState>=2)connect()};
+    const resync = () => {
+      if(!visible()){disconnect();return}
+      streamFailures=0;
+      failures=0;
+      clearTimeout(retry);
+      void refresh();
+    };
+    const channel=new BroadcastChannel("wumode-notice-preferences");
+    channel.onmessage=resync;
+    window.addEventListener("offline",disconnect);
     window.addEventListener("witchup-notice-settings", openSettings);
     window.addEventListener("witchup-pending", show);
     window.addEventListener("online", resync);
@@ -268,10 +300,7 @@ export function Inbox({
       window.history.replaceState(null, "", "#home");
       open();
     } else resync();
-    connect();
-    const resume = () => { if (!document.hidden) resync() };
-    document.addEventListener("visibilitychange", resume);
-    const timer = setInterval(() => { if (!healthy) resume() }, 30000);
+    document.addEventListener("visibilitychange", resync);
     return () => {
       stopped = true;window.removeEventListener("popstate",restore);
       generation.current++;
@@ -280,10 +309,11 @@ export function Inbox({
       window.removeEventListener("witchup-pending", show);
       window.removeEventListener("online", resync);
       navigator.serviceWorker?.removeEventListener?.("message", push);
-      document.removeEventListener("visibilitychange", resume);
-      clearInterval(timer);
-      clearTimeout(retry);
-      socket?.close();
+      document.removeEventListener("visibilitychange", resync);
+      window.removeEventListener("offline",disconnect);
+      channel.close();
+      service.current=()=>{};
+      disconnect();
       for (const e of popups.current.values()) e.popup.close();
       popups.current.clear();
     };
@@ -436,7 +466,11 @@ export function Inbox({
               request={request}
               names={names}
               events={[...new Set([...active, ...past].map((n) => n.type))]}
-              saved={() => void refresh()}
+              saved={() => {
+                const channel=new BroadcastChannel("wumode-notice-preferences");
+                channel.postMessage("saved");
+                channel.close();
+              }}
             />
           ) : busy && <p role="status">{t("Loading settings…","正在读取设置…")}</p> : (
             <>
@@ -444,6 +478,7 @@ export function Inbox({
                 {tabs.map((name, i) => (
                   <button
                     key={i}
+                    disabled={i===3 && !!issue && issue!=="unknown"}
                     aria-pressed={tab === i}
                     onClick={() => {
                       view(i);
