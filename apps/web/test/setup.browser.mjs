@@ -143,5 +143,44 @@ export async function checkSetup(page,fixture,mobile){
   assert.equal(writes.length,1);
   assert.ok(actions.every(a=>["presence","project-summary","list","projectHealth"].includes(a)),JSON.stringify(actions));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.route("**/owner/setup",r=>r.fulfill({json:{preferences:{version:0},authentication:"tailnet",has_projects:true}}));
+  let issued=0;
+  const start=Date.now();
+  await page.clock.install({time:start});
+  await page.route("**/owner/mobile-recovery",r=>{
+    const n=++issued;
+    return r.fulfill({json:{project:r.request().postDataJSON().Project,origin:new URL(root).origin,
+      workspace:"Demo",name:"Project",devices:[],qr:"AA==",link:"fixture-"+n,
+      expires:n===4?"invalid":new Date(start+n*300000).toISOString()}});
+  });
+  await page.goto(root+"#projects");
+  await page.reload();
+  await page.locator(".setup-bar button").click();
+  const panel=page.locator(".mobile-recovery");
+  await panel.locator("summary").click();
+  const generate=panel.getByRole("button",{name:/生成恢复二维码/});
+  const link=panel.locator("a[download]");
+  async function checkExpired(count){
+    await panel.getByRole("status").filter({hasText:"已过期"}).waitFor();
+    assert.equal(await panel.locator("img, a[download]").count(),0);
+    assert.equal(issued,count);
+  }
+  await generate.click();
+  await panel.locator("img").waitFor();
+  assert.match(await link.getAttribute("href"),/fixture-1/);
+  await page.clock.fastForward(300000);
+  await checkExpired(1);
+  await generate.click();
+  assert.match(await link.getAttribute("href"),/fixture-2/);
+  await page.clock.setSystemTime(start+600001);
+  await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+  await checkExpired(2);
+  await generate.click();
+  await link.waitFor();
+  await page.clock.setSystemTime(start+900001);
+  assert.equal(await link.evaluate(a=>a.dispatchEvent(new MouseEvent("click",{bubbles:true,cancelable:true}))),false);
+  await checkExpired(3);
+  await generate.click();
+  await checkExpired(4);
   console.log("Hub-only capture and recovery passed",width);
 }
