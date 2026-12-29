@@ -59,7 +59,11 @@ export function MobileRecovery({csrf,projects,candidates}:{
   function visit(value:string) {
     try {
       const url=new URL(value);
-      if(url.protocol!=="https:" || url.origin!==value)throw Error();
+      // Check the raw boundary too. URL normalizes dot segments and empty
+      // delimiters, which must not turn a path or a query into an origin.
+      if(url.protocol!=="https:" || !/^https:\/\/[^@\\/?#\s]+\/?$/i.test(value) ||
+        url.username || url.password || url.pathname!=="/" || url.search || url.hash)throw Error();
+      report("");
       if(confirm(t("Check the new address before signing in. Your session stays here.","请核对新地址，到新站点后需要重新登录。")+"\n"+url.origin))
         location.assign(url.origin+"/owner/#move-start");
     }catch{report(t("Use an HTTPS origin without a path.","请填写不带路径的 HTTPS 地址。"))}
