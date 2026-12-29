@@ -564,6 +564,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.getByText("Add subtask").click();
   const prepare = page.getByLabel(/Prepare task for agents/);
   assert.equal(await prepare.isVisible(), false);
+  await page.getByText("Additional settings",{exact:true}).click();
   await page.locator(".task-plan > summary").click();
   assert.equal((await prepare.boundingBox()).width, 18);
   assert.equal((await prepare.boundingBox()).height, 18);
@@ -586,7 +587,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     .getByLabel("Linked specs")
     .selectOption({ label: "Decision record" });
   await page.getByLabel("Due date").fill("2026-12-15");
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByRole("button", { name: "Create task" }).click();
   // The parent already has one child. Wait for the observer to receive
   // the new total before it chooses the first populated mobile lane.
   const subboard = observer.getByRole("button", {name: /Sub-board/});
@@ -1067,7 +1068,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     await destination(0).getByText(title, { exact: true }).click();
     await page.getByText("Add subtask").click();
     await page.getByLabel("Task title").fill(subtask);
-    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByRole("button", { name: "Create task" }).click();
     await destination(0).getByText(subtask, { exact: true }).waitFor();
     const drag = (name, lane) => page.locator(".cards .card")
       .filter({hasText:name}).dragTo(destination(lane), {targetPosition:{x:12,y:12}});

@@ -417,7 +417,7 @@ export async function checkPriority(page, projects, rows, mobile){
   const compose=page.locator("dialog.next-compose[open]");
   await compose.getByLabel("目标项目").selectOption(project);
   await click(compose.getByText("编辑草稿"));
-  await click(compose.getByText("保存修改"));
+  await click(compose.getByText("创建任务"));
   await compose.getByText(/WU-888/).waitFor();
   await click(compose.getByText("关联这张任务与想法"));
   await compose.getByText(/只需补关联/).waitFor();

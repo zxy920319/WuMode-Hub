@@ -20,6 +20,7 @@ type Props = Slots & {
   project: string;
   onTake?: () => void;
   editing: boolean;
+  creating: boolean;
   offline: boolean;
   failed: boolean;
   attention: string;
@@ -33,7 +34,7 @@ export function TaskLayout(p: Props) {
     <div className="task-form">
       <div className="task-main">
         {p.parents}
-        <h1 id="board-detail-title">{p.card.Title}</h1>
+        <h1 id="board-detail-title" className={p.creating?"board-sr":undefined}>{p.creating?t("New task","新建任务"):p.card.Title}</h1>
         {p.properties}{p.childrenLink}
         {p.editor}
         {p.delivery}{p.card.State!=="blocked" && p.warnings}{p.references}{p.contributions}{p.outcomes}

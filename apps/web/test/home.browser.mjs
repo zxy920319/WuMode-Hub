@@ -721,7 +721,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await composer.locator("select").selectOption(projects[0].ID);
       await composer.getByText("编辑草稿").click();
       assert.equal(await composer.locator(".edit-ticket input").first().inputValue(),"Review");
-      assert.equal(await composer.locator(".edit-ticket textarea").nth(1).inputValue(),"Check 中文");
+      assert.equal(await composer.getByLabel("说明",{exact:true}).inputValue(),"Check 中文");
       await composer.getByRole("button",{name:"关闭",exact:true}).click();
       await main.locator("article").getByRole("button",{name:"编辑",exact:true}).click();
       await main.locator("textarea").fill("Updated");

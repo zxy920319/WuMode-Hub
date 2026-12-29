@@ -95,6 +95,43 @@ export async function checkUX(page,projects,rows,mobile) {
   await page.waitForFunction(id=>document.querySelector(".home-capture select")?.value===id,id);
   assert.equal(await picker.locator("option:checked").innerText(),projects[0].Name);
   await page.unroute(homePattern,single);
+  const calls=[];
+  const assistant=r=>{
+    const body=r.request().postDataJSON();calls.push(body.action);
+    return r.fulfill({json:body.action==="project-summary"?{project_id:id,repository:null,policy:null}:[]});
+  };
+  await page.route("**/owner/assistant",assistant);
+  let created;
+  await page.route("**/app/board/edit",r=>{
+    const body=r.request().postDataJSON();
+    assert.ok(body.Create&&body.Project===id&&!created);
+    created={...task,ID:body.ID,Title:body.Title,Description:body.Description,Key:"QT-003",State:"todo",Version:body.Version+1,Editable:true};
+    rows[0].push(created);
+    return r.fulfill({status:204});
+  },{times:1});
+  await page.locator("#quick-task").fill("整理收据");
+  await click(button("完整新建任务"));
+  const form=page.locator("dialog[open] .edit-ticket");
+  await form.getByLabel("说明",{exact:true}).fill("保留纸质收据");
+  assert.equal(await form.getByLabel("任务标题").inputValue(),"整理收据");
+  assert.equal(await form.getByLabel("优先级").isVisible(),false);
+  await click(form.getByText("补充设置"));
+  await form.getByLabel("优先级").waitFor();
+  await click(form.getByText("补充设置"));
+  await click(button("创建任务"));
+  await page.getByText(/已创建 QT-003/).waitFor();
+  await click(page.getByRole("link",{name:"查看 QT-003"}));
+  const reader=page.locator("dialog.task-reader[open]");
+  await reader.getByText("保留纸质收据",{exact:true}).waitFor();
+  assert.equal(new URLSearchParams(new URL(page.url()).hash.split("?")[1]).get("ticket"),created.ID);
+  await page.reload();
+  await reader.getByText("QT-003",{exact:true}).first().waitFor();
+  await click(button("编辑任务"));
+  await button("保存修改").waitFor();
+  assert.ok(calls.every(a=>["presence","project-summary","list"].includes(a)),JSON.stringify(calls));
+  await page.unroute("**/owner/assistant",assistant);
+  await page.goto("about:blank");
+  await page.goto("https://fixture.invalid/app/#home");
 
   const notices = Array.from({length: 10}, (_, i) => ({
     id: String(i), revision: 1, project: id, ticket: i === 4 ? task.ID : crypto.randomUUID(),

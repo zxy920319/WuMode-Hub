@@ -195,6 +195,7 @@ export function OwnerBoard({
   const [busy, lock] = useState(false);
   const [loading, wait] = useState(true);
   const [notice, notify] = useState("");
+  const [receipt,created]=useState<{project:string;id:string;key:string;message:string}>();
   useEffect(()=>{
     if(!notice) return;
     const timeout=setTimeout(()=>notify(""),6000);
@@ -1771,7 +1772,10 @@ export function OwnerBoard({
             </div>
           )}
           {donePage.failed && <button onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button>}
-          {notice && !moving && !readError && !offline && <p role="status">{notice}</p>}
+          {notice && !moving && !readError && !offline && <p role="status">{notice}
+            {receipt?.project===project && receipt.message===notice &&
+              <> · <a href={boardRoute(project,{ticket:receipt.id})} aria-label={t("View ","查看 ")+receipt.key}>{t("View","查看")}</a></>}
+          </p>}
           {pendingMove?.project===project && <div role="alert">
             {pendingMove.source.Key} · {t("Verify the refreshed order before retrying.", "请核对刷新后的顺序。")}
             <button disabled={!movable} onClick={()=>void reorder(pendingMove.source,pendingMove.lane,pendingMove.at,pendingMove.body)}>{t("Retry same move","按原请求重试移动")}</button>
@@ -2439,6 +2443,7 @@ export function OwnerBoard({
             card={current.State==="done" && indexed?.Version===current.Version ? {...current,CompletedAt:indexed.CompletedAt} : current}
             projectName={projectName || ""}
             editing={editing}
+            creating={!!draft}
             offline={offline}
             failed={failed}
             record={record?.ID === current.ID ? record : null}
@@ -2492,7 +2497,9 @@ export function OwnerBoard({
                     try{sessionStorage.removeItem("witchup-draft::"+sessionID+":home")}catch{}
                     window.history.replaceState({},"",boardRoute(project,{}));
                   }
-                  const update = changedAgain
+                  const update = draft
+                    ? t("Created ","已创建 ")+next.Key+(changedAgain?t(" · Updated since creation"," · 随后又有变更"):"")
+                    : changedAgain
                     ? t("Saved, then changed again. Showing the latest version.", "已保存，随后又有变更。当前显示最新版。")
                     : t("Changes saved","修改已保存");
                   if (
@@ -2513,6 +2520,7 @@ export function OwnerBoard({
                     }
                     detail.current?.close();
                     reset();
+                    if(draft)created({project,id:next.ID,key:next.Key,message:update});
                     notify(update);
                     setScope(next.Parent || "");
                     setHistory(next.Archived || next.State === "cancelled");
