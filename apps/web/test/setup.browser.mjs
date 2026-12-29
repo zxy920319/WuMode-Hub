@@ -120,6 +120,10 @@ export async function checkSetup(page,fixture,mobile){
   assert.equal(await env.isVisible(),false);
   assert.equal(await editor.locator('[name="automatic"]').isVisible(),false);
   assert.equal(await next.getByLabel("工作方式").count(),0);
+  await next.locator(".project-health > summary").click();
+  await next.getByLabel("核对内容").selectOption("manual");
+  await button("记录工作目标").click();
+  assert.ok(await next.getByLabel("工作目标").evaluate(e=>e===document.activeElement));
   await next.getByLabel("工作目标").fill("核对 README 安装步骤");
   await button("记录目标").click();
   await button("核对并重试").click();
@@ -137,6 +141,14 @@ export async function checkSetup(page,fixture,mobile){
   await next.getByLabel("工作方式").selectOption("dispatch");
   await next.getByText(/缺少授权/).waitFor();
   await next.getByText(/暂无可用电脑/).waitFor();
+  assert.equal(await next.getByRole("link",{name:"连接电脑"}).getAttribute("href"),"/owner/#access");
+  assert.equal(await next.getByText(/DEVICE_LEASE/).isVisible(),false);
+  await next.getByLabel("核对内容").selectOption("hook");
+  await next.getByText(/CLI Hook 上报/).waitFor();
+  await next.getByLabel("核对内容").selectOption("manual");
+  await button("预览核对要求").click();
+  await next.locator(".work-result details[open] p").waitFor();
+  assert.equal(await next.getByLabel("工作方式").inputValue(),"manual");
   await next.getByLabel("核对内容").selectOption("repository");
   await next.getByText(/目标分支未保护/).waitFor();
   await next.getByText(/未知.*核对规则读取权限/).waitFor();
