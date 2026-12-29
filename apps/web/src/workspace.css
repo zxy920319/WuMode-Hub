@@ -776,9 +776,11 @@
     gap: 0;
   }
   .next-bar > strong {
-    font-size: 0;
-    gap: 0;
+    font-size: 15px;
+    gap: 6px;
+    white-space:nowrap;
   }
+  .next-bar > strong img {display:none}
   .hub-next .next-mobile-links a {
     white-space: nowrap;
   }
