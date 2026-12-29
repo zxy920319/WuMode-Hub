@@ -423,7 +423,7 @@ export async function checkPriority(page, projects, rows, mobile){
     return r.fulfill({json:{snapshot:"fixture",library:{Nodes:[],Edges:[]},hits:[]}});
   });
   await page.route("**/app/board/files",r=>r.fulfill({json:{context:[]}}));
-  const idea={id:crypto.randomUUID(),title:"设计对照",version:1,context:[],tags:[],original:"原文",status:"Inbox",projects:[project],updated_at:new Date().toISOString()};
+  const idea={id:crypto.randomUUID(),title:"设计对照",version:1,context:[],tags:[],original:"设计对照",status:"Inbox",projects:[project],updated_at:new Date().toISOString()};
   let created,createdCount=0,links=0;
   await page.route("**/app/board/ideas",r=>{
     const v=r.request().postDataJSON();
@@ -439,6 +439,7 @@ export async function checkPriority(page, projects, rows, mobile){
   });
   await page.route("**/app/board/edit",r=>{
     const input=r.request().postDataJSON();
+    assert.equal(input.Description||"","");
     createdCount++;
     created={...task,ID:input.ID,Key:"WU-888",Version:input.Version+1,Title:input.Title};
     return r.fulfill({status:204});
@@ -448,8 +449,12 @@ export async function checkPriority(page, projects, rows, mobile){
   await page.goto(ideaURL);
   await click(button("转为任务"));
   const compose=page.locator("dialog.next-compose[open]");
+  await compose.getByLabel("目标项目").selectOption("");
+  assert.equal(await compose.locator(".next-context strong").innerText(),"转为任务");
   await compose.getByLabel("目标项目").selectOption(project);
   await click(compose.getByText("编辑草稿"));
+  assert.ok((await compose.getByRole("link",{name:idea.title}).getAttribute("href")).includes(idea.id));
+  await compose.getByText(/不会自动派发/).first().waitFor();
   await click(compose.getByText("创建任务"));
   await compose.getByText(/WU-888/).waitFor();
   await click(compose.getByText("关联这张任务与想法"));
