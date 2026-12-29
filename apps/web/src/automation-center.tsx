@@ -1,3 +1,4 @@
+import {AutomationForm} from "./automation-form";
 import {useEffect,useRef,useState} from "react";
 import {Activity,Workflow,Plus,ChevronRight,RefreshCw} from "lucide-react";
 import {t} from "./pwa-language";
@@ -133,7 +134,7 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
         rows.map(r=><button data-definition={r.id} key={r.id} aria-pressed={r.id===selected?.id} onClick={()=>canLeave()&&act(()=>read(r))}>
         <span><b>{r.title}</b><small>{r.active ? t("Enabled","已启用") : r.revisions.length ? t("Published · not enabled","已发布 · 未启用") : t("Draft only","仅草稿")}
           {!!r.revisions.length && <> · {r.revisions.length} {t("revisions","个修订")}</>}</small></span><ChevronRight/></button>)}
-      {ready && !offline && !error && !(history?runs:rows).length && !busy && <p className="auto-empty">{history||page?t("No records on this page.","此页暂无记录。"):t("No definitions yet. Create a draft to start.","尚未配置自动化。请先创建草稿。")}</p>}
+      {ready && !offline && !error && (history||!selected) && !(history?runs:rows).length && !busy && <p className="auto-empty">{history||page?t("No records on this page.","此页暂无记录。"):t("No definitions yet. Create a draft to start.","尚未配置自动化。请先创建草稿。")}</p>}
       <div className="auto-tools">
        {page>0&&<button onClick={()=>act(()=>list(history,page-len))}>{t("Previous","上一页")}</button>}
        {(history?runs:rows).length===len&&<button onClick={()=>act(()=>list(history,page+len))}>{t("Next","下一页")}</button>}
@@ -144,7 +145,7 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
         <AutomationRuns key={run.run_id} csrf={csrf} ticket={run.ticket_id} project={run.project_id} initial={run.run_id}/></>:
         <p>{t("Select a run to inspect its steps and receipts.","选择一次运行查看步骤和回执。")}</p>:selected?<>
 
-       <h2>{selected.title}</h2><small>{selected.id}</small>
+       <h2>{selected.title}</h2><details><summary>{t("Definition ID","定义编号")}</summary>{selected.id}</details>
        <label>{t("Version","版本")}<select value={revision} onChange={e=>{if(canLeave())void act(()=>read(selected,e.target.value))}}>
         <option value="">{t("Draft","草稿")}</option>{selected.revisions.map(id=><option key={id} value={id}>{id===selected.active?"✓ ":""}{id}</option>)}
        </select></label>
@@ -155,7 +156,8 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
         {selected.active && selected.active !== revision &&
           <small>{t("Enabled revision","当前启用修订")} · {selected.active}</small>}
        </div>
-       <label>{t("Definition JSON","定义 JSON")}<textarea spellCheck={false} rows={13} readOnly={!!revision} value={text} onChange={e=>{setText(e.target.value);setPreview(undefined);setDirty(true);setSaved("")}}/></label>
+       <AutomationForm key={selected.id+revision} projects={opts.projects} text={text} readOnly={!!revision}
+         set={value=>{setText(value);setPreview(undefined);setDirty(true);setSaved("")}}/>
        <div className="auto-tools">
         {!revision&&<button onClick={()=>act(()=>mutate("draft"))}>{t("Validate & save","校验并保存")}</button>}
         {revision&&<button onClick={()=>{const {sources,...recipe}=JSON.parse(text);setText(pretty(recipe));setDirty(true);setSaved("");setPreview(undefined);setRevision("")}}>{t("Copy to draft","复制到草稿")}</button>}

@@ -330,7 +330,7 @@ async function checkAutomationRevision(page, click) {
   };
   const [active, prior] = definition.revisions;
   const responses = {
-    options: {projects:[], devices:[], interactive:[], interactive_active:false},
+    options: {projects:[{id:crypto.randomUUID(),name:"示例项目"}], devices:[], interactive:[], interactive_active:false},
     catalog: [{...definition, active}],
     get: {draft:definition, snapshot:definition, version:3, active},
     preview: {preview:"fixture", InFlight:2},
@@ -355,5 +355,22 @@ async function checkAutomationRevision(page, click) {
   await click(page.getByRole("button", {name:"模拟",exact:true}));
   await page.locator(".auto-preview").getByText(/未执行变更/).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await click(page.locator(".automation-center").getByRole("button",{name:"新建",exact:true}));
+  const detail=page.locator(".auto-detail");
+  await detail.getByLabel("触发条件").selectOption("label");
+  await detail.getByLabel("触发标签",{exact:true}).fill("就绪");
+  await detail.getByLabel("执行动作 · 追加标签").fill("待复核");
+  await click(detail.getByText("高级 JSON",{exact:true}));
+  const json=detail.getByLabel("定义 JSON");
+  const source=await json.inputValue();
+  const recipe=JSON.parse(source);
+  assert.deepEqual(recipe.projects[responses.options.projects[0].id],{on_label:"就绪",label:"待复核"});
+  await json.fill(JSON.stringify({...recipe,default_label:"复杂配置"}));
+  assert.ok(await detail.getByText("返回普通表单").isDisabled());
+  assert.match(await json.inputValue(),/复杂配置/);
+  await json.fill(source);
+  await click(detail.getByText("返回普通表单"));
+  assert.equal(await detail.getByLabel("触发标签",{exact:true}).inputValue(),"就绪");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.unroute(endpoint);
 }
