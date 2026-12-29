@@ -145,3 +145,15 @@ Core 的 release-once 由受控执行机显式调用，不是后台任务。只�
 结果提交须与执行工作区的基线不同，路径相对仓库根目录。Hub 从已绑定的执行读取仓库、工作分支及基线，记录当前目标、执行、快照和成果版本。提交与单测为执行者报告，交接不证明远程合并、部署或用户目标已达成。
 
 成功后本次执行结束并释放占用。卡片保留 `in_progress`，响应 `context.status=pending_integration` 表示已实现、待集成。丢失回执时用原请求幂等重试，或由有项目读取权限的会话以 `POST /remote/v1/manage` 传 `kind=milestone_results` 与 `ticket_id`，不传请求键。返回 `context.current` 和按版本倒序的 `context.history`（含当前版本）。整改时重新认领并启动，旧版本仅保留在历史。当前版本或快照不匹配时 `current` 为空，不应取旧记录代替。迁移 00109 有交接记录时会阻止直接降级。
+
+### 里程碑内部集成
+
+非代码成果交出后显示 `implemented`。代码成果处于 `pending_integration`。负责人从 `milestone_results.current` 获取来源版本，从 `milestone_baseline_read` 获取基线，核对改动与授权后在可信仓库使用 `go run ./cmd/milestone-git`。沿用准备分支的输入，保留基线分支、规则、里程碑和修订，补充 ticket_id、work_branch 和以下 merge 对象。before 必须是刚复核的集成头。
+
+```json
+{"result_id":"交接记录 UUID","base_commit":"本票基线 SHA","result_commit":"来源 SHA","changed_paths":["src/main.go"],"before":"合并前 SHA"}
+```
+
+助手用 Git merge-tree 检查冲突，以两个父提交建合并提交，再普通推送。分支前移要重新核对目标和受影响测试。冲突交原票整改，跨模块约定由负责人协调。禁止强推。回执不明时用相同参数复查远端第一父链。保护要求 PR 时，按仓库原流程从工作分支向集成分支提 PR，保留合并提交，遵循检查、评审和授权。保护拒绝、无法读取规则或无法证明双亲时保留缺口。
+
+负责人用具备 execution:complete 的会话向 manage 提交 kind=milestone_integrate、ticket_id、row_version（成果 version）、snapshot_id、request_id，task 为助手输出的 integration（result_id、baseline_revision、before、after），保护路径补 pr 编号。Hub 核实仓库、上游基线、双亲、目标可达性和适用的 PR，再锁定重核版本。回读 milestone_results 的 status=integrated、integration 和 current。证据只代表该版本的内部汇合。回执不明先查结果或重放同一请求。

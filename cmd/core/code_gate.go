@@ -30,6 +30,7 @@ type codeCheckout struct {
 var errVerifyDelivery = errors.New("delivery requires provider verification")
 
 type deliveryCheck struct {
+	integration    *db.IntegrationCheck
 	children       []string
 	extra          map[string]fulfillment.Target
 	binding        repository.Binding
@@ -43,6 +44,18 @@ func (s *ownerServer) verifyDelivery(ctx context.Context, check *deliveryCheck, 
 	check.deadline = time.Now().Add(8 * time.Second)
 	ctx, cancel := context.WithDeadline(ctx, check.deadline)
 	defer cancel()
+	if i := check.integration; i != nil {
+		repo := repository.Remote{ID: i.Repo.GitHubID, FullName: i.Repo.Repository}
+		if err := s.github.VerifyAncestor(ctx, repo, i.Repo.BaseCommit, i.Base); err != nil {
+			return err
+		}
+		err := s.github.VerifyIntegration(ctx, repo, i.WorkBranch, i.Repo.Branch, i.Base, i.Source, i.Before, i.After, i.PR)
+		if errors.Is(err, githubapp.ErrInvalid) {
+			return db.DeliveryGap("verify integration target and merge parents")
+		}
+		check.verified = err == nil
+		return err
+	}
 	for _, m := range merges {
 		err := s.github.VerifyMerged(ctx, githubapp.PRSource{Remote: check.binding.Remote, Number: m.PR}, check.branch, check.target, m.Head, m.Result)
 		if errors.Is(err, githubapp.ErrInvalid) {
