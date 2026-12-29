@@ -76,6 +76,9 @@ SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*inte
 				}
 				continue
 			}
+			if e.CompletedBy != "Owner" {
+				t.Fatal("missing manual completion actor", e.ID, e.CompletedBy)
+			}
 			if e.CompletedAt == nil {
 				t.Fatal("missing completion")
 			}
