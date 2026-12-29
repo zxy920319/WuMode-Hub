@@ -49,9 +49,10 @@ type MilestoneResult struct {
 }
 
 type MilestoneResultView struct {
-	Current *MilestoneResult  `json:"current"`
-	History []MilestoneResult `json:"history"`
-	Status  string            `json:"status,omitempty"`
+	Integration *IntegrationCheck `json:"integration,omitempty"`
+	Current     *MilestoneResult  `json:"current"`
+	History     []MilestoneResult `json:"history"`
+	Status      string            `json:"status,omitempty"`
 }
 
 var handoffSHA = regexp.MustCompile("^[0-9a-f]{40}$")
@@ -177,5 +178,24 @@ func (q *Queries) MilestoneResults(ctx context.Context, a RemoteContextParams) (
 		}
 		view.History = append(view.History, result)
 	}
-	return view, rows.Err()
+	if err = rows.Err(); err != nil {
+		return view, err
+	}
+	if r := view.Current; r != nil {
+		if r.ResultCommit == "" {
+			view.Status = "implemented"
+			return view, nil
+		}
+		var proof IntegrationCheck
+		err = q.db.QueryRow(ctx, `SELECT i.body FROM milestone_integrations i
+ JOIN milestone_baselines b ON (b.workspace_id,b.project_id,b.milestone_id,b.revision)=(i.workspace_id,i.project_id,$4,i.revision)
+ WHERE i.workspace_id=$1 AND i.project_id=$2 AND i.result_id=$3 AND i.revision=(SELECT max(revision) FROM milestone_baselines WHERE workspace_id=$1 AND project_id=$2 AND milestone_id=$4)`, a.WorkspaceID, a.ProjectID, r.ID, r.Milestone).Scan(&proof)
+		if err == nil {
+			view.Integration = &proof
+			view.Status = "integrated"
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return view, err
+		}
+	}
+	return view, nil
 }

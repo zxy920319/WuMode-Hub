@@ -19,6 +19,7 @@ import (
 // Prepare operates only in a local, trusted checkout. The Hub never runs a
 // submitted command, opens the supplied path or receives a GitHub token.
 type Request struct {
+	Merge *MergeRequest `json:"merge,omitempty"`
 	Repository
 	MilestoneID uuid.UUID `json:"milestone_id"`
 	Revision    int64     `json:"baseline_revision"`
@@ -27,6 +28,7 @@ type Request struct {
 	Checkout    string    `json:"checkout"`
 }
 type Report struct {
+	Integration *Integration `json:"integration,omitempty"`
 	Repository
 	MilestoneID uuid.UUID `json:"milestone_id"`
 	Revision    int64     `json:"baseline_revision,omitempty"`
@@ -134,6 +136,16 @@ func Prepare(ctx context.Context, dir string, r Request) (Report, error) {
 		return Report{}, errors.New("branch rules changed: review baseline")
 	}
 	r.Protection, r.RulesHash = mode, fingerprint
+	if r.Merge != nil {
+		if !r.Valid() || r.Revision < 1 || r.RulesHash == "" {
+			return Report{}, repository.ErrConfig
+		}
+		pushURL, err := l.git("", "remote", "get-url", "--push", "origin")
+		if err != nil || remote.CheckURL(pushURL) != nil {
+			return Report{}, repository.ErrMismatch
+		}
+		return l.integrate(r)
+	}
 	return l.prepare(r, func(oid string) error {
 		_, err := api("/git/refs", "--method", "POST", "-f", "ref=refs/heads/"+r.Branch, "-f", "sha="+oid)
 		return err

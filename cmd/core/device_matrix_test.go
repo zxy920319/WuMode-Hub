@@ -253,9 +253,77 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		convert.Native, convert.Key = "reader", uuid.New()
 		send(t, "manage", reader, convert, 403)
 	})
-	t.Run("result_handoff", func(t *testing.T) {
+	{
 		_, err := pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,42,'team/result','main','merge')", w, q, uuid.New())
 		must(err)
+	}
+	t.Run("milestone code checkout", func(t *testing.T) {
+		id := uuid.New()
+		call := func(action string, in remote.Request, want int) remote.Response {
+			t.Helper()
+			in.Native, in.Project = native.String(), q
+			if action != "manage" || in.Kind != "milestone_results" {
+				in.Key = uuid.New()
+			}
+			return send(t, action, a.Hub[q], in, want)
+		}
+		call("manage", remote.Request{Object: id, Kind: "task", Task: json.RawMessage(`{"Title":"baseline","Tags":[],"Goal":"verify","Plan":{"Type":"milestone","Criteria":["watch"]}}`)}, 200)
+		current := call("context", remote.Request{Ticket: id}, 200)
+		write := remote.Request{Object: id, Kind: "milestone_baseline", Snapshot: *current.Snapshot,
+			Task: json.RawMessage(`{"requirements":"r1","contract":"api","verification":"e2e","environment":"test","gaps":[],"github_id":42,"repository":"team/result","branch":"ms/dev","target_branch":"main","base_commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","protection":"direct"}`)}
+		call("manage", write, 200)
+		var jobs []remote.Request
+		for i, branch := range []string{"feature/a", "feature/b"} {
+			child := uuid.New()
+			call("manage", remote.Request{Object: child, Kind: "task", Task: json.RawMessage(`{"Title":"code","Tags":[],"Move":true,"Parent":"` + id.String() + `","Description":"code","Plan":{"Type":"code","Prepared":true,"WorkBranch":"` + branch + `","Criteria":["unit"]}}`)}, 200)
+			current = call("context", remote.Request{Ticket: child}, 200)
+			var r db.Requirements
+			if json.Unmarshal(current.Context, &r) != nil || r.Inherited != "ms/dev" {
+				t.Fatal(string(current.Context))
+			}
+			start := remote.Request{Ticket: child, Snapshot: *current.Snapshot, Version: current.Version}
+			start.Version = call("claim", start, 200).Version
+			report := func(path, mode string) json.RawMessage {
+				return json.RawMessage(`{"checkout":"` + path + `","github_id":42,"branch":"` + branch + `","target_branch":"ms/dev","base_commit":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","integration_head":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","dirty":false,"milestone_id":"` + id.String() + `","baseline_revision":1,"protection":"` + mode + `"}`)
+			}
+			start.Workspace = report("/a", "pr")
+			call("start", start, 400)
+			start.Workspace = report("/a", "direct")
+			if i == 1 {
+				call("start", start, 409)
+				start.Workspace = report("/b", "direct")
+			}
+			run := call("start", start, 200)
+			jobs = append(jobs, remote.Request{Ticket: child, Snapshot: *current.Snapshot, Version: run.Version, Execution: *run.Execution, Kind: "milestone_result", Summary: "unit ok", Evidence: map[string]string{"AC-1": "verified"}, Task: json.RawMessage(`{"result_commit":"cccccccccccccccccccccccccccccccccccccccc","changed_paths":["file"],"unit_tests":{"status":"passed","command":"go test","evidence":"ok"}}`)})
+		}
+		provider := &integrationFixture{}
+		old := http.DefaultTransport
+		http.DefaultTransport = provider
+		defer func() { http.DefaultTransport = old }()
+		for index, job := range jobs {
+			call("complete", job, 200)
+			res := call("manage", remote.Request{Ticket: job.Ticket, Kind: "milestone_results"}, 200)
+			var view db.MilestoneResultView
+			if json.Unmarshal(res.Context, &view) != nil || view.Current == nil || view.Current.Target != "ms/dev" {
+				t.Fatal(string(res.Context))
+			}
+			if index != 0 {
+				continue
+			}
+			in := remote.Request{Ticket: job.Ticket, Snapshot: job.Snapshot, Version: view.Current.Version, Kind: "milestone_integrate", Task: json.RawMessage(`{"result_id":"` + view.Current.ID.String() + `","baseline_revision":1,"before":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","after":"dddddddddddddddddddddddddddddddddddddddd"}`)}
+			provider.reject = true
+			call("manage", in, 422)
+			provider.reject = false
+			call("manage", in, 200)
+			count := provider.calls
+			call("manage", in, 200)
+			res = call("manage", remote.Request{Ticket: job.Ticket, Kind: "milestone_results"}, 200)
+			if json.Unmarshal(res.Context, &view) != nil || view.Status != "integrated" || view.Integration == nil || count == 0 || provider.calls != count {
+				t.Fatal(string(res.Context), count, provider.calls)
+			}
+		}
+	})
+	t.Run("result_handoff", func(t *testing.T) {
 		testResultHandoff(t, func(action string, second bool, in remote.Request, want int) remote.Response {
 			t.Helper()
 			in.Native, in.Project = native.String(), q

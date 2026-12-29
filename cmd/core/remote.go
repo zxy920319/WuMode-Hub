@@ -46,6 +46,8 @@ func entryScope(action, kind string) authority.Scope {
 			scope = authority.Read
 		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
 			scope = authority.ProjectManage
+		case "milestone_integrate":
+			scope = authority.ExecutionComplete
 		case "delivery":
 			scope = authority.ExecutionReport
 		case "change_log", "labels", "delivery_status", "delivery_gaps", "milestone_results", "idea_portable", "idea_evidence", "idea_sources", "idea_export", "idea_search", "idea_get", "idea_version", "idea_links", "idea_history", "idea_brief":
@@ -741,6 +743,18 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				}
 				return q.ChatMove(ctx, cmd, in)
 			}
+			if in.Kind == "milestone_integrate" {
+				return q.IntegrateMilestone(ctx, cmd, in, func(i db.IntegrationCheck) error {
+					if check.integration == nil {
+						check.integration = &i
+						return errVerifyDelivery
+					}
+					if *check.integration != i || !check.verified {
+						return pgx.ErrNoRows
+					}
+					return nil
+				})
+			}
 			if in.Kind == "set_labels" {
 				var catalog boardProperties
 				if json.Unmarshal(in.Task, &catalog) != nil || catalog.Labels == nil || catalog.Fields != nil || catalog.Values != nil || !catalog.valid() {
@@ -817,7 +831,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return db.Reply{}, nil, err
 			}
 			out.Version = result.Version
-			out.Context, err = json.Marshal(db.MilestoneResultView{Current: &result, Status: "pending_integration"})
+			status := "pending_integration"
+			if result.ResultCommit == "" {
+				status = "implemented"
+			}
+			out.Context, err = json.Marshal(db.MilestoneResultView{Current: &result, Status: status})
 			if err != nil {
 				return db.Reply{}, nil, err
 			}
