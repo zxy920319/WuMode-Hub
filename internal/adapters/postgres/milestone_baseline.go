@@ -13,6 +13,41 @@ import (
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
+// Only milestone trees need the new relation. Historical parent backfill
+// replays ordinary contexts against schemas predating milestone_baselines.
+func (q *Queries) inheritMilestoneBranch(ctx context.Context, t RemoteContextParams, current *RemoteContextRow) error {
+	var r Requirements
+	if err := json.Unmarshal([]byte(current.CanonicalJson), &r); err != nil {
+		return err
+	}
+	if r.Milestone == nil || r.Ticket.Type != "code" || r.Ticket.Target != "" {
+		return nil
+	}
+	// A submitted child may remain in_progress after releasing its run.
+	// Only a live execution pins the original target.
+	var branch string
+	err := q.db.QueryRow(ctx, `SELECT coalesce(
+	 (SELECT workspace_report->>'target_branch' FROM executions
+	  WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 AND state='active' ORDER BY started_at DESC LIMIT 1),
+	 (SELECT body->>'branch' FROM milestone_baselines
+	  WHERE workspace_id=$1 AND project_id=$2 AND milestone_id=$4 ORDER BY revision DESC LIMIT 1),'')`,
+		t.WorkspaceID, t.ProjectID, t.ID, r.Milestone.ID).Scan(&branch)
+	if err != nil {
+		return err
+	}
+	if branch == "" {
+		return nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(current.CanonicalJson), &fields); err != nil {
+		return err
+	}
+	fields["inherited_target"], _ = json.Marshal(branch)
+	data, err := json.Marshal(fields)
+	current.CanonicalJson = string(data)
+	return err
+}
+
 type MilestoneBaseline struct {
 	milestonegit.Repository
 	Additional      []milestonegit.Repository `json:"additional,omitempty"`

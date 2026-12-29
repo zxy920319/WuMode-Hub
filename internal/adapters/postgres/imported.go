@@ -44,6 +44,9 @@ func (q *Queries) resolveContext(ctx context.Context, arg RemoteContextParams, m
 	}
 	if milestone != nil {
 		r.CanonicalJson = strings.TrimSuffix(r.CanonicalJson, "}") + `,"milestone":` + *milestone + "}"
+		if err = q.inheritMilestoneBranch(ctx, arg, &r); err != nil {
+			return r, err
+		}
 	}
 	r.CanonicalJson, err = goalContext(r.CanonicalJson)
 	if err != nil {

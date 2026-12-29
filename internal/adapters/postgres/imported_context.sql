@@ -75,10 +75,4 @@ SELECT w.state,w.row_version,
  ) src ON true ORDER BY m.depth LIMIT 1)
 FROM cards a JOIN ticket_work w ON w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3
 JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
- CROSS JOIN LATERAL (SELECT coalesce(
-   (SELECT b.body->>'branch' FROM milestone_baselines b
-    WHERE b.workspace_id=$1 AND b.project_id=$2 AND b.milestone_id=(
-      SELECT (m.t->>'id')::uuid FROM milestones m WHERE m.depth>0 ORDER BY m.depth LIMIT 1)
-    ORDER BY b.revision DESC LIMIT 1),
-   (SELECT coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) FROM cards WHERE depth>0 AND coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) IS NOT NULL ORDER BY depth LIMIT 1)
- ) AS branch) inherited WHERE a.depth=0
+ CROSS JOIN LATERAL (SELECT (SELECT coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) FROM cards WHERE depth>0 AND coalesce(nullif(t->>'work_branch',''),nullif(t->>'target_branch','')) IS NOT NULL ORDER BY depth LIMIT 1) AS branch) inherited WHERE a.depth=0
