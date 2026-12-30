@@ -2,6 +2,8 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { PersonalMemory } from "./personal-memory";
 
 type Open = (trigger: HTMLElement, note?: boolean, id?:string) => void;
+const FinderSession=createContext<string | undefined>(undefined);
+export const useFinderSession=()=>useContext(FinderSession);
 const Access = createContext<Open | undefined>(undefined);
 export const usePersonalMemory = () => useContext(Access);
 
@@ -18,7 +20,7 @@ export function PersonalAccess({children, csrf, offline, logout}: {
     requestAnimationFrame(() => entry?.trigger.focus({preventScroll:true}));
   }
   return <Access.Provider value={csrf && !offline ? open : undefined}>
-    {children}
+    <FinderSession.Provider value={!offline ? csrf : undefined}>{children}</FinderSession.Provider>
     {entry && csrf && <PersonalMemory newNote={entry.note} initialID={entry.id} csrf={csrf} close={close} logout={logout} />}
   </Access.Provider>;
 }
