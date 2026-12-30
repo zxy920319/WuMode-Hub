@@ -153,6 +153,10 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 		}
 	}
 	seen := map[string]bool{}
+	if c.CompletedMerges != nil && (c.Action != "agent_approve" || !l.delegatedRelease(cmd, c)) {
+		return Reply{}, nil, ErrInvalidCommand
+	}
+	completed := 0
 	for _, id := range c.Tickets {
 		t, err := uuid.Parse(id)
 		if err != nil || t.String() != id || seen[id] {
@@ -164,8 +168,26 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 		if err = q.db.QueryRow(ctx, "SELECT session_id,state FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, p, t).Scan(&assigned, &state); err != nil {
 			return Reply{}, nil, err
 		}
-		if c.Action == "agent_approve" && (cmd.SessionID == nil || assigned == nil || *assigned != *cmd.SessionID || state != "in_progress") {
-			return Reply{}, nil, ErrInvalidCommand
+		if c.Action == "agent_approve" {
+			merge, declared := c.CompletedMerges[id]
+			switch {
+			case state == "done" && declared:
+				plan := l.Plans[id]
+				if !plan.Verified || plan.Git != "main" || merge != plan.MergeVersion || !releaseSHA(merge) {
+					return Reply{}, nil, ErrInvalidCommand
+				}
+				completed++
+			case !declared && state == "in_progress" && cmd.SessionID != nil && assigned != nil && *assigned == *cmd.SessionID:
+				// Active work still needs this session's assignment.
+			default:
+				return Reply{}, nil, ErrInvalidCommand
+			}
+		}
+		if c.Action == "request" && cmd.SessionID != nil {
+			previous := l.Plans[id].Units[c.Product].Release
+			if previous != "" && l.Releases[previous].Decision == "paused" {
+				return Reply{}, nil, ErrInvalidCommand
+			}
 		}
 		if c.Action == "supersede" {
 			successor, parseErr := uuid.Parse(c.Successor)
@@ -192,6 +214,9 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 			}
 		}
 	}
+	if completed != len(c.CompletedMerges) {
+		return Reply{}, nil, ErrInvalidCommand
+	}
 	now := time.Now().UTC()
 	if c.Action == "plan" {
 		for name, target := range c.Targets {
@@ -213,6 +238,27 @@ func (q *Queries) ChangeDelivery(ctx context.Context, cmd Command, v int64, data
 	}
 	body, _ := json.Marshal(remote.Response{Session: *cmd.SessionID, State: "delivery", Version: v + 1})
 	return Reply{Status: 200, Body: body}, nil, nil
+}
+
+func releaseSHA(s string) bool {
+	return len(s) == 40 && strings.Trim(s, "0123456789abcdef") == "" && s != strings.Repeat("0", 40)
+}
+
+// Check mutable facts only on admission. Ledger replay must not depend on
+// today's ticket assignments or the session reading the history.
+func (l *DeliveryLedger) delegatedRelease(cmd Command, c fulfillment.Change) bool {
+	r := l.Releases[c.Release]
+	if cmd.SessionID == nil || r.Preview != nil || len(c.CompletedMerges) == 0 ||
+		len(c.Commits) != 1 || !releaseSHA(c.Commits[0]) || len(r.Commits) != 1 || r.Commits[0] != c.Commits[0] {
+		return false
+	}
+	for i := len(l.History) - 1; i >= 0; i-- {
+		e := l.History[i]
+		if e.Change.Action == "request" && e.Change.Release == c.Release {
+			return e.Actor == cmd.ActorID && e.Session != nil && *e.Session == *cmd.SessionID
+		}
+	}
+	return false
 }
 
 const publicPRHint = "For another public repo under the same GitHub owner, same work branch directly to main, set a single-ticket target {\"Kind\":\"git\",\"PublicPR\":\"https://github.com/OWNER/REPO/pull/NUMBER\"} and supply additional merge evidence. No template needed. Otherwise use a configured repository."
