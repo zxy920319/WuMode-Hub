@@ -246,3 +246,5 @@
 .idea-jumps {display:flex; gap:16px; flex-wrap:wrap}
 .idea-jumps a {display:inline-flex; align-items:center; min-height:44px; color:var(--accent)}
 .idea-detail .idea-related {display:block; color:var(--accent); margin-bottom:8px}
+
+.idea-range {display:block; color:var(--muted); overflow-wrap:anywhere; margin-block:8px}
