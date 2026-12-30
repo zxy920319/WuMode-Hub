@@ -127,7 +127,6 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
       const receipt: Entry = await r.json();
       if (receipt.ID !== ID || receipt.Revision !== Revision + 1) throw Error();
       verify(undefined); compare(undefined);
-      window.dispatchEvent(new Event("wumode:notes"));
       choose([]); filter(Disabled); search(""); move(0); edit(undefined); history(""); select(undefined);
     } catch {
       verify(entry);
@@ -144,7 +143,6 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
       const r=await post({Action:"forget",ID:entry.ID,Revision:entry.Revision,Confirm:true,RequestID:request.current.key});
       if(r.status===401)return logout();
       if(!r.ok)throw Error();
-      window.dispatchEvent(new Event("wumode:notes"));
       choose([]);select(undefined);display(undefined);reload(refresh+1);
     } catch { warn(t("Deletion unconfirmed. Verify the current version and erasure journal.","删除未确认，请核对当前版本和遗忘记录卷。")); }
     finally {wait(false);}

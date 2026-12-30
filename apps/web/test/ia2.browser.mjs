@@ -178,7 +178,10 @@ async function checkNotes(page,projects,rows){
   const download=page.waitForEvent("download");
   await modal.getByText("导出 JSON").click();
   assert.match((await download).suggestedFilename(),/-v3.json$/);
+  assert.equal(calls.filter(x=>x.Action==="note_titles").length,1);
   await close();
+  await page.locator(".recent-captures").getByText("助手乙").waitFor();
+  assert.equal(calls.filter(x=>x.Action==="note_titles").length,2);
   console.log("Body first, length, lost receipt, conflict, disabled state, export, recent visit and previews passed");
   const overview="#board?project="+project+"&overview=1";
   await page.goto(url+overview);
@@ -229,10 +232,11 @@ async function scale(page){
   await page.goto(url+"#home");
   await page.locator(".next-projects .wh-row").first().waitFor();
   await page.locator(".recent-captures [role=status]").first().waitFor();
+  await page.waitForRequest(r=>r.url().endsWith("/owner/personal-memory"));
   await page.getByText("写笔记",{exact:true}).click();
   const field=page.locator("dialog.personal-memory textarea");
   await field.fill("文".repeat(16000));
-  assert.equal(await page.locator(".recent-captures [role=status]").count(),2);
+  assert.equal(await page.locator(".recent-captures [role=status]").count(),1);
   for(let i=0;i<10;i++){
     data.push(await field.evaluate(async el=>{
       const start=performance.now();

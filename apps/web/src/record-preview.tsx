@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { postJSON } from "./post-json";
 import { language, t } from "./pwa-language";
-import { usePersonalMemory } from "./personal-access";
+import { usePersonalMemory, usePersonalOpen } from "./personal-access";
 import "./record-preview.css";
 
 export type Preview = { id:string; title:string; saved_at:string; external?:boolean; origin?:string };
@@ -13,15 +13,18 @@ export async function noteTitles(csrf:string,query:string,signal:AbortSignal):Pr
 
 export function RecordPreview({csrf,project,notes=false}:{csrf:string;project?:string;notes?:boolean}) {
   const memory=usePersonalMemory();
+  const editing=usePersonalOpen();
+  const paused=notes && editing;
   const [rows,setRows]=useState<Preview[]>();
   const [error,fail]=useState(false);
   const [attempt,retry]=useState(0);
   const label=notes?t("Notes","笔记"):t("Ideas","想法");
   useEffect(()=>{
+    // The notebook serializes reads and writes. Never race its post-save list
+    // refresh. Re-read the preview when the editor closes, including imports.
+    if(paused)return;
     const ctrl=new AbortController();
-    const refresh=()=>retry(x=>x+1);
     const {signal}=ctrl;
-    if(notes)window.addEventListener("wumode:notes",refresh);
     setRows(undefined);fail(false);
     const timer=setTimeout(async()=>{
       try{
@@ -34,8 +37,9 @@ export function RecordPreview({csrf,project,notes=false}:{csrf:string;project?:s
         if (!signal.aborted) setRows(result.slice(0,notes?2:project?3:1));
       }catch{if(!signal.aborted)fail(true)}
     },project || attempt?0:450);
-    return ()=>{clearTimeout(timer);ctrl.abort();window.removeEventListener("wumode:notes",refresh)};
-  },[csrf,project,notes,attempt]);
+    return ()=>{clearTimeout(timer);ctrl.abort()};
+  },[csrf,project,notes,attempt,paused]);
+  if(paused)return null;
   return <div className="record-preview">
     {error ? <small role="alert">{label} · {t("Could not load","读取失败")} <button onClick={()=>retry(x=>x+1)}>{t("Retry","重试")}</button></small> :
       !rows ? <small role="status">{label} · {t("Loading…","正在读取…")}</small> :
