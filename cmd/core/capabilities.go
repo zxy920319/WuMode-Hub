@@ -112,7 +112,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		}
 	}
 	web("board", "project", "context-preview", true)
-	web("board", "workspace", "find", true)
+	web("board", "workspace", "find wishes", true)
 	web("ideas", "workspace", "idea_recent", true)
 	web("workspace", "project", "charter review stop", true)
 	web("workspace", "workspace", "setup", true)

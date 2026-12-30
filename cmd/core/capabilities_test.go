@@ -24,7 +24,7 @@ import (
 // a CLI implementation exists. Printing gaps makes the backlog inspectable.
 func TestCapabilitiesCoverage(t *testing.T) {
 	ops := capabilityAccess{}.operations()
-	for _, key := range []string{"board.find", "ideas.idea_recent", "memory.personal.note_titles", "memory.personal.open_note"} {
+	for _, key := range []string{"board.find", "board.wishes", "ideas.idea_recent", "memory.personal.note_titles", "memory.personal.open_note"} {
 		if ops[key].Status != "owner_required" || ops[key].Target != "workspace" || ops[key].Entry != "" {
 			t.Errorf("%s must remain owner-only", key)
 		}
@@ -77,6 +77,7 @@ func TestCapabilitiesCoverage(t *testing.T) {
 		return false
 	})
 	handlers := map[string]string{
+		"/workspace/wishes": "board.wishes",
 		"/document-sources": "board.document_sources",
 		"/context-preview":  "board.context-preview",
 		"/find":             "board.find",

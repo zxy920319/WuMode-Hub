@@ -154,6 +154,6 @@ request ID and payload. After a session or project change, reconcile by ID
 first. An expired or revoked credential cannot replay a receipt. No browser
 cookie or Owner impersonation is used.
 
-The browser finder and recent records use owner-only workspace operations
-`board.find`, `ideas.idea_recent`, `memory.personal.note_titles` and
+The browser finder, private wishes and recent records use owner-only workspace operations
+`board.find`, `board.wishes`, `ideas.idea_recent`, `memory.personal.note_titles` and
 `memory.personal.open_note`. They expose no new agent command or grant.
