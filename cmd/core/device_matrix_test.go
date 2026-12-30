@@ -707,7 +707,19 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		write(root, 0, map[string]any{"Title": "Storage", "Goal": "Read files", "Tags": []string{}})
 		write(mid, 0, map[string]any{"Title": "Network", "Move": true, "Parent": root, "Tags": []string{}})
 		write(leaf, 0, map[string]any{"Title": "WebDAV", "GoalSource": root, "Move": true, "Parent": mid, "Tags": []string{}})
+		focus := remote.Request{Native: native.String(), Project: p, Ticket: leaf, Kind: "foundations"}
+		send(t, "manage", a.Hub[q], focus, 404)
 		check := func(want bool, goal string) {
+			view := send(t, "manage", a.Hub[p], focus, 200)
+			var body struct {
+				Ticket struct {
+					Goal   string
+					Source string `json:"source_ticket_id"`
+				}
+			}
+			if json.Unmarshal(view.Context, &body) != nil || body.Ticket.Source != root.String() || body.Ticket.Goal != goal {
+				t.Fatalf("objective lineage: %s", view.Context)
+			}
 			got := read(leaf)
 			var c struct {
 				Reference struct {

@@ -42,7 +42,7 @@ func entryScope(action, kind string) authority.Scope {
 		switch kind {
 		case "activity_observe":
 			scope = authority.ExecutionReport
-		case "milestone_baseline_read", "requirement_view", "activity_snapshot", "memory_read", "capabilities":
+		case "foundations", "milestone_baseline_read", "requirement_view", "activity_snapshot", "memory_read", "capabilities":
 			scope = authority.Read
 		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
 			scope = authority.ProjectManage
@@ -399,6 +399,28 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.ContentVersion = out.Version
+		replyRead(err)
+		return
+	}
+	if action == "manage" && in.Kind == "foundations" {
+		w.Header().Set("Cache-Control", "private, no-store")
+		if in.Key != uuid.Nil || len(in.Task) != 0 || in.Version != 0 || in.Summary != "" {
+			w.WriteHeader(400)
+			return
+		}
+		if in.Ticket == uuid.Nil {
+			out.Context, err = q.Foundations(ctx, workspace, in.Project, in.Object)
+		} else {
+			err = pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+				var readErr error
+				out.Context, readErr = db.New(tx).FoundationsForTicket(ctx, workspace, in.Project, in.Object, in.Ticket)
+				return readErr
+			})
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			w.WriteHeader(404)
+			return
+		}
 		replyRead(err)
 		return
 	}
