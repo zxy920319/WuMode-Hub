@@ -178,7 +178,12 @@ func (f *Foundations) Resolve() {
 	f.Review = []int{}
 	f.Status = "available"
 	if len(f.Sources) == 0 && strings.TrimSpace(f.Description) == "" {
-		f.Status = "unconfigured"
+		switch {
+		case f.Shared == nil || f.Shared.Status == "unconfigured":
+			f.Status = "unconfigured"
+		case f.Shared.Status != "verified":
+			f.Status = "incomplete"
+		}
 	}
 	type origin struct {
 		rule  GuidanceRule
