@@ -42,3 +42,15 @@ conversation data, publish to Git or inject entries into Agent context.
 Permanent erasure and recovery of older backups are separate from disabling.
 
 The owner-only read action note_titles returns two recent active note titles or up to eight matches for a nonblank Query (title or body, 200 code points). Each row contains id, saved_at, title, origin and external. No body is included. The owner-only action open_note takes ID and returns the current active note or 404. Both actions use the existing session and erasure checks.
+
+## Notebook references
+
+Use POST /owner/personal-memory with the current owner session and CSRF.
+A session with `notebook` set to `write` supports reads and writes, `read` supports only reads. Missing or empty means use the original editor.
+A business device with current Memory access can use `wumode manage` on the authorized project with `kind=memory_read`, `task.Scope=personal` and `task.Action=references`. For writes use `kind=memory_work`, PlanWrite, `Decision=explicit` and a fresh `RequestID` in task. Check capabilities before use. Example task:
+
+```json
+{"Scope":"personal","Action":"link_record","ID":"<note UUID>","Notebook":{"Kind":"project","Target":"<project UUID>"},"Decision":"explicit","RequestID":"<UUID>"}
+```
+
+Use `idea` for an idea. To remove only this pair send `unlink_record`. For `references` specify ID or Target, not both. Query and Offset page through 25 available matches, linked first. Read the original with its own permission. Devices see only their bound project in this picker. Workspace, actor and request key identify the existing memory receipt. Retry the identical task after an unknown result. A new edit needs a new key. The server stores only the pair, type and time. Forget purges the links. Disabled or archived endpoints disappear from results. Roll back with WUMODE_NOTEBOOK_MODE=read then off, retaining schema and data.

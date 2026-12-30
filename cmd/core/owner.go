@@ -419,7 +419,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"calendar": s.app != nil, "current": event.SessionID, "sessions": sessions, "csrf": csrf(token)})
+		_ = json.NewEncoder(w).Encode(map[string]any{"notebook": notebookMode(), "calendar": s.app != nil, "current": event.SessionID, "sessions": sessions, "csrf": csrf(token)})
 		return
 	}
 	if len(r.Header.Values("X-CSRF-Token")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(csrf(token))) != 1 {
