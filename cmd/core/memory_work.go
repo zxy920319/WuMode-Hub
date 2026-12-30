@@ -199,6 +199,11 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 		if spaceAction(in.Action) && (personal || !c.owner && (!m.business || !c.mayWrite)) {
 			return deniedMemory
 		}
+		if in.Action == "architecture_update" {
+			if err := m.architectureAccess(in); err != nil {
+				return err
+			}
+		}
 		write := !readMemoryAction(in.Action)
 		if write && in.RequestID == uuid.Nil {
 			return badMemory
@@ -243,6 +248,9 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 			receipt["Status"] = "saved_pending_index"
 			if s.finishMemory(ctx) == nil {
 				receipt["Status"] = "searchable"
+				if receipt["Operation"] == "architecture_update" {
+					s.checkArchitectureReceipt(ctx, c, receipt)
+				}
 			}
 			result, _ = json.Marshal(receipt)
 		}
@@ -259,6 +267,8 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 	ctx, tx, w, p := m.ctx, m.tx, m.ws, m.scope
 	switch in.Action {
+	case "architecture_update":
+		return m.updateArchitecture(in)
 	case "space_list", "space_preview", "space_apply":
 		return m.membership(in)
 	case "publish_review", "withdraw_review":

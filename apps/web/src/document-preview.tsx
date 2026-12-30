@@ -7,7 +7,7 @@ type Item = {role:string; why:string; via:string; source:string; title?:string; 
 type Preview = {project:string; branch?:string; status:Record<string,string>;
   plan:{state:string;question?:string;items:Item[];unknown:string[]}};
 
-export function DocumentPreview({project,csrf}:{project:string;csrf:string}) {
+export function DocumentPreview({project,csrf,onDraft,disabled}:{project:string;csrf:string;onDraft?:(id:string,version:number)=>void;disabled?:boolean}) {
   const [query,setQuery]=useState("");
   const [result,setResult]=useState<Preview>();
   const [state,setState]=useState<"idle"|"loading"|"error">("idle");
@@ -65,6 +65,8 @@ export function DocumentPreview({project,csrf}:{project:string;csrf:string}) {
         <b>{roles[x.role]}</b> · {x.path||x.title||x.kind} · {action[x.via]}
         <br/><small>{x.source==="git"?result.branch+" · ":""}{x.commit?.slice(0,12)||
           t("Draft ","草稿 ")+x.draft+t(" · Published "," · 发布版 ")+(x.published||"—")} · {why[x.why]??x.why}</small>
+        {plan.state==="preview"&&x.source==="hub"&&x.role==="primary"&&onDraft&&x.draft&&
+          <button type="button" disabled={disabled} onClick={()=>onDraft(x.id,x.draft!)}>{t("Open original draft","打开原草稿")}</button>}
       </p>)}
       {Object.entries(result.status).filter(([,v])=>v!=="ready").map(([k,v])=><p key={k}>{k} · {v==="restricted"?t("Access required","需授权"):v==="stale"?t("Index behind","索引未追平"):v==="conflict"?t("Conflicting sources","来源冲突"):t("Unavailable","暂不可用")}</p>)}
       <small>{t("No writes. External references may be missing.","没有写入。外部引用可能未覆盖。")}{plan.unknown.length>1?t(" Some sources need verification."," 还有来源待核实。"):""}</small>

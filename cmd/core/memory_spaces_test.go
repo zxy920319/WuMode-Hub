@@ -49,10 +49,11 @@ func TestMemorySpaces(t *testing.T) {
 	}
 	git("init", "-b", "main")
 	for key, data := range map[string]string{
-		"registry/projects.yaml":              "projects:\n- project_id: " + peer.String() + "\n  slug: peer\n  spaces: [other]\n",
-		"registry/spaces.yaml":                "spaces: [{id: wumode, name: WuMode}, {id: other, name: Other}]\n",
-		"data/spaces/wumode/collaboration.md": "---\nschema_version: '1.0'\nid: reference:wumode-collaboration\ntype: reference\nspace_id: wumode\ntitle: Charter\nscope: space\nrevision: 1\nupdated_at: '2026-01-02T00:00:00Z'\nsource: {system: git, ref: team}\n---\n# Charter\n\nSpaceRecoveryMarker\n",
-		"data/projects/peer/project.md":       "---\nschema_version: '1.0'\nid: project:" + peer.String() + "\ntype: project\nproject_id: " + peer.String() + "\ntitle: PeerOnlyPrivate\nscope: project\nrevision: 1\nupdated_at: '2026-01-02T00:00:00Z'\nsource: {system: git, ref: peer}\n---\n# PeerOnlyPrivate\n",
+		"registry/projects.yaml":                          "projects:\n- project_id: " + peer.String() + "\n  slug: peer\n  spaces: [other]\n",
+		"registry/spaces.yaml":                            "spaces: [{id: wumode, name: WuMode}, {id: other, name: Other}]\n",
+		"data/spaces/wumode/architecture/ARCHITECTURE.md": "---\nschema_version: '1.0'\nid: reference:architecture\ntype: reference\nspace_id: wumode\ntitle: Architecture\nscope: space\nrevision: 1\nupdated_at: '2026-01-02T00:00:00Z'\nsource: {system: git, ref: architecture}\n---\n# Architecture\n\nOriginal\n",
+		"data/spaces/wumode/collaboration.md":             "---\nschema_version: '1.0'\nid: reference:wumode-collaboration\ntype: reference\nspace_id: wumode\ntitle: Charter\nscope: space\nrevision: 1\nupdated_at: '2026-01-02T00:00:00Z'\nsource: {system: git, ref: team}\n---\n# Charter\n\nSpaceRecoveryMarker\n",
+		"data/projects/peer/project.md":                   "---\nschema_version: '1.0'\nid: project:" + peer.String() + "\ntype: project\nproject_id: " + peer.String() + "\ntitle: PeerOnlyPrivate\nscope: project\nrevision: 1\nupdated_at: '2026-01-02T00:00:00Z'\nsource: {system: git, ref: peer}\n---\n# PeerOnlyPrivate\n",
 	} {
 		path := filepath.Join(work, key)
 		must(os.MkdirAll(filepath.Dir(path), 0700))
@@ -154,6 +155,41 @@ func TestMemorySpaces(t *testing.T) {
 		return blob
 	}
 	original := check(true)
+	t.Run("managed architecture", func(t *testing.T) {
+		before, err := idx.Active(ctx)
+		must(err)
+		edit := list
+		edit.Action, edit.Commit, edit.Origin, edit.Revision, edit.Decision, edit.RequestID = "architecture_update", before.CommitSha, "reference:architecture", 1, "explicit", uuid.New()
+		edit.Body, edit.Note = "# Architecture\n\nRevised\n", "Explain architecture"
+		run(owner, edit, deniedMemory)
+		edit.Confirm = true
+		wrong := edit
+		wrong.Origin = "reference:wumode-collaboration"
+		run(owner, wrong, deniedMemory)
+		must(os.WriteFile(lock, nil, 0600))
+		first := run(owner, edit, nil)
+		if first.Status != "saved_pending_index" {
+			t.Fatal(first)
+		}
+		must(os.Remove(lock))
+		again := run(owner, edit, nil)
+		if again.Commit != first.Commit || again.Status != "searchable" {
+			t.Fatal(again)
+		}
+		local, err := s.localProgress(ctx)
+		must(err)
+		view, err := idx.View(ctx, db.MemoryIdentity{Project: p}, true)
+		must(err)
+		d, err := db.New(s.store.Pool).MemoryDocument(ctx, view, edit.Origin)
+		must(err)
+		if local.GitHead != first.Commit || local.Head != view.Commit || local.Head != first.Commit || !strings.Contains(d.Markdown, "Revised") || !strings.Contains(d.Markdown, "revision: 2") {
+			t.Fatal(local, d)
+		}
+		edit.Body += "concurrent"
+		run(owner, edit, conflictMemory)
+		edit.RequestID = uuid.New()
+		run(owner, edit, conflictMemory)
+	})
 	run(owner, prepare("wumode", "other"), nil)
 	if check(false) != original {
 		t.Fatal("migration changed private data")
