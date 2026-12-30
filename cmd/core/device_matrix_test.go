@@ -315,6 +315,45 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			t.Fatal("historical clauses changed")
 		}
 		running := startWithChecks(t, device, q, []uuid.UUID{source}, nil)
+		for _, action := range []string{"overview", "context", "manage"} {
+			read := remote.Request{Project: q, Native: native.String()}
+			if action != "overview" {
+				read.Ticket = running.Ticket
+			}
+			if action == "manage" {
+				read.Kind = "foundations"
+			}
+			result := send(t, action, device.Hub[q], read, 200)
+			type basis struct {
+				Project uuid.UUID `json:"project_id"`
+				Sources []struct {
+					ID       uuid.UUID `json:"document_id"`
+					Revision int64
+					Body     string
+					Fixed    bool
+				}
+			}
+			var v struct {
+				Rules basis `json:"rule_basis"`
+			}
+			if action == "manage" {
+				must(json.Unmarshal(result.Context, &v.Rules))
+			} else {
+				must(json.Unmarshal(result.Context, &v))
+			}
+			found, linked := false, false
+			for _, ref := range v.Rules.Sources {
+				if ref.ID == source {
+					linked = true
+				}
+				if ref.ID == shared {
+					found = ref.Fixed && ref.Revision == 1 && ((action == "context" && ref.Body == body) || (action != "context" && ref.Body == ""))
+				}
+			}
+			if !found || v.Rules.Project != q || linked != (action != "overview") {
+				t.Fatal(action, v)
+			}
+		}
 		view = lookup(sourceQuery{Document: source})
 		if view.Usage == nil || !slices.Contains(view.Usage.Adoptions, running.Ticket.String()) || !slices.Contains(view.Usage.Blocking, running.Ticket.String()) {
 			t.Fatal("missing adoption", view.Usage)
@@ -327,6 +366,10 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		rr := request("manage", device.Hub[q], in)
 		if (rr.Code != 401 && rr.Code != 403) || bytes.Contains(rr.Body.Bytes(), []byte("Review each child")) {
 			t.Fatal("revoked receipt exposed", rr.Code)
+		}
+		denied := request("context", device.Hub[q], remote.Request{Project: q, Ticket: running.Ticket, Native: native.String()})
+		if (denied.Code != 401 && denied.Code != 403) || bytes.Contains(denied.Body.Bytes(), []byte(body)) {
+			t.Fatal("stale context", denied.Code)
 		}
 	})
 	t.Run("device_project_and_native_identity", func(t *testing.T) {

@@ -113,6 +113,22 @@ func TestProjectFoundationsLifecycle(t *testing.T) {
 	if f := read(a); f.Status != "conflict" || len(f.Sources) != 2 || len(read(b).Sources) != 1 {
 		t.Fatal("lost local difference", f)
 	}
+	// Membership alone must not grant an unadopted rule.
+	exec("INSERT INTO memory_spaces VALUES($1,$2,'second','Second','')", w, snap)
+	for _, id := range []uuid.UUID{a, b} {
+		exec("INSERT INTO memory_memberships VALUES($1,$2,$3,'second')", w, snap, id)
+	}
+	if len(read(b).Sources) != 1 {
+		t.Fatal("membership adopted a rule")
+	}
+	second := uuid.New()
+	exec("INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$3,'spec','Second',$4)", w, a, second, rule("review"))
+	publish(second, 1)
+	secondBody, _ := json.Marshal(charterSource{Project: a, Doc: second, Space: "second", Revision: 1})
+	must(h.adopt(ctx, owner, panelCommand{ID: uuid.New(), Project: a, Body: string(secondBody), Note: "Review only"}))
+	if f := read(b); len(f.Sources) != 2 || len(f.Conflicts) != 1 || f.Conflicts[0].Decision != "handoff" {
+		t.Fatal(f)
+	}
 	exec("DELETE FROM memory_memberships WHERE snapshot_id=$1 AND project_id=$2", snap, b)
 	if len(read(b).Sources) != 0 {
 		t.Fatal("stale membership")

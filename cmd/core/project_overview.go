@@ -10,6 +10,7 @@ import (
 )
 
 type overview struct {
+	Rules                  json.RawMessage `json:"rule_basis,omitempty"`
 	Guidance               guidance
 	ID                     uuid.UUID
 	Name, Goal, ProjectKey string
@@ -61,6 +62,10 @@ func (s *ownerServer) overview(ctx context.Context, id uuid.UUID) (overview, err
 		if err != nil {
 			return o, err
 		}
+	}
+	o.Rules, err = db.New(s.store.Pool).RuleBasis(ctx, s.store.Workspace, id, s.charterSourceID(), json.RawMessage{}, false)
+	if err != nil {
+		return o, err
 	}
 	o.Guidance = suggestChecks(o.Name + " " + o.Goal)
 	o.Recent, err = s.changes(ctx, id, 5)

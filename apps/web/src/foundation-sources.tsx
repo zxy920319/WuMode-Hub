@@ -4,6 +4,7 @@ import {postJSON} from "./post-json";
 import {t} from "./pwa-language";
 
 type Charter={document_id:string;source_project:string;revision:number;title:string;body:string;space_id?:string;slot:string};
+type Basis={sources:{document_id:string;revision:number}[];review:number[];conflicts:{decision:string;scope:string;sources:number[]}[];overrides?:{decision:string;scope:string;reason:string}[]};
 type Reference={snapshot:string;shared_charter:{document_id:string;commit:string;status:string}};
 
 // Keep source bodies outside the editable draft, including during reconciliation.
@@ -19,13 +20,14 @@ export function FoundationSources({project,csrf}:{project:string;csrf:string}){
 }
 
 function Sources({project,csrf}:{project:string;csrf:string}){
+  const [basis,explain]=useState<Basis>();
   const [items,set]=useState<Charter[]|null>();
   const [memory,show]=useState<Reference>();
   const [message,notify]=useState("");
   const [open,read]=useState(false);
   const [text,display]=useState<string>();
-  useEffect(()=>loadJSON<{Principles:Charter[]}>("/app/board/workspace/overview/"+project,
-    v=>set(Array.isArray(v.Principles)?v.Principles:null),()=>set(null)),[project]);
+  useEffect(()=>loadJSON<{Principles:Charter[];rule_basis?:Basis}>("/app/board/workspace/overview/"+project,
+    v=>{set(Array.isArray(v.Principles)?v.Principles:null);explain(v.rule_basis)},()=>set(null)),[project]);
   useEffect(()=>{
     if(memory&&!open)return;
     const controller=new AbortController();
@@ -56,6 +58,11 @@ function Sources({project,csrf}:{project:string;csrf:string}){
     unique.set(id,[...(unique.get(id)??[]),item]);
   }
   return <>
+    {basis?.conflicts.map((rule,i)=><p role="status" key={"conflict-"+i}>
+      {t("Check conflicting rules before this step","只在相关操作前核对冲突")} · {rule.scope} / {rule.decision} · {rule.sources.map(j=>basis.sources[j]).filter(Boolean).map(s=>s.document_id+" v"+s.revision).join(" / ")}
+    </p>)}
+    {basis?.overrides?.map((rule,i)=><p key={"override-"+i}>{t("Local exception","项目例外")} · {rule.scope} / {rule.decision} · {rule.reason}</p>)}
+    {!!basis?.review.length&&<p>{t("Review unstructured text at its source.","未结构化的条款仍需核对原文。")}</p>}
     {items===null&&<p role="status">{t("Hub sources unavailable. Refresh to retry.","暂时无法读取 Hub 宪章，请重新核对来源。")}</p>}
     {items?.length===0&&<p>{t("No Hub charters adopted.","尚未采用 Hub 宪章。")}</p>}
     {[...unique].map(([id,group])=>{

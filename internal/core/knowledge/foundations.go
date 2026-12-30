@@ -17,13 +17,16 @@ type Guide struct {
 }
 
 type GuidanceRule struct {
-	Decision  string `json:"decision"`
-	Value     string `json:"value"`
-	Scope     string `json:"scope"`
-	Exception string `json:"exception,omitempty"`
+	Overridable    bool   `json:"overridable,omitempty"`
+	OverrideReason string `json:"override_reason,omitempty"`
+	Decision       string `json:"decision"`
+	Value          string `json:"value"`
+	Scope          string `json:"scope"`
+	Exception      string `json:"exception,omitempty"`
 }
 
 type GuideSource struct {
+	Body             string   `json:"body,omitempty"`
 	Spaces           []string `json:"spaces,omitempty"`
 	Fixed            bool     `json:"fixed,omitempty"`
 	OwnerPublished   bool     `json:"-"`
@@ -44,17 +47,37 @@ type GuideConflict struct {
 	Sources  []int  `json:"sources"`
 }
 
+// A local exception narrows a default only at the given scope. It cannot
+// remove another source's conflict or change a server permission.
+type RuleOverride struct {
+	Decision string `json:"decision"`
+	Scope    string `json:"scope"`
+	Reason   string `json:"reason"`
+	Default  int    `json:"default_source"`
+	Local    int    `json:"local_source"`
+}
+
+type Constraint struct {
+	Ticket     string   `json:"ticket_id"`
+	Revision   int64    `json:"task_version"`
+	Acceptance []string `json:"acceptance_ids"`
+}
+
 type Foundations struct {
-	Shared          *SharedReference `json:"shared_charter,omitempty"`
-	Ticket          *TicketObjective `json:"ticket,omitempty"`
-	Version         int              `json:"version"`
-	Project         string           `json:"project_id"`
-	Description     string           `json:"description,omitempty"`
-	ProjectRevision int64            `json:"project_revision"`
-	Status          string           `json:"status"`
-	Sources         []GuideSource    `json:"sources"`
-	Conflicts       []GuideConflict  `json:"conflicts"`
-	Review          []int            `json:"review"`
+	Constraints       []Constraint     `json:"constraints,omitempty"`
+	Overrides         []RuleOverride   `json:"overrides,omitempty"`
+	WorkspaceDefaults string           `json:"workspace_defaults,omitempty"`
+	Repository        string           `json:"repository_rules,omitempty"`
+	Shared            *SharedReference `json:"shared_charter,omitempty"`
+	Ticket            *TicketObjective `json:"ticket,omitempty"`
+	Version           int              `json:"version"`
+	Project           string           `json:"project_id"`
+	Description       string           `json:"description,omitempty"`
+	ProjectRevision   int64            `json:"project_revision"`
+	Status            string           `json:"status"`
+	Sources           []GuideSource    `json:"sources"`
+	Conflicts         []GuideConflict  `json:"conflicts"`
+	Review            []int            `json:"review"`
 }
 
 // Memory authority is an immutable reference. It is not a Hub publication,
@@ -175,6 +198,7 @@ func (f *Foundations) Add(source GuideSource, body string) {
 // Keep both sides, including exceptions, for the caller to resolve.
 func (f *Foundations) Resolve() {
 	f.Conflicts = []GuideConflict{}
+	f.Overrides = nil
 	f.Review = []int{}
 	f.Status = "available"
 	if len(f.Sources) == 0 && strings.TrimSpace(f.Description) == "" {
@@ -202,7 +226,7 @@ func (f *Foundations) Resolve() {
 			f.Review = append(f.Review, i)
 			f.Status = "incomplete"
 		}
-		rules := s.Guide.Rules
+		rules := append([]GuidanceRule(nil), s.Guide.Rules...)
 		if s.Guide.Mission != "" {
 			rules = append(rules, GuidanceRule{Decision: "mission", Scope: "project", Value: s.Guide.Mission})
 		}
@@ -222,6 +246,9 @@ func (f *Foundations) Resolve() {
 				if scope == "project" {
 					scope = p.Scope
 				}
+				if f.allowOverride(prev.index, i, p, r) || f.allowOverride(i, prev.index, r, p) {
+					continue
+				}
 				f.Conflicts = append(f.Conflicts, GuideConflict{r.Decision, scope, []int{prev.index, i}})
 			}
 			seen[r.Decision] = append(seen[r.Decision], origin{r, i})
@@ -230,4 +257,20 @@ func (f *Foundations) Resolve() {
 	if len(f.Conflicts) > 0 {
 		f.Status = "conflict"
 	}
+}
+
+func (f *Foundations) allowOverride(base, local int, def, rule GuidanceRule) bool {
+	b, s := f.Sources[base], f.Sources[local]
+	if !def.Overridable || !b.OwnerPublished || !s.OwnerPublished || s.Project != f.Project || s.Kind != "instruction" || strings.TrimSpace(rule.OverrideReason) == "" {
+		return false
+	}
+	// Two Space declarations are peers. A project may specialize a shared
+	// default, or narrow its own project-wide rule for one component.
+	shared := len(b.Spaces) > 0 || b.Kind == "charter.inherited"
+	narrower := def.Scope == "project" && rule.Scope != "project"
+	if !(shared && (def.Scope == rule.Scope || narrower) || b.Kind == "instruction" && narrower) {
+		return false
+	}
+	f.Overrides = append(f.Overrides, RuleOverride{rule.Decision, rule.Scope, rule.OverrideReason, base, local})
+	return true
 }
