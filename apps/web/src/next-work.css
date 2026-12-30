@@ -44,3 +44,7 @@
   .hub-next .next-work :is(.work-choice,.goal-entry,details) {margin-top:8px;gap:8px}
   .hub-next .next-work summary {line-height:1.5;min-height:44px}
 }
+
+.hook-doctor{border-block-start:1px solid currentColor;padding-block:12px;min-width:0;overflow-wrap:anywhere}
+.hook-doctor .work-choice{display:flex;flex-wrap:wrap;gap:8px}
+.hook-doctor .doctor-meta{font-size:.875em;margin-block:8px;overflow-wrap:anywhere}

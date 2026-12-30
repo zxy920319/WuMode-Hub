@@ -21,6 +21,8 @@ const codexReviewModel = "Codex (OpenAI)"
 func customModel(model string) bool { return strings.HasPrefix(model, "API · ") }
 
 type assistantInput struct {
+	DoctorVersion                                       int                  `json:"doctorVersion,omitempty"`
+	Doctor                                              *doctorSummary       `json:"doctor,omitempty"`
 	ContextMode                                         contextMode          `json:"context_mode,omitempty"`
 	CleanBrief                                          string               `json:"clean_brief,omitempty"`
 	ContextModes                                        map[string]string    `json:"context_modes,omitempty"`
@@ -120,6 +122,14 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 		json.NewEncoder(w).Encode(value)
 	}
 	const key = "workspace_id=$1 AND project_id=$2 AND device_id=$3"
+	if !native && strings.HasPrefix(op, "doctor") {
+		if r.URL.Path != "/owner/assistant" {
+			w.WriteHeader(403)
+			return
+		}
+		s.doctorEvent(w, r, tx, in, false, respond)
+		return
+	}
 	if !native && op == "projectHealth" {
 		s.projectHealth(w, r, tx, in, respond)
 		return
@@ -217,6 +227,10 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 				_, _ = db.DeliverNotice(ctx, s.store.Pool, db.RunAccess{Workspace: ws, Project: p, Device: d, DeviceLease: in.LeaseID}, &call, req.Run, configuredNotice())
 			}
 			json.NewEncoder(w).Encode(reply)
+			return
+		}
+		if op == "doctor" {
+			s.doctorEvent(w, r, tx, in, true, respond)
 			return
 		}
 		if op == "readiness" {
@@ -321,7 +335,7 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 				w.WriteHeader(503)
 				return
 			}
-			out = map[string]any{"generation": gen, "pending": pending, "context_protocol": 1, "developmentVersion": 2, "budgetVersion": 1, "automationVersion": a.Protocol, "transferVersion": 1}
+			out = map[string]any{"generation": gen, "pending": pending, "context_protocol": 1, "developmentVersion": 2, "budgetVersion": 1, "automationVersion": a.Protocol, "transferVersion": 1, "doctorVersion": 1}
 		case "register", "renew", "unregister":
 			if in.Generation != gen || (op == "register" && active && !matches) {
 				w.WriteHeader(409)
@@ -362,6 +376,9 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 				return
 			}
 			out = map[string]any{"generation": gen, "leaseId": lease, "ttlSeconds": 30}
+			if in.DoctorVersion == 1 && op != "unregister" {
+				out["doctorVersion"] = 1
+			}
 		default:
 			w.WriteHeader(404)
 			return
@@ -373,6 +390,11 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if native && (op == "register" || op == "renew") {
+		if in.DoctorVersion == 1 {
+			if offer := s.doctorOffer(ctx, tx, p, d, in.InstanceID); offer != nil {
+				out["doctor"] = offer
+			}
+		}
 		var grant *monitorGrant
 		if s.monitor != nil {
 			grant = signMonitor(ws, d, s.monitor.address, s.monitor.Topic, s.monitor.host, s.monitor.key)
