@@ -98,7 +98,11 @@ func (s *ownerServer) spacePrinciples(ctx context.Context, id uuid.UUID, run *uu
  )
  SELECT coalesce((SELECT json_agg(v ORDER BY v.space_id) FROM (
  SELECT 'space:'||l.space_id AS slot,l.space_id,l.version,l.source_project,l.document_id,l.revision,l.reason,
- d.title,d.body,d.body_sha256,d.change_note FROM live l JOIN document_revisions d
+ d.title,d.body,d.body_sha256,d.change_note,i.revision AS start_revision,
+ CASE WHEN $5::uuid IS NULL THEN NULL WHEN i.revision IS NULL THEN 'new'
+ WHEN (l.version,l.revision) IS DISTINCT FROM (i.version,i.revision) THEN 'changed' ELSE 'same' END AS comparison
+ FROM live l LEFT JOIN initial i ON (l.source_id,l.space_id,l.source_project,l.document_id)=(i.source_id,i.space_id,i.source_project,i.document_id)
+ JOIN document_revisions d
  ON (d.workspace_id,d.project_id,d.document_id,d.revision)=(l.workspace_id,l.source_project,l.document_id,l.revision))v),'[]'),
  $5::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM live l FULL JOIN initial i USING(source_id,space_id)
  WHERE (l.version,l.revision) IS DISTINCT FROM (i.version,i.revision))`, s.store.Workspace, id, m.RepositoryID, m.Branch, run).Scan(&raw, &changed)
@@ -122,6 +126,23 @@ func (s *ownerServer) withSpaceReview(ctx context.Context, id uuid.UUID, run *uu
 		result["charter_hints"], _ = json.Marshal(hints)
 	}
 	result["charter_changed_since_start"], _ = json.Marshal(changed)
+	if changed {
+		// Flag for review only. Natural-language changes cannot automatically
+		// invalidate existing evidence. Never reveal a removed membership.
+		var ticket struct {
+			Definition struct{ Acceptance []struct{ ID string } }
+		}
+		if err := json.Unmarshal(result["ticket"], &ticket); err != nil {
+			return nil, err
+		}
+		var ids []string
+		for _, criterion := range ticket.Definition.Acceptance {
+			if criterion.ID != "" {
+				ids = append(ids, criterion.ID)
+			}
+		}
+		result["charter_review_candidates"], _ = json.Marshal(ids)
+	}
 	result["charter_review"], _ = json.Marshal("Compare applicable clauses with this task. Cite conflicts and suggest corrections. Record the impact of changes. Continue unaffected work and preserve explicit human acceptance.")
 	return json.Marshal(result)
 }
