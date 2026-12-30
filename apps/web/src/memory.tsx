@@ -70,7 +70,7 @@ export function MemoryDialog(props: Props & { close: () => void }) {
     <Modal
       dialog={ref}
       className="memory-dialog"
-      heading={<strong>Memory · {t("Knowledge library", "项目知识库")}</strong>}
+      heading={<strong>{t("Project knowledge", "项目知识库")}</strong>}
       onDismiss={props.close}
       onClose={props.close}
     >

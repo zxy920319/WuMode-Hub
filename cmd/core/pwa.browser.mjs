@@ -61,15 +61,15 @@ export async function testApp(browser, origin, password,access,ticket) {
   await memoryAction("New memory");
   await memories.getByLabel("Title",{exact:true}).fill("Reading order");
   await memories.getByLabel("Content",{exact:true}).fill("Summary first");
-  await memoryAction("Save");
+  await memoryAction("Save note");
   const savedMemory = memories.locator("article").filter({hasText:"Reading order"});
   await savedMemory.getByText("Edit",{exact:true}).click();
   await memories.getByLabel("Content",{exact:true}).fill("Examples first");
-  await memoryAction("Save");
+  await memoryAction("Save note");
   await savedMemory.getByText("Examples first").waitFor();
   await savedMemory.getByText("History",{exact:true}).click();
   await memoryAction("Review restore");
-  await memoryAction("Save");
+  await memoryAction("Save note");
   await savedMemory.getByText("Summary first").waitFor();
   const exported = pocket.waitForEvent("download");
   await savedMemory.getByText("Export JSON",{exact:true}).click();
@@ -250,7 +250,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   const panel = page.locator(".workspace-panel");
   await panel.getByText("Archive project").waitFor();
   await panel.getByRole("button", { name: "New project", exact: true }).click();
-  await panel.getByLabel("Start with one sentence").fill("Sample project");
+  await panel.getByLabel("Describe this project in one sentence").fill("Sample project");
   assert.equal(await panel.getByLabel("Project key").inputValue(), "SP");
   assert.equal(
     await panel.getByLabel("Project name").inputValue(),

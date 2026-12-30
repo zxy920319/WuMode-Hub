@@ -1,0 +1,77 @@
+.next-overview .project-history {
+  grid-column:1/-1;
+  min-width:0;
+  padding:clamp(14px, 2.4vw, 32px);
+  scroll-margin-top:calc(var(--bar) + 12px);
+  background:var(--paper);
+  border:1px solid var(--border);
+  border-radius:14px;
+  overflow-wrap:anywhere;
+}
+.project-history :is(header,.history-summary,.history-days,article) {
+  display:flex;
+  align-items:center;
+  gap:8px 16px;
+  flex-wrap:wrap;
+  justify-content:space-between;
+}
+.project-history :is(button,a) {
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  min-height:44px;
+  color:var(--accent);
+}
+.project-history .history-days {
+  justify-content:flex-start;
+  flex-wrap:nowrap;
+  overflow-x:auto;
+  padding:6px 3px 12px;
+  gap:8px;
+}
+.project-history .history-days button {
+  flex:none;
+  padding:6px 12px;
+  border:1px solid var(--border);
+  background:var(--paper);
+  border-radius:10px;
+  font-variant-numeric:tabular-nums;
+}
+.project-history .history-days b {padding-inline:6px; border-left:1px solid currentColor}
+.hub-next .project-history .history-days [aria-pressed=true] {
+  color:var(--accent-dark);
+  font-weight:650;
+  border-color:currentColor;
+  box-shadow:inset 0 -3px currentColor;
+  background:var(--accent-pale);
+}
+.history-group {padding-left:18px; border-left:2px solid var(--border); margin:18px 0 0 6px}
+.history-group h3 {position:relative; font-size:15px; color:var(--muted)}
+.history-group h3::before {
+  content:"";
+  position:absolute;
+  left:-24px;
+  top:.35em;
+  width:10px;
+  height:10px;
+  background:var(--accent);
+  border-radius:50%;
+}
+.history-group article {padding-block:6px; border-bottom:1px solid var(--border)}
+.history-group .history-subject {
+  flex:1 1 240px; min-width:0; text-align:left; font-weight:600;
+  white-space:normal; overflow-wrap:anywhere; justify-content:flex-start;
+}
+.history-search {display:flex; flex-wrap:wrap; gap:8px; margin-block:12px}
+.history-search input {min-width:0; flex:1 1 210px; padding:8px 12px; min-height:44px;
+  border:1px solid var(--border); border-radius:8px; background:var(--paper); color:var(--ink)}
+.history-detail {flex-basis:100%; min-width:0; padding:12px; background:var(--canvas); border-radius:8px}
+.history-detail strong {display:block; margin-top:12px}
+.history-detail pre {white-space:pre-wrap; overflow-wrap:anywhere; font:inherit}
+.history-detail button {white-space:normal; text-align:left}
+
+.history-evidence {border-block:1px solid var(--border); padding-block:8px; margin-block:12px}
+.history-evidence summary {cursor:pointer; padding-block:12px; font-weight:600}
+.history-evidence small {color:var(--muted)}
+.history-evidence article {padding-block:12px; border-bottom:1px solid var(--border)}
+.history-evidence pre {flex-basis:100%; min-width:0; white-space:pre-wrap; font:inherit; margin:0}

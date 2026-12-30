@@ -564,7 +564,7 @@ export function WorkspacePanel({
             <>
               {!p.row_version && (
                 <label className="project-idea">
-                  <span id="project-idea-label">{t("Start with one sentence", "用一句话介绍你的想法")}</span>
+                  <span id="project-idea-label">{t("Describe this project in one sentence", "用一句话介绍这个项目")}</span>
                   <textarea
                     rows={2}
                     placeholder={t("For example, plan a move and track each step", "例如，整理搬家清单，跟踪每件事的进度")}

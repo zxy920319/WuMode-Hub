@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  BookOpen,
   Folder,
   Ticket,
   CornerDownLeft,
@@ -22,6 +23,8 @@ import {
 } from "lucide-react";
 import { t } from "./pwa-language";
 import { overviewLink } from "./board-route";
+import { usePersonalMemory } from "./personal-access";
+import { enabled } from "./ia-features";
 import logo from "./assets/wumode.svg";
 
 type Page =
@@ -40,7 +43,7 @@ export type Destination = {
   context?: string;
   ticketKey?: string;
 };
-type Result = Destination & { group: string; icon: typeof House };
+type Result = Destination & { action?: () => void; group: string; icon: typeof House };
 const accessLabel = t("Access management", "访问管理");
 
 function matches(query: string, pages: Result[], links: Destination[]) {
@@ -82,6 +85,7 @@ export function Navigation({
   children,
   links = [],
   review,
+  knowledge,
   board,
 }: {
   page: Page;
@@ -94,13 +98,18 @@ export function Navigation({
   links?: Destination[];
   board?: () => void;
   review?: () => void;
+  knowledge?: () => void;
 }) {
   const [query, search] = useState("");
   const [searching, setSearching] = useState(false);
-  const [picked, pick] = useState("");
+  const [picked, pick] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const finder = useRef<HTMLDialogElement>(null);
   const more = useRef<HTMLDialogElement>(null);
+  const memory = usePersonalMemory();
+  const memoryEnabled = enabled("memory");
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const params = project ? "?project=" + encodeURIComponent(project) : "";
   const destinations = [
     ["home", t("Home", "首页"), House, "#home"],
@@ -119,7 +128,7 @@ export function Navigation({
   };
   const find = () => {
     search("");
-    pick("");
+    pick(undefined);
     setSearching(true);
   };
   useEffect(() => {
@@ -146,7 +155,16 @@ export function Navigation({
       window.removeEventListener("hashchange", close);
     };
   }, []);
-  const list = destinations.map(([id, label, Icon, href]) => (
+  function showMemory(trigger: HTMLElement) {
+    close();
+    memory?.(trigger);
+  }
+  const memoryButton = memoryEnabled && <button type="button" key="memory"
+    className="personal-shortcut" disabled={!memory} aria-haspopup="dialog"
+    onClick={e => showMemory(more.current?.open ? moreButton.current! : e.currentTarget)}>
+    <BookOpen size={18} strokeWidth={1.75} aria-hidden />{t("My memories","我的记忆")}
+  </button>;
+  const list = new Map(destinations.map(([id, label, Icon, href]) => [id, (
     <a
       key={id}
       href={href}
@@ -166,7 +184,7 @@ export function Navigation({
       <Icon aria-hidden size={18} strokeWidth={1.75} />
       {id==="board"&&recentBoard?<span className="recent-target">{label}<small>{recentBoard.label}</small></span>:label}
     </a>
-  ));
+  )] as const));
   const account = (
     <>
     <a href="#projects?settings=services" onClick={close}>
@@ -185,7 +203,21 @@ export function Navigation({
     })),
     { label: accessLabel, href: "/owner/", icon: ShieldCheck, group },
   ], links) : [];
-  const visible = results.slice(0, 40);
+  const actions: Result[] = [];
+  const needle = query.trim().toLowerCase();
+  const actionGroup = t("Actions","操作");
+  const memoryLabel = t("Open My memories", "打开我的记忆");
+  if (memoryEnabled && memory && (memoryLabel + " Memory").toLowerCase().includes(needle)) {
+    actions.push({href:"personal",label:memoryLabel,icon:BookOpen,group:actionGroup,
+      action:()=>showMemory(searchButton.current!)});
+  }
+  const library = t("Project knowledge","项目知识库");
+  if (knowledge && enabled("projects") && (library + " Memory").toLowerCase().includes(needle)) {
+    actions.push({href:"knowledge",label:library,icon:BookOpen,group:actionGroup,
+      action:()=>{close(); knowledge();}});
+  }
+  const visible = results.slice(0,40-actions.length).concat(actions);
+  const total = results.length + actions.length;
   const selected = Math.max(0, visible.findIndex(item => item.href === picked));
   useEffect(() => {
     if (!searching) return;
@@ -209,7 +241,7 @@ export function Navigation({
           <img src={logo} alt="" />
           <span className="hub-name">WuMode <span>Hub</span></span>
         </strong>
-        {list}
+        {destinations.flatMap(([id]) => id === "ideas" ? [list.get(id), memoryButton] : [list.get(id)])}
         {rail?.recent}
         <div className="next-foot">
           {account}
@@ -235,7 +267,7 @@ export function Navigation({
           {destinations.find((d) => d[0] === page)?.[1]}
         </strong>}
         <button
-          className="next-find"
+          ref={searchButton} className="next-find"
           type="button"
           aria-label={t("Search or jump", "搜索或跳转")}
           onClick={find}
@@ -247,13 +279,13 @@ export function Navigation({
         {children}
       </div>
       <nav className="next-bottom" aria-label={t("Main navigation", "主导航")}>
-        {list[0]}
-        {list[1]}
+        {list.get("home")}
+        {list.get("pending")}
         <a href="#projects" aria-current={page==="projects"||page==="board"?"page":undefined}>
           <Layers aria-hidden size={18}/>{t("Projects","项目")}
         </a>
-        {list[7]}
-        <button type="button" aria-haspopup="dialog" data-active={inMore} aria-current={inMore?"page":undefined}
+        {list.get("calendar")}
+        <button ref={moreButton} type="button" aria-haspopup="dialog" data-active={inMore} aria-current={inMore?"page":undefined}
           onClick={() => more.current?.showModal()}>
           <Ellipsis size={20} />
           {t("More", "更多")}
@@ -264,7 +296,8 @@ export function Navigation({
           <strong>{t("More", "更多")}</strong>
           {dismiss}
         </div>
-        {list.slice(3,7)}
+        {list.get("ideas")}{memoryButton}
+        {list.get("reviews")}{list.get("waza")}{list.get("automation")}
         {account}
       </dialog>
       {searching && (
@@ -290,7 +323,7 @@ export function Navigation({
             aria-describedby="finder-status"
             aria-controls="finder-results"
             aria-activedescendant={visible.length ? "jump-"+selected : undefined}
-            onChange={(e) => {search(e.target.value); pick("");}}
+            onChange={(e) => {search(e.target.value); pick(undefined);}}
             placeholder={
               links.length
                 ? t("Pages and loaded items", "搜索页面和已加载的内容")
@@ -304,20 +337,23 @@ export function Navigation({
                 pick(visible[(selected + delta + visible.length) % visible.length].href);
               } else if (e.key === "Enter") {
                 e.preventDefault();
-                finder.current?.querySelector<HTMLAnchorElement>("[data-enter]")?.click();
+                finder.current?.querySelector<HTMLElement>("[data-enter]")?.click();
               }
             }}
           />
           <small id="finder-status" role="status">
             {links.length ? t("Pages and loaded items only","仅搜索页面和已加载的内容") : t("Pages only", "仅搜索页面")}
-            {" · "}{visible.length} / {results.length}
-            {results.length > 40 && t(" · Narrow your search", " · 请补充关键词缩小范围")}
+            {" · "}{visible.length} / {total}
+            {total > 40 && t(" · Narrow your search", " · 请补充关键词缩小范围")}
           </small>
           <section role="listbox" id="finder-results" aria-label={t("Results","搜索结果")}>
-            {visible.map(({label, href, group, icon: Icon, context}, index) => (
+            {visible.map(({label, href, action, group, icon: Icon, context}, index) => (
               <div role="presentation" key={href}>
                 {visible[index-1]?.group !== group && <h3 aria-hidden>{group}</h3>}
-                <a role="option" aria-selected={index === selected} id={"jump-"+index} data-enter={index === selected || undefined}
+                {action ? <button type="button" role="option" aria-selected={index === selected} id={"jump-"+index}
+                  data-enter={index === selected || undefined} onClick={action}>
+                  <Icon size={18} aria-hidden />{label}
+                </button> : <a role="option" aria-selected={index === selected} id={"jump-"+index} data-enter={index === selected || undefined}
                   href={href}
                   onClick={(e) => {
                     close();
@@ -328,17 +364,21 @@ export function Navigation({
                   <Icon size={18} aria-hidden />
                   <span>{label}{context && <small>{context}</small>}</span>
                   {index === selected && <CornerDownLeft size={16} aria-hidden />}
-                </a>
+                </a>}
               </div>
             ))}
           </section>
-          {!results.length && <p role="status">{t("No matches here","当前范围无匹配项")}</p>}
+          {!visible.length && <p role="status">{t("No matches here","当前范围无匹配项")}</p>}
+          {memoryEnabled && query.trim() && <a className="directory-link" onClick={close}
+            href={"#ideas?"+new URLSearchParams({...project?{project}:{},q:query.trim()})}>
+            <Lightbulb size={18} aria-hidden/>{t("Search in Ideas","去想法中查")}
+          </a>}
           {page!=="board" && query.trim() && <a className="directory-link" onClick={close}
             href={"#board?"+new URLSearchParams({...project?{project}:{},q:query})}>
             <Columns3 size={18} aria-hidden/>
             <span style={{overflowWrap:"anywhere"}}>{t("Search board for “"+query+"”","在看板查找「"+query+"」")}</span>
           </a>}
-          {(!results.length || results.length > 40) && <a className="directory-link" href="#projects" onClick={close}>
+          {(!results.length || total > 40) && <a className="directory-link" href="#projects" onClick={close}>
               <Layers size={18} aria-hidden />{t("Search project directory","到项目目录查找")}
             </a>}
         </dialog>

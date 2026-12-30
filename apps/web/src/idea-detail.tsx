@@ -1,3 +1,5 @@
+import { boardRoute, overviewLink } from "./board-route";
+import { enabled } from "./ia-features";
 import {CopyButton} from "./copy-button";
 import { useEffect, useRef, useState } from "react";
 import { useDraftGuard } from "./use-draft-guard";
@@ -33,6 +35,11 @@ type Link = {
   kind: string;
   label: string;
   address: string;
+};
+const relationNames: Record<string,string> = {
+  related:t("Related idea","相关想法"), derived:t("Derived from","来自"), part:t("Part of","组成部分"),
+  project:t("Project","项目"), outcome:t("Outcome","成果"), spec:t("Spec","规格"),
+  ticket:t("Task","任务"), conversation:t("Conversation","会话"), source:t("Source","来源"),
 };
 const sections = [
   "resume",
@@ -96,21 +103,21 @@ function summary(v: Full) {
 export function IdeaDetail({
   id,
   csrf,
-  projects,
+  projects, catalogReady,
   project,
   open,
   close,
 }: {
   id: string;
   csrf: string;
-  projects: Project[];
+  projects: Project[]; catalogReady: boolean;
   project: string;
   open: (id: string) => void;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [v, set] = useState<Full>(),
-    [tab, show] = useState(0),
+    [tab, show] = useState<number>(history.state?.ideaReturn?.id === id ? history.state.ideaReturn.tab : 0),
     [links, relations] = useState<Link[]>([]),
     [events, timeline] = useState<Entry[]>([]),
     [old, compare] = useState<Full>(),
@@ -123,6 +130,20 @@ export function IdeaDetail({
     [target, point] = useState(""),
     [caption, name] = useState(""),
     [address, url] = useState("");
+  const [keys, setKeys] = useState<Record<string,string>>({});
+  const [checking, check] = useState("");
+  useEffect(() => {
+    if (tab < 2 || !projects.some((p,i) => projects.some((q,j) => i !== j && p.Name === q.Name))) return;
+    const controller = new AbortController();
+    readBoard("/workspace/catalog",controller.signal,()=>location.reload()).then(rows => {
+      if (!controller.signal.aborted && Array.isArray(rows))
+        setKeys(Object.fromEntries(rows.filter(r=>!r.archived).map(r=>[r.id,r.project_key])));
+    }).catch(()=>{ /* The verified project ID remains available for disambiguation. */ });
+    return () => controller.abort();
+  }, [projects,tab]);
+  function displayProject(p: Project) {
+    return projects.some(q=>q.ID!==p.ID && q.Name===p.Name) ? p.Name+" · "+(keys[p.ID] || p.ID) : p.Name;
+  }
   const [targets,options]=useState<{id:string;name:string}[]>([]);
   const [lookup,find]=useState(""), [unavailable,fail]=useState(false);
   useEffect(()=>{
@@ -162,6 +183,29 @@ export function IdeaDetail({
     return !busy && (!dirty || confirm(retry
       ? t("Save unconfirmed. Leave without the retry information?", "保存结果未知，确认放弃重试信息并离开？")
       : t("Discard unsaved changes?", "放弃未保存的修改？")));
+  }
+  function remember() {
+    history.replaceState({...history.state,ideaReturn:{id,tab,scroll:dialog.current?.scrollTop}}, "");
+  }
+  function follow(e: React.MouseEvent<HTMLAnchorElement>) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (!canLeave()) return e.preventDefault();
+    remember();
+    closing.current = true;
+  }
+  async function visitTicket(target: string) {
+    if (!scope || checking || !canLeave()) return;
+    check(target);
+    try {
+      const rows: Card[] = await readBoard("/"+scope+"/"+target, new AbortController().signal,()=>location.reload());
+      if (!dialog.current?.open) return;
+      if (!rows.some(row=>row.ID===target && !row.Archived)) throw Error();
+      remember();
+      closing.current = true;
+      location.hash = boardRoute(scope,{ticket:target});
+    } catch {
+      say(t("Task unavailable. Check the reference project or read the original.","无法确认任务，请核对引用项目或返回原话。"));
+    } finally { check(""); }
   }
   const closing=useRef(false);
   useDraftGuard(busy || dirty, ()=>closing.current || canLeave());
@@ -272,7 +316,15 @@ export function IdeaDetail({
       say(problem(e));
     }
   }
-  const disabled = busy || !!fresh || !!retry;
+  const disabled = busy || !!fresh || !!retry || !!checking;
+  const projectCount = new Set(links.filter(l=>l.kind==="project" && l.src===id).map(l=>l.target)).size;
+  useEffect(()=>{
+    const saved=history.state?.ideaReturn;
+    if (!v || !projects.length || saved?.id!==id || !dialog.current) return;
+    dialog.current.scrollTop=saved.scroll || 0;
+    const {ideaReturn,...rest}=history.state;
+    history.replaceState(rest,"");
+  },[v,projects,id]);
   const notes = v?.context || [];
   function start(n: Note, withdraw = false) {
     if (disabled || (noteDirty && !confirm(t("Replace the current note?", "替换当前未保存的内容？")))) return;
@@ -345,6 +397,10 @@ export function IdeaDetail({
       ) : (
         <>
           <h2>{v.title}</h2>
+          {enabled("projects") && <button className="idea-related" onClick={()=>show(2)}>
+            {projectCount>0 && t("Projects: "+projectCount+" · ","关联了 "+projectCount+" 个项目 · ")}
+            {t("View links","查看关联")}
+          </button>}
           <strong>{t("Original","原话")}</strong>
           <pre>{v.original}</pre>
           <TaskFrom csrf={csrf} label={t("Create task","转为任务")} disabled={busy||!!retry||!!fresh}
@@ -593,7 +649,7 @@ export function IdeaDetail({
                 <option value="">{t("Default project", "默认项目")}</option>
                 {projects.map((p) => (
                   <option key={p.ID} value={p.ID}>
-                    {p.Name}
+                    {displayProject(p)}
                   </option>
                 ))}
               </select>
@@ -607,12 +663,22 @@ export function IdeaDetail({
                 )
                 .map((l) => {
                   const other = l.src === id ? l.target : l.src;
+                  const linked = l.kind === "project" && projects.find(p=>p.ID===other);
+                  const text = linked ? displayProject(linked) : l.label || t("Reference","引用记录");
+                  const kind = relationNames[l.kind] || t("Reference","引用");
                   return (
                     <section key={l.kind + l.src + l.target}>
-                      {l.kind} ·{" "}
-                      {l.label ||
-                        projects.find((p) => p.ID === other)?.Name ||
-                        other}
+                      <strong>{kind} · {text}</strong>
+                      {enabled("projects") && l.kind==="project" && (linked ?
+                        <div className="idea-jumps">
+                          <a onClick={follow} href={overviewLink(linked.ID)}>{t("Open overview","打开概况")}</a>
+                          <a onClick={follow} href={boardRoute(linked.ID,{})}>{t("Open board","打开看板")}</a>
+                        </div> : <p>{!catalogReady ? t("Looking up project…","正在核对项目…") : t("Project unavailable. Check this link.","项目暂不可用，请核对关联。")}</p>)}
+                      {enabled("projects") && l.kind==="ticket" && (scope && projects.some(p=>p.ID===scope)
+                        ? <button type="button" disabled={disabled} onClick={()=>void visitTicket(other)}>
+                            {checking===other ? t("Checking…","正在核对…") : t("Open task","打开任务")}
+                          </button>
+                        : <small>{t("Select the reference project to check this task.","请先选择引用项目核对任务。")}</small>)}
                       {["related", "part", "derived"].includes(l.kind) && (
                         <button onClick={() => { if (canLeave()) open(other); }}>
                           {t("Open", "打开")}
@@ -627,7 +693,7 @@ export function IdeaDetail({
                         <button
                           disabled={disabled}
                           onClick={() =>
-                            confirm([l.kind,l.label,l.target,t("Remove only this link? The original is unchanged.","仅解除关联？不会删除原件。")].join(" · ")) && save(
+                            confirm([kind,text,t("Remove only this link? The original is unchanged.","仅解除关联？不会删除原件。")].join(" · ")) && save(
                               {
                                 link: {
                                   kind: l.kind,
