@@ -2,7 +2,7 @@
   "name": "wumode-hub",
   "version": "0.1.0",
   "private": true,
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "workspaces": [
     "apps/web",
     "internal/adapters/legacy"

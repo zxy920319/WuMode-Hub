@@ -7,7 +7,7 @@ per-platform source image digest in manifest.json (GitSource). Before any
 distribution, provide the corresponding sources and licenses including Git's
 GPLv2 terms. These development candidates are for isolated local testing.
 
-The root MIT license applies to original project code and documentation. It does not replace third-party asset licenses.
+The root [MIT + No Capture 1.1 license](LICENSE) applies to original project code and documentation. It does not replace third-party asset licenses.
 
 The following assets are preserved in the archived prototype.
 

@@ -8,4 +8,4 @@ Use Go 1.26.8, Node.js 24 or 26 and Python 3. Run `npm ci --ignore-scripts` and 
 
 Do not commit `.env`, credentials, private project content, local session logs or browser profiles. Use the current Go contracts and preserve historical fixtures. Do not mark historical acceptance tests passed using prototype interactions as evidence.
 
-Submit changes through a pull request describing behavior, validation and remaining limitations. The repository is MIT licensed; third-party assets retain their listed licenses.
+Submit changes through a pull request describing behavior, validation and remaining limitations. First-party work uses [MIT + No Capture 1.1](LICENSE). Third-party assets retain their listed licenses.

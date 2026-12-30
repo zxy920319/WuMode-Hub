@@ -1,6 +1,6 @@
 # Windows 试用指南
 
-当前交付为未签名 Windows x64 候选包，尚未公开发布。交付时附带的候选记录给出包名、ZIP 校验值和验收范围；请使用记录对应的完整 ZIP。包内的 `package-manifest.json` 和 `SOURCE.md` 记录文件清单及精确构建来源。MIT 与第三方声明随包提供，见 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`DEPENDENCIES.json` 和依赖目录中的原许可文件。[English guide](windows-user-guide.en.md)。
+当前交付为未签名 Windows x64 候选包，尚未公开发布。交付时附带的候选记录给出包名、ZIP 校验值和验收范围；请使用记录对应的完整 ZIP。包内的 `package-manifest.json` 和 `SOURCE.md` 记录文件清单及精确构建来源。请以各版本随包提供的许可与第三方声明为准，见 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`DEPENDENCIES.json` 和依赖目录中的原许可文件。[English guide](windows-user-guide.en.md)。
 
 ## 安装和第一张任务
 

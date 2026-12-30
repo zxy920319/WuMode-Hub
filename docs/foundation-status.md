@@ -2,7 +2,7 @@
 
 ## Delivered scope
 
-- Public repository owned by zxy920319, MIT license, preserved specification package, current design sources, ADRs, draft tickets, prototypes and asset attribution.
+- Public repository owned by zxy920319, [MIT + No Capture 1.1](../LICENSE), preserved specification package, current design sources, ADRs, draft tickets, prototypes and asset attribution.
 - npm workspaces for the TypeScript Fastify API, existing web design prototype and infrastructure contract types.
 - Process liveness and PostgreSQL connectivity readiness, validated environment configuration, loopback defaults and graceful shutdown.
 - Local PostgreSQL Compose configuration, lockfile, development instructions and CI on Node 24/26.
