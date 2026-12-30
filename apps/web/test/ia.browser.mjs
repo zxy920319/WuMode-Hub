@@ -4,10 +4,15 @@ export async function checkIA(page,projects,rows) {
   const url = "https://fixture.invalid/app/";
   const personal = [];
   const note = {ID:crypto.randomUUID(),Revision:2,Category:"note",Title:"海边声音",Body:"录音十秒",SavedAt:new Date().toISOString()};
+  let saved;
   await page.route("**/owner/personal-memory", route => {
     const body = route.request().postDataJSON();
     personal.push(body);
-    return route.fulfill({json:{Items:[note], Settings:{Mode:"off",Preferences:false,Revision:0}}});
+    if (body.Action === "save") {
+      saved={...body,Revision:body.Revision+1};
+      return route.fulfill({json:saved});
+    }
+    return route.fulfill({json:{Items:saved?[saved,note]:[note], Settings:{Mode:"off",Preferences:false,Revision:0}}});
   });
   const modal = page.locator("dialog.personal-memory[open]");
   const rail = page.locator(".next-rail .personal-shortcut");
@@ -42,6 +47,15 @@ export async function checkIA(page,projects,rows) {
   }
   assert.ok(!personal.some(x=>x.Action==="save"));
   await page.setViewportSize({width:1366,height:768});
+  const capture = page.locator(".capture-options").locator("xpath=preceding-sibling::form[1]//input").first();
+  await capture.fill("task draft");
+  await page.getByText("写笔记",{exact:true}).click();
+  assert.equal(await modal.getByLabel("标题",{exact:true}).inputValue(),"");
+  assert.equal(await modal.getByLabel("内容",{exact:true}).inputValue(),"");
+  await page.keyboard.press("Escape");
+  await modal.waitFor({state:"detached"});
+  assert.equal(await capture.inputValue(),"task draft");
+  await capture.fill("");
   const overview = url+"#board?project="+projects[0].ID+"&overview=1";
   await page.goto(overview);
   const resources = page.locator(".overview-resources");
@@ -55,5 +69,19 @@ export async function checkIA(page,projects,rows) {
   await page.getByRole("option",{name:"项目知识库"}).click();
   await page.locator(".memory-dialog .mem").waitFor();
   await page.keyboard.press("Escape");
+  await page.route("**/owner/setup", r=>r.fulfill({json:{preferences:{version:0},authentication:"local",has_projects:false}}));
+  await page.route("**/app/board/workspace/catalog",r=>r.fulfill({json:[]}));
+  await page.goto(url+"#projects");
+  await page.getByText("先写笔记",{exact:true}).click();
+  await modal.getByLabel("标题",{exact:true}).fill("无项目笔记");
+  await modal.getByLabel("内容",{exact:true}).fill("没有项目也能写");
+  await modal.getByText("保存笔记",{exact:true}).click();
+  await modal.getByText("无项目笔记").waitFor();
+  await closeMemory(false);
+  await rail.click();
+  await modal.getByText("无项目笔记").waitFor();
+  assert.equal(personal.filter(x=>x.Action==="save").length,1);
+  assert.ok(page.url().endsWith("#projects"));
+  await closeMemory(false);
   console.log("IA memory, keyboard, mobile back and focus OK");
 }

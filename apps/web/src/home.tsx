@@ -1,3 +1,4 @@
+import { enabled } from "./ia-features";
 import { postJSON } from "./post-json";
 import { savedCapture } from "./capture";
 import { ArrowRight, CalendarDays, Lightbulb, Plus, ScrollText, WandSparkles } from "lucide-react";
@@ -381,6 +382,8 @@ export function Home({
           </form>
           <div className="capture-options">
             <a href="#ideas">{t("Save an idea without a project","记想法，无需项目")}</a>
+            {enabled("memory") && <button type="button" disabled={!openMemory}
+              onClick={e=>openMemory?.(e.currentTarget,true)}>{t("Write a note","写笔记")}</button>}
             <button ref={fullEditor} type="button" disabled={!projects.length || busy || !!pending || offline} onClick={fullTask}>{t("Full task editor","完整新建任务")}</button>
           </div>
           <dialog className="settings-dialog capture-project" ref={projectStep} aria-labelledby="capture-project-title">
@@ -446,7 +449,7 @@ export function Home({
               {!!running.length && (
                 <section>
                   <h2>
-                    {t("Continue working","继续工作")} ·{" "}
+                    {t("Tasks in progress","进行中的任务")} ·{" "}
                     {running.length}
                   </h2>
                   {running.slice(0, runningAll ? undefined : 5).map(row)}

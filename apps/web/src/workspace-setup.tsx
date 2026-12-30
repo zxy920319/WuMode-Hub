@@ -1,3 +1,5 @@
+import { usePersonalMemory } from "./personal-access";
+import { enabled } from "./ia-features";
 import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { useEffect, useState } from "react";
@@ -24,6 +26,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
   projects:{id:string;name:string}[];
   session: string; csrf: string; empty: boolean; changed: () => void;
 }) {
+  const openMemory = usePersonalMemory();
   const key = "witchup-draft::" + session + ":setup";
   const [draft, setDraft] = useState<Draft>(() => restore(key));
   const [setup, setSetup] = useState<Setup>();
@@ -185,6 +188,8 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
                 value={project?.key || ""} onChange={e => project && update({ ...draft, project: { ...project, key: e.target.value.toUpperCase() } })}/>
             </label>
             <button type="submit" className="new-project">{uncertain ? t("Retry creation", "重试创建") : t("Create project", "创建项目")}</button>
+            {empty && enabled("memory") && <button type="button" disabled={!openMemory}
+              onClick={e=>openMemory?.(e.currentTarget,true)}>{t("Write a note first","先写笔记")}</button>}
           </fieldset>
           <small>{t("Use 2–16 uppercase letters or digits, starting with a letter.", "编号用 2–16 位大写字母或数字，以字母开头。")}</small>
         </form>}
