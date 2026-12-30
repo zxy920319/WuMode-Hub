@@ -11,22 +11,22 @@
       ],
       "rejected": [],
       "selected": {
-        "tag": "cli-2026.12.30-5",
+        "tag": "cli-2026.12.30-6",
         "files": [
           {
             "name": "wumode.exe",
-            "url": "https://github.com/zxy920319/WuMode-Cli/releases/download/cli-2026.12.30-5/wumode.exe",
-            "sha256": "2c4058257b9411192f73b88853856ac376df34651ddb8a3d79fbc79e76923e1e",
-            "size": 14649432,
+            "url": "https://github.com/zxy920319/WuMode-Cli/releases/download/cli-2026.12.30-6/wumode.exe",
+            "sha256": "7f6416a68d90556337c4b2679bda7873df0c8936e799790be9726352437ad222",
+            "size": 14888024,
             "scan": {
               "file": "wumode.exe",
-              "tag": "cli-2026.12.30-5",
-              "sha256": "2c4058257b9411192f73b88853856ac376df34651ddb8a3d79fbc79e76923e1e",
+              "tag": "cli-2026.12.30-6",
+              "sha256": "7f6416a68d90556337c4b2679bda7873df0c8936e799790be9726352437ad222",
               "engine": "Microsoft Defender Antivirus",
               "version": "1.1.26110.12",
-              "utc": "2026-12-30T21:50:24Z",
+              "utc": "2026-12-30T23:35:57Z",
               "result": "no-detection",
-              "reportHash": "dc59f372498f224de085ca2161664b1b9b2df84a4e9cfcb0c83403201444f38b"
+              "reportHash": "60294715d12ab94f95a000ef0eb436a19a70a75a9d6cef2dafd29ac26d283f1d"
             },
             "platform": "windows",
             "arch": "x64"
@@ -44,22 +44,22 @@
       ],
       "rejected": [],
       "selected": {
-        "tag": "v0.1.77",
+        "tag": "v0.1.78",
         "files": [
           {
-            "name": "WuMode-0.1.77-x64.msi",
-            "url": "https://github.com/zxy920319/WuMode-Deck/releases/download/v0.1.77/WuMode-0.1.77-x64.msi",
-            "sha256": "0eeb2ee7e3feee3a38d647bb7cb36645e58231b7c3d1b125db06f0100cc01116",
-            "size": 21110784,
+            "name": "WuMode-0.1.78-x64.msi",
+            "url": "https://github.com/zxy920319/WuMode-Deck/releases/download/v0.1.78/WuMode-0.1.78-x64.msi",
+            "sha256": "55c2c555ec9da5c6d384a1e77daf571f715da21489f3f34dc3464e7bdc7c9f76",
+            "size": 21368832,
             "scan": {
-              "file": "WuMode-0.1.77-x64.msi",
-              "tag": "v0.1.77",
-              "sha256": "0eeb2ee7e3feee3a38d647bb7cb36645e58231b7c3d1b125db06f0100cc01116",
+              "file": "WuMode-0.1.78-x64.msi",
+              "tag": "v0.1.78",
+              "sha256": "55c2c555ec9da5c6d384a1e77daf571f715da21489f3f34dc3464e7bdc7c9f76",
               "engine": "Microsoft Defender Antivirus",
               "version": "1.1.26110.12",
-              "utc": "2026-12-30T21:55:16Z",
+              "utc": "2026-12-30T23:35:58Z",
               "result": "no-detection",
-              "reportHash": "f996205cfcfb8407531ac2e2a09da8e967813c8e88e6dee6a95334bb1f5ae2ef"
+              "reportHash": "77b1b1be552d072b1828d8ca862a4353a51c456eb1bbfdc48930bcb5169b24b0"
             },
             "platform": "windows",
             "arch": "x64"

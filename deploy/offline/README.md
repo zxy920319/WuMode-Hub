@@ -1,6 +1,6 @@
 # WuMode 本机 Docker 离线候选包
 
-同一架构的 ZIP 适用于经典 Docker 镜像库和 Docker Desktop 的 containerd 镜像库。打包时从 Docker 导出的无标签归档逐一核对配置、层、架构及 OCI 描述符，写入完整的 `index.json`。包清单的 `ImageManifests` 将配置摘要对应到清单摘要。安装器只接受 Docker 实际返回且架构一致的一整组受核对摘要，重跑沿用实例记录的身份。旧包没有该映射时只认原配置摘要。遇到镜像身份不符时保留原实例、卷、ZIP 和日志，核对版本及架构。不要关闭校验、切换 Docker 存储或把新包强套到旧实例。
+同一架构的 ZIP 适用于经典 Docker 镜像库和 Docker Desktop 的 containerd 镜像库。打包时从 Docker 导出的无标签归档逐一核对配置、层、架构及 OCI 描述符，写入完整的 `index.json`。包清单的 `ImageManifests` 将配置摘要对应到清单摘要。安装器只接受 Docker 实际返回且架构一致的一整组受核对摘要，重跑沿用实例记录的身份。缺少映射或映射不完整时拒绝安装。遇到镜像身份不符时保留原实例、卷、ZIP 和日志，核对版本及架构。不要关闭校验、切换 Docker 存储或把新包强套到旧实例。
 
 在 Linux 上构建时可以保留严格的 `umask 0077`。构建器只在临时 Docker 上下文中将前端目录设为 `0755`、静态文件和公共 CA 证书包设为 `0644`，供镜像内的非特权用户读取。不要改动宿主机权限、私钥或数据卷。可在仓库根目录用 `python3 -B -m unittest discover -s deploy/offline -p test_build.py` 验证。
 

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -75,30 +76,14 @@ func TestCorpus(t *testing.T) {
 		t.Fatal("duplicate id")
 	}
 }
-func TestCorpusSkipsLegacyAliasCopies(t *testing.T) {
+func TestCorpusRejectsUnregisteredProjectDirectory(t *testing.T) {
 	tree := sample()
-	tree["registry/projects.yaml"] = strings.Replace(tree["registry/projects.yaml"], "slug: demo", "slug: demo\n  aliases: [old-demo]", 1)
-	tree["data/projects/old-demo/project.md"] = demoDoc
-	c, err := LoadCorpus(t.Context(), tree, known, 4096)
-	if err != nil || len(c.Documents) != 3 {
-		t.Fatalf("legacy alias directory was indexed: %v", err)
-	}
-	spaces, err := ReadRegistry([]byte(`projects:
-- project_id: `+demoID+`
-  slug: demo
-  spaces: [wumode]
-`), []byte(`spaces:
-- id: wumode
-  aliases: [other-space]
-  name: WuMode
-`), known)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !legacyAliasDirectory(spaces, "data/spaces/other-space/space.md") || legacyAliasDirectory(spaces, "data/spaces/wumode/space.md") {
-		t.Fatal("space alias path classification")
+	tree["data/projects/unregistered/project.md"] = demoDoc
+	if _, err := LoadCorpus(t.Context(), tree, known, 4096); err == nil {
+		t.Fatal("unregistered project was accepted")
 	}
 }
+
 func TestFullArchive(t *testing.T) {
 	dir := os.Getenv("MI_CORPUS")
 	if dir == "" {
@@ -121,8 +106,18 @@ func TestFullArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := LoadCorpus(t.Context(), tree, func(string) bool { return true }, 1<<20)
-	if err != nil || len(c.Documents) != 28 {
-		t.Fatalf("archive documents=%d err=%v", len(c.Documents), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := 28
+	if n := os.Getenv("MI_CORPUS_DOCUMENTS"); n != "" {
+		expected, err = strconv.Atoi(n)
+		if err != nil || expected < 1 {
+			t.Fatal("invalid expected document count")
+		}
+	}
+	if len(c.Documents) != expected {
+		t.Fatalf("archive documents=%d expected=%d", len(c.Documents), expected)
 	}
 	for _, doc := range c.Documents {
 		var b strings.Builder
