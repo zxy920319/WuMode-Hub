@@ -1,3 +1,4 @@
+import { NoteLinks } from "./note-links";
 import { noteLimit, noteTitle } from "./note-input";
 import { enabled } from "./ia-features";
 import { postJSON } from "./post-json";
@@ -237,6 +238,7 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
           checked={chosen.some(x=>x.ID===entry.ID)} onChange={e=>choose(e.target.checked?[...chosen,entry]:chosen.filter(x=>x.ID!==entry.ID))}/>} {entry.Title}</h3>
         <small>{[entry.Context,entry.Origin].filter(Boolean).join(" · ")}</small>
         <pre>{entry.Body}</pre>
+        {!historyID&&!entry.Disabled&&entry.Category==="note"&&<NoteLinks note={entry.ID} csrf={csrf}/>}
         <div className="pm-row">
           {!historyID ? <>
             <button disabled={busy} onClick={()=>void forget(entry)}>{t("Forget","忘记")}</button>

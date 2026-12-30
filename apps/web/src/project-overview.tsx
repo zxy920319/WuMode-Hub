@@ -1,3 +1,4 @@
+import { NoteLinks } from "./note-links";
 import { RecordPreview } from "./record-preview";
 import { ProjectHistory } from "./project-history";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -67,6 +68,7 @@ export function ProjectOverview({
           }}>{t("Related ideas","关联想法")}</a>
           <button type="button" onClick={knowledge}>{t("Project knowledge","项目知识库")}</button>
         </nav>}
+        <NoteLinks csrf={csrf} project={project} key={project}/>
         {enabled("previews") && enabled("projects") && <details className="idea-preview"
           onToggle={e=>togglePreview(e.currentTarget.open)}>
           <summary>{t("Recent linked ideas","最近关联的想法")}</summary>

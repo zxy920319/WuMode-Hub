@@ -1,3 +1,4 @@
+import { NoteLinks } from "./note-links";
 import { boardRoute, overviewLink } from "./board-route";
 import { enabled } from "./ia-features";
 import {CopyButton} from "./copy-button";
@@ -403,6 +404,7 @@ export function IdeaDetail({
           </button>}
           <strong>{t("Original","原话")}</strong>
           <pre>{v.original}</pre>
+          <NoteLinks key={id} idea={id} csrf={csrf}/>
           <TaskFrom csrf={csrf} label={t("Create task","转为任务")} disabled={busy||!!retry||!!fresh}
             title={v.title} project={scope} sourceVersion={v.version}
             description={async()=>[...new Set([v.original,v.summary].map(x=>x?.trim()).filter(x=>x&&x!==v.title.trim()))].join("\n\n")}
