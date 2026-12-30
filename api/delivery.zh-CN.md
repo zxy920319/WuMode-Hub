@@ -56,7 +56,11 @@
 用户 GET /app/board/delivery-summary 返回本工作区可见且未归档项目中的待交付票 ID，按项目分组、按票去重。已完成及已归档的欠交付票仍在其中。新版首页可复用此接口。
 ## 授权范围内自行批准
 
-在原设备与项目下执行 witchup approve-delivery。标准输入为 request_id、row_version 和 task。task 逐项复制 delivery_status 批次的 Release（键）、Product、Version、Scope、Tickets（原顺序）、Target 中的 Environment，另填 Evidence 记录授权依据。CLI 生成独立的 agent_approve 事件，保留真实会话及审计。必须同时具备 project:manage、execution:report、execution:complete，且全部票在该会话执行中。只允许 pending，拒绝暂停、重复、版本冲突及批次不匹配。成功后回读 approved 再报告实际结果。设备授权、豁免和延期规则保持不变。
+用户在当前对话明确委托本次发布后，使用原设备与项目的 `wumode approve-delivery`。输入 request_id、row_version 和 task。按 delivery_status 复制 Release（键）、Product、Version、Scope、Tickets（原顺序）、Target 中的 Environment。Evidence 简述用户授权的范围，不写入私人对话。CLI 生成独立的 agent_approve 事件，保留真实会话及审计。仍须 project:manage、execution:report、execution:complete。进行中工单必须属于当前会话。
+
+普通批次含已完成工单时，由当前代理在本会话申请批次。请求与代批的 Commits 都只填本次最新 main 的一个完整 SHA。代批另传 CompletedMerges，以每张已完成工单 UUID 为键，值为 Plans 中核实的 MergeVersion。提前核对每个合并结果均在本次 main 历史内，核对环境、制品和误带风险。服务器校验批次申请人、会话、工单状态、已核实的合并版本和完整范围。Evidence 是代理对用户委托的记录，系统不读取对话。原验收、状态和负责人保持不变。
+
+只允许 pending，拒绝暂停、重复、版本冲突及批次不匹配。不可用新请求覆盖暂停决定。本人预览流程不适用。旧服务会拒绝已完成工单代批。成功后回读 approved 再执行，构建与切换前分别核对 main，变更后按新范围重建和核对授权。设备授权、豁免和延期规则保持不变。
 
 ## 只核对一次公开 PR
 
