@@ -1,6 +1,7 @@
 import type { Card } from "./board-client";
 import { t } from "./pwa-language";
 import { ArrowRight, Columns3 } from "lucide-react";
+import { enabled } from "./ia-features";
 import { NextWork } from "./next-work";
 
 export function ProjectOverview({
@@ -10,7 +11,7 @@ export function ProjectOverview({
   show,
   board,
   about,
-  activity,
+  activity, knowledge,
   logout,
 }: {
   csrf: string; code:boolean; recorded:string; capture:React.ReactNode;
@@ -21,6 +22,7 @@ export function ProjectOverview({
   board: () => void;
   about: () => void;
   activity: () => void;
+  knowledge: () => void;
   logout: () => void;
 }) {
   const active = cards.filter((c) => !c.Archived && (c.State === "in_progress" || c.State === "blocked"));
@@ -40,6 +42,10 @@ export function ProjectOverview({
         <button onClick={about}>
           {t("About this project", "关于此项目")} <ArrowRight size={16} />
         </button>
+        {enabled("projects") && <nav className="overview-resources" aria-label={t("Project resources","项目资料")}>
+          <a href={"#ideas?"+new URLSearchParams({project})}>{t("Related ideas","关联想法")}</a>
+          <button type="button" onClick={knowledge}>{t("Project knowledge","项目知识库")}</button>
+        </nav>}
       </div>
       <div>
         <h2>

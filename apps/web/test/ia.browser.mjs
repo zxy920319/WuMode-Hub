@@ -42,5 +42,18 @@ export async function checkIA(page,projects,rows) {
   }
   assert.ok(!personal.some(x=>x.Action==="save"));
   await page.setViewportSize({width:1366,height:768});
+  const overview = url+"#board?project="+projects[0].ID+"&overview=1";
+  await page.goto(overview);
+  const resources = page.locator(".overview-resources");
+  assert.equal(await resources.locator("a").getAttribute("href"),"#ideas?project="+projects[0].ID);
+  await resources.getByText("项目知识库").click();
+  await page.locator(".memory-dialog .mem").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".memory-dialog").waitFor({state:"detached"});
+  await page.keyboard.press("Control+k");
+  await page.locator(".next-finder input").fill("Memory");
+  await page.getByRole("option",{name:"项目知识库"}).click();
+  await page.locator(".memory-dialog .mem").waitFor();
+  await page.keyboard.press("Escape");
   console.log("IA memory, keyboard, mobile back and focus OK");
 }
