@@ -134,6 +134,7 @@ export function MemoryTools({project, csrf, reload, invalidate}: Props) {
   const buttons = [["capabilities",t("Settings","设置")],["pending",t("Candidates","待确认")],
     ["activity",t("Activity","活动")],...(project?[["lessons",t("Lessons","经验")],["events",t("Evidence","引用与效果")],["reviews",t("Review coverage","漏检与复盘")]]:[["organize",t("Review duplicates","手动整理")]])];
   return <section className="personal-memory pm-tools">
+    {!project&&<small>{t("Personal import and JSON export cover records only. Groups, views, dates, links and excerpt sources require a workspace backup.","个人导入与 JSON 导出仅包含记录。分组、视图、发生日、关联和摘录出处需要工作区备份。")}</small>}
     <fieldset disabled={busy}>
       <div className="pm-row">
         {buttons.map(([action,label])=><button key={action} aria-pressed={tab===action}

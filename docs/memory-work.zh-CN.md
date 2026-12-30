@@ -84,3 +84,23 @@ Local.GitHead 是磁盘上的实际提交，Local.Head 是 Hub 已确认的提�
 网页在经验列表中选择归档或删除。两者都会移出当前搜索。归档把该文件保留在 Git 的 archive/data 下，删除从新树移除文件。历史提交仍可追溯，不能用于彻底擦除秘密。原项目可将经验 ID 粘贴到搜索框，点「按 ID 查历史」。跨项目不开放已移除条目的历史。
 
 CLI 用 memory work 提交 Action 为 archive 或 delete、Decision 为 explicit、ID、当前 Revision 和新的 RequestID。项目客户端只能维护已授权的项目经验。Space 和全局操作由本人确认。旧版本返回 409，先用 lessons 重读。saved_pending_index 表示仍待索引，searchable 表示变更已生效。history 按 ID 返回移除记录、以前的正文和提交。归档及删除都不允许用旧更新请求直接复活。
+
+## 个人笔记的关联、分组和摘录
+
+在「我的记忆」选择「全部记录」可搜索原文。分组支持重名，按 ID 区分。选择分组后可以改名、调整顺序、移除，或选择列表、卡片、日期视图。每组分别记住视图。记录可以加入多个组，保留原类别和历史。日期默认按工作区时区换算保存日，未设置时用浏览器时区。另填发生日仅影响日期阅读顺序，不改保存时间，也不创建日历事件。
+
+在笔记下选择项目或想法，或从原项目、想法的「相关笔记」选择笔记。每处都打开同一份原文。解除只移除所选关系。新建项目时手填信息，创建成功后仍需另点「关联这条笔记」。响应丢失先核对原项目 ID。项目已存在时只补关联。
+
+在想法原话或已保存的复盘正文中选中文字，点「摘成新笔记」后可改写、取消或保存。保存会新建私人笔记，记录来源 ID 和当时的版本。想法链接打开现有原件，复盘链接打开对应版本。来源失效时保留笔记。该入口不发布复盘，不生成任务或项目指令。旧版仍可手动复制到编辑器。
+
+### 接口与恢复
+
+本人会话通过 `/owner/sessions` 的 `notebook` 字段判断能力。未声明时沿用原读写入口。设备通过能力清单核对具体动作，使用现有 `manage` 的 `memory_read` 或 `memory_work`，任务中传 `Scope=personal`。需要有效的业务授权和对应项目会话，写入还要求计划写权限、`Decision=explicit` 和唯一 `RequestID`。结果未知时保持请求不变查回执或重放。授权在重放前复核。
+
+- `references` 在 `Notebook` 中传 `Kind`（`project` 或 `idea`）。按笔记查询传外层 `ID`，反向查询传 `Notebook.Target`。`link_record` 和 `unlink_record` 同时传这两个 ID。
+- `notebook_list` 支持 `Query`、`Disabled`、`Offset`，在 `Notebook` 中可传 `Group`、`Zone` 和未分组时的 `View`。读取返回 `Groups` 和 `Items`。`make_group` 传新的 `Group` UUID 和 `Name`。`rename_group`、`move_group`（`Direction` 为 1 或 -1）、`remove_group`、`join_group`、`leave_group`、`set_view` 传组 ID 和组的 `Revision`。成员操作另传外层记录 ID。`View` 可选 `list`、`cards`、`date`。
+- `set_day` 传记录 ID 及 `Notebook.Day` 和 `Previous`，日期为 YYYY-MM-DD，空值表示未设置。`excerpt` 按新笔记的保存格式提交，`Notebook` 内传 `Kind`（`idea` 或 `review`）、`Target`、`Revision`。复盘还需 `Notebook.Project`。
+
+个人 JSON 导入导出只覆盖记录，不包含关联、分组、视图、发生日和摘录出处。保留组织关系需备份完整工作区数据库和独立遗忘记录卷。恢复后按原 ID 比对修订及关联。升级只增加结构，无需重分类。先把 Core 的 `WUMODE_NOTEBOOK_MODE` 设为 `read` 停止新功能写入，再设为 `off` 隐藏入口。重新启动对应版本并刷新页面后生效。恢复为 `write` 可重新读取原关系。不要删除含数据的新表。浏览器侧 `wumode.ia.references`、`wumode.ia.groups`、`wumode.ia.excerpts` 可分别设为 `off` 并刷新，仅影响本机界面。
+
+恢复回归使用本机一次性 PostgreSQL，设置 `WUMODE_TEST_POSTGRES` 和 `WUMODE_TEST_NOTEBOOK_DUMP=1`，将匹配的 PostgreSQL 工具加入 PATH，运行 `go test -count=1 -run '^(TestNotebook.*|TestBusinessAccess)$' ./cmd/core`。测试仅对回环临时实例创建独立恢复库。构建网页后设置 `WUMODE_IA3_TEST=1` 并运行 `node apps/web/test/home.browser.mjs` 可验证浏览器流程。

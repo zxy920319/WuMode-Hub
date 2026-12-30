@@ -253,3 +253,30 @@ func TestNotebookExcerpts(t *testing.T) {
 		t.Fatal("overwrote source")
 	}
 }
+
+func TestNotebookConcurrentPair(t *testing.T) {
+	f := notebookFixture(t)
+	ref := notebookRequest{Kind: "project", Target: f.a}
+	cmd := book("link_record", f.n, ref)
+	start := make(chan struct{})
+	done := make(chan error, 8)
+	for range cap(done) {
+		go func() {
+			<-start
+			_, err := f.s.runMemory(t.Context(), cmd, f.owner)
+			done <- err
+		}()
+	}
+	close(start)
+	for range cap(done) {
+		if err := <-done; err != nil && !errors.Is(err, conflictMemory) {
+			t.Fatal(err)
+		}
+	}
+	f.run(cmd)
+	var pairs, receipts int
+	f.must(f.s.store.Pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM notebook_links WHERE workspace_id=$1 AND note_id=$2),(SELECT count(*) FROM memory_actions WHERE workspace_id=$1 AND request_id=$3)`, f.w, f.n, cmd.RequestID).Scan(&pairs, &receipts))
+	if pairs != 1 || receipts != 1 {
+		t.Fatal(pairs, receipts)
+	}
+}
