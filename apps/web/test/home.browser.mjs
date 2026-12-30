@@ -10,12 +10,13 @@ for (const asset of ["index.html","calendar.css","assets/calendar.js","sw.js"]) 
 }
 const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome", headless: true });
 try {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     locale: "zh-CN",
     timezoneId: "Asia/Shanghai",
     hasTouch: (process.env.WUMODE_STREAM_TEST || process.env.WUMODE_INBOX_TEST || process.env.WUMODE_PANEL_TEST || process.env.WUMODE_UX_TEST || process.env.WUMODE_SETUP_TEST || process.env.WUMODE_ACCESS_TEST || process.env.WUMODE_COLLECTION_TEST || process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
     serviceWorkers: "block",
   });
+  const page=await context.newPage();
   page.setDefaultTimeout(4000);
   async function checkRail(selector = ".hub-rail") {
     const rail = page.locator(selector);
@@ -66,7 +67,9 @@ try {
   ]);
   let visibleProjects = projects;
   let captures = 0;
-  await page.route("**/*", (r) => {
+  // The concurrent editing scenario opens two tabs sharing the same fixture.
+  const routes=process.env.WUMODE_IA4_TEST==="editing"?page.context():page;
+  await routes.route("**/*", (r) => {
     const req = r.request(),
       path = new URL(req.url()).pathname;
     const core = (name) =>
