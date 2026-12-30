@@ -30,6 +30,24 @@ func (s *ownerServer) ownerIdeas(w http.ResponseWriter, r *http.Request, owner u
 	var err error
 	var body json.RawMessage
 	switch in.Kind {
+	case "idea_recent":
+		// Updated order is independent of pin order. A zero project filter is global.
+		var filter struct{ Project uuid.UUID }
+		if json.Unmarshal(in.Task, &filter) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		limit := 1
+		if filter.Project != uuid.Nil {
+			limit = 3
+		}
+		err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t),'[]') FROM (
+ SELECT i.id,i.updated_at AS saved_at,i.data->>'title' AS title,e.session_id IS NOT NULL AS external
+ FROM ideas i LEFT JOIN idea_events e ON (e.workspace_id,e.idea_id,e.version)=(i.workspace_id,i.id,i.version)
+ WHERE i.workspace_id=$1 AND i.data->>'status'<>'Archived'
+ AND ($2::uuid IS NULL OR EXISTS (SELECT FROM idea_links l JOIN projects p ON p.workspace_id=l.workspace_id AND p.id=l.target AND NOT p.archived
+ WHERE l.workspace_id=i.workspace_id AND l.src=i.id AND l.kind='project' AND l.target=$2 AND l.until_version IS NULL))
+ ORDER BY i.updated_at DESC,i.id LIMIT $3) t`, ws, uuid.NullUUID{UUID: filter.Project, Valid: filter.Project != uuid.Nil}, limit).Scan(&body)
 	case "idea_search":
 		body, err = q.SearchIdeas(ctx, ws, in.Task, in.Offset)
 	case "idea_get", "idea_version", "idea_history", "idea_brief", "idea_links", "idea_export":

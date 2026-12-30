@@ -40,3 +40,5 @@ Export JSON downloads the selected version locally in a
 increment supports explicit owner entries only. It does not collect
 conversation data, publish to Git or inject entries into Agent context.
 Permanent erasure and recovery of older backups are separate from disabling.
+
+The owner-only read action note_titles returns two recent active note titles or up to eight matches for a nonblank Query (title or body, 200 code points). Each row contains id, saved_at, title, origin and external. No body is included. The owner-only action open_note takes ID and returns the current active note or 404. Both actions use the existing session and erasure checks.

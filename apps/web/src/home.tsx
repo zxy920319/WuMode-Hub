@@ -1,3 +1,4 @@
+import { RecordPreview } from "./record-preview";
 import { enabled } from "./ia-features";
 import { postJSON } from "./post-json";
 import { savedCapture } from "./capture";
@@ -472,6 +473,11 @@ export function Home({
                   <small>{t("No plans today", "今天暂无日程")}</small>
                 )}
               </section>
+              {enabled("previews") && !loading && !offline && <section className="recent-captures">
+                <h2>{t("Recently saved","最近记下")}</h2>
+                <RecordPreview csrf={csrf} notes/>
+                <RecordPreview csrf={csrf}/>
+              </section>}
               <section className="personal-entry">
                 <button disabled={offline} onClick={e => openMemory?.(e.currentTarget)}>
                   {t("My memories", "我的记忆")}<HubIcon name="ArrowUpRight" />

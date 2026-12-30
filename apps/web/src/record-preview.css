@@ -1,0 +1,12 @@
+.record-preview { min-width:0; overflow-wrap:anywhere; margin-top:6px; }
+.record-preview > :is(button,a) {
+  display:grid; gap:4px; width:100%; min-width:0; padding:10px 0;
+  text-align:left; color:var(--ink); min-height:44px; border-bottom:1px solid var(--border);
+}
+.record-preview :is(span,small) {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
+}
+.record-preview small { color:var(--muted); font-size:13px; }
+.record-preview button, .idea-preview summary { min-height:44px; cursor:pointer; }
+.record-preview :is(a,button):hover,.idea-preview summary { color:var(--accent); }
+.idea-preview summary { padding:12px 0; }

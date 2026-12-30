@@ -20,15 +20,16 @@ type Entry = {
   SavedAt?: string;
 };
 type Page = { Items: Entry[]; More: boolean };
-type Props = { newNote?: boolean; csrf: string; close: () => void; logout: () => void };
+type Props = { initialID?:string; newNote?: boolean; csrf: string; close: () => void; logout: () => void };
 
-export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
+export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Props) {
   const label = t("My memories", "我的记忆");
   const types = {
     preference: t("Preference", "偏好"), habit: t("Habit", "习惯"),
     goal: t("Goal", "目标"), note: t("Note", "笔记"),
   };
   const dialog = useRef<HTMLDialogElement>(null);
+  const [requested,requestNote]=useState(initialID);
   const [query, search] = useState("");
   const [disabled, filter] = useState(false);
   const [offset, move] = useState(0);
@@ -65,6 +66,17 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
     warn("");
     const timer = setTimeout(async () => {
       try {
+        if (requested) {
+          const response=await post({Action:"open_note",ID:requested},signal);
+          if (response.status===401) return logout();
+          if (!response.ok) throw Error();
+          const item:Entry=await response.json();
+          if (signal.aborted) return;
+          if(item.ID!==requested || item.Disabled || item.Category!=="note") throw Error();
+          requestNote(undefined);
+          begin(item);
+          return;
+        }
         const r = await post(historyID ? { Action: "history", ID: historyID, Offset: offset }
           : { Action: "list", Query: query, Disabled: disabled, Offset: offset }, signal);
         if (r.status === 401) return logout();
@@ -72,11 +84,11 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
         const result: Page = await r.json();
         if (!signal.aborted) display(result);
       } catch {
-        if (!signal.aborted) warn(t("Could not read My memories. Retry here. Project memory is checked separately.", "个人记忆读取失败，请在这里重试。项目记忆单独核对。"));
+        if (!signal.aborted) warn(requested ? t("Note unavailable. Check access or retry.","笔记暂不可用，请核对权限或重试。") : t("Could not read My memories. Retry here. Project memory is checked separately.", "个人记忆读取失败，请在这里重试。项目记忆单独核对。"));
       }
     }, !historyID && query && !offset ? 150 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [csrf, query, disabled, historyID, offset, refresh, draft]);
+  }, [csrf, query, disabled, historyID, offset, refresh, draft, requested]);
 
   function begin(entry: Entry) {
     warn(""); compare(undefined); select(entry); edit(entry);
@@ -115,6 +127,7 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
       const receipt: Entry = await r.json();
       if (receipt.ID !== ID || receipt.Revision !== Revision + 1) throw Error();
       verify(undefined); compare(undefined);
+      window.dispatchEvent(new Event("wumode:notes"));
       choose([]); filter(Disabled); search(""); move(0); edit(undefined); history(""); select(undefined);
     } catch {
       verify(entry);
@@ -131,6 +144,7 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
       const r=await post({Action:"forget",ID:entry.ID,Revision:entry.Revision,Confirm:true,RequestID:request.current.key});
       if(r.status===401)return logout();
       if(!r.ok)throw Error();
+      window.dispatchEvent(new Event("wumode:notes"));
       choose([]);select(undefined);display(undefined);reload(refresh+1);
     } catch { warn(t("Deletion unconfirmed. Verify the current version and erasure journal.","删除未确认，请核对当前版本和遗忘记录卷。")); }
     finally {wait(false);}
@@ -198,10 +212,10 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
           onClick={() => void save({...draft,Title:title})}>{busy ? t("Saving…","保存中…") : draft.Category === "note" ? t("Save note","保存笔记") : t("Save", "保存")}</button>
       </fieldset>
     </> : <>
-      {!historyID&&<MemoryTools csrf={csrf} reload={()=>{choose([]);reload(n=>n+1);}}/>}
+      {!requested && !historyID&&<MemoryTools csrf={csrf} reload={()=>{choose([]);reload(n=>n+1);}}/>}
       {chosen.length>0&&<div className="pm-row"><button onClick={()=>exportFile("personal-memory.json",{format:"wumode-personal-v1",entries:chosen})}>{t("Export selected","导出所选")} · {chosen.length}</button>
         <button onClick={()=>choose([])}>{t("Clear","清空选择")}</button></div>}
-      {historyID ? <div className="pm-row">
+      {requested ? <button onClick={()=>requestNote(undefined)}>{t("Back to my memories","返回我的记忆")}</button> : historyID ? <div className="pm-row">
         <button onClick={back}>{t("Back", "返回")}</button>
         <strong>{t("Version history", "版本历史")}</strong>
       </div> : <div className="pm-row">

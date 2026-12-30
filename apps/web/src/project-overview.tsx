@@ -1,3 +1,4 @@
+import { RecordPreview } from "./record-preview";
 import { ProjectHistory } from "./project-history";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Card } from "./board-client";
@@ -27,6 +28,7 @@ export function ProjectOverview({
   knowledge: () => void;
   logout: () => void;
 }) {
+  const [showIdeas,togglePreview]=useState(false);
   const [historyOpen, setHistory] = useState(false);
   const historyButton = useRef<HTMLButtonElement>(null);
   const ideasLink = useRef<HTMLAnchorElement>(null);
@@ -65,6 +67,11 @@ export function ProjectOverview({
           }}>{t("Related ideas","关联想法")}</a>
           <button type="button" onClick={knowledge}>{t("Project knowledge","项目知识库")}</button>
         </nav>}
+        {enabled("previews") && enabled("projects") && <details className="idea-preview"
+          onToggle={e=>togglePreview(e.currentTarget.open)}>
+          <summary>{t("Recent linked ideas","最近关联的想法")}</summary>
+          {showIdeas && <RecordPreview key={project} csrf={csrf} project={project}/>}
+        </details>}
       </div>
       <div>
         <h2>
