@@ -160,6 +160,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if(process.env.WUMODE_IA4_TEST){
+    const {check}=await import("./ia4-"+process.env.WUMODE_IA4_TEST+".browser.mjs");
+    await check(page,projects,rows);
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if(process.env.WUMODE_IA3_TEST){
     const {checkNotebook}=await import("./ia3.browser.mjs");
     await checkNotebook(page,projects);

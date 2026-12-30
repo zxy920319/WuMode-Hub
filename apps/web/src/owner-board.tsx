@@ -476,10 +476,12 @@ export function OwnerBoard({
     [history, setHistory] = useState(initial.current.has("history")),
     [all, setAll] = useState(initial.current.has("all"));
   // Keep private filters on this history entry and out of shared URLs.
-  const view={project,sessionID,query,owner,stage,field:props.field,match:props.match,tags:props.tags};
+  const view={project,sessionID,query,owner,stage,field:props.field,match:props.match,tags:props.tags,folded:[...fold]};
   function restoreView(value:typeof view) {
     if(value?.project!==project || value.sessionID!==sessionID) return;
     search(value.query);setOwner(value.owner);setStage(columns[value.stage] ? value.stage : 0);
+    collapse();
+    for(const id of value.folded??[])collapse(id);
     props.sort(value.field);props.filter(value.match);props.filterTags(value.tags);
   }
   useEffect(()=>{
@@ -497,7 +499,7 @@ export function OwnerBoard({
   useEffect(()=>{
     if(!project || !synced || loading || readError || !location.hash.startsWith("#board")) return;
     window.history.replaceState({...window.history.state,boardView:view},"",location.href);
-  },[project,synced,loading,readError,query,owner,stage,props.field,props.match,props.tags,focus,scope]);
+  },[project,synced,loading,readError,query,owner,stage,props.field,props.match,props.tags,focus,scope,fold]);
   const [sidebar, setSidebar] = useState(true);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuPanel = useRef<HTMLDivElement>(null);
@@ -651,8 +653,12 @@ export function OwnerBoard({
     return true;
   }
   function switchProject(id:string){
+    const fromBoard=!reviews.global&&!reviewPanel&&!overview&&!pageView;
     if(!openColumns())return;
     if (id === project) return;
+    // Other sections already recorded a navigation in changePage.
+    if(fromBoard) window.history.pushState({},"",boardRoute(id,{}));
+    collapse();
     reset();
     display(cache.current.get(sessionID+"/"+id) ?? []);
     wait(!cache.current.has(sessionID+"/"+id));
@@ -1276,13 +1282,24 @@ export function OwnerBoard({
   if (outline) {
     const seen = new Set<string>();
     const selected = new Set(visible.map((c) => c.ID));
+    // Include the path to each hit in the tree without adding cards to filtered lanes.
+    const context = new Set<string>();
+    for(const hit of visible){
+      let parent=hit.Parent;
+      while(parent && parent!==scope && !selected.has(parent) && !context.has(parent)){
+        const row=byID.get(parent);
+        if(!row || (!history&&(row.Archived||row.State==="cancelled")))break;
+        context.add(parent);
+        parent=row.Parent;
+      }
+    }
     const stack = [...children(scope)].reverse();
     while (stack.length) {
       const c = stack.pop()!;
       if (seen.has(c.ID)) continue;
       seen.add(c.ID);
-      if (selected.has(c.ID)) hierarchy.push(c);
-      if (!fold.has(c.ID) || !selected.has(c.ID))
+      if (selected.has(c.ID) || context.has(c.ID)) hierarchy.push(c);
+      if (!fold.has(c.ID))
         stack.push(...[...children(c.ID)].reverse());
     }
   }
