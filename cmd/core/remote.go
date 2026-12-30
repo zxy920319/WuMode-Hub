@@ -417,14 +417,22 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(400)
 			return
 		}
+		allowed := func() bool {
+			return q.CheckMemorySession(ctx, workspace, session.DeviceID, in.Project, id.Grant) == nil
+		}
+		source, shared := s.foundationSources(ctx, db.MemoryIdentity{Project: in.Project, Device: session.DeviceID, Grant: id.Grant}, allowed)
 		if in.Ticket == uuid.Nil {
-			out.Context, err = q.Foundations(ctx, workspace, in.Project, in.Object)
+			out.Context, err = q.ProjectFoundations(ctx, workspace, in.Project, in.Object, uuid.Nil, source, shared)
 		} else {
 			err = pgx.BeginTxFunc(ctx, s.store.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 				var readErr error
-				out.Context, readErr = db.New(tx).FoundationsForTicket(ctx, workspace, in.Project, in.Object, in.Ticket)
+				out.Context, readErr = db.New(tx).ProjectFoundations(ctx, workspace, in.Project, in.Object, in.Ticket, source, shared)
 				return readErr
 			})
+		}
+		if shared != nil && shared.Status == "verified" && (!allowed() || !s.currentCharter(ctx, shared)) {
+			w.WriteHeader(409)
+			return
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(404)

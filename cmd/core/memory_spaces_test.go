@@ -120,6 +120,11 @@ func TestMemorySpaces(t *testing.T) {
 	if pending.Status != "saved_pending_index" {
 		t.Fatal("failed publication reported as indexed")
 	}
+	// Git still points to the original commit. Membership isn't visible yet.
+	_, before := s.foundationSources(ctx, db.MemoryIdentity{Project: p}, func() bool { return true })
+	if before == nil || before.Status != "not_visible" || before.Document != "" || before.Commit != "" {
+		t.Fatalf("pending membership leaked a reference: %+v", before)
+	}
 	must(os.Remove(lock))
 	receipt := list
 	receipt.Action, receipt.Receipt = "receipt", join.RequestID
@@ -142,6 +147,15 @@ func TestMemorySpaces(t *testing.T) {
 		view, err := idx.View(ctx, db.MemoryIdentity{Project: p}, true)
 		must(err)
 		_, ok := view.Documents["reference:wumode-collaboration"]
+		who := db.MemoryIdentity{Project: p}
+		_, ref := s.foundationSources(ctx, who, func() bool { return true })
+		if ref == nil || (shared && (ref.Status != "verified" || ref.Commit != view.Commit || !s.currentCharter(ctx, ref))) || (!shared && ref.Status != "unconfigured") {
+			t.Fatalf("charter scope: %+v", ref)
+		}
+		_, denied := s.foundationSources(ctx, who, func() bool { return false })
+		if denied.Status != "not_visible" || denied.Document != "" || denied.Commit != "" {
+			t.Fatal("ungranted reference")
+		}
 		_, leaked := view.Documents["project:"+peer.String()]
 		if ok != shared || leaked {
 			t.Fatal("unexpected visibility")
@@ -155,6 +169,14 @@ func TestMemorySpaces(t *testing.T) {
 		return blob
 	}
 	original := check(true)
+	_, err = s.store.Pool.Exec(ctx, "UPDATE memory_source_state SET target_commit=repeat('c',40) WHERE source_id=$1", idx.Source)
+	must(err)
+	_, lag := s.foundationSources(ctx, db.MemoryIdentity{Project: p}, func() bool { return true })
+	if lag == nil || lag.Status != "index_changed" || lag.Document != "" || lag.Commit != "" {
+		t.Fatalf("stale index leaked a reference: %+v", lag)
+	}
+	_, err = s.store.Pool.Exec(ctx, "UPDATE memory_source_state SET target_commit=$1 WHERE source_id=$2", pending.Commit, idx.Source)
+	must(err)
 	t.Run("managed architecture", func(t *testing.T) {
 		before, err := idx.Active(ctx)
 		must(err)
