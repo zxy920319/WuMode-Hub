@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -30,22 +31,24 @@ type sourceEntry struct {
 	Commit    string `json:"commit,omitempty"`
 }
 type sourceList struct {
-	Plan       *changePlan       `json:"plan,omitempty"`
-	Workspace  uuid.UUID         `json:"workspace"`
-	Project    uuid.UUID         `json:"project"`
-	Branch     string            `json:"branch,omitempty"`
-	Repository string            `json:"repository,omitempty"`
-	Binding    uint64            `json:"binding_revision,omitempty"`
-	Index      string            `json:"index,omitempty"`
-	Status     map[string]string `json:"status"`
-	Entries    []sourceEntry     `json:"entries"`
+	Receipt    *githubapp.DocumentReceipt `json:"receipt,omitempty"`
+	Plan       *changePlan                `json:"plan,omitempty"`
+	Workspace  uuid.UUID                  `json:"workspace"`
+	Project    uuid.UUID                  `json:"project"`
+	Branch     string                     `json:"branch,omitempty"`
+	Repository string                     `json:"repository,omitempty"`
+	Binding    uint64                     `json:"binding_revision,omitempty"`
+	Index      string                     `json:"index,omitempty"`
+	Status     map[string]string          `json:"status"`
+	Entries    []sourceEntry              `json:"entries"`
 }
 type sourceQuery struct {
-	Intent   string    `json:"intent,omitempty"`
-	Ticket   uuid.UUID `json:"ticket,omitempty"`
-	Query    string    `json:"query"`
-	Document uuid.UUID `json:"document,omitempty"`
-	Revision int64     `json:"revision,omitempty"`
+	Pull     *githubapp.DocumentProbe `json:"pull,omitempty"`
+	Intent   string                   `json:"intent,omitempty"`
+	Ticket   uuid.UUID                `json:"ticket,omitempty"`
+	Query    string                   `json:"query"`
+	Document uuid.UUID                `json:"document,omitempty"`
+	Revision int64                    `json:"revision,omitempty"`
 }
 
 func (s *sourceList) addMemory(v *db.MemoryView) {
@@ -103,6 +106,10 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 		w.WriteHeader(400)
 		return
 	}
+	if query.Pull != nil && (query.Document != uuid.Nil || query.Intent != "" || query.Query != "") {
+		w.WriteHeader(400)
+		return
+	}
 	if query.Intent != "" && (strings.TrimSpace(query.Intent) == "" || query.Query != "" || query.Document != uuid.Nil) {
 		w.WriteHeader(400)
 		return
@@ -128,8 +135,24 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 		if b, err := q.CurrentBinding(ctx, ws, p); err == nil && s.github != nil {
 			limited, cancel := context.WithTimeout(ctx, 10*time.Second)
 			sha, paths, err := s.github.DocumentPaths(limited, githubapp.MemorySource{RepositoryID: b.Remote.ID, Branch: b.Branch})
+			var receipt *githubapp.DocumentReceipt
+			if err == nil && query.Pull != nil {
+				result, e := s.github.DocumentChange(limited, b, sha, *query.Pull)
+				if e == nil {
+					for _, name := range paths {
+						if name != result.Path && strings.EqualFold(path.Base(name), path.Base(result.Path)) {
+							result.Warnings = append(result.Warnings, "review_audience")
+							break
+						}
+					}
+					receipt = &result
+				} else {
+					err = e
+				}
+			}
 			cancel()
 			if now, e := q.CurrentBinding(ctx, ws, p); err == nil && e == nil && now == b {
+				out.Receipt = receipt
 				out.Status["git"] = "ready"
 				out.Branch, out.Repository, out.Binding = b.Branch, b.Remote.FullName, b.Revision
 				for _, path := range paths {
@@ -182,6 +205,9 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 		}
 	}
 	out.selectEntries(query)
+	if query.Pull != nil {
+		out.Entries = []sourceEntry{}
+	}
 	if query.Intent != "" {
 		plan := out.preview(query.Intent)
 		out.Plan = &plan

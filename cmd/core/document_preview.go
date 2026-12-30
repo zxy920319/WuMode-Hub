@@ -12,6 +12,7 @@ type docChangeItem struct {
 	Via  string `json:"via"`
 }
 type changePlan struct {
+	Checks   []string        `json:"checks,omitempty"`
 	State    string          `json:"state"`
 	Question string          `json:"question,omitempty"`
 	Items    []docChangeItem `json:"items"`
@@ -78,6 +79,11 @@ func (s sourceList) preview(request string) changePlan {
 			add(e, role, why)
 		}
 	}
+	if has("://") {
+		p.State = "unavailable"
+		p.Unknown = append(p.Unknown, "external_link")
+		return p
+	}
 	if has("instructions", "指令", "项目规则", "执行约定") {
 		pick("hub", "instruction", "primary", "project_rules")
 	}
@@ -103,6 +109,7 @@ func (s sourceList) preview(request string) changePlan {
 		pick("git", "docs/interaction-standard.zh-CN.md", "primary", "interaction")
 	}
 	if has("full-spec.md") {
+		p.Checks = []string{"npm run docs:build", "npm run docs:check"}
 		const dir = "AI-Collaboration-Board-Docs/"
 		pick("git", dir+"FULL-SPEC.md", "generated", "reading_copy")
 		matched := false
@@ -134,7 +141,10 @@ func (s sourceList) preview(request string) changePlan {
 		if path.Base(lower) == "full-spec.md" {
 			continue
 		}
-		prefix, _, found := strings.Cut(q, lower)
+		prefix, suffix, found := strings.Cut(q, lower)
+		if found && strings.HasPrefix(suffix, ".") {
+			continue
+		}
 		if strings.Contains(lower, "/") && found && !strings.HasSuffix(prefix, "/") {
 			if s.Status[e.Source] == "ready" {
 				add(e, "primary", "exact_path")
