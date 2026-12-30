@@ -442,7 +442,15 @@ export async function checkPriority(page, projects, rows, mobile){
     if(body.action==="history")return r.fulfill({json:{reviews:[],version:"v1"}});
     queued++;return r.fulfill({json:{}});
   });
+  let summaries=0;
+  page.on("request",request=>{
+    if(request.url().endsWith("/app/board/release-summary")) summaries++;
+  });
   await page.route("**/app/board/release-summary",r=>r.fulfill({json:{[project]:[{...row,Pending:3,Attention:["pending"]},{...row,Product:"Desktop",Target:{Environment:"Win"},Attention:["failed"]}]}}));
+  await page.goto(base+"#home");
+  await page.locator(".next-projects .wh-row").first().waitFor();
+  assert.equal(await page.locator(".release-groups, .next-needs a[href*='&release=']").count(),0);
+  assert.equal(summaries,0);
   await page.goto(base+"#pending");
   const group=page.locator(".release-groups details");
   await group.locator("summary").waitFor();
