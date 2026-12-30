@@ -49,12 +49,14 @@ export async function checkIA(page,projects,rows) {
   await page.setViewportSize({width:1366,height:768});
   const capture = page.locator(".capture-options").locator("xpath=preceding-sibling::form[1]//input").first();
   await capture.fill("task draft");
+  await capture.evaluate(e=>e.setSelectionRange(2,5));
   await page.getByText("写笔记",{exact:true}).click();
   assert.equal(await modal.getByLabel("标题",{exact:true}).inputValue(),"");
   assert.equal(await modal.getByLabel("内容",{exact:true}).inputValue(),"");
   await page.keyboard.press("Escape");
   await modal.waitFor({state:"detached"});
   assert.equal(await capture.inputValue(),"task draft");
+  assert.deepEqual(await capture.evaluate(e=>[e.selectionStart,e.selectionEnd]),[2,5]);
   await capture.fill("");
   const overview = url+"#board?project="+projects[0].ID+"&overview=1";
   await page.goto(overview);
@@ -81,6 +83,8 @@ export async function checkIA(page,projects,rows) {
         link("ticket",rows[0][0].ID,"可用任务"),link("ticket",crypto.randomUUID(),"失效任务")]:[]});
   });
   await resources.locator("a").click();
+  const search = page.locator(".pocket .filters input[type=search]");
+  await search.fill("声音");
   await page.locator(".idea-title").click();
   const detail = page.locator(".idea-detail");
   await detail.getByText("给路线录一段声音").waitFor();
@@ -98,6 +102,14 @@ export async function checkIA(page,projects,rows) {
   await detail.getByText(/无法确认任务/).waitFor();
   await detail.getByText("打开任务",{exact:true}).first().click();
   await page.waitForURL("**/*ticket="+rows[0][0].ID);
+  await page.goBack();
+  await detail.getByText("打开任务",{exact:true}).first().waitFor();
+  await detail.getByText("关闭",{exact:true}).click();
+  await page.waitForSelector(".idea-title:focus");
+  assert.equal(await search.inputValue(),"声音");
+  await page.getByText("返回项目概况",{exact:true}).click();
+  await page.waitForSelector(".overview-resources a:focus");
+  assert.equal(page.url(),overview);
   assert.deepEqual(writes,[]);
   await page.goto("about:blank");
   await page.route("**/owner/setup", r=>r.fulfill({json:{preferences:{version:0},authentication:"local",has_projects:false}}));
