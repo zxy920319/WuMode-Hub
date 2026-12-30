@@ -58,10 +58,11 @@ type Book struct {
 	Baseline  map[string]time.Time
 }
 type Change struct {
-	Preview                                                                                            *Preview   `json:",omitempty"`
-	ValidUntil                                                                                         *time.Time `json:",omitempty"`
-	RequiredPRs                                                                                        []int64    `json:",omitempty"`
-	Successor                                                                                          string     `json:",omitempty"`
+	CompletedMerges                                                                                    map[string]string `json:",omitempty"`
+	Preview                                                                                            *Preview          `json:",omitempty"`
+	ValidUntil                                                                                         *time.Time        `json:",omitempty"`
+	RequiredPRs                                                                                        []int64           `json:",omitempty"`
+	Successor                                                                                          string            `json:",omitempty"`
 	Environment                                                                                        string
 	Reverted, PreviousCommits                                                                          []string
 	Versions                                                                                           map[string]string
