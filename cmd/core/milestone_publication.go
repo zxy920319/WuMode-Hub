@@ -24,6 +24,11 @@ func verifyPublication(provider *githubapp.MilestoneCheck, v db.Publication, run
 		return provider.Ancestor(v.Result, tip)
 	}
 	if v.Result != "" {
+		if v.Revision == 1 {
+			if err := verifyContributions(provider, v); err != nil {
+				return err
+			}
+		}
 		return provider.VerifyIntegration(v.Repo.Branch, v.Repo.TargetBranch, v.Base, v.Head, v.Base, v.Result, v.PR)
 	}
 	for _, ref := range []struct{ branch, want string }{{v.Repo.Branch, v.Head}, {v.Repo.TargetBranch, v.Base}} {
@@ -35,6 +40,10 @@ func verifyPublication(provider *githubapp.MilestoneCheck, v db.Publication, run
 			return db.DeliveryGap("synchronize and retest " + ref.branch)
 		}
 	}
+	return verifyContributions(provider, v)
+}
+
+func verifyContributions(provider *githubapp.MilestoneCheck, v db.Publication) error {
 	key, err := provider.Contributions(v.Base, v.Head, v.Contributions)
 	if key != "" && errors.Is(err, githubapp.ErrInvalid) {
 		return db.DeliveryGap("missing contribution: " + key)

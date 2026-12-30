@@ -27,6 +27,7 @@
  SELECT r.id,r.payload FROM execution_results r JOIN executions e
  ON e.workspace_id=r.workspace_id AND e.project_id=r.project_id AND e.id=r.execution_id
  WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=w.id AND e.state='completed'
+ AND (r.payload->>'milestone_child' IS DISTINCT FROM 'true' OR (w.state='done' AND e.assignment_epoch=w.assignment_epoch))
  ORDER BY r.recorded_at DESC,r.id LIMIT 1
  ) f ON true
  WHERE a.depth=0

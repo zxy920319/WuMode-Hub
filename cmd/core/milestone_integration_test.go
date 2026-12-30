@@ -7,6 +7,8 @@ import (
 )
 
 type integrationFixture struct {
+	chain              map[string][2]string
+	tip                string
 	calls, pulls       int
 	merged, wrong      bool
 	reject             bool
@@ -26,6 +28,12 @@ func (f *integrationFixture) RoundTrip(r *http.Request) (*http.Response, error) 
 	}
 	var body string
 	switch {
+	case f.tip != "" && path == "/repos/team/result/git/ref/heads/ms/early":
+		body = `{"ref":"refs/heads/ms/early","object":{"type":"commit","sha":"` + f.tip + `"}}`
+	case f.chain[strings.TrimPrefix(path, "/repos/team/result/git/commits/")][0] != "":
+		sha := strings.TrimPrefix(path, "/repos/team/result/git/commits/")
+		parents := f.chain[sha]
+		body = `{"sha":"` + sha + `","parents":[{"sha":"` + parents[0] + `"},{"sha":"` + parents[1] + `"}]}`
 	case path == "/repos/team/result/git/ref/heads/main":
 		tip := "b"
 		if f.merged {
@@ -72,6 +80,9 @@ func (f *integrationFixture) RoundTrip(r *http.Request) (*http.Response, error) 
 		return mergeFixture{rejectChild: f.reject}.RoundTrip(r)
 	default:
 		return nil, io.ErrUnexpectedEOF
+	}
+	if f.tip != "" {
+		body = strings.NewReplacer("ms/dev", "ms/early", strings.Repeat("1", 40), strings.Repeat("7", 40), strings.Repeat("f", 40), strings.Repeat("8", 40)).Replace(body)
 	}
 	if extra || r.URL.Path == "/repos/team/tool" {
 		body = strings.NewReplacer("team/result", "team/tool", `"id":42`, `"id":93`).Replace(body)

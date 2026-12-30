@@ -117,7 +117,7 @@ func candidateProof(p MilestoneProgress, b MilestoneBaseline, in PublicationRequ
 				v.Contributions[x.Key] = nested.Result
 			}
 		}
-		if x.Type == "code" && x.State == "done" && v.Repository == b.GitHubID {
+		if x.Type == "code" && x.State == "done" && x.Integration == nil && v.Repository == b.GitHubID {
 			if !handoffSHA.MatchString(in.Extra[x.Key]) {
 				return v, DeliveryGap("include completed contribution: " + x.Key)
 			}
@@ -172,7 +172,19 @@ func (q *Queries) PublishMilestone(ctx context.Context, c Command, in remote.Req
 			return Reply{}, nil, err
 		}
 	} else {
-		if prior.Revision == 0 || req.Head != prior.Head || req.PR < 0 || !handoffSHA.MatchString(req.Result) || prior.Repo.TargetBranch == "main" && req.PR == 0 {
+		// A merged PR may arrive before its candidate was registered.
+		// In that case bind all checks and contributions in this same receipt.
+		if prior.Revision == 0 {
+			if req.PR <= 0 {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+			prior, err = candidateProof(p, b, req)
+			if err != nil {
+				return Reply{}, nil, err
+			}
+			prior.Revision = 0
+		}
+		if req.Head != prior.Head || req.PR < 0 || !handoffSHA.MatchString(req.Result) || prior.Repo.TargetBranch == "main" && req.PR == 0 {
 			return Reply{}, nil, ErrInvalidCommand
 		}
 		if p.Parent != uuid.Nil {
