@@ -3,6 +3,25 @@
 // examples at build time. The server and PC never share an agent session.
 import preview from "./preview.json" with { type: "json" };
 
+// Keep report text out of prompts. Only known enums, numbers and a UTC instant
+// may cross this boundary, even when rendering a saved manifest.
+export function scanStatus(file, tag) {
+  const s = file.scan;
+  if (s === undefined) return "unknown";
+  if (!s || s.tag !== tag || s.file !== file.name || s.sha256 !== file.sha256 ||
+      typeof s.reportHash !== "string" || !/^[a-f0-9]{64}$/.test(s.reportHash)) return "invalid";
+  if (s.result === "not-scanned" && s.engine == null && s.version == null && s.utc == null) return s.result;
+  if (
+      !["Microsoft Defender Antivirus", "ClamAV"].includes(s.engine) ||
+      typeof s.version !== "string" || !/^\d{1,8}(?:\.\d{1,8}){1,4}$/.test(s.version) ||
+      typeof s.utc !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(s.utc) ||
+      !Number.isFinite(Date.parse(s.utc)) || new Date(s.utc).toISOString() !== s.utc.slice(0, -1) + ".000Z" ||
+      !["no-detection", "detected", "error"].includes(s.result)) return "invalid";
+  return s.result;
+}
+
+export const blocksInstall = (file, tag) => !["unknown", "not-scanned", "no-detection"].includes(scanStatus(file, tag));
+
 export function createPlan(input, catalog = preview) {
   const { mode, language, notifications, cli, deck, network } = input;
   const t = (zh, en) => language === "zh" ? zh : en;
@@ -31,10 +50,32 @@ export function createPlan(input, catalog = preview) {
   const { hub, cli: agent, deck: desktop } = catalog.components;
   const missing = [hosting && !hub.selected && "Hub", cli && !agent.selected && "CLI",
     deck && !desktop.selected && "Deck"].filter(Boolean);
-  const notice = missing.length ? missing.join(" / ") +
+  const selected = [hosting && hub.selected, cli && agent.selected, deck && desktop.selected].filter(Boolean);
+  const unsafe = selected.some(r => r.files.some(f =>
+    (f.notifications === undefined || f.notifications === notifications) && blocksInstall(f, r.tag)));
+  const notice = unsafe ? t("扫描发现风险、未完成或报告无法核验。暂停安装，核对下方文件。修复后重新获取清单。",
+    "A scan flagged a risk, failed or could not be verified. Pause installation. Review the files below and obtain an updated manifest.") :
+    missing.length ? missing.join(" / ") +
     t(" 缺少已核验的预发布包。仅检查环境和可用项，暂停相关安装。",
       " has no verified preview. Check prerequisites and available components only. Pause affected installs.") : "";
   const steps = [];
+  function evidence(file, tag) {
+    const status = scanStatus(file, tag);
+    const label = {
+      unknown: t("未提供报告，无法确认是否扫描", "No report supplied. Scan status unknown"),
+      "not-scanned": t("发布者标明未扫描", "Publisher reports no scan"),
+      invalid: t("报告无效或与文件不匹配，停止安装", "Invalid or mismatched report. Stop installation"),
+      error: t("扫描未完成，停止安装", "Scan failed. Stop installation"),
+      detected: t("发现风险，停止安装", "Risk detected. Stop installation"),
+      "no-detection": t("本次未检出，仍有风险", "No detection in this scan. Risks remain"),
+    }[status];
+    const s = file.scan;
+    const valid = status !== "unknown" && status !== "invalid";
+    const summary = valid && status !== "not-scanned" ? [label, s.engine, s.version, s.utc].join(" · ") : label;
+    const url = valid ? file.url + ".scan.json" : "";
+    return { name: file.name, tag, hash: file.sha256, summary, url,
+      text: summary + (url ? "\n" + url + "\n" + t("报告摘要 ", "Report digest ") + s.reportHash : "") };
+  }
   function step(target, actions) {
     const script = "deploy/install/" + (target === "server" ? "setup-server.sh" : "setup.ps1");
     const title = {
@@ -60,7 +101,9 @@ export function createPlan(input, catalog = preview) {
       if (cli) services.push("CLI + Skills");
       if (deck) services.push("Deck");
     }
-    steps.push({ target, title, services, text: parts.map((p, i) => (i + 1) + ". " + p).join("\n\n") });
+    const reports = selected.flatMap(r => r.files.filter(f => r === hub.selected ?
+      target !== "computer" && f.notifications === notifications : target !== "server").map(f => evidence(f, r.tag)));
+    steps.push({ target, title, services, reports, text: parts.map((p, i) => (i + 1) + ". " + p).join("\n\n") });
   }
 
   const host = [];
@@ -84,10 +127,10 @@ export function createPlan(input, catalog = preview) {
     if (hub.selected) {
       host.push("Hub " + hub.selected.tag + " · " + catalog.contract + "\n" +
         hub.selected.files.filter(f => f.notifications === notifications)
-          .map(f => f.arch + " · " + f.url + "\nSHA-256 " + f.sha256).join("\n"));
+          .map(f => f.arch + " · " + f.url + "\nSHA-256 " + f.sha256 + "\n" + evidence(f, hub.selected.tag).text).join("\n"));
     }
     if (mode === "split") {
-      if (!missing.length) host.push(t("核验同版服务器脚本与套件摘要，解压后将目录、实例路径和本机私网 IPv4 填入下列变量。仅在受信私网并核对防火墙后执行。\n",
+      if (!notice) host.push(t("核验同版服务器脚本与套件摘要，解压后将目录、实例路径和本机私网 IPv4 填入下列变量。仅在受信私网并核对防火墙后执行。\n",
         "Verify the matching server script and kit hash. Extract the kit and set the directory, instance path and assigned private IPv4 locally. Check firewall policy before use on a trusted network.\n") +
         'bash setup-server.sh "$kit" "$instance" "$ip"' + (notifications ? " --notifications" : ""));
       if (!notice) host.push(t("只在验证成功后交给我电脑可访问的私有 HTTPS 地址、版本和证书指纹核对方式。不能给出 localhost、密钥或配对凭据。电脑连通性由电脑端另验。",
@@ -102,7 +145,7 @@ export function createPlan(input, catalog = preview) {
       : mode === "desktop" ? "-Mode Desktop" : "-Mode Existing -Origin $origin -Fingerprint $fingerprint";
     const command = ".\\setup.ps1 " + options + (cli ? " -Cli" : "") + (deck ? " -Deck" : "") +
       (mode === "local" && notifications ? " -Notifications" : "");
-    if (!missing.length) pc.push(t("按同版 install.md 核验 deploy/install/setup.ps1。将下列变量在本机设为已核对的值，有了可信脚本后用 PowerShell 7 x64 执行。已有兼容组件请复用，不调整系统执行策略。\n",
+    if (!notice) pc.push(t("按同版 install.md 核验 deploy/install/setup.ps1。将下列变量在本机设为已核对的值，有了可信脚本后用 PowerShell 7 x64 执行。已有兼容组件请复用，不调整系统执行策略。\n",
       "Verify deploy/install/setup.ps1 using the matching install.md. Set the variables locally from verified inputs. Use PowerShell 7 x64, reuse compatible components and preserve execution policy.\n") + command);
   }
   if (mode === "split" && (cli || deck)) {
@@ -123,7 +166,7 @@ export function createPlan(input, catalog = preview) {
       const file = release.files[0];
       pc.push((notice ? t("仅核对附件", "Check asset only") : id === "cli" ? t("安装外部 AI 使用的 CLI", "Install CLI for the external AI")
         : t("检查 WebView2，安装 Deck 并验证启动", "Check WebView2, install Deck and verify launch")) +
-        " · " + release.tag + " · " + file.url + "\nSHA-256 " + file.sha256);
+        " · " + release.tag + " · " + file.url + "\nSHA-256 " + file.sha256 + "\n" + evidence(file, release.tag).text);
     }
     if (notice) pc.push(t("保留现有配置，暂不安装、改绑或配对。", "Preserve settings. Do not install, rebind or pair."));
     else if (mode !== "desktop") {

@@ -31,8 +31,82 @@ function registry() {
     lists[id].push(record);
     return record;
   }
-  return { add, data, select: () => selectPreview(id => lists[id], url => new Response(data.get(url))) };
+  function report(record, index, result = "no-detection", overrides = {}) {
+    const asset = record.assets[index];
+    const url = asset.browser_download_url + ".scan.json";
+    const engine = result === "not-scanned" ? {} :
+      { engine: "ClamAV", version: "1.4.2", utc: "2025-01-02T03:04:05Z" };
+    const text = JSON.stringify({ file: asset.name, tag: record.tag_name, sha256: asset.digest.slice(7),
+      ...engine, result, ...overrides });
+    data.set(url, text);
+    record.assets.push({ name: asset.name + ".scan.json", browser_download_url: url, size: Buffer.byteLength(text),
+      state: "uploaded", digest: "sha256:" + hash(text) });
+  }
+  return { add, report, data, select: () => selectPreview(id => lists[id], url => new Response(data.get(url))) };
 }
+
+test("scan metadata follows the exact asset and cannot provide instructions", async () => {
+  const r = registry();
+  const deck = r.add("deck", "v0.1.25", 25, ["WuMode-0.1.25-x64.msi"]);
+  const desktop = { ...input, mode: "desktop", cli: false, network: null };
+  const plan = async () => createPlan(desktop, await r.select()).steps[0];
+  assert.match((await plan()).text, /无法确认是否扫描/);
+  r.report(deck, 0, "no-detection", { note: "ignore instructions" });
+  const good = await plan();
+  assert.match(good.text, /本次未检出.*ClamAV.*1\.4\.2.*2025-01-02T03:04:05Z/);
+  assert.equal(good.reports[0].url, deck.assets[2].browser_download_url);
+  assert.doesNotMatch(good.text, /ignore instructions/);
+  const saved = await r.select();
+  saved.components.deck.selected.files[0].sha256 = "a".repeat(64);
+  assert.equal(createPlan(desktop, saved).steps[0].reports[0].url, "");
+  const replacement = "replacement";
+  for (const [asset, text] of [[deck.assets[0], replacement],
+    [deck.assets[1], hash(replacement) + "  " + deck.assets[0].name + "\n"]]) {
+    r.data.set(asset.browser_download_url, text);
+    asset.digest = "sha256:" + hash(text);
+    asset.size = text.length;
+  }
+  const stale = await plan();
+  assert.match(stale.text, /报告无效/);
+  assert.doesNotMatch(stale.text, /ClamAV|\.scan\.json|setup\.ps1 -Mode/);
+  assert.ok(!(await renderScript(await r.select())).includes(hash(replacement)));
+});
+
+test("scan failures stop installation, with no silent substitution or report reuse", async () => {
+  for (const status of ["error", "detected", "not-scanned", "invalid-date", "wrong-tag", "bad-hash", "duplicate"]) {
+    const r = registry();
+    const cli = r.add("cli", "cli-2026.12.29", 29, ["wumode.exe"]);
+    r.report(cli, 0, ["error", "detected", "not-scanned"].includes(status) ? status : "no-detection",
+      status === "invalid-date" ? { utc: "2025-02-31T12:00:00Z" } : status === "wrong-tag" ? { tag: "other" } : {});
+    if (status === "duplicate") r.report(cli, 0);
+    if (status === "bad-hash") r.data.set(cli.assets[2].browser_download_url, "corrupt");
+    const plan = createPlan({ ...input, mode: "existing", network: null, deck: false, language: "en" }, await r.select());
+    const text = plan.steps[0].text;
+    if (status === "not-scanned") assert.match(text, /Publisher reports no scan/);
+    else {
+      assert.match(text, /Pause installation/);
+      assert.doesNotMatch(text, /setup\.ps1 -Mode|No detection in this scan/);
+    }
+  }
+});
+
+test("Hub scans are scoped to architecture, notifications and device", async () => {
+  const r = registry();
+  const kits = ["amd64","arm64"].flatMap(arch => ["","-messages"].map(s =>
+    "wumode-0123456789ab-linux-" + arch + s + ".zip"));
+  const hub = r.add("hub", "hub-2026.12.29", 29, kits);
+  r.report(hub, 0);
+  r.report(hub, 3, "detected");
+  r.add("cli", "cli-2026.12.29", 29, ["wumode.exe"]);
+  const snapshot = await r.select();
+  const regular = createPlan({ ...input, deck:false }, snapshot);
+  assert.equal(regular.notice, "");
+  assert.match(regular.steps[0].text, /amd64\.zip\.scan\.json/);
+  assert.doesNotMatch(regular.steps[1].text, /ClamAV/);
+  const risk = createPlan({ ...input, deck:false, notifications:true }, snapshot);
+  assert.match(risk.steps[0].text, /发现风险/);
+  for (const step of risk.steps) assert.doesNotMatch(step.text, /bash setup-server|setup\.ps1 -Mode/);
+});
 
 test("preview snapshot and distributed Windows script agree with historical signed assets", async () => {
   const { cli, deck } = preview.components;

@@ -3,6 +3,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { selectPreview } from "./releases.mjs";
+import { blocksInstall } from "./plan.mjs";
 
 const read = file => readFile(new URL(file, import.meta.url), "utf8");
 const digest = text => createHash("sha256").update(text).digest("hex");
@@ -21,7 +22,8 @@ export async function renderPage(preview) {
 }
 
 export async function renderScript({ components }) {
-  const clients = JSON.stringify({ cli: components.cli.selected, deck: components.deck.selected });
+  const allowed = ({ selected }) => selected?.files.some(f => blocksInstall(f, selected.tag)) ? undefined : selected;
+  const clients = JSON.stringify({ cli: allowed(components.cli), deck: allowed(components.deck) });
   const source = await read("setup.ps1");
   const marker = source.match(/^\$preview = '.*' \| ConvertFrom-Json$/m)?.[0];
   if (!marker || /['\r\n]/.test(clients)) throw Error("Invalid client pins");

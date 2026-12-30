@@ -16,6 +16,9 @@ main{padding-bottom:40px}
 .grid{display:grid;grid-template-columns:minmax(290px, .82fr) minmax(0,1.3fr);gap:32px;margin:32px 0;align-items:start}
 form,article{background:white;border:1px solid var(--line);border-radius:16px;padding:24px}
 article{margin-top:14px;box-shadow:0 4px 12px #203c7510}
+details{margin-top:12px;font-size:14px;overflow-wrap:anywhere}
+summary{cursor:pointer;color:var(--blue)}
+details p{margin:8px 0;line-height:1.55}
 fieldset{padding:0 0 18px;border:0;border-bottom:1px solid var(--line);margin:0 0 20px;min-width:0}
 fieldset:last-child{padding-bottom:0;border-bottom:0;margin:0}
 legend{font-weight:700;font-size:15px;margin-bottom:10px;padding:0}
@@ -127,7 +130,7 @@ function render() {
   el("notice").hidden = !plan.notice;
   el("notice").textContent = plan.notice || "";
   el("cards").replaceChildren();
-  plan.steps.forEach(({title, text, services}, i) => {
+  plan.steps.forEach(({title, text, services, reports}, i) => {
     const card = document.createElement("article");
     const row = document.createElement("div");
     row.className = "row";
@@ -160,7 +163,35 @@ function render() {
       }
     };
     row.append(heading, copy);
-    card.append(row, summary, field);
+    card.append(row, summary);
+    if (reports.length) {
+      const details = document.createElement("details");
+      const toggle = document.createElement("summary");
+      toggle.textContent = t("核对文件与扫描报告", "Review files and scans") + " (" + reports.length + ")";
+      details.append(toggle);
+      for (const report of reports) {
+        const item = document.createElement("p");
+        item.textContent = report.name + " · " + report.tag + " · SHA-256 " + report.hash;
+        item.append(document.createElement("br"), report.summary);
+        if (report.url) {
+          const link = document.createElement("a");
+          link.href = report.url;
+          link.textContent = t("查看报告", "View report");
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          item.append(" · ", link);
+        }
+        details.append(item);
+      }
+      if (services.some(s => s === "Deck" || s === "CLI + Skills")) {
+        const warning = document.createElement("p");
+        warning.textContent = t("Windows 安装包使用自签名证书。系统不信任时请停止安装，保留防护设置。",
+          "Windows packages use a self-signed certificate. Stop if untrusted. Keep security protections enabled.");
+        details.append(warning);
+      }
+      card.append(details);
+    }
+    card.append(field);
     el("cards").append(card);
   });
 }

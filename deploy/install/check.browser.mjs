@@ -46,6 +46,12 @@ try {
     assert.match(await page.innerText("#status"), /Select CLI/);
     await mode.selectOption("desktop");
     assert.match(await prompts.first().inputValue(), /\.msi/);
+    await page.locator("article details summary").click();
+    const evidence = await page.innerText("article details");
+    assert.match(evidence, /\.msi.*SHA-256 [a-f0-9]{64}/);
+    assert.match(evidence, /self-signed certificate/);
+    assert.doesNotMatch(evidence, /wumode\.exe/);
+    await noOverflow();
     await mode.selectOption("local");
     assert.equal(await prompts.count(), 1);
     assert.doesNotMatch(await prompts.first().inputValue(), /\.msi|wumode\.exe/);
