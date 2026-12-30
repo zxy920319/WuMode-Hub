@@ -372,6 +372,11 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			if run.Device != []uuid.UUID{a.Device, b.Device}[i] {
 				t.Fatal("wrong contributor")
 			}
+			if i == 1 {
+				// This child explicitly requires the aggregate PR. Its internal
+				// integration remains usable but cannot yet close the ticket.
+				deliveryConfig(`{"Action":"plan","RequiredPRs":[51],"Reason":"explicit main PR","Tickets":["` + child.String() + `"]}`)
+			}
 			jobs = append(jobs, remote.Request{Ticket: child, Snapshot: *current.Snapshot, Version: run.Version, Execution: *run.Execution, Kind: "milestone_result", Summary: "unit ok", Evidence: map[string]string{"AC-1": "verified"}, Task: json.RawMessage(`{"result_commit":"cccccccccccccccccccccccccccccccccccccccc","changed_paths":["file"],"unit_tests":{"status":"passed","command":"go test","evidence":"ok"}}`)})
 		}
 		jobs[1].Task = bytes.ReplaceAll(jobs[1].Task, []byte("cccccccccccccccccccccccccccccccccccccccc"), []byte("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))
@@ -410,8 +415,9 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			if json.Unmarshal(res.Context, &view) != nil || view.Status != "integrated" || view.Integration == nil || count == 0 || provider.calls != count {
 				t.Fatal(string(res.Context), count, provider.calls)
 			}
-			if !view.Completed || call("context", remote.Request{Ticket: job.Ticket}, 200).State != "done" {
-				t.Fatal("integrated child still active")
+			state := call("context", remote.Request{Ticket: job.Ticket}, 200).State
+			if index == 0 && (!view.Completed || state != "done") || index == 1 && (view.Completed || state != "in_progress") {
+				t.Fatal("unexpected completion with explicit gate", index, state)
 			}
 			if index == 0 {
 				journey.ready(downstream, true, "dddddddddddddddddddddddddddddddddddddddd")

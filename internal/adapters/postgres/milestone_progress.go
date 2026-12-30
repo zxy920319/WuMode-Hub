@@ -374,7 +374,7 @@ func (q *Queries) closedPredecessor(ctx context.Context, a RemoteContextParams, 
 			return 0, nil
 		}
 	}
-	if err = q.CheckDelivery(ctx, a.WorkspaceID, a.ProjectID, a.ID, req.Ticket.Type == "code", false); err != nil {
+	if err = q.checkChildDelivery(ctx, a, nil, 0); err != nil {
 		var gap DeliveryGap
 		if errors.As(err, &gap) {
 			return 0, nil

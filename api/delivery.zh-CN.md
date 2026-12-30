@@ -158,7 +158,7 @@ Core 的 release-once 由受控执行机显式调用，不是后台任务。只�
 
 助手用 Git merge-tree 检查冲突，以两个父提交建合并提交，再普通推送。分支前移要重新核对目标和受影响测试。冲突交原票整改，跨模块约定由负责人协调。禁止强推。回执不明时用相同参数复查远端第一父链。保护要求 PR 时，按仓库原流程从工作分支向集成分支提 PR，保留合并提交，遵循检查、评审和授权。保护拒绝、无法读取规则或无法证明双亲时保留缺口。
 
-负责人用具备 execution:complete 的会话向 manage 提交 kind=milestone_integrate、ticket_id、row_version（成果 version）、snapshot_id、request_id，task 为助手输出的 integration（result_id、baseline_revision、before、after），保护路径补 pr 编号。Hub 核实仓库、上游基线、双亲、目标可达性和适用的 PR，再锁定重核版本。回读 milestone_results 的 status=integrated、integration 和 current。普通代码子票在同一事务写入本票完成凭证，响应 state=done，row_version 为关单后的版本。milestone_results 保留原交接版本、集成证明并标记 completed=true。内部汇合不证明已上 main。若本票另有尚未满足的必需交付，响应 state=integrated，集成记录保留。回执不明先查结果或重放同一请求。
+负责人用具备 execution:complete 的会话向 manage 提交 kind=milestone_integrate、ticket_id、row_version（成果 version）、snapshot_id、request_id，task 为助手输出的 integration（result_id、baseline_revision、before、after），保护路径补 pr 编号。Hub 核实仓库、上游基线、双亲、目标可达性和适用的 PR，再锁定重核版本。回读 milestone_results 的 status=integrated、integration 和 current。普通代码子票在同一事务写入本票完成凭证，响应 state=done，row_version 为关单后的版本。milestone_results 保留原交接版本、集成证明并标记 completed=true。内部汇合不证明已上 main。若本票另有尚未满足的指定 PR 或必需交付，响应 state=integrated，集成记录保留。回执不明先查结果或重放同一请求。
 
 ### 正常关闭子票和恢复存量工作（#618）
 

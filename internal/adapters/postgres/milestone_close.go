@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
@@ -45,7 +46,7 @@ func (q *Queries) finalizeScope(ctx context.Context, c Command, p MilestoneProgr
 		if r == nil || r.Milestone != p.ID || (!closed && r.Version != x.Version || closed && r.Version+1 != x.Version) || r.Ticket != x.Ticket {
 			return pgx.ErrNoRows
 		}
-		if err := q.CheckDelivery(ctx, a.WorkspaceID, a.ProjectID, x.Ticket, x.Type == "code", false); err != nil {
+		if err := q.checkChildDelivery(ctx, child, x.Integration, outer[r.Repository].PR); err != nil {
 			return err
 		}
 		payload := map[string]any{"summary": r.Summary, "evidence": r.Evidence, "snapshot_id": r.Snapshot, "milestone_id": p.ID, "manifest": p.Manifest, "implementation_id": r.ID}
@@ -146,7 +147,7 @@ func (q *Queries) CompleteMilestoneChild(ctx context.Context, a RemoteContextPar
 }
 
 func (q *Queries) completeHandoff(ctx context.Context, a RemoteContextParams, r *MilestoneResult, proof *IntegrationCheck) error {
-	if err := q.CheckDelivery(ctx, a.WorkspaceID, a.ProjectID, a.ID, r.Type == "code", false); err != nil {
+	if err := q.checkChildDelivery(ctx, a, proof, 0); err != nil {
 		return err
 	}
 	payload := map[string]any{"summary": r.Summary, "evidence": r.Evidence, "snapshot_id": r.Snapshot, "milestone_id": r.Milestone, "implementation_id": r.ID, "milestone_child": true}
@@ -174,4 +175,23 @@ func (q *Queries) finishChild(ctx context.Context, a RemoteContextParams, r *Mil
    RETURNING id)
    INSERT INTO execution_results(workspace_id,project_id,id,execution_id,payload)
    SELECT $1,$2,$7,$5,$6 FROM closed RETURNING id`, a.WorkspaceID, a.ProjectID, a.ID, r.Version, r.Execution, data, r.ID).Scan(&result)
+}
+
+// An explicitly named PR must have been checked either during internal
+// integration or on the final path to main. An ordinary child has no list.
+func (q *Queries) checkChildDelivery(ctx context.Context, a RemoteContextParams, integration *IntegrationCheck, finalPR int64) error {
+	book, err := q.Fulfillment(ctx, a.WorkspaceID, a.ProjectID)
+	if err != nil {
+		return err
+	}
+	plan := book.Plans[a.ID.String()]
+	if gap := plan.CompletionGap(); gap != "" {
+		return DeliveryGap(gap)
+	}
+	for _, pr := range plan.RequiredPRs {
+		if pr != finalPR && (integration == nil || integration.PR != pr) {
+			return DeliveryGap(fmt.Sprintf("missing_pr:%d", pr))
+		}
+	}
+	return nil
 }
