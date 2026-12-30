@@ -38,6 +38,10 @@ try{
    if(fresh){
      if(body.action==="list")return route.fulfill({json:hosts});
      if(body.action==="history")return route.fulfill({json:{version:"v3",ticketVersion:3,ready:true,code:true,reviews:[],dispatch:fresh===2?dispatch:null}});
+     if(body.action==="revoke"){
+       requests.push(body);
+       return route.fulfill({json:{}});
+     }
      if(body.action==="controlDevelopment"&&body.control==="stop"){
        dispatch.control="stop";
        answers.push(body);
@@ -174,5 +178,18 @@ try{
  for(const [name,state] of [["Sleeping","离线"],["Denied","不可用"],["No model","模型未就绪"]]){
    await page.locator(".deck-machine").filter({hasText:name}).getByText(state).waitFor();
  }
+ await page.locator(".deck-machine").filter({hasText:"Read only"}).click();
+ const disconnect=page.getByRole("button",{name:"断开连接",exact:true});
+ const count=requests.length;
+ for(const accept of [false,true]){
+   page.once("dialog",async d=>{
+     assert.match(d.message(),/不保证远端进程停止.*当前项目/);
+     if(accept)await d.accept();else await d.dismiss();
+   });
+   await disconnect.click();
+   if(!accept)assert.equal(requests.length,count);
+ }
+ await page.getByText(/授权已撤销，正在执行的进程是否停止需另行核对/).waitFor();
+ assert.deepEqual(requests.slice(count).map(r=>[r.action,r.projectId,r.deviceId]),[["revoke","p","reader"]]);
  console.log("Assistant decision browser flow passed");
 }finally{await browser.close()}

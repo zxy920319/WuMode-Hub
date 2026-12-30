@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-export async function checkLogin(page,owner,project,mobile) {
+export async function checkLogin(page,owner,project,mobile,ticket) {
   await page.setViewportSize({width:mobile?390:1440,height:840});
   const app="https://fixture.invalid/app/";
   let valid=false;
@@ -11,13 +11,24 @@ export async function checkLogin(page,owner,project,mobile) {
   await page.route("**/owner/login",login);
   await page.route("**/owner/devices",devices);
   const board=app+"#board?project="+project;
-  for (const [source,dest] of [[owner,app+"#home"],[board,board],[owner+"#return=https%3A%2F%2Fother.invalid",app+"#home"],[owner+"#access",owner+"#access"]]){
+  const task=board+"&ticket="+ticket.ID;
+  for (const [source,dest] of [[owner,app+"#home"],[board,board],[task,task],[owner+"#return=https%3A%2F%2Fother.invalid",app+"#home"],[owner+"#access",owner+"#access"]]){
     valid=false;
     await page.goto("about:blank");
     await page.goto(source);
     await page.locator("#password").fill("login-fixture");
     await page.locator("#login button").click();
     await page.waitForURL(dest);
+    if(dest===task){
+      const reader=page.locator("dialog.task-reader[open]");
+      await reader.getByText(ticket.Title,{exact:true}).first().waitFor();
+      valid=false;
+      await page.reload();
+      await page.locator("#password").fill("login-fixture");
+      await page.locator("#login button").click();
+      await page.waitForURL(task);
+      await reader.getByText(ticket.Title,{exact:true}).first().waitFor();
+    }
     if(dest===board)await page.locator(".project-board").waitFor();
     if(dest.endsWith("#home"))await page.locator(".next-needs").waitFor();
   }

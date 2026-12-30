@@ -228,6 +228,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                 </label>
                 {combo ? (
                   <Steps
+                    loaded={items !== undefined}
                     choices={choices}
                     steps={draft.steps || []}
                     disabled={!!pending}
@@ -474,11 +475,13 @@ function Step({
 }
 
 function Steps({
+  loaded,
   choices,
   steps,
   disabled,
   update,
 }: {
+  loaded: boolean;
   choices: Pick<Prompt, "id" | "title">[];
   steps: string[];
   disabled: boolean;
@@ -560,7 +563,9 @@ function Steps({
         >
           <GripVertical size={16} aria-hidden />
           <span>
-            {i + 1}. {choices.find((p) => p.id === id)?.title || id}
+            {i + 1}. {choices.find((p) => p.id === id)?.title ?? (loaded
+              ? t("Prompt unavailable. Remove this step and add another prompt.", "招式已不可用。可移除此步，再添加其他招式。") + " " + id
+              : id)}
           </span>
           <button
             type="button"
