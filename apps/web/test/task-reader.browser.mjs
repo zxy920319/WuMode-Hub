@@ -237,13 +237,17 @@ export async function checkTaskReader(page, project, rows, mobile) {
   assert.ok(!actions.includes("history"));
   await next.getByText("从 Hub 派发").click();
   await dialog.getByText(/当前任务尚不满足派发条件/).waitFor();
-  for(const size of [2,4,7]){
+  assert.equal(task.State,"todo");
+  assert.equal(task.Assignee,"");
+  full.Dependencies=[crypto.randomUUID(),crypto.randomUUID()];
+  for(const size of [2,4,6,7]){
     full.TaskScope=Array.from({length:size},(_,i)=>"范围 "+(i+1));
     await page.reload();
     await dialog.locator(".reader-next").getByText("从 Hub 派发").click();
     const estimate=dialog.locator(".work-estimate");
     await estimate.locator("summary").click();
-    await estimate.getByText(new RegExp("范围条目 "+size)).waitFor();
+    await estimate.getByText(new RegExp("依赖 2 · 范围条目 "+size)).waitFor();
+    await estimate.getByText(/仅供规划/).waitFor();
     assert.equal(await estimate.locator("li").count(),Math.min(4,size));
     const more=estimate.getByRole("link",{name:"查看完整范围"});
     assert.equal(await more.count(),Number(size>4));
