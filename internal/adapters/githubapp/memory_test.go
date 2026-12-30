@@ -68,6 +68,10 @@ func TestMemoryPinned(t *testing.T) {
 		}
 	})
 	ctx := t.Context()
+	head, paths, e := a.DocumentPaths(ctx, MemorySource{42, "main"})
+	if e != nil || head != commit || !slices.Equal(paths, []string{doc, "standard/example.md"}) || reads != 0 {
+		t.Fatal(paths, e)
+	}
 	pin, err := a.MemoryTip(ctx, MemorySource{42, "main"})
 	if err != nil || pin != commit {
 		t.Fatal(pin, err)

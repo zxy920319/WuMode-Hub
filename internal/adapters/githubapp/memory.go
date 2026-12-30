@@ -73,6 +73,23 @@ func (a *App) MemoryTip(ctx context.Context, source MemorySource) (string, error
 // OpenMemoryTree takes an internal pinned commit, never a caller-provided path.
 // Fail closed on truncated trees. Callers must not publish incomplete snapshots.
 func (a *App) OpenMemoryTree(ctx context.Context, id int64, commit string) (*MemoryTree, error) {
+	return a.openTree(ctx, id, commit, true)
+}
+
+// DocumentPaths exposes names only at a server-resolved integration commit.
+func (a *App) DocumentPaths(ctx context.Context, source MemorySource) (string, []string, error) {
+	sha, err := a.MemoryTip(ctx, source)
+	if err != nil {
+		return "", nil, err
+	}
+	tree, err := a.openTree(ctx, source.RepositoryID, sha, false)
+	if err != nil {
+		return "", nil, err
+	}
+	return sha, tree.Paths(), nil
+}
+
+func (a *App) openTree(ctx context.Context, id int64, commit string, memory bool) (*MemoryTree, error) {
 	if !validSHA(commit) {
 		return nil, ErrInvalid
 	}
@@ -111,7 +128,10 @@ func (a *App) OpenMemoryTree(ctx context.Context, id int64, commit string) (*Mem
 		if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\\x00") {
 			return nil, ErrInvalid
 		}
-		if name != "registry/projects.yaml" && name != "registry/spaces.yaml" && !(strings.HasPrefix(name, "data/") && strings.HasSuffix(name, ".md")) {
+		if !memory && !strings.HasSuffix(strings.ToLower(name), ".md") {
+			continue
+		}
+		if memory && name != "registry/projects.yaml" && name != "registry/spaces.yaml" && !(strings.HasPrefix(name, "data/") && strings.HasSuffix(name, ".md")) {
 			continue
 		}
 		if item.Mode == "120000" || item.Mode == "160000" || item.Mode == "040000" {
@@ -124,6 +144,9 @@ func (a *App) OpenMemoryTree(ctx context.Context, id int64, commit string) (*Mem
 			return nil, ErrInvalid
 		}
 		s.entries[name] = memoryBlob{item.SHA, *item.Size}
+	}
+	if !memory {
+		return s, nil
 	}
 	for _, name := range []string{"registry/projects.yaml", "registry/spaces.yaml"} {
 		if _, ok := s.entries[name]; !ok {
