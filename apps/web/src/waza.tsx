@@ -1,3 +1,4 @@
+import { useLocalDeck } from "./waza-pairing";
 import { Effects } from "./waza-effects";
 import { postJSON } from "./post-json";
 import { CopyButton } from "./copy-button";
@@ -25,9 +26,11 @@ async function request<T>(
   csrf: string,
   data: object,
   signal?: AbortSignal,
+  scope?: (workspace:string)=>void,
 ): Promise<T> {
   const response = await postJSON("/app/board/waza", csrf, data, signal);
   if (!response.ok) throw new Error(String(response.status));
+  if (!signal?.aborted) scope?.(response.headers.get("X-WuMode-Workspace")??"");
   return response.json();
 }
 
@@ -38,6 +41,8 @@ function restore(key:string):Workspace|undefined{
 export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean;session:string }) {
   const key="witchup-draft::"+session+":waza";
   const [saved]=useState(()=>restore(key));
+  const [workspace,setWorkspace]=useState("");
+  const local=useLocalDeck(workspace,offline);
   const [effects,setEffects]=useState(false);
   const [combo, setCombo] = useState(saved?.combo??false);
   const directory = useRef<HTMLDivElement>(null);
@@ -80,7 +85,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
         request<Prompt[]>(
           csrf,
           { kind: "list", combo, query, offset },
-          controller.signal,
+          controller.signal, setWorkspace,
         ),
         combo
           ? request<Pick<Prompt, "id" | "title">[]>(
@@ -98,7 +103,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
           }
         })
         .catch((e) => {
-          if (!controller.signal.aborted) setError(problem(e));
+          if (!controller.signal.aborted) {setWorkspace(""); setError(problem(e));}
         });
     }, 150);
     return () => {
@@ -178,6 +183,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
           <button aria-pressed={effects} disabled={!!draft || !!pending || offline} onClick={()=>setEffects(true)}>{t("Effects","特效库")}</button>
         </nav>
         {effects && !offline ? <Effects csrf={csrf} /> : <>
+        {!offline && !draft && local.control}
         <small className="waza-help">{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","一条招式就是一条可复用的提示词。组合技把多条招式按顺序放在一起。")}</small>
         {offline ? (
           <p role="status">
@@ -364,8 +370,8 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                       <div className="waza-title">
                         <strong ref={titleRef} tabIndex={-1}>{item.title}</strong>
                       </div>
-                      {!combo && <CopyButton manual className="waza-copy" read={() => item.body} />}
-                      {combo && <CopyButton manual className="waza-copy" read={()=>bodyFor(item)} label={t("Copy combo","复制组合技")}/>}
+                      {!combo && <CopyButton manual className="waza-copy" read={() => item.body} onCopied={()=>local.copied({kind:"copy",id:item.id,version:item.version})} />}
+                      {combo && <CopyButton manual className="waza-copy" read={()=>bodyFor(item)} onCopied={()=>local.copied({kind:"clear"})} label={t("Copy combo","复制组合技")}/>}
                       <div className="next-waza-actions">
                         <TaskFrom csrf={csrf} disabled={!!pending} label={t("Use for a task","用于任务")} title={item.title} description={()=>bodyFor(item)}/>
                       </div>
@@ -406,7 +412,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                         >
                           {item.steps?.map((id, i) => (
                             <li key={i + id}>
-                              <Step
+                              <Step onCopied={()=>local.copied({kind:"clear"})}
                                 id={id}
                                 title={names.get(id) || id}
                                 csrf={csrf}
@@ -446,10 +452,12 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
   );
 }
 function Step({
+  onCopied,
   csrf,
   id,
   title,
 }: {
+  onCopied:()=>void;
   csrf: string;
   id: string;
   title: string;
@@ -475,7 +483,7 @@ function Step({
         </summary>
         <p style={{ whiteSpace: "pre-wrap" }}>{body}</p>
       </details>
-      <CopyButton manual className="waza-copy" read={read} />
+      <CopyButton manual className="waza-copy" read={read} onCopied={onCopied} />
     </section>
   );
 }

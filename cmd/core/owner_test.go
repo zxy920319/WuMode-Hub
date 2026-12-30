@@ -277,6 +277,9 @@ func TestOwnerSessions(t *testing.T) {
 		const list = `{"kind":"list","query":"Test"}`
 		call(path, nil, list, "", "", 401)
 		call(path, a, list, "bad", "", 403)
+		if call(path, a, list, first.CSRF, "", 200).Header().Get("X-WuMode-Workspace") != h.store.Workspace.String() {
+			t.Fatal("missing Waza workspace")
+		}
 		post := func(in promptRequest, status int) string {
 			data, _ := json.Marshal(in)
 			return call(path, a, string(data), first.CSRF, "", status).Body.String()

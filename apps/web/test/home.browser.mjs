@@ -749,8 +749,10 @@ if (process.env.WUMODE_DRAFT_TEST) {
     process.exit(0);
   } else if ((process.env.WUMODE_WAZA_TEST || process.env.WITCHUP_WAZA_TEST) === "1") {
     let rows = [], combos = [];
+    const {workspace}=await import("./waza-receiver.mjs");
+    const {exercisePairing}=await import("./waza-local.browser.mjs");
     const effect={id:"e",name:"Flash",version:1,latest:1,size:400,sha256:"a".repeat(64),refs:[]};
-    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copied=text}}}));
+    await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{if(window.failWrite)throw Error("clipboard");window.copied=text}}}));
     await page.route("**/app/board/waza", route => {
       const input = route.request().postDataJSON();
       if(input.kind==="effect_list")return route.fulfill({json:[effect]});
@@ -769,7 +771,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
         combos=input.kind==="delete"?[]:[{id:input.id,title:input.title,steps:input.steps,version:1}];
         return route.fulfill({json:{ok:true}});
       }
-      if (input.kind === "list") return route.fulfill({ json: rows.filter(row => row.body.includes(input.query)) });
+      if (input.kind === "list") return route.fulfill({headers:{"X-WuMode-Workspace":workspace}, json: rows.filter(row => row.body.includes(input.query)) });
       rows = input.kind === "delete" ? [] : [{id: input.id, title: input.title, body: input.body, version: input.version+1}];
       return route.fulfill({ json: {ok:true} });
     });
@@ -792,6 +794,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await fx.getByText("解除绑定").waitFor();
       await main.locator(".waza-copy").click();
       await page.waitForFunction(()=>window.copied==="Check 中文");
+      if(width===1280)await exercisePairing(page,rows[0]);
       await main.locator("nav").getByText("特效库").click();
       await fx.getByText(/引用招式.*Review/).waitFor();
       assert(await fx.getByText("删除版本").isDisabled());

@@ -52,3 +52,21 @@ Hub 的 Waza 菜单和看板入口打开 `#waza`。工作区共用提示词，�
 包遵循 Deck STORE 格式。清单最多 64 KiB，媒体共 32 MiB 以内，音频不超过 8 MiB。网页导入与预览均在本地解码。服务器核对目录、CRC、时间轴、素材类型及尺寸，客户端仍需核验媒体解码成功。损坏、超限或仍被引用返回 422，版本冲突返回 409，重新读取后再决定操作。过期上传用新 upload 和新请求号重新开始。
 
 sync 在命中已知正文时也返回当前 effect（id、version、sha256 或 null）。按工作区和这三个字段隔离缓存。绑定变化、解绑、删除或撤权时丢弃失效引用，下载失败不播放旧包。预览只在当前页面执行，复制始终使用原始正文。
+
+## 浏览器登记到本机 Deck（Waza 1）
+
+仅在 HTTPS 的 Waza 页面主动配对。已授权列表响应的 X-WuMode-Workspace 是当前工作区 UUID。页面不从 URL、粘贴内容或本机服务选取工作区。无标头、无配对或连接失败均保留原复制能力。配对只在本页内存有效，离开页面、断开、工作区改变或回执异常后重新配对。无登记时提示保留完整正文，可换行追加。无法确认登记时不保证改写识别。
+
+### 本机协议
+
+1. Deck 经用户操作为当前工作区和选定的 Hub HTTPS Origin 生成一次性配对码。格式为 waza1、随机配对 UUID、32 个随机字节的无填充 Base64URL，三段以点连接。配对窗口 60 秒。码仅在本机展示并在本机输入，不写入日志、地址或 Hub。每次新配对使用独立密钥。
+2. 页面使用 Web Crypto 导入不可导出的 AES-256-GCM 密钥。唯一地址为 `http://127.0.0.1:49371/v1/waza/copy`。仅 POST application/json，无 Cookie、Referer、重定向或缓存，不探测其他端口。接收器只绑定 IPv4 回环，限制 Host 和来源，预检只允许指定 Origin、POST 和 Content-Type。浏览器未允许本机访问时结束本次登记。
+3. 双向外层都是 `{"pair":"<UUID>","iv":"<Base64>","data":"<Base64>"}`。每包全新随机 12 字节 IV，data 为 UTF-8 JSON 密文后接 16 字节认证标签。附加认证数据为 UTF-8 的 `waza1/<pair>/request` 或 `waza1/<pair>/receipt`。响应体不超过 2048 字节。
+4. 明文公共字段为 kind、origin、workspace_id、nonce（随机 UUID）、seq（从 1 递增的整数）与 at（Unix 毫秒）。首个请求 kind=pair，必须在配对窗口内且 seq=1，只消耗一次。当前页仅在收到有效回执后启用。后续只允许 copy 或 clear。接收方核对 HTTP Origin、加密来源、当前工作区、授权有效期和 5 秒时差，先原子保留递增序号与未使用的 nonce，再改变候选。拒绝旧包、未知字段、跨设备、跨工作区和无权限的操作。
+5. 回执明文为 `{"ok":true,"origin":"<Origin>","workspace_id":"<UUID>","nonce":"<请求 UUID>","seq":1,"expires":0}`。示意值 0 须替换为配对过期的 Unix 毫秒，最多一小时，后续不得续期。每个回执须与其请求对应。配对等待上限 10 秒，登记 1250 毫秒，丢失回执不自动重发。
+
+### 复制语义
+
+仅在 navigator.clipboard.writeText 成功后发送。单条 copy 只增加 id 与 version，Deck 以当前授权清单核对版本后调用同一候选入口。没有特效时覆盖旧候选并禁止误触发。整个 Combo 和缺少独立版本的组合步骤均发送 clear，清除旧候选并抑制子招式触发。消息不含正文、标题、用户提交、窗口、特效指令或资源地址。手工从失败提示复制不登记。Hub 页面不监听剪贴板。
+
+`apps/web/test/waza-receiver.mjs` 为内存协议夹具，不开启端口。运行 `node --test apps/web/test/waza-local.test.mjs` 检查请求、清除、拒绝及重放。构建网页后以 WUMODE_WAZA_TEST=1 运行 `node apps/web/test/home.browser.mjs` 检查浏览器复制和回执失败。正式桌面接收和真实提交验证分别由 WI-278 和 WI-279 覆盖。

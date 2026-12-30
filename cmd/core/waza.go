@@ -46,6 +46,7 @@ func (s *ownerServer) waza(w http.ResponseWriter, r *http.Request, owner uuid.UU
 			in.promptError(w, err)
 			return
 		}
+		w.Header().Set("X-WuMode-Workspace", ws.String())
 		w.Write(data)
 		return
 	}

@@ -7,12 +7,14 @@ export function CopyButton({
   label = t("Copy", "复制"),
   className,
   manual = false,
+  onCopied,
 }: {
   read: () => string | Promise<string>;
   label?: string;
   className?: string;
   /** Only opt in for text the caller may display in full. */
   manual?: boolean;
+  onCopied?: () => void;
 }) {
   const [fallback,show]=useState<string>();
   const dialog=useRef<HTMLDialogElement>(null);
@@ -42,7 +44,9 @@ export function CopyButton({
     } catch {
       if(manual&&text)show(text);
       setMessage(t("Copy failed, retry", "复制失败，重试"));
+      return;
     }
+    onCopied?.();
   }
 
   return (
