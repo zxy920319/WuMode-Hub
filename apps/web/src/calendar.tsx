@@ -22,6 +22,7 @@ import "./schedule.css";
 import { HubRail } from "./hub-rail";
 import {simpleDates,summarizeRule} from "./calendar-rule";
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
+import { PersonalAccess } from "./personal-access";
 import { createRoot } from "react-dom/client";
 
 import { boardRoute } from "./board-route";
@@ -1010,6 +1011,39 @@ function Calendar() {
           : t("Checking session…", "正在确认会话…")}
       </p>
     );
+  function calendarHash(d=day,v=view,f=filter,p=projectKey) {
+    return "#calendar?"+new URLSearchParams({day:d,view:String(v),filter:f,...(p?{project:p}:{})});
+  }
+  function visit(d:string,v=view,f=filter,p=projectKey) {
+    if(installed) location.hash=calendarHash(d,v,f,p);
+    else setRoute(calendarHash(d,v,f,p));
+  }
+  function navigate(n: number) {
+    if (view === 3) {
+      const d = date(day);
+      d.setUTCMonth(d.getUTCMonth() + n, 1);
+      visit(iso(d));
+    } else visit(shift(day, n * days.length));
+  }
+  function finishEditing() {
+    open(null);
+    inspectEntry(undefined);
+    // A completed edit must not reopen the preview above an offline draft.
+    if (installed && location.hash === route && route.startsWith("#calendar?") &&
+        new URLSearchParams(route.split("?")[1]).has("entry")) {
+      if (history.state?.calendarPreview) {
+        history.back();
+        return;
+      }
+      history.replaceState(history.state, "", calendarHash());
+      setRoute(location.hash);
+    }
+  }
+  return <PersonalAccess key={session?.current} csrf={session?.csrf} offline={offline} logout={endSession}>
+    {renderPage()}
+  </PersonalAccess>;
+
+  function renderPage() {
   if(session && automation) return <AutomationCenter key={route+session.current} csrf={session.csrf} offline={offline} project={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
   if(session && waza) return <Waza session={session.current} key={session.current} csrf={session.csrf} offline={offline}/>;
   if(session && ideas) return <Ideas key={session.current+route} session={session.current} csrf={session.csrf} offline={offline} initial={new URLSearchParams(route.split("?")[1]).get("project")||""}/>;
@@ -1046,34 +1080,6 @@ function Calendar() {
         <button className="primary">{t("Open calendar", "打开日历")}</button>
       </form>
     );
-  function calendarHash(d=day,v=view,f=filter,p=projectKey) {
-    return "#calendar?"+new URLSearchParams({day:d,view:String(v),filter:f,...(p?{project:p}:{})});
-  }
-  function visit(d:string,v=view,f=filter,p=projectKey) {
-    if(installed) location.hash=calendarHash(d,v,f,p);
-    else setRoute(calendarHash(d,v,f,p));
-  }
-  function navigate(n: number) {
-    if (view === 3) {
-      const d = date(day);
-      d.setUTCMonth(d.getUTCMonth() + n, 1);
-      visit(iso(d));
-    } else visit(shift(day, n * days.length));
-  }
-  function finishEditing() {
-    open(null);
-    inspectEntry(undefined);
-    // A completed edit must not reopen the preview above an offline draft.
-    if (installed && location.hash === route && route.startsWith("#calendar?") &&
-        new URLSearchParams(route.split("?")[1]).has("entry")) {
-      if (history.state?.calendarPreview) {
-        history.back();
-        return;
-      }
-      history.replaceState(history.state, "", calendarHash());
-      setRoute(location.hash);
-    }
-  }
   function editor(r: Entry) {
     warn("");
     open(r);
@@ -1424,5 +1430,6 @@ function Calendar() {
       </div>
     </div>
   );
+  }
 }
 createRoot(document.getElementById("calendar")!).render(<Calendar />);

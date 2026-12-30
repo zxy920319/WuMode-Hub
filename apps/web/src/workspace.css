@@ -95,7 +95,7 @@
   color: white;
   z-index: 6;
 }
-.hub-next .next-rail.hub-rail a {
+.hub-next .next-rail.hub-rail :is(a,.personal-shortcut) {
   display: flex;
   gap: 14px;
   min-height: 44px;
@@ -105,10 +105,21 @@
   flex-shrink: 0;
 }
 .hub-next .next-rail.hub-rail a[aria-current],
-.hub-next .next-rail.hub-rail a:hover {
+.hub-next .next-rail.hub-rail :is(a,.personal-shortcut):hover {
   color: white;
   background: #49346c;
 }
+.hub-next .next-rail .personal-shortcut {
+  align-items: center;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.personal-shortcut:disabled { opacity: .65; cursor: default }
+.next-dialog > .personal-shortcut, #finder-results [role=option] { width: 100%; box-sizing: border-box }
+#finder-results button[aria-selected=true] { background: var(--canvas); color: var(--accent-dark) }
 .hub-next .next-rail [data-dest="ideas"] svg {
   color: #f3be6d;
 }

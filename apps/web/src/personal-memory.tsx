@@ -1,5 +1,6 @@
 import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
+import { useDialogBack } from "./use-dialog-back";
 import { Modal } from "./modal";
 import { t } from "./pwa-language";
 import "./personal-memory.css";
@@ -117,8 +118,9 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
     } catch { warn(t("Deletion unconfirmed. Verify the current version and erasure journal.","删除未确认，请核对当前版本和遗忘记录卷。")); }
     finally {wait(false);}
   }
+  const dismiss = useDialogBack(close, discard);
   return <Modal dialog={dialog} heading={label} label={label} className="personal-memory"
-    onDismiss={() => { if (discard()) close(); }}>
+    onDismiss={dismiss}>
     {error && <p role="alert">{error}</p>}
     {draft ? <>
       <div className="pm-row">
