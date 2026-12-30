@@ -7,11 +7,12 @@ const browser = await chromium.launch({ channel: process.platform === "win32" ? 
 try {
   for (const width of [1440, 1024, 768, 390, 320]) {
     const mobile = width < 660;
-    const page = await browser.newPage({
+    const context = await browser.newContext({
       locale: width === 768 || width === 320 ? "en-US" : "zh-CN",
       hasTouch: mobile, viewport: { width, height: mobile ? 810 : 900 },
       serviceWorkers: "block", reducedMotion: "reduce",
     });
+    const page = await context.newPage();
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
     page.setDefaultTimeout(5000);
@@ -31,8 +32,9 @@ try {
       ...cards[0], State, Key:"SUB-"+i, Title:"子任务 "+i, ID:crypto.randomUUID(), Parent:parent.ID,
     })));
     const root = "/app/board/" + project.ID;
-    await page.routeWebSocket("**/app/board/stream", ws=>ws.send("sync"));
-    await page.route("**/*",route=>{
+    await context.routeWebSocket("**/app/messenger/stream",()=>{});
+    await context.routeWebSocket("**/app/board/stream", ws=>ws.send("sync"));
+    await context.route("**/*",route=>{
       const {pathname,searchParams} = new URL(route.request().url());
       const file = {
         "/app/":"index.html", "/app/calendar.js":"assets/calendar.js",
@@ -72,11 +74,36 @@ try {
     assert.match(await sub.innerText(),/1\s*\/\s*3/);
     await sub.click();
     await page.locator(".scope-up").waitFor();
+    if(width===1440 || width===390) {
+      const leaf = cards.at(-1);
+      const child = page.locator('.card[data-card="'+leaf.ID+'"]');
+      await child.click();
+      await page.waitForURL("**/*ticket="+leaf.ID+"*");
+      const deepLink=page.url();
+      const tab=await context.newPage();
+      tab.setDefaultTimeout(5000);
+      await tab.goto(deepLink);
+      await tab.locator("dialog[open]").getByText(leaf.Title,{exact:true}).first().waitFor();
+      await tab.reload();
+      await tab.locator("dialog[open]").getByText(leaf.Title,{exact:true}).first().waitFor();
+      assert.equal(tab.url(),deepLink);
+      await tab.close();
+      await page.goBack();
+      await page.locator("dialog[open]").waitFor({state:"detached"});
+      await child.waitFor();
+      await page.goForward();
+      await page.locator("dialog[open]").getByText(leaf.Title,{exact:true}).first().waitFor();
+      await page.goBack();
+      await page.locator("dialog[open]").waitFor({state:"detached"});
+      await child.waitFor();
+    }
     await page.goBack();
     await sub.waitFor();
     await page.keyboard.press("Escape");
     await page.locator("dialog[open]").waitFor({state:"detached"});
     await page.waitForFunction(()=>!history.state?.boardDetail && !location.hash.includes("ticket="));
+    assert.equal(page.url(),"https://fixture.invalid/app/#board?project="+project.ID);
+    if(!mobile) await page.waitForFunction(id=>document.activeElement?.dataset.card===id,parent.ID);
     await capture("return");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1),width+" page overflow");
     if(!mobile) assert.ok(Math.abs((await lane.evaluate(el=>el.scrollTop))-previous)<2,width+" lane scroll was lost");
@@ -96,7 +123,7 @@ try {
     await picker.filter({hasText:second.Name}).waitFor();
     assert.ok(!page.url().includes("overview"));
     assert.deepEqual(errors,[]);
-    await page.close();
+    await context.close();
     console.log("Board navigation",width,"passed");
   }
 } finally {
