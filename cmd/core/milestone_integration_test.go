@@ -7,15 +7,19 @@ import (
 )
 
 type integrationFixture struct {
-	calls, pulls  int
-	merged, wrong bool
-	reject        bool
-	second        bool
+	calls, pulls       int
+	merged, wrong      bool
+	reject             bool
+	second             bool
+	candidate, limited bool
 }
 
 func (f *integrationFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.calls++
 	path := r.URL.Path
+	if f.limited && strings.Contains(path, "/git/ref/") {
+		return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": []string{"2"}}, Body: io.NopCloser(strings.NewReader("private provider details"))}, nil
+	}
 	extra := strings.HasPrefix(path, "/repos/team/tool/")
 	if extra || path == "/repos/team/tool" {
 		path = strings.Replace(path, "team/tool", "team/result", 1)
@@ -56,7 +60,14 @@ func (f *integrationFixture) RoundTrip(r *http.Request) (*http.Response, error) 
 		if f.second {
 			body = strings.ReplaceAll(body, strings.Repeat("d", 40), strings.Repeat("f", 40))
 		}
+		if f.candidate {
+			body = strings.ReplaceAll(body, strings.Repeat("f", 40), strings.Repeat("9", 40))
+		}
 	case strings.HasPrefix(path, "/repos/team/result/compare/"):
+		if f.reject && f.candidate && strings.Contains(path, strings.Repeat("f", 40)+"...") {
+			body = `{"status":"diverged","base_commit":{"sha":"` + strings.Repeat("f", 40) + `"},"behind_by":1}`
+			break
+		}
 		r.URL.Path = strings.Replace(path, "team/result", "team/demo", 1)
 		return mergeFixture{rejectChild: f.reject}.RoundTrip(r)
 	default:

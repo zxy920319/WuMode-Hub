@@ -191,6 +191,20 @@ Hub 根据当前有效的 integration 自动汇总贡献，逐一核对不同的
 3. 在对应仓库用 `gh pr list --state all --head <集成分支> --base main` 先对账。核对来源、目标、清单和 SHA。未存在才用 `gh pr create --head <集成分支> --base main --title <用户目标> --body-file <汇总说明>`。说明列出目标、工单、贡献、五项结果和遗留。按现行 CI、评审和授权合并，使用 `gh pr merge <编号> --merge --match-head-commit <候选提交>`。内层向上层交接，遵守上层保护。目标或候选变化时先更新验证。回执丢失要核对原 PR 和远端，不能重复开单。
 4. 同一 manage 入口提交 kind=milestone_delivery，task 传 manifest、github_id、previous（候选 revision）、head、pr、result（合并 SHA）。内层直接集成可省略 pr。核实后 progress.deliveries 按仓记录 PR、分支、候选、证据和逐票引用，delivery_gaps 列出缺仓或缺合并。多仓仅补缺失部分。身份、父提交、候选、目标或清单不一致时不签发交付。请求结果不明先查进度或重放原请求。合并证明仍需后续实际目标合验。
 
+### 里程碑 GitHub 校验与限流恢复
+
+每次新校验都向 GitHub 核对仓库数字 ID 和名称。候选与目标分支、PR 合并状态和当前目标可达性按阶段实时核对。Hub 在单个进程内按项目、绑定版本、仓库 ID 与名称、认证范围复用已证实的完整 SHA 祖先关系和有序双亲。连成一条链的贡献优先比较链尾，缺少证明时才补查。拒绝访问时清除对应缓存，重启或容量淘汰后重新查证。缓存只保存提交关系，不保存令牌、分支结论或交付状态。
+
+服务日志 `milestone GitHub verification` 记录阶段、认证方式、各端点读取次数（不含换取安装令牌）、复用次数、最后端点、结果和冷却秒数。`installation` 表示安装认证，`public_unselected` 表示 Hub 的 Repositories 未选中该仓，`public_no_app` 表示未配置 App。公开访问共享出口额度。启用安装认证需要 GitHub 安装范围和 Hub 本地清单同时包含对应仓库，选中的仓库被拒绝后不会转用匿名请求。`branch_moved` 要重新同步并复测，`denied` 要核对权限。
+
+GitHub 返回 429 或明确限流的 403 时，Hub 返回 HTTP 429、Retry-After 秒数和以下结构。优先采用有效的 Retry-After，其次采用额度为零时的 reset 时间。限流未给出有效时间时等待 60 秒。普通 403 不按限流重试。
+
+```json
+{"machine_code":"GITHUB_RATE_LIMITED","stage":"milestone_candidate","auth":"public_unselected","endpoint":"compare","retry_after":37,"state":"pending_verification","next":"retry_same_request"}
+```
+
+同一 Hub 进程的里程碑校验按安装或匿名出口共享冷却，期间不再请求该额度的 GitHub 接口。冷却不影响独立开发和已成功请求的回执查询。保留完整原请求、原会话和 request_id，等待指定秒数后先查 milestone_progress，再按原请求重试。Hub 不启动后台任务。未通过校验不登记交付，重试仍检查授权、快照和版本，冲突时先核对当前状态。成功回执重放不重复写入或查询 GitHub。
+
 ### 从原始场景收口
 
 负责人重新读里程碑 context 和 milestone_progress，核对原话、环境、清单、逐票成果与 delivery_gaps。合验通过前，不要把已交接的子票单独改为完成。

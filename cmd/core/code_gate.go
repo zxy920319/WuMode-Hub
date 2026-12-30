@@ -30,6 +30,7 @@ type codeCheckout struct {
 var errVerifyDelivery = errors.New("delivery requires provider verification")
 
 type deliveryCheck struct {
+	provider       *githubapp.MilestoneCheck
 	runtime        string
 	publication    *db.Publication
 	integration    *db.IntegrationCheck
@@ -49,37 +50,32 @@ func (s *ownerServer) verifyDelivery(ctx context.Context, check *deliveryCheck, 
 	}
 	ctx, cancel := context.WithDeadline(ctx, check.deadline)
 	defer cancel()
-	if v := check.publication; v != nil {
-		if check.runtime != "" {
-			repo := repository.Remote{ID: v.Repository, FullName: v.Repo.Repository}
-			tip, err := s.github.BranchHead(ctx, repo, "main")
-			if err != nil {
-				return err
-			}
-			if tip != check.runtime {
-				return db.DeliveryGap("verify actual deployment against latest main")
-			}
-			if err = s.github.VerifyAncestor(ctx, repo, v.Result, tip); err != nil {
-				return err
-			}
-			check.verified = true
-			return nil
+	if check.publication != nil || check.integration != nil {
+		var repo repository.Remote
+		if v := check.publication; v != nil {
+			repo = repository.Remote{ID: v.Repository, FullName: v.Repo.Repository}
+		} else {
+			i := check.integration
+			repo = repository.Remote{ID: i.Repo.GitHubID, FullName: i.Repo.Repository}
 		}
-		err := s.verifyPublication(ctx, *v)
-		if errors.Is(err, githubapp.ErrInvalid) {
-			return db.DeliveryGap("verify PR target, candidate and merged revision")
-		}
-		check.verified = err == nil
-		return err
-	}
-	if i := check.integration; i != nil {
-		repo := repository.Remote{ID: i.Repo.GitHubID, FullName: i.Repo.Repository}
-		if err := s.github.VerifyAncestor(ctx, repo, i.Repo.BaseCommit, i.Base); err != nil {
+		provider, err := s.milestoneQuota.Begin(ctx, s.github, check.binding.ProjectID, check.binding.Revision, repo)
+		check.provider = provider
+		if err != nil {
 			return err
 		}
-		err := s.github.VerifyIntegration(ctx, repo, i.WorkBranch, i.Repo.Branch, i.Base, i.Source, i.Before, i.After, i.PR)
-		if errors.Is(err, githubapp.ErrInvalid) {
-			return db.DeliveryGap("verify integration target and merge parents")
+		if v := check.publication; v != nil {
+			err = verifyPublication(provider, *v, check.runtime)
+			if errors.Is(err, githubapp.ErrInvalid) {
+				return db.DeliveryGap("verify PR target, candidate and merged revision")
+			}
+		} else {
+			i := check.integration
+			if err = provider.Ancestor(i.Repo.BaseCommit, i.Base); err == nil {
+				err = provider.VerifyIntegration(i.WorkBranch, i.Repo.Branch, i.Base, i.Source, i.Before, i.After, i.PR)
+			}
+			if errors.Is(err, githubapp.ErrInvalid) {
+				return db.DeliveryGap("verify integration target and merge parents")
+			}
 		}
 		check.verified = err == nil
 		return err

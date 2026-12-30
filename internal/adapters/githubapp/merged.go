@@ -3,48 +3,46 @@ package githubapp
 import (
 	"context"
 	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
-	"net/url"
 )
 
 // Check the provider's merged PR and current reachability, including after a force push.
 func (a *App) VerifyMerged(ctx context.Context, src PRSource, branch, target, head, result string) error {
+	return (repoReader{ctx: ctx, app: a, remote: src.Remote}).merged(src.Number, branch, target, head, result)
+}
+
+func (r repoReader) merged(number int64, branch, target, head, result string) error {
+	src := PRSource{Remote: r.remote, Number: number}
 	if !validSHA(head) || !validSHA(result) || !repository.ValidBranch(branch) || !repository.ValidBranch(target) || branch == target {
 		return ErrInvalid
 	}
-	pr, err := a.ReadPull(ctx, src)
+	pr, err := r.pull(src.Number)
 	if err != nil {
 		return err
 	}
 	if !pr.Merged || pr.SHA != result || pr.Head.Ref != branch || pr.Head.SHA != head || pr.Head.Repo.ID != src.Remote.ID || pr.Base.Ref != target {
 		return ErrInvalid
 	}
-	get := func(path string, out any) error {
-		path = "repos/" + src.Remote.FullName + "/" + path
-		if a.Selected(src.Remote.ID) {
-			return a.get(ctx, src.Remote.ID, path, out)
-		}
-		return public(ctx, path, out)
-	}
-	var ref struct {
-		Ref    string
-		Object struct{ Type, SHA string }
-	}
-	if err = get("git/ref/heads/"+url.PathEscape(target), &ref); err != nil {
+	tip, err := r.branchHead(target)
+	if err != nil {
 		return err
 	}
-	tip := ref.Object.SHA
-	if ref.Ref != "refs/heads/"+target || ref.Object.Type != "commit" || !validSHA(tip) {
-		return ErrInvalid
-	}
-	return a.VerifyAncestor(ctx, src.Remote, result, tip)
+	return r.ancestor(result, tip)
 }
 
 // VerifyAncestor checks the exact parent PR head, even when the target has advanced.
 func (a *App) VerifyAncestor(ctx context.Context, remote repository.Remote, result, tip string) error {
-	if !remote.Valid() || !validSHA(result) || !validSHA(tip) {
+	return (repoReader{ctx: ctx, app: a, remote: remote}).ancestor(result, tip)
+}
+
+func (r repoReader) ancestor(result, tip string) error {
+	if !r.remote.Valid() || !validSHA(result) || !validSHA(tip) {
 		return ErrInvalid
 	}
 	if tip == result {
+		return nil
+	}
+	if r.check != nil && r.check.graph.walk(tip)[result] {
+		r.check.Hits++
 		return nil
 	}
 	var cmp struct {
@@ -54,18 +52,15 @@ func (a *App) VerifyAncestor(ctx context.Context, remote repository.Remote, resu
 	}
 	// GitHub includes file patches on page one. For distant ancestors
 	// that exceeds the response cap. Only compare metadata is needed.
-	path := "repos/" + remote.FullName + "/compare/" + result + "..." + tip + "?page=2&per_page=1"
-	var err error
-	if a.Selected(remote.ID) {
-		err = a.get(ctx, remote.ID, path, &cmp)
-	} else {
-		err = public(ctx, path, &cmp)
-	}
-	if err != nil {
+	path := "/compare/" + result + "..." + tip + "?page=2&per_page=1"
+	if err := r.get("compare", path, &cmp); err != nil {
 		return err
 	}
 	if cmp.Status != "ahead" || cmp.Base.SHA != result || cmp.Behind != 0 {
 		return ErrInvalid
+	}
+	if r.check != nil {
+		r.check.graph.remember(tip, result, "")
 	}
 	return nil
 }
