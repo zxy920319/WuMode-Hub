@@ -4,6 +4,17 @@
 
 在 Linux 上构建时可以保留严格的 `umask 0077`。构建器只在临时 Docker 上下文中将前端目录设为 `0755`、静态文件和公共 CA 证书包设为 `0644`，供镜像内的非特权用户读取。不要改动宿主机权限、私钥或数据卷。可在仓库根目录用 `python3 -B -m unittest discover -s deploy/offline -p test_build.py` 验证。
 
+## 合并两次构建的校验清单
+
+在仓库根目录用 Python 3.11 或更高版本运行以下命令。两个输入目录分别保留同一提交的基础版和消息版构建输出，包含各自的 SHA256SUMS 和两份原始 ZIP。输出文件必须尚不存在。
+
+```sh
+python -B deploy/offline/preflight.py "$(git rev-parse HEAD)" ./base ./messages ./SHA256SUMS.txt
+python -B -m unittest discover -s deploy/offline -p 'test_preflight.py'
+```
+
+工具离线读取四个 ZIP，核对完整提交、架构、服务选择、包内文件摘要、同架构核心与安装器，以及原始构建清单。任一检查失败即停止。仅使用可信构建的输入。生成清单后仍须单独验证安装、签名、扫描报告和公开下载。
+
 ## 私有服务器与可选消息
 
 本机模式默认只绑定 127.0.0.1。私服模式仅在明确指定地址时启用。按对应发行版的 install.md 核对同版外部脚本和 ZIP，使用独立空目录。已安装的实例请保持原包、目录、端口、IP 和服务选择。私服仅接受服务器已有的 RFC1918 IPv4 或 tailscale0 上的 100.64.0.0/10 地址。先核对防火墙与 Docker 转发配置，不允许公网访问。Tailscale 仅提供私网连接，Hub 仍需登录及设备授权。
