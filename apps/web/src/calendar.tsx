@@ -35,7 +35,7 @@ async function clearShell() {
   } catch { /* The browser may not expose cache storage. */ }
 }
 
-type Session = { current: string; csrf: string };
+type Session = { notebook?:string; current: string; csrf: string };
 type Draft = { request?: string; project?: string; session: string; action: string; row: Entry };
 type Entry = {
   ID: string;
@@ -1039,7 +1039,7 @@ function Calendar() {
       setRoute(location.hash);
     }
   }
-  return <PersonalAccess key={session?.current} csrf={session?.csrf} offline={offline} logout={endSession}>
+  return <PersonalAccess zone={defaultZone} session={session?.current||""} notebook={session?.notebook} key={session?.current} csrf={session?.csrf} offline={offline} logout={endSession}>
     {renderPage()}
   </PersonalAccess>;
 
