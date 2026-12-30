@@ -165,6 +165,12 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		if len(view.Entries) != 2 || view.Entries[0].ID != view.Entries[1].ID || view.Entries[0].Kind == view.Entries[1].Kind || view.Status["memory"] != "restricted" || view.Status["git"] != "restricted" {
 			t.Fatal(view)
 		}
+		in.Task, _ = json.Marshal(sourceQuery{Intent: "Instructions"})
+		out = send(t, "manage", device.Hub[p], in, 200)
+		must(json.Unmarshal(out.Context, &view))
+		if view.Plan == nil || view.Plan.State != "preview" || len(view.Plan.Items) != 1 || view.Plan.Items[0].ID != p.String() {
+			t.Fatal(view)
+		}
 		in.Task, _ = json.Marshal(sourceQuery{Document: p, Revision: 1})
 		out = send(t, "manage", device.Hub[p], in, 200)
 		must(json.Unmarshal(out.Context, &view))
