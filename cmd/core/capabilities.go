@@ -98,8 +98,8 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		}
 	}
 	for _, kind := range []string{"waza", "combo"} {
-		for _, action := range []string{"list", "get", "choices", "save", "delete"} {
-			if kind == "combo" && action == "choices" {
+		for _, action := range []string{"list", "get", "choices", "save", "delete", "sync"} {
+			if kind == "combo" && (action == "choices" || action == "sync") {
 				continue
 			}
 			op := businessOperation{Status: "available", Target: "workspace", Entry: "manage " + kind + " " + action}
