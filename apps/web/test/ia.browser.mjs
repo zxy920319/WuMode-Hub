@@ -60,6 +60,7 @@ export async function checkIA(page,projects,rows) {
   await capture.fill("");
   const overview = url+"#board?project="+projects[0].ID+"&overview=1";
   const log = [];
+  let failEvidence = true;
   const changes = Array.from({length:22},(_,id)=>({
     id:"m"+id,linked:id===0?[rows[0][0].Key]:[], mentioned:["REF-89"],
     merge:{pr:id+101,url:"https://fixture.invalid/pr/"+(id+101),sha:"a".repeat(40),target:"main",
@@ -70,6 +71,12 @@ export async function checkIA(page,projects,rows) {
     const params=new URL(r.request().url()).searchParams;
     log.push(params);
     assert.equal(r.request().method(),"GET");
+    if (params.get("view")==="evidence") {
+      if (failEvidence) { failEvidence=false; return r.fulfill({status:503}); }
+      return r.fulfill({json:{records:["rollback","deployment","check"].map((Action,i)=>({
+        Action,Product:"Hub",Version:"v2",Environment:"staging",Revision:3-i,Evidence:"证据 "+i,At:"2026-03-30T12:00:00Z"
+      })),more:false}});
+    }
     if (params.get("view")==="manage")
       return r.fulfill({json:[{ID:params.get("id"),Data:{Title:"变更说明",Body:"原文证据"},Notes:[]}]});
     return r.fulfill({json:params.get("offset")==="20"?{items:changes.slice(19)}:{items:changes.slice(0,20),next_offset:20}});
@@ -82,15 +89,21 @@ export async function checkIA(page,projects,rows) {
   assert.equal(log.length,0);
   await openHistory.click();
   await past.getByText(/已载入 20 条/).waitFor();
+  await past.getByText("重试",{exact:true}).click();
+  await past.getByText(/交付与回滚证据 · 已载入 3/).click();
+  await past.getByText("Hub · 回滚",{exact:true}).waitFor();
+  assert.equal(await past.locator(".history-evidence article").count(),3);
+  assert.equal(await past.getByText(/staging/).count(),3);
+  await past.locator(".history-evidence summary").click();
   await past.getByText("查看更早").click();
   await past.getByText(/已载入 22 条/).waitFor();
   await past.locator(".history-days button").last().press("Enter");
   await past.locator(".history-days [aria-pressed=true] b").waitFor();
-  assert.equal(await past.locator("article").count(),3);
+  assert.equal(await past.locator(".history-group article").count(),3);
   await past.getByText("从最早看").click();
   await past.getByText("全部日期").click();
-  assert.equal(await past.locator("article").count(),22);
-  assert.match(await past.locator("h3").first().innerText(),/3\/30/);
+  assert.equal(await past.locator(".history-group article").count(),22);
+  assert.match(await past.locator(".history-group h3").first().innerText(),/3\/30/);
   await page.setViewportSize({width:320,height:680});
   assert.ok(await past.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await page.setViewportSize({width:1366,height:768});
@@ -105,13 +118,14 @@ export async function checkIA(page,projects,rows) {
   await past.getByText(/已载入 22 条/).waitFor();
   await past.getByText("想法变化 0",{exact:true}).click();
   await past.getByText("原文证据").waitFor();
+  await past.getByText("部署情况未知").waitFor();
   assert.equal(await past.locator(".history-detail button").count(),1);
   await past.getByRole("button",{name:/打开任务/}).click();
   await page.waitForURL("**/*ticket="+rows[0][0].ID);
   await page.goBack();
   await past.getByText("原文证据").waitFor();
   assert.equal(await past.getByLabel("查找合并记录").inputValue(),"想法");
-  assert.equal(await past.locator("article").count(),22);
+  assert.equal(await past.locator(".history-group article").count(),22);
   await past.getByRole("button",{name:"关闭历程"}).click();
   await resources.getByText("项目知识库").click();
   await page.locator(".memory-dialog .mem").waitFor();

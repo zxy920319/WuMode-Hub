@@ -69,3 +69,9 @@
 .history-detail strong {display:block; margin-top:12px}
 .history-detail pre {white-space:pre-wrap; overflow-wrap:anywhere; font:inherit}
 .history-detail button {white-space:normal; text-align:left}
+
+.history-evidence {border-block:1px solid var(--border); padding-block:8px; margin-block:12px}
+.history-evidence summary {cursor:pointer; padding-block:12px; font-weight:600}
+.history-evidence small {color:var(--muted)}
+.history-evidence article {padding-block:12px; border-bottom:1px solid var(--border)}
+.history-evidence pre {flex-basis:100%; min-width:0; white-space:pre-wrap; font:inherit; margin:0}
