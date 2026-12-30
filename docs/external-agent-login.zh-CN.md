@@ -29,9 +29,9 @@
 
 在 Windows 上从 Ticket 详情的「关联会话」选择原会话。安装新版 CLI 后，可在 Vault 的「执行与权限」勾选允许通过链接打开 WuMode 并点击「注册启动器」，或手动运行 `wumode register-uri`。退出 Vault 后仍可使用。浏览器可能要求确认打开应用，网页不能确认实际启动。未注册时复制命令到原设备终端运行，无需注册。仅支持有有效授权、匹配原目录和本机记录且无活跃写入的 Codex 会话。不可恢复时复制交接说明，粘贴前检查自由文本，复制不转移归属。
 
-从 WuMode-Cli 仓库根目录执行 `go build -o wumode.exe ./cmd/wumode`。在当前会话中运行 `.\wumode.exe doctor` 核对授权。普通命令按 `--session`、`WUMODE_SESSION_ID`、`CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID`、`CODEBUDDY_SESSION_ID` 识别稳定会话，并用 Windows DPAPI 保存凭据。客户端先读 `WuMode` 配置目录，没有时再读旧的 `WuMode` 目录。`idea-draft`、`skill`、`doctor` 和 `desktop` 不要求会话。`--session` 只声明身份，不能绕过设备或项目授权。不能借用另一会话的配置，也不会在每次调用时生成随机身份。Codex 的规范 UUID 保持原样；Antigravity 与其他非 UUID 身份映射为带命名空间的确定性 UUID。DSH 继续使用 `wumode dsh` 与 `dsh:session-<uuid>` 专用授权路径，会话来自 `--session`、`WUMODE_SESSION_ID`（仅当值为 DSH 标识）、`WUMODE_DSH_SESSION` 或 `DSH_SESSION_ID`。`status` 保留 Hub 返回的 `session_id`，并报告识别到的 Agent、会话来源、`agent_session_id`、`native_id` 和授权状态。日常 PATH 上的已安装程序在 Desktop 采用新版本前仍可能是 `wumode.exe`。
+从 WuMode-Cli 仓库根目录执行 `go build -o wumode.exe ./cmd/wumode`。在当前会话中运行 `.\wumode.exe doctor` 核对授权。普通命令按 `--session`、`WUMODE_SESSION_ID`、`CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID`、`CODEBUDDY_SESSION_ID` 识别稳定会话，并用 Windows DPAPI 保存凭据。客户端只读取 `WuMode` 配置目录。`idea-draft`、`skill`、`doctor` 和 `desktop` 不要求会话。`--session` 只声明身份，不能绕过设备或项目授权。不能借用另一会话的配置，也不会在每次调用时生成随机身份。Codex 的规范 UUID 保持原样；Antigravity 与其他非 UUID 身份映射为带命名空间的确定性 UUID。DSH 继续使用 `wumode dsh` 与 `dsh:session-<uuid>` 专用授权路径，会话来自 `--session`、`WUMODE_SESSION_ID`（仅当值为 DSH 标识）、`WUMODE_DSH_SESSION` 或 `DSH_SESSION_ID`。`status` 保留 Hub 返回的 `session_id`，并报告识别到的 Agent、会话来源、`agent_session_id`、`native_id` 和授权状态。
 
-用 `Get-Command wumode -All` 核对 PATH。基础入口为 wumode，其他可选项为 wumode-tasks、wumode-ideas、wumode-review、wumode-memory、wumode-desktop。已安装的旧客户端仍识别 wumode、wumode-tasks、wumode-ideas、wumode-review、wumode-memory、wumode-desktop。宿主可按需读取各目录的 guide.md。遇到 protected 时先核对本机修改，保留备份，不能自动覆盖。安装不会授予业务权限或改变项目要求。
+用 `Get-Command wumode -All` 核对 PATH。Client 随附 wumode 和配套技能，包括 wumode-deck 与 ticket-rubric。使用 `wumode skill status` 核对安装状态。遇到 protected 时先核对本机修改，保留备份，不能自动覆盖。安装不会授予业务权限或改变项目要求。
 
 ## 从空设备连接私有 Hub
 

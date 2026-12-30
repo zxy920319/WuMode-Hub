@@ -108,10 +108,10 @@ test("Hub scans are scoped to architecture, notifications and device", async () 
   for (const step of risk.steps) assert.doesNotMatch(step.text, /bash setup-server|setup\.ps1 -Mode/);
 });
 
-test("preview snapshot and distributed Windows script agree with historical signed assets", async () => {
+test("preview snapshot and distributed Windows script agree with verified signed assets", async () => {
   const { cli, deck } = preview.components;
-  assert.equal(cli.selected.tag, "cli-2026.12.28");
-  assert.equal(deck.selected.tag, "v0.1.68");
+  assert.equal(cli.selected.tag, "cli-2026.12.30-5");
+  assert.equal(deck.selected.tag, "v0.1.77");
   const script = await renderScript(preview);
   assert.equal(script, await readFile(new URL("../../../deploy/install/setup.ps1", import.meta.url), "utf8"));
   for (const component of [cli, deck]) {
@@ -119,6 +119,17 @@ test("preview snapshot and distributed Windows script agree with historical sign
     assert.ok(script.includes(file.sha256));
     assert.ok((await renderPage(preview)).includes(file.url));
     assert.ok(createPlan(input).steps[1].text.includes(file.url));
+  }
+});
+
+test("former preview pins also require the installation contract", async () => {
+  const r = registry();
+  r.add("cli", "cli-2026.12.28", 28, ["wumode.exe"]).body = "";
+  r.add("deck", "v0.1.68", 28, ["WuMode-0.1.68-x64.msi"]).body = "";
+  const { cli, deck } = (await r.select()).components;
+  for (const component of [cli, deck]) {
+    assert.equal(component.selected, undefined);
+    assert.deepEqual(component.rejected.map(x => x.reason), ["incompatible"]);
   }
 });
 

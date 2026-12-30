@@ -3,10 +3,6 @@ import { createHash } from "node:crypto";
 import { scanStatus } from "./plan.mjs";
 
 const repos = { cli: "Cli", deck: "Deck", hub: "Hub" };
-const legacy = {
-  "cli-2026.12.28": "aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9",
-  "v0.1.68": "3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2",
-};
 const tags = {
   cli: /^cli-\d{4}\.\d{2}\.\d{2}(?:-\d+)?$/,
   deck: /^v\d{1,4}\.\d{1,4}\.\d{1,4}$/,
@@ -77,7 +73,7 @@ async function attachReport(release, file, tag, requestAsset) {
 
 async function verify(id, r, requestAsset) {
   const tag = r.tag_name;
-  if (!legacy[tag] && !r.body?.split(/\r?\n/).includes("WuMode-Install: " + contract)) {
+  if (!r.body?.split(/\r?\n/).includes("WuMode-Install: " + contract)) {
     throw Error("incompatible");
   }
   const release = { assets: r.assets, url: "https://github.com/" + repo(id) + "/releases/download/" + tag };
@@ -92,8 +88,7 @@ async function verify(id, r, requestAsset) {
   for (const name of names) {
     const file = await download(release, name, requestAsset);
     const lines = sums.split(/\r?\n/).filter(line => line.trim().split(/\s+/).at(-1) === name);
-    if (lines.length !== 1 || lines[0] !== file.sha256 + "  " + name ||
-        (legacy[tag] && file.sha256 !== legacy[tag])) throw Error("digest-mismatch");
+    if (lines.length !== 1 || lines[0] !== file.sha256 + "  " + name) throw Error("digest-mismatch");
     await attachReport(release, file, tag, requestAsset);
     if (id === "hub") {
       const [, revision, arch, notifications] = name.match(kit);

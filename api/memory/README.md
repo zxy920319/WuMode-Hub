@@ -2,7 +2,7 @@
 
 无需项目的本人记忆入口见 [个人记忆接口](personal.md)。下文描述项目知识库的读取契约。
 
-上游 [WuMode Memory](https://github.com/zxy920319/WuMode-Memory) 的 standard/ 与 contracts/openapi.yaml 定义标准和接口。upstream.json 仅记录审核过的版本和摘要。P13 以 [Hub 设备授权协议](../device-consent.md) 为准。Memory 读取走统一 Skill 与现有 Windows CLI：日常 PATH 在 Desktop 采用新版本前仍可能是 wumode.exe，源码构建使用 WuMode-Cli 的 wumode.exe，不另设客户端。
+上游 [WuMode Memory](https://github.com/zxy920319/WuMode-Memory) 的 standard/ 与 contracts/openapi.yaml 定义标准和接口。upstream.json 仅记录审核过的版本和摘要。P13 以 [Hub 设备授权协议](../device-consent.md) 为准。Memory 读取使用 Client 随附的 wumode-memory 技能和 Windows 命令 wumode.exe。
 
 使用 Python 3.10+、PyYAML 6 和 Git。下列检查不访问网络，不导入上游代码，不依赖生产服务。第一条仅检查 Hub 本地基线和测试样例，第二条需要有权读取的上游本地仓库，默认检查其 HEAD。
 
