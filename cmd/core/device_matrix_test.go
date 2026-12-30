@@ -106,7 +106,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		t.Helper()
 		return send(t, "status", d.Hub[project], remote.Request{Project: project, Native: thread}, 200)
 	}
-	startWithChecks := func(t *testing.T, device db.DeviceBundle, project uuid.UUID, checks map[string]db.CheckTarget, goals ...string) remote.Request {
+	startWithChecks := func(t *testing.T, device db.DeviceBundle, project uuid.UUID, specs []uuid.UUID, checks map[string]db.CheckTarget, goals ...string) remote.Request {
 		t.Helper()
 		id := uuid.New()
 		post := func(path string, data any) {
@@ -124,7 +124,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		if len(goals) > 0 {
 			goal = &goals[0]
 		}
-		post("/edit", db.BoardEdit{ID: id, Goal: goal, Project: project, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}, Checks: checks}})
+		post("/edit", db.BoardEdit{ID: id, Goal: goal, Project: project, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}, Specs: specs, Checks: checks}})
 		token := device.Hub[project]
 		in := remote.Request{Native: native.String(), Project: project, Ticket: id}
 		c := send(t, "context", token, in, 200)
@@ -136,7 +136,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		return in
 	}
 	start := func(t *testing.T, device db.DeviceBundle, project uuid.UUID, goals ...string) remote.Request {
-		return startWithChecks(t, device, project, nil, goals...)
+		return startWithChecks(t, device, project, nil, nil, goals...)
 	}
 
 	if root := os.Getenv("WUMODE_RELOCATION_CLI"); root != "" {
@@ -208,6 +208,101 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		rr := request("manage", device.Hub[p], in)
 		if (rr.Code != 403 && rr.Code != 401) || bytes.Contains(rr.Body.Bytes(), []byte("Matrix")) {
 			t.Fatal(rr.Code)
+		}
+	})
+	t.Run("document lifecycle", func(t *testing.T) {
+		device := connect()
+		source, other, shared := uuid.New(), uuid.New(), uuid.New()
+		const body = "Review each child\nKeep all evidence"
+		for _, id := range []uuid.UUID{source, other, shared} {
+			project := q
+			if id == shared {
+				project = p
+			}
+			_, err := pool.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$3,'spec',$4,$5)", w, project, id, "Prior "+id.String(), body)
+			must(err)
+			_, err = db.New(pool).Publish(ctx, db.PublishParams{WorkspaceID: w, ProjectID: project, ID: id, RowVersion: 1, ActorID: actor, ChangeNote: "initial"})
+			must(err)
+		}
+		_, err := pool.Exec(ctx, `INSERT INTO project_charters(workspace_id,project_id,slot,version,request_id,actor_id,source_project,document_id,revision,reason)
+ VALUES($1,$2,'inherited',1,$3,$4,$5,$6,1,'shared')`, w, q, uuid.New(), actor, p, shared)
+		must(err)
+		change := func(id uuid.UUID, version int64, task any, want int) remote.Request {
+			raw, _ := json.Marshal(task)
+			in := remote.Request{Kind: "document_relation", Object: id, Project: q, Native: native.String(), Version: version, Task: raw, Key: uuid.New(), Summary: "Local annotation"}
+			send(t, "manage", device.Hub[q], in, want)
+			return in
+		}
+		lookup := func(query sourceQuery) sourceList {
+			raw, _ := json.Marshal(query)
+			out := send(t, "manage", device.Hub[q], remote.Request{Kind: "document_sources", Project: q, Native: native.String(), Task: raw}, 200)
+			var v sourceList
+			must(json.Unmarshal(out.Context, &v))
+			return v
+		}
+		if view := lookup(sourceQuery{Document: shared}); view.Usage != nil || len(view.Entries) != 0 {
+			t.Fatal(view)
+		}
+		change(source, 0, map[string]any{"action": "link", "revision": 1, "inherited": 1}, 200)
+		unlink := change(source, 1, map[string]any{"action": "unlink", "undo": 1}, 200)
+		send(t, "manage", device.Hub[q], unlink, 200)
+		var original string
+		must(pool.QueryRow(ctx, `SELECT r.body FROM project_charters a JOIN document_revisions r
+ ON (r.workspace_id,r.project_id,r.document_id,r.revision)=(a.workspace_id,a.source_project,a.document_id,a.revision)
+ WHERE a.project_id=$1 AND a.document_id=$2`, q, shared).Scan(&original))
+		if original != body {
+			t.Fatal("shared original changed")
+		}
+		replace := func(target uuid.UUID) any {
+			return map[string]any{"action": "replace", "revision": 1, "target": target, "target_revision": 1, "clause": "Review each child"}
+		}
+		change(source, 1, replace(other), 409)
+		in := change(source, 2, replace(other), 200)
+		send(t, "manage", device.Hub[q], in, 200)
+		change(other, 3, replace(source), 400)
+		change(source, 3, map[string]any{"action": "replace", "revision": 1, "target": other, "target_revision": 1, "clause": "each child"}, 409)
+		view := lookup(sourceQuery{Document: source, Revision: 1})
+		if view.Usage == nil || view.Usage.Relations.Version != 3 || len(view.Usage.Relations.Active) != 1 || view.Usage.Relations.Active[0].Clause != "Review each child" || len(view.Usage.Relations.History) != 3 {
+			t.Fatal(view.Usage)
+		}
+		c := panelCommand{Action: "document", Project: q, ID: source, Kind: "spec", Version: 2, Title: "Current", Body: body}
+		_, err = h.panelMutation(ctx, pool, actor, c)
+		must(err)
+		byName := lookup(sourceQuery{Query: "Prior " + source.String()})
+		if len(byName.Entries) != 1 || byName.Entries[0].Title != "Current" || byName.Entries[0].ID != source.String() {
+			t.Fatal(byName)
+		}
+		c.Version, c.Archived = 3, true
+		_, err = h.panelMutation(ctx, pool, actor, c)
+		must(err)
+		view = lookup(sourceQuery{Document: source, Revision: 1})
+		if len(view.Entries) != 1 || !view.Entries[0].Archived || view.Entries[0].Title != "Prior "+source.String() {
+			t.Fatal(view)
+		}
+		c.Archived = false
+		if _, err = h.panelMutation(ctx, pool, actor, c); err == nil {
+			t.Fatal("stale restore")
+		}
+		c.Version = 4
+		_, err = h.panelMutation(ctx, pool, actor, c)
+		must(err)
+		must(pool.QueryRow(ctx, "SELECT body FROM document_revisions WHERE document_id=$1 AND revision=1", source).Scan(&original))
+		if original != body {
+			t.Fatal("historical clauses changed")
+		}
+		running := startWithChecks(t, device, q, []uuid.UUID{source}, nil)
+		view = lookup(sourceQuery{Document: source})
+		if view.Usage == nil || !slices.Contains(view.Usage.Adoptions, running.Ticket.String()) || !slices.Contains(view.Usage.Blocking, running.Ticket.String()) {
+			t.Fatal("missing adoption", view.Usage)
+		}
+		c.Version, c.Archived = 5, true
+		if affected, err := h.panelMutation(ctx, pool, actor, c); err == nil || !slices.Contains(affected, running.Ticket.String()) {
+			t.Fatal("active archive", affected, err)
+		}
+		must(grants.RevokeDevice(ctx, owner, device.Device))
+		rr := request("manage", device.Hub[q], in)
+		if (rr.Code != 401 && rr.Code != 403) || bytes.Contains(rr.Body.Bytes(), []byte("Review each child")) {
+			t.Fatal("revoked receipt exposed", rr.Code)
 		}
 	})
 	t.Run("device_project_and_native_identity", func(t *testing.T) {
@@ -1036,7 +1131,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 	})
 
 	t.Run("planned_check_requires_current_proof", func(t *testing.T) {
-		in := startWithChecks(t, a, p, map[string]db.CheckTarget{"Works": {Method: "automated", Environment: "browser", Version: "v2"}})
+		in := startWithChecks(t, a, p, nil, map[string]db.CheckTarget{"Works": {Method: "automated", Environment: "browser", Version: "v2"}})
 		current := send(t, "context", a.Hub[p], remote.Request{Native: in.Native, Project: p, Ticket: in.Ticket}, 200)
 		proof := map[string]any{"method": "automated", "environment": "browser", "version": "v2", "session_id": current.Session, "snapshot_id": in.Snapshot, "result": "passed", "evidence": "changed bytes retrieved"}
 		for _, k := range []string{"method", "environment", "version", "session_id", "snapshot_id", "result", "evidence", ""} {

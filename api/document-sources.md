@@ -6,6 +6,18 @@
 - Only a visible, existing WuMode Space architecture file is eligible for the new static edit path. Use memory work with Action architecture_update, Decision explicit, Origin set to the authorized document ID, Commit and Revision from the current source, Note with the reason, Body containing the full Markdown body including its heading without front matter, and RequestID. Owner calls also require Confirm. Delegated changes require business, Memory and project management and planning access on the adopted charter source project. No path, charter or membership changes are accepted. Other shared edits continue through existing native procedures.
 - A saved_pending_index receipt is not proof of visibility. Retry the original request to reconcile pending work. Check GitHead, Head, Active, Commit and the authorized project read. For head_advanced compare the new version before any further edits. Losing authority prevents replay via the edit route.
 
+## Local references and history
+
+Search includes earlier published titles. Read task.document by UUID to see usage.adoptions, active execution blockers, unknown scope and project-local relation history, even after archival. A pinned revision returns the historical title. External references, other projects and implicit dependencies are outside these counts. Check the original revision for evidence.
+
+Use manage kind document_relation with planning access, object_id of the local publication, row_version from usage.relations.version, summary explaining the decision and a new request_id. The project lock serializes changes. Keep the original payload and key for retries. Each command appends one project annotation and its receipt together. It does not publish rules or modify adoption, shared content or historical snapshots.
+
+- For an optional reference to the currently inherited Hub charter use task `{"action":"link","revision":2,"inherited":1}`. The latter number is the local adoption version from foundations. This does not grant access to Memory.
+- To indicate a local exception use task `{"action":"replace","revision":2,"clause":"exact unique text","target":"UUID","target_revision":3}`. The target must be published in this project. The annotation covers only that text in that revision. Review on republish. Ambiguous clauses, competing replacements and cycles are rejected.
+- To withdraw either annotation use task `{"action":"unlink","undo":1}` with the original relation version. Only the local reference changes. Correct mistakes by withdrawing and appending a new entry.
+
+The owner editor previews impact before archiving a Spec. Active executions block it. Restore checks the latest native row version. No hard delete is offered. If a separate annotation fails after a publication, look up the publication and command receipts, then retry only the missing request. On conflict read the current versions and compare first. Native document history remains available independently of this projection.
+
 ## Track a repository edit
 
 After a ready preview, use the existing Git workflow in the bound repository. Only primary Git items require a checkout. For FULL-SPEC.md select a source chapter, rebuild and check using plan.checks, and include regenerated files and manifest in the same PR. Check consumers of shared rules separately.

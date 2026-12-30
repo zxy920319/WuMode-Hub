@@ -131,7 +131,7 @@ func (s sourceList) preview(request string) changePlan {
 		if e.Kind == "project" || e.Path == "cmd/core/hub.css" {
 			continue
 		}
-		if e.Source == "hub" && len([]rune(q)) >= 4 && strings.Contains(strings.ToLower(e.Title), q) {
+		if e.Source == "hub" && len([]rune(q)) >= 4 && strings.Contains(strings.ToLower(strings.Join(append([]string{e.Title}, e.Aliases...), "\n")), q) {
 			candidates = append(candidates, e)
 		}
 		if e.Path == "" {

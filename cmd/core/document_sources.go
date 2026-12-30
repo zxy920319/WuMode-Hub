@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
@@ -19,18 +20,27 @@ import (
 // Rebuild the projection from authorized originals. No body, checkout or
 // cross-request cache is accepted as evidence of visibility.
 type sourceEntry struct {
-	Source    string `json:"source"`
-	Kind      string `json:"kind"`
-	ID        string `json:"id"`
-	Scope     string `json:"scope"`
-	Title     string `json:"title,omitempty"`
-	Path      string `json:"path,omitempty"`
-	Draft     int64  `json:"draft,omitempty"`
-	Published int64  `json:"published,omitempty"`
-	Pinned    int64  `json:"pinned,omitempty"`
-	Commit    string `json:"commit,omitempty"`
+	Aliases   []string `json:"aliases,omitempty"`
+	Archived  bool     `json:"archived,omitempty"`
+	Source    string   `json:"source"`
+	Kind      string   `json:"kind"`
+	ID        string   `json:"id"`
+	Scope     string   `json:"scope"`
+	Title     string   `json:"title,omitempty"`
+	Path      string   `json:"path,omitempty"`
+	Draft     int64    `json:"draft,omitempty"`
+	Published int64    `json:"published,omitempty"`
+	Pinned    int64    `json:"pinned,omitempty"`
+	Commit    string   `json:"commit,omitempty"`
+}
+type documentUsage struct {
+	Adoptions []string             `json:"adoptions"`
+	Blocking  []string             `json:"blocking"`
+	Relations db.DocumentRelations `json:"relations"`
+	Unknown   []string             `json:"unknown"`
 }
 type sourceList struct {
+	Usage      *documentUsage             `json:"usage,omitempty"`
 	Receipt    *githubapp.DocumentReceipt `json:"receipt,omitempty"`
 	Plan       *changePlan                `json:"plan,omitempty"`
 	Workspace  uuid.UUID                  `json:"workspace"`
@@ -79,7 +89,7 @@ func (s *sourceList) selectEntries(q sourceQuery) {
 		if q.Document != uuid.Nil && (e.Source != "hub" || e.ID != q.Document.String() || e.Kind == "project") {
 			continue
 		}
-		if strings.Contains(strings.ToLower(strings.Join([]string{e.ID, e.Kind, e.Title, e.Path}, " ")), term) {
+		if strings.Contains(strings.ToLower(strings.Join([]string{e.ID, e.Kind, e.Title, e.Path, strings.Join(e.Aliases, " ")}, " ")), term) {
 			matched = append(matched, e)
 		}
 	}
@@ -167,9 +177,10 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 		return
 	}
 	out.Entries = append(out.Entries, sourceEntry{Source: "hub", Kind: "project", Scope: "project", ID: p.String(), Title: name})
-	rows, err := s.store.Pool.Query(ctx, `SELECT d.id,d.kind,coalesce(r.title,d.title),d.row_version,coalesce(d.published,0),coalesce(r.revision,0)
+	rows, err := s.store.Pool.Query(ctx, `SELECT d.id,d.kind,coalesce(r.title,d.title),d.row_version,coalesce(d.published,0),coalesce(r.revision,0),d.archived,
+ ARRAY(SELECT DISTINCT old.title FROM document_revisions old WHERE old.workspace_id=d.workspace_id AND old.project_id=d.project_id AND old.document_id=d.id AND old.title<>d.title AND old.title<>'' ORDER BY old.title)
  FROM documents d LEFT JOIN document_revisions r ON r.workspace_id=d.workspace_id AND r.project_id=d.project_id AND r.document_id=d.id AND r.revision=$3
- WHERE d.workspace_id=$1 AND d.project_id=$2 AND NOT d.archived AND ($3=0 OR r.revision IS NOT NULL)`, ws, p, query.Revision)
+ WHERE d.workspace_id=$1 AND d.project_id=$2 AND (NOT d.archived OR d.id=$4) AND ($3=0 OR r.revision IS NOT NULL)`, ws, p, query.Revision, query.Document)
 	if err != nil {
 		w.WriteHeader(503)
 		return
@@ -178,7 +189,7 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 	for rows.Next() {
 		d := sourceEntry{Source: "hub", Scope: "project"}
 		var id uuid.UUID
-		if rows.Scan(&id, &d.Kind, &d.Title, &d.Draft, &d.Published, &d.Pinned) != nil {
+		if rows.Scan(&id, &d.Kind, &d.Title, &d.Draft, &d.Published, &d.Pinned, &d.Archived, &d.Aliases) != nil {
 			w.WriteHeader(503)
 			return
 		}
@@ -207,6 +218,25 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 	out.selectEntries(query)
 	if query.Pull != nil {
 		out.Entries = []sourceEntry{}
+	}
+	if query.Document != uuid.Nil && len(out.Entries) == 1 {
+		u := &documentUsage{Unknown: []string{"other_projects", "external_references"}}
+		u.Relations, err = q.DocumentRelations(ctx, ws, p, query.Document)
+		if err == nil {
+			u.Blocking, err = db.QueryRows(ctx, s.store.Pool, pgx.RowTo[string], documentImpact, ws, p, query.Document, true, false, "")
+		}
+		if err == nil {
+			u.Adoptions, err = db.QueryRows(ctx, s.store.Pool, pgx.RowTo[string], db.BoardView+`
+ SELECT w.id::text FROM ticket_work w
+ LEFT JOIN edits e ON e.ticket_id=w.id
+ LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=$2::uuid::text
+ WHERE w.workspace_id=$1 AND w.project_id=$2 AND (coalesce(e.ticket::jsonb,r.record::jsonb)->'definition'->'spec_ids') ? $3::uuid::text ORDER BY w.id`, ws, p, query.Document)
+		}
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		out.Usage = u
 	}
 	if query.Intent != "" {
 		plan := out.preview(query.Intent)

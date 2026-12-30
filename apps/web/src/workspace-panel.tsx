@@ -1,3 +1,4 @@
+import { SpecArchive } from "./spec-archive";
 import { DocumentPreview } from "./document-preview";
 import { FoundationEditor } from "./foundation-editor";
 import {useDraftGuard} from "./use-draft-guard";
@@ -1273,14 +1274,9 @@ export function WorkspacePanel({
               )}
               {d.kind === "spec" && !!d.row_version && p && <FileLibrary project={p.id} csrf={csrf} target={d.id} kind="spec" />}
               {d.kind === "spec" && !!d.row_version && (
-                <button
-                  disabled={dirty || p.archived}
-                  onClick={() => save(false, true)}
-                >
-                  {d.archived
-                    ? t("Restore spec", "恢复规格")
-                    : t("Archive spec", "归档规格")}
-                </button>
+                <SpecArchive key={p.id + "/" + d.id + "/" + d.row_version}
+                  project={p.id} csrf={csrf} doc={d} disabled={dirty || p.archived}
+                  save={() => void save(false, true)} />
               )}
               {old && diff && (
                 <>
