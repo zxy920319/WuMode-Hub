@@ -1,0 +1,152 @@
+import {useRef,useState} from "react";
+import { Modal } from "./modal";
+import { getResponse } from "./get-json";
+import { postJSON } from "./post-json";
+import { useDraftGuard } from "./use-draft-guard";
+import { t } from "./pwa-language";
+import "./wishes.css";
+
+export const wishPath="/app/board/workspace/wishes";
+type Project={id:string;name:string;archived?:boolean};
+const fields={
+ Beneficiary:t("Who benefits","受益人"),Pain:t("Original difficulty","最初的痛点"),
+ Vision:t("Current goal","当前愿景"),Boundaries:t("Principles and limits","原则与非目标"),
+ Signs:t("What would change?","实现的标志"),AI:t("AI notes (separate from your words)","AI 整理（与原话分开）"),
+ Idea:t("Related Idea ID (reference only)","关联 Idea 编号（仅引用）")
+};
+type Goal=Partial<Record<keyof typeof fields,string|null>>;
+const keys=Object.keys(fields) as (keyof Goal)[];
+export type WishEvent={
+ ID:string;Seq:number;Request:string;Revision:number;At:string;Action:string;
+ Goal?:Goal;Original:string;Source:string;Reason:string;Affected:string;Effective:string;Project:string;Summary:string
+};
+export function wishList(events:WishEvent[]){
+ const grouped=new Map<string,WishEvent[]>();
+ for(const e of events){
+  if(!grouped.has(e.ID))grouped.set(e.ID,[]);
+  grouped.get(e.ID)!.push(e);
+ }
+ return [...grouped.values()].sort((a,b)=>b.at(-1)!.At.localeCompare(a.at(-1)!.At));
+}
+type Command={ID:string;Action:string;Expected:number;Request:string;[k:string]:unknown};
+function goalVersion(e:WishEvent){return e.Action==="create"||e.Action==="revise"}
+function changes(e:WishEvent,prior?:WishEvent){
+ return keys.filter(k=>e.Goal?.[k]!==prior?.Goal?.[k]&&(e.Goal?.[k]||prior?.Goal?.[k])).map(k=>
+ <p key={k}>{fields[k]} · {prior?.Goal?.[k]&&prior.Goal[k]+" → "}{e.Goal?.[k]||"—"}</p>)
+}
+
+export function Wishes({projects,csrf}:{projects:Project[];csrf:string}){
+ const ref=useRef<HTMLDialogElement>(null);
+ const [events,set]=useState<WishEvent[]>(),[id,pick]=useState(""),[busy,wait]=useState(false);
+ const [error,warn]=useState(""),[note,report]=useState(""),[pending,hold]=useState<Command>();
+ const [draftSeq,base]=useState<number>(),[shareDirty,sharing]=useState(false);
+ const [dirty,edit]=useState(false),[epoch,reset]=useState(0);
+ const groups=wishList(events||[]),history=groups.find(g=>g[0].ID===id)||[];
+ const latest=history.at(-1),versions=history.filter(goalVersion),current=versions.at(-1);
+ const shares=new Map<string,WishEvent>();
+ for(const e of history){
+  if(e.Action==="share")shares.set(e.Project,e);
+  if(e.Action==="revoke")shares.delete(e.Project);
+ }
+ const stale=draftSeq!==undefined&&draftSeq!==(latest?.Seq||0);
+ const leave=()=>!dirty&&!shareDirty&&!pending||confirm(t("Leave and discard unsaved input?","离开并放弃未保存输入？"));
+ useDraftGuard(dirty||shareDirty||!!pending,leave);
+ function clear(){edit(false);sharing(false);base(undefined);reset(x=>x+1);warn("");report("")}
+ function deny(){set(undefined);hold(undefined);pick("");clear();warn(t("Access expired. Sign in again.","授权失效，请重新登录核对。"))}
+ async function refresh(command?:Command){
+  wait(true);warn("");
+  try{
+   const res=await getResponse(wishPath);
+   if([401,403].includes(res.status)){deny();return}
+   if(!res.ok)throw Error();
+   const data:WishEvent[]=await res.json();
+   set(data);
+   if(!dirty&&!shareDirty&&!pending)reset(x=>x+1);
+   if(command&&data.some(e=>e.Request===command.Request)){
+    hold(undefined);pick(command.ID);clear();report(t("Saved and checked","已保存并核对"))
+   }
+  }catch{warn(t("Cannot refresh. Check your connection and retry.","暂时无法刷新，请联网后重试。"))}
+  finally{wait(false)}
+ }
+ async function send(cmd:Command){
+  wait(true);warn("");report("");hold(cmd);
+  try{
+   const r=await postJSON(wishPath,csrf,cmd);
+   if([401,403].includes(r.status)){deny();return}
+   if(r.status===409||r.status===400){
+    hold(undefined);
+    warn(r.status===409?t("Not saved. Refresh and compare history before editing again.","未保存，版本已变。刷新对比历史后再编辑。"):t("Not saved. Check fields, Idea and project.","未保存，请核对输入、Idea 和项目。"));
+    return;
+   }
+   if(!r.ok)throw Error();
+   await refresh(cmd)
+  }catch{warn(t("Receipt missing. Check before retrying.","暂时无法确认是否已保存。请核对回执。"))}
+  finally{wait(false)}
+ }
+ function save(Action:string,values:object){
+  if(stale)return;
+  void send({ID:id||crypto.randomUUID(),Action,Expected:latest?.Seq||0,Request:crypto.randomUUID(),...values})
+ }
+ function name(p:string){return projects.find(x=>x.id===p)?.name||p}
+ const title=t("My wishes","我的愿望");
+ return <>
+ <button type="button" onClick={()=>{ref.current?.showModal();void refresh(pending)}}>Wish</button>
+ <Modal dialog={ref} label={title} heading={<strong>{title}</strong>} busy={busy} className="wishes" onDismiss={()=>ref.current?.close()}>
+ <div className="wish-actions">
+ <button disabled={busy} onClick={()=>refresh(pending)}>{pending?t("Check receipt","核对回执"):t("Refresh","刷新")}</button>
+ {pending&&<button disabled={busy} onClick={()=>send(pending)}>{t("Retry same request","按原请求重试")}</button>}
+ {note&&<span role="status">{note}</span>}
+ </div>
+ {error&&<p role="alert">{error}</p>}
+ {events&&<fieldset disabled={busy||!!pending}>
+ <label>{t("Private to you","仅自己可见")}
+ <select value={id} onChange={e=>{if(leave()){pick(e.target.value);clear()}}}>
+ <option value="">{t("New wish","新愿望")}</option>
+ {groups.map(([e])=><option key={e.ID} value={e.ID}>{e.Original.slice(0,70)}</option>)}
+ </select></label>
+ {latest&&<><blockquote>{history[0].Original}</blockquote>
+ <small>{history[0].Source||t("Your words","本人原话")} · {new Date(history[0].At).toLocaleString()} · v{latest.Revision}</small></>}
+ {stale&&<div role="alert">{t("Changed elsewhere. Compare history below. Your draft is still here.","已在别处修改。草稿已保留，请对照下方历史。")}
+ <button onClick={()=>{if(leave())clear()}}>{t("Discard draft and reload","放弃草稿并载入新版")}</button></div>}
+ <form key={epoch} autoComplete="off" onChange={()=>{edit(true);base(x=>x??latest?.Seq??0)}} onSubmit={e=>{
+  e.preventDefault();
+  const data=new FormData(e.currentTarget),value=(k:string)=>String(data.get(k)||"");
+  const Goal=Object.fromEntries(keys.map(k=>[k,value(k)||(k==="Idea"?null:"")]));
+  save(id?"revise":"create",{Goal,...(id?{Reason:value("Reason"),Affected:value("Affected"),Effective:value("Effective")}:{Original:value("Original"),Source:value("Source")})})
+ }}>
+ {!id&&<label>{t("What do you wish for?","你想实现什么？")}<textarea name="Original" required maxLength={2000}/></label>}
+ <details open={!!latest}><summary>{t("Goal and boundaries","愿景与边界")}</summary>
+ <div className="wish-fields">
+ {!id&&<label>{t("Source","来源")}<input name="Source"/></label>}
+ {keys.map(k=><label key={k}>{fields[k]}<input name={k} defaultValue={current?.Goal?.[k]||""}/></label>)}
+ {id&&<>
+ <label>{t("Why change?","调整原因")}<input required name="Reason"/></label>
+ <label>{t("Affected conditions and contributions","受影响的条件和项目贡献")}<input required name="Affected"/></label>
+ <label>{t("Applies from (default today)","适用日期（默认今天）")}<input type="date" name="Effective"/></label></>}
+ </div></details>
+ <button disabled={stale||shareDirty} className="new-project">{id?t("Save new version","保存新版本"):t("Save privately","私密保存")}</button>
+ </form>
+ {latest&&<>
+ <details><summary>{t("Project access","项目分享")} · {shares.size}</summary>
+ {[...shares.values()].map(e=><p key={e.Seq}>{name(e.Project)} · v{e.Revision} · {e.Summary}{" "}
+ <button disabled={dirty||shareDirty||stale} onClick={()=>{if(confirm(t("Stop future reads by ","停止以下项目后续读取，保留历史 · ")+name(e.Project)+"?"))save("revoke",{Project:e.Project})}}>{t("Revoke","撤销分享")}</button></p>)}
+ <form key={epoch} autoComplete="off" onChange={()=>{sharing(true);base(x=>x??latest?.Seq??0)}} onSubmit={e=>{
+  e.preventDefault();const d=new FormData(e.currentTarget),Project=String(d.get("Project")),Summary=String(d.get("Summary"));
+  if(confirm(t("Replace the visible goal for everyone with read access to ","向所有有读取权的成员和设备分享以下目标，替换原授权 · ")+name(Project)+"\n"+Summary))save("share",{Project,Summary})
+ }}>
+ <label>{t("Project","项目")}<select name="Project" required><option value="">—</option>{projects.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+ <label>{t("Only this summary is shared","只分享下方摘要")}<textarea required name="Summary"/></label>
+ {dirty&&<small>{t("Save the goal first","请先保存愿景修改")}</small>}
+ {shareDirty&&<button type="reset" onClick={()=>{sharing(false);if(!dirty)base(undefined)}}>{t("Clear sharing draft","清除分享草稿")}</button>}
+ <button disabled={dirty||stale}>{t("Review sharing","核对分享范围")}</button>
+ </form></details>
+ <details><summary>{t("History","历史记录")} · {history.length}</summary>
+ {[...history].reverse().map(e=><div key={e.Seq} className="wish-history">
+ <strong>v{e.Revision} · {new Date(e.At).toLocaleString()}</strong>
+ {goalVersion(e)?<>{changes(e,versions[versions.indexOf(e)-1])}
+ <p>{e.Effective} {e.Reason} {e.Affected}</p></>:<p>{name(e.Project)} · {e.Summary||t("Revoked","已撤销")}</p>}
+ </div>)}
+ </details></>}
+ </fieldset>}
+ </Modal></>
+}

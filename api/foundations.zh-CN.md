@@ -101,3 +101,10 @@
 - 查询 `projects.foundation_draft` 能力后向 manage 提交 `{"kind":"foundation_draft"}`。context 内有 project_id、version、items、locked，最近一次经此入口保存时还有 request。locked 仅列本人维护的键，不返回正文。本人之后编辑某一项即收回该项的对话访问权。
 - 展示差异并获得用户明确保存授权后，按 `projects.foundation_patch` 能力调用 manage。提交 `kind=foundation_patch`、原 row_version（首次为 0）、新 request_id 和 task，例如 `{"confirmed":true,"items":{"boundary":{"source":"manual","state":"accept","text":"只调整洗衣时段"}}}`。建议只能以 suggestion 和 pending 组合提交。服务在事务中重新核对项目权限，confirmed 表示调用方已核对用户意图，不能授予权限。
 - 保存后回读，同键同版本同内容可重试。409 表示版本、键或字段归属冲突，重新核对后才能更新。没有能力时在本人原入口继续。任何保存都不会代替发布。降级前需先保全回执。
+
+## 本人的 Wish 与项目可见目标
+
+项目列表的 Wish 入口允许先记一句原话。浏览器本人用 GET `/app/board/workspace/wishes` 核对私有历史，用带 CSRF 的 POST 提交变更。每次传 ID、Request 两个 UUID、Expected（该 Wish 最新 Seq，初始 0）和 Action。成功 204 后按 Request 回读，丢回执沿用原请求，冲突 409 对比历史，输入无效 400 修正后重提。私密草稿只保留在当前页面内存。迁移 00123 降级前先保全个人历史。
+
+- create 需要 Original，可填 Source。Goal 中可填 Beneficiary、Pain、Vision、Boundaries、Signs、AI 与 Idea UUID。只引用同工作区 Idea，不复制正文。revise 提交新的完整 Goal、Reason、Affected，可填日期 Effective（YYYY-MM-DD，缺省按记录日期），新 Revision 保留旧版和原话。
+- share 明示 Project 和 Summary，向该项目全部有读取权的成员与设备公开此版本摘要。项目 overview 的 wish_goals 只按当前授权投影。目标改版不会扩展授权。revoke 指明 Project，停止后续读取，已取得的副本无法追回。原文、AI 整理、历史、私人身份和 Idea 引用不通过此入口分享。

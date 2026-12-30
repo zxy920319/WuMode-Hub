@@ -10,6 +10,7 @@ import (
 )
 
 type overview struct {
+	WishGoals              json.RawMessage `json:"wish_goals"`
 	Rules                  json.RawMessage `json:"rule_basis,omitempty"`
 	Guidance               guidance
 	ID                     uuid.UUID
@@ -65,6 +66,9 @@ func (s *ownerServer) overview(ctx context.Context, id uuid.UUID) (overview, err
 	}
 	o.Rules, err = db.New(s.store.Pool).RuleBasis(ctx, s.store.Workspace, id, s.charterSourceID(), json.RawMessage{}, false)
 	if err != nil {
+		return o, err
+	}
+	if err = s.store.Pool.QueryRow(ctx, sharedWishGoals, s.store.Workspace, id).Scan(&o.WishGoals); err != nil {
 		return o, err
 	}
 	o.Guidance = suggestChecks(o.Name + " " + o.Goal)
