@@ -141,6 +141,15 @@ func TestMemorySpaces(t *testing.T) {
 		view, err := idx.View(ctx, db.MemoryIdentity{Project: p}, true)
 		must(err)
 		_, ok := view.Documents["reference:wumode-collaboration"]
+		who := db.MemoryIdentity{Project: p}
+		_, ref := s.foundationSources(ctx, who, func() bool { return true })
+		if ref == nil || (shared && (ref.Status != "verified" || ref.Commit != view.Commit || !s.currentCharter(ctx, ref))) || (!shared && ref.Status != "unconfigured") {
+			t.Fatalf("charter scope: %+v", ref)
+		}
+		_, denied := s.foundationSources(ctx, who, func() bool { return false })
+		if denied.Status != "not_visible" || denied.Document != "" || denied.Commit != "" {
+			t.Fatal("ungranted reference")
+		}
 		_, leaked := view.Documents["project:"+peer.String()]
 		if ok != shared || leaked {
 			t.Fatal("unexpected visibility")
