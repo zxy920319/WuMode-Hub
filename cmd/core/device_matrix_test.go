@@ -105,6 +105,31 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		t.Helper()
 		return send(t, "status", d.Hub[project], remote.Request{Project: project, Native: thread}, 200)
 	}
+	t.Run("agent draft isolation", func(t *testing.T) {
+		manager := connect(authority.ProjectManage)
+		read := remote.Request{Native: native.String(), Project: p, Kind: "foundation_draft"}
+		write := remote.Request{Native: native.String(), Project: p, Kind: "foundation_patch", Key: uuid.New(),
+			Task: json.RawMessage(`{"confirmed":true,"items":{"boundary":{"source":"manual","state":"accept","text":"Laundry only"}}}`)}
+		send(t, "manage", a.Hub[p], read, 403)
+		send(t, "manage", a.Hub[p], write, 403)
+		send(t, "manage", manager.Hub[p], write, 200)
+		send(t, "manage", manager.Hub[p], write, 200)
+		other := connect(authority.ProjectManage)
+		reply := send(t, "manage", other.Hub[p], read, 200)
+		var draft agentDraft
+		must(json.Unmarshal(reply.Context, &draft))
+		if draft.Version != 1 || draft.Items["boundary"].Text != "Laundry only" {
+			t.Fatal("missing answer")
+		}
+		read.Project = q
+		if bytes.Contains(send(t, "manage", manager.Hub[q], read, 200).Context, []byte("Laundry")) {
+			t.Fatal("project leak")
+		}
+		ordinary := remote.Request{Native: native.String(), Project: p, Kind: "foundations"}
+		if bytes.Contains(send(t, "manage", other.Hub[p], ordinary, 200).Context, []byte("Laundry")) {
+			t.Fatal("unpublished answer")
+		}
+	})
 	startWithChecks := func(t *testing.T, device db.DeviceBundle, project uuid.UUID, specs []uuid.UUID, checks map[string]db.CheckTarget, goals ...string) remote.Request {
 		t.Helper()
 		id := uuid.New()
