@@ -20,6 +20,7 @@ From the repository root, use Go 1.26.8, Node.js 24 or 26 and Python 3.
 
 ```sh
 npm ci --ignore-scripts
+npm run check
 npm run dev
 ```
 
@@ -35,12 +36,6 @@ With owner configuration unset, open [the local preview](http://127.0.0.1:8080).
 - [Pi recovery including private files](deploy/pi/recovery.sh)
 
 ## Verification
-
-Run the default suite from the repository root.
-
-```sh
-npm run check
-```
 
 `npm run check` builds the PWA and Go packages, runs Go, web, migration and MagicMirror tests, then checks the historical specification.
 
