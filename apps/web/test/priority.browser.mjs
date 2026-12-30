@@ -8,6 +8,7 @@ export async function checkPriority(page, projects, rows, mobile){
   await page.setViewportSize(mobile?{width:390,height:844}:{width:1440,height:940});
   let history=[],writes=[],moves=[],stops=[];
   let loaded=false;
+  const recovery={Phase:"failed",Receipt:"部署检查失败",Recovery:"请求恢复 vPrev，尚未核验"};
   const row={Product:"Hub",Target:{Environment:"RP4",FullName:"org/hub",Branch:"main",Repository:1},Pending:1,Running:"runtime-1",Build:"image-2",VerifiedAt:"2026-01-02T03:04:05Z",Main:[
     {SHA:"a".repeat(40),PR:88,Ticket:task.ID,Status:"pending",Reason:"owner",At:"2026-01-03T03:04:05Z"},
     {SHA:"b".repeat(40),PR:87,Ticket:"",Status:"delivered",Reason:"probe",At:"2026-01-02T03:04:05Z"}
@@ -15,7 +16,7 @@ export async function checkPriority(page, projects, rows, mobile){
   await page.route("**/app/board/"+project+"/delivery",r=>{
     if(!loaded){loaded=true;return r.fulfill({status:503})}
     return r.fulfill({json:{ProjectStage:"in_use",Inventory:[row,{...row,Product:"Desktop",Target:{Environment:"Win"},Main:null,Pending:0}],Plans:{[task.ID]:{ReleaseStatus:"confirm_target",Verified:true,MergeVersion:"merge-88",Units:{}}},Releases:{
-    batch:{Product:"Hub",Version:"vTest",Target:{Environment:"RP4"},Tickets:[task.ID],Decision:"pending"}
+    batch:{...recovery,Product:"Hub",Version:"vTest",Target:{Environment:"RP4"},Tickets:[task.ID],Decision:"pending"}
   }}})});
   await page.route("**/app/board/workspace/reviews?*",r=>r.fulfill({json:history}));
   await page.route("**/app/board/workspace",r=>{
@@ -28,6 +29,10 @@ export async function checkPriority(page, projects, rows, mobile){
     }
     if(v.Action!=="review")return r.fallback();
     writes.push(v);
+    if(v.Version===2){
+      history.push({id:crypto.randomUUID(),kind:"addition",version:3,note:"另一会话的 v3",at:new Date().toISOString()});
+      return r.fulfill({status:409});
+    }
     history.push({id:v.Key,note:v.Note,kind:v.Kind,version:1,at:new Date().toISOString()});
     return r.abort();
   });
@@ -76,7 +81,14 @@ export async function checkPriority(page, projects, rows, mobile){
       assert.equal(await form.locator("textarea").inputValue(),"a".repeat(40));
       await click(form.getByText("取消准备"));
       await page.getByText("Hub · vTest · RP4").waitFor();
-      await click(page.locator(".delivery-summary button").filter({hasText:task.Key}).first());
+      const batch=page.locator(".delivery-summary section").filter({hasText:"Hub · vTest · RP4"}).last();
+      await batch.getByText(/交付失败.*请求恢复 vPrev，尚未核验/).waitFor();
+      assert.equal(await batch.getByText(/已回滚/).count(),0);
+      Object.assign(recovery,{Phase:"rollback",Recovery:"已核验 vPrev · 2026-03-01 10:30",Receipt:"环境 RP4"});
+      await page.reload();
+      await click(page.locator(".next-tabs").getByText("交付",{exact:true}));
+      await batch.getByText(/已回滚.*环境 RP4.*已核验 vPrev · 2026-03-01 10:30/).waitFor();
+      await click(batch.getByRole("button",{name:new RegExp(task.Key)}));
     }
     const modal=page.locator("dialog[open]").last();
     await click(page.locator("#tab-delivery"));
@@ -99,15 +111,31 @@ export async function checkPriority(page, projects, rows, mobile){
     assert.equal(writes.length,1);
     assert.equal(await modal.getByText("相关记忆",{exact:true}).count(),1);
     await page.goto("about:blank");
+    history.push({id:crypto.randomUUID(),kind:"addition",version:2,note:"第二版",at:new Date().toISOString()});
     task.State="cancelled";
     await page.goto(base+"&ticket="+task.ID);
     await click(page.locator("#tab-delivery"));
     await click(button("登记永久放弃"));
     await review.getByText("永久放弃本任务全部剩余交付").waitFor();
+    await review.getByText(/merge-88/).waitFor();
+    await review.getByText("环境尚未确认").waitFor();
+    await review.getByLabel("原因").fill("仅验证取消");
     await click(review.getByText("返回"));
     assert.equal(writes.length,1);
     await page.goto("about:blank");
-    Object.assign(task,{State:"todo",CanStop:true,Sessions:[{ID:task.ID,Ended:true,Provider:"codex"}],Scope:{items:[{id:"one",text:"尚需验证"}]}});
+    task.State="done";
+    await page.goto(base+"&ticket="+task.ID);
+    await modal.getByText("成果历史与后续",{exact:true}).click();
+    await modal.getByText(/第二版/).waitFor();
+    await modal.getByLabel("新任务标题").fill("保留评语");
+    await click(button("另建任务"));
+    await modal.getByText(/尚未查到本次回执/).waitFor();
+    await modal.getByText(/另一会话的 v3/).waitFor();
+    await modal.getByText(/独立新增需求 · 保留评语/).waitFor();
+    assert.equal(writes[1].Version,2);
+    assert.equal(await modal.getByRole("button",{name:"按原请求重试",exact:true}).isDisabled(),true);
+    await page.goto("about:blank");
+    Object.assign(task,{State:"todo",CanStop:true,Sessions:[{ID:task.ID,Ended:true,Provider:"codex"}],Scope:{items:[{id:"one",text:"尚需验证"},{id:"two",text:"已验甲",evidence:"日志甲"},{id:"three",text:"已验乙",evidence:"日志乙"}]}});
     await page.goto(base);
     await click(page.locator(".next-tabs").getByText("看板",{exact:true}));
     const card=page.locator("[data-card]").first();
@@ -179,6 +207,10 @@ export async function checkPriority(page, projects, rows, mobile){
     assert.equal(stops.length,2);
     assert.equal(stops[1].Note,"保留说明");
     assert.equal(task.State,"cancelled");
+    await page.reload();
+    await click(page.locator("#tab-checks"));
+    await modal.getByText(/完成 2 · 移出范围 1 · 待做 0/).waitFor();
+    await modal.locator("s").filter({hasText:"尚需验证"}).waitFor();
     await page.goto("about:blank");
     console.log(path, mobile?"touch":"desktop", "board, delivery, receipt, move and closure passed");
   }
