@@ -1078,6 +1078,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		doc := uuid.New()
 		draft := remote.Request{Kind: "spec", Object: doc, Key: uuid.New(), Title: "Proposal", Summary: "草稿"}
 		first := send("manage", token, draft, 200)
+		view := remote.Request{Kind: "foundations", Object: doc}
+		send("manage", reader, view, 404)
+		send("manage", reader, remote.Request{Kind: "foundations", Key: uuid.New()}, 400)
 		pub := remote.Request{Kind: "publish_spec", Object: doc, Key: uuid.New(), Version: first.Version, Summary: "批准发布"}
 		send("manage", token, pub, 403)
 		wrong := pub
@@ -1111,7 +1114,13 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		if len(result.Revisions) != 1 || result.Revisions[0].Body != "草稿" || len(result.Documents) != 1 || result.Documents[0].Body != draft.Summary {
 			t.Fatal("draft and publication not isolated")
 		}
+		body := string(send("manage", reader, view, 200).Context)
+		if strings.Contains(body, draft.Summary) || strings.Contains(body, "草稿") || !strings.Contains(body, doc.String()) || !strings.Contains(body, result.Revisions[0].BodySha256) {
+			t.Fatal("expected only the published spec reference", body)
+		}
+		send("manage", reader, remote.Request{Kind: "foundations", Object: uuid.New()}, 404)
 		must(grants.RevokeGrant(ctx, owner, gid))
+		send("manage", publisher, view, 401)
 	})
 	for _, kind := range []string{"spec", "reference", "task", "message"} {
 		m := remote.Request{Kind: kind, Object: uuid.New(), Key: uuid.New(), Title: "Remote record", Source: "docs", Summary: "hello", Recipient: send("status", peerWriter, remote.Request{}, 200).Session, Task: json.RawMessage(`{"Title":"Remote record","Tags":[]}`)}
