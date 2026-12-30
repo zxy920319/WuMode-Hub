@@ -78,7 +78,7 @@
 
 ## 通过当前对话补全同一份草稿
 
-迁移 `00119` 为原草稿记录可由 Agent 接续的字段，并单独保留无正文的幂等回执。原有内容默认私有。只有同一项目的 `read` 及 `project:manage` 同时有效时才可调用。无权或已撤销的会话不能读取草稿。普通概览、工单和已发布依据不包含这些内容。
+迁移 `00120` 为原草稿记录可由 Agent 接续的字段，并单独保留无正文的幂等回执。原有内容默认私有。只有同一项目的 `read` 及 `project:manage` 同时有效时才可调用。无权或已撤销的会话不能读取草稿。普通概览、工单和已发布依据不包含这些内容。
 
 - 查询 `projects.foundation_draft` 能力后向 manage 提交 `{"kind":"foundation_draft"}`。context 内有 project_id、version、items、locked，最近一次经此入口保存时还有 request。locked 仅列本人维护的键，不返回正文。本人之后编辑某一项即收回该项的对话访问权。
 - 展示差异并获得用户明确保存授权后，按 `projects.foundation_patch` 能力调用 manage。提交 `kind=foundation_patch`、原 row_version（首次为 0）、新 request_id 和 task，例如 `{"confirmed":true,"items":{"boundary":{"source":"manual","state":"accept","text":"只调整洗衣时段"}}}`。建议只能以 suggestion 和 pending 组合提交。服务在事务中重新核对项目权限，confirmed 表示调用方已核对用户意图，不能授予权限。

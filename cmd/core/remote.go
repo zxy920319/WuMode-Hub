@@ -42,7 +42,7 @@ func entryScope(action, kind string) authority.Scope {
 		switch kind {
 		case "activity_observe":
 			scope = authority.ExecutionReport
-		case "foundations", "milestone_baseline_read", "requirement_view", "activity_snapshot", "memory_read", "capabilities":
+		case "document_sources", "foundations", "milestone_baseline_read", "requirement_view", "activity_snapshot", "memory_read", "capabilities":
 			scope = authority.Read
 		case "force_close_preview", "force_close", "continue_work_preview", "continue_work":
 			scope = authority.ProjectManage
@@ -374,6 +374,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(out)
+	}
+	if action == "manage" && in.Kind == "document_sources" {
+		s.documentSources(w, r, in, db.MemoryIdentity{Project: in.Project, Device: session.DeviceID, Grant: id.Grant}, func() (bool, bool, bool) {
+			if checkScopes(ctx, q, authority.Read) != nil {
+				return false, false, false
+			}
+			return q.CheckMemorySession(ctx, workspace, session.DeviceID, in.Project, id.Grant) == nil, scopes[authority.ProjectManage] && checkScopes(ctx, q, authority.ProjectManage) == nil, true
+		}, &out)
+		return
 	}
 	if action == "manage" && (in.Kind == "idea_evidence" || in.Kind == "idea_sources" || in.Kind == "idea_search") {
 		switch in.Kind {
