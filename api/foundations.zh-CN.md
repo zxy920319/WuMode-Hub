@@ -30,7 +30,7 @@
 
 普通规则默认不可覆盖。共享规则可显式声明 `overridable: true`。本项目已发布的 Instructions 使用同一 decision、相同或更窄的 scope，并用 `override_reason` 说明例外。两份发布均须来自项目所有者。项目级规则也可在同一份 Instructions 中明确允许组件例外。来源下标、范围和理由见 overrides。两个 Space 仍是平级声明，互斥时并列。只暂停依赖 conflicts 中相应决策与范围的操作。任何例外都不能改变权限、发布或任务门禁。
 
-按票读取时包含本票与祖先约束的工单 ID、版本和验收项 ID（constraints）。工单 context 的 rule_basis 同时列出所采用的已发布 Spec。为兼容旧版简报，manage foundations 仍只加入 object_id 选定的 Spec。正文从同版本 context 读取。未配置工作区发布源时 workspace_defaults 标为 unconfigured，个人偏好不充当默认规则。repository_rules 为 verify_local_agents 时应在当前仓库核对 AGENTS.md 与目录补充，不能假定已读取本地文件。无仓库或未核对时分别显示 unbound 或 not_checked。
+按票读取时包含本票与祖先约束的工单 ID、版本和验收项 ID（constraints）。工单 context 的 rule_basis 同时列出所采用的已发布 Spec。manage foundations 按相同的工单和祖先范围核对正式 Spec。若提供 object_id，还会单独核实这份原件，其他已关联的 Spec 不能代替它。正文从同版本 context 读取。未配置工作区发布源时 workspace_defaults 标为 unconfigured，个人偏好不充当默认规则。repository_rules 为 verify_local_agents 时应在当前仓库核对 AGENTS.md 与目录补充，不能假定已读取本地文件。无仓库或未核对时分别显示 unbound 或 not_checked。
 
 已开始执行的 space_principles 给出仍有权读取的同一原件的 start_revision 和 comparison。变更后 charter_review_candidates 列出需判断影响的验收项，实际影响由条款比对确定，保留原执行证据。移除成员关系后不回显原空间正文或标题。
 
@@ -84,7 +84,7 @@
 
 在新建项目中展开「从空间建项」，通过当前会话有权读取的项目查看空间列表。选择只影响新项目。创建前可核对共享数量、预选模板和规则适用范围。模板沿用建项设置，共享资料的可读性与宪章采用分开验证。模板不会复制文档或扩大权限。
 
-- 负责人建项沿用 `POST /app/board/workspace` 的项目 UUID。可选的 `SetupSpace` 和 `ReviewDraft` 随项目、仓库设置在同一事务保存。迁移 `00120` 只记录意向，回退前须导出。重试同一 UUID 不可改变原意向。后续关联复用该 UUID，禁止重建项目。
+- 负责人建项沿用 `POST /app/board/workspace` 的项目 UUID。可选的 `SetupSpace` 和 `ReviewDraft` 随项目、仓库设置在同一事务保存。迁移 `00121` 只记录意向，回退前须导出。重试同一 UUID 不可改变原意向。后续关联复用该 UUID，禁止重建项目。
 - 项目设置与新建入口均可恢复。项目列表的 `setup` 只提示待办步骤和原请求编号。空间 ID 在目标项目获准读取的 `space_list` 中以 `SetupSpace` 返回。使用现有预览、明确确认与原请求回执，已保存待索引时用 `receipt` 对账。
 - 加入后从目标项目检查当前成员、概览的采用来源和共享宪章版本，再按需整理协作草稿。成员资格以活跃索引为准。建项意向和历史回执本身均不授予访问权，也不触发重新加入。
 

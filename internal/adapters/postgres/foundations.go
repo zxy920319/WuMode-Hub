@@ -42,16 +42,11 @@ func (q *Queries) rules(ctx context.Context, w, p, spec, ticket, source uuid.UUI
 			return nil, err
 		}
 	}
-	// Older brief readers accept only instructions and charters unless a
-	// single Spec was explicitly requested. Keep their source indices stable.
-	selected = nil
-	if formal != nil {
-		if len(formal) > 0 {
-			var err error
-			goal, err = projectTicketObjective(formal, &f, &selected, uuid.Nil)
-			if err != nil {
-				return nil, err
-			}
+	if len(formal) > 0 {
+		var err error
+		goal, err = projectTicketObjective(formal, &f, &selected, uuid.Nil)
+		if err != nil {
+			return nil, err
 		}
 	}
 	rows, err := q.db.Query(ctx, `WITH adopted AS (
@@ -92,7 +87,7 @@ func (q *Queries) rules(ctx context.Context, w, p, spec, ticket, source uuid.UUI
 		if s.Kind == "" {
 			continue
 		}
-		if s.Kind == "spec" {
+		if s.Kind == "spec" && s.Document == spec.String() {
 			foundSpec = true
 		}
 		if space != "" {

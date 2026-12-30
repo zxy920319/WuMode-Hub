@@ -326,7 +326,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 					found = ref.Fixed && ref.Revision == 1 && ((action == "context" && ref.Body == body) || (action != "context" && ref.Body == ""))
 				}
 			}
-			if !found || v.Rules.Project != q || linked != (action == "context") {
+			if !found || v.Rules.Project != q || linked != (action != "overview") {
 				t.Fatal(action, v)
 			}
 		}
