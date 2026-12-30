@@ -17,6 +17,8 @@ import (
 )
 
 type panelCommand struct {
+	SetupSpace                                              string
+	ReviewDraft                                             bool
 	TargetKind, TargetRef, AppliesTo                        string
 	RetroKind                                               string
 	TicketID                                                uuid.UUID
@@ -173,7 +175,17 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
       (SELECT max(recorded_at) FROM execution_results WHERE workspace_id=p.workspace_id AND project_id=p.id)) updated
   FROM projects p WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 		} else if path == "" {
-			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,category,background,dimming,archived,row_version,default_ticket_type,json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',e.aliases,'Strategy',e.strategy) repository
+			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,category,background,dimming,archived,row_version,default_ticket_type,
+ (SELECT json_build_object('review',i.review_draft,'pending',r.request_id)
+ FROM project_space_setup i LEFT JOIN LATERAL (
+ SELECT a.request_id,w.state FROM memory_actions a JOIN memory_writes w
+ ON (w.workspace_id,w.project_id,w.actor,w.request_id)=(a.workspace_id,a.scope_id,a.actor,a.request_id)
+ WHERE a.workspace_id=i.workspace_id AND a.scope_id=i.project_id AND a.actor=i.workspace_id
+ AND a.result->>'Operation'='space_apply' AND a.result->>'Space'=i.space_id
+ ORDER BY a.created_at DESC LIMIT 1
+ ) r ON true WHERE i.workspace_id=p.workspace_id AND i.project_id=p.id
+ AND (r.request_id IS NULL OR r.state='pending')) AS setup,
+ json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',e.aliases,'Strategy',e.strategy) repository
  FROM projects p JOIN (`+effectiveSettings+`) e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 			if err == nil {
 				result, err = addGuidance(result)
@@ -325,6 +337,24 @@ func (s *ownerServer) panelMutation(ctx context.Context, pool businessStore, own
 					}
 					if err := tx.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND project_key=$3 AND name=$4 AND description=$5 AND default_ticket_type=$6 AND category=$7 AND background=$8 AND dimming=$9 AND NOT archived", ws, c.Project, c.Key, c.Name, c.Description, c.Kind, c.Category, c.Background, c.Dimming).Scan(&c.Project); err != nil {
 						return err
+					}
+					if inserted.RowsAffected() == 0 {
+						var target string
+						var review bool
+						if err := tx.QueryRow(ctx, `SELECT coalesce(space_id,''),coalesce(review_draft,false)
+ FROM (VALUES(1)) t LEFT JOIN project_space_setup ON workspace_id=$1 AND project_id=$2`, ws, c.Project).Scan(&target, &review); err != nil {
+							return err
+						}
+						if target != c.SetupSpace || review != (c.SetupSpace != "" && c.ReviewDraft) {
+							return pgx.ErrNoRows
+						}
+					} else if c.SetupSpace != "" {
+						if !regexp.MustCompile("^[a-z0-9]+(-[a-z0-9]+)*$").MatchString(c.SetupSpace) {
+							return db.ErrInvalidCommand
+						}
+						if _, err := tx.Exec(ctx, `INSERT INTO project_space_setup(workspace_id,project_id,space_id,review_draft) VALUES($1,$2,$3,$4)`, ws, c.Project, c.SetupSpace, c.ReviewDraft); err != nil {
+							return err
+						}
 					}
 					if inserted.RowsAffected() == 0 && c.Repository != nil {
 						if err := tx.QueryRow(ctx, `SELECT project_id FROM effective_repositories WHERE workspace_id=$1 AND project_id=$2 AND canonical_url=$3 AND integration_branch=$4`, ws, c.Project, c.Repository.URL, c.Repository.Branch).Scan(&c.Project); err != nil {
