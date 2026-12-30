@@ -11,7 +11,7 @@ function notify(text, error = false) {
 }
 
 let locale = navigator.language;
-try { locale = localStorage.getItem('witchup-language') || locale; } catch {}
+try { locale = localStorage.getItem('wumode-language') || locale; } catch {}
 const zh = locale.startsWith('zh');
 const t = (en, cn) => zh ? cn : en;
 if (zh) {
@@ -29,7 +29,7 @@ language.title=t('This browser only','仅此浏览器');
 language.before(element('small',t('Browser language','浏览器语言')));
 language.onchange = () => {
   try {
-    localStorage.setItem('witchup-language', language.value);
+    localStorage.setItem('wumode-language', language.value);
     location.reload();
   } catch {
     language.value = zh ? 'zh' : 'en';
@@ -73,10 +73,10 @@ function failure(status) {
   return t('Result unconfirmed. Refresh and check before retrying.','结果暂时无法确认，请先刷新核对，再决定是否重试。');
 }
 
-const drafts = window.witchupDrafts;
+const drafts = window.wumodeDrafts;
 async function clearAppCache() {
   if ('caches' in window) {
-    try { await Promise.all(['witchup-shell-v1', 'wumode-shell-v2'].map(key => caches.delete(key))); } catch {}
+    try { await caches.delete('wumode-shell-v2'); } catch {}
   }
 }
 async function expired() {

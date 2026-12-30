@@ -49,11 +49,11 @@ type Result = Destination & { action?: () => void; group: string; icon: typeof H
 let lastQuery="";
 function rememberQuery(value:string){
   lastQuery=value;
-  try {sessionStorage.setItem("wu-finder:"+sessionStorage.getItem("witchup-active-session"),value)}catch{}
+  try {sessionStorage.setItem("wu-finder:"+sessionStorage.getItem("wumode-active-session"),value)}catch{}
 }
 function takeQuery(){
   try{
-    const key="wu-finder:"+sessionStorage.getItem("witchup-active-session");
+    const key="wu-finder:"+sessionStorage.getItem("wumode-active-session");
     lastQuery=sessionStorage.getItem(key)||lastQuery;
     sessionStorage.removeItem(key);
   }catch{}

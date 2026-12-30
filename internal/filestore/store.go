@@ -52,9 +52,6 @@ func (s Store) root() (*os.Root, error) {
 	}
 	markerName := ".wumode-volume"
 	if !regular(r, markerName) {
-		markerName = ".witchup-volume"
-	}
-	if !regular(r, markerName) {
 		r.Close()
 		return nil, Offline
 	}

@@ -6,11 +6,8 @@ export async function savedCapture(
   { ID, Project, Title }: Capture, logout: () => void, response?: Response,
 ) {
   if (response?.status === 204) {
-    const current = response.headers.get("WuMode-Ticket-Key");
-    const legacy = response.headers.get("Witchup-Ticket-Key");
-    const Key = current || legacy;
-    if (Key && /^[A-Z][A-Z0-9]{1,15}-[0-9]{3,}$/.test(Key) &&
-        (current === null || legacy === null || current === legacy)) return { ID, Key };
+    const Key = response.headers.get("WuMode-Ticket-Key");
+    if (Key && /^[A-Z][A-Z0-9]{1,15}-[0-9]{3,}$/.test(Key)) return { ID, Key };
   }
   const read = await fetch("/app/board/" + encodeURIComponent(Project) + "/" + encodeURIComponent(ID),
     { cache: "no-store", redirect: "error" });

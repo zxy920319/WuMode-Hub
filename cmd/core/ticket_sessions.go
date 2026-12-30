@@ -106,7 +106,7 @@ func (s *ownerServer) issueLaunch(w http.ResponseWriter, r *http.Request, projec
 		w.Header().Set("Cache-Control", "no-store")
 		// Installed PWAs and CLIs from before the rename still validate and open
 		// the legacy scheme. Current clients accept both forms for this transition.
-		_ = json.NewEncoder(w).Encode("witchup-core://ticket/" + project.String() + "/" + v.Device.String() + "/" + v.ID.String() + "/" + v.Native + "/" + key.String())
+		_ = json.NewEncoder(w).Encode("wumode-core://ticket/" + project.String() + "/" + v.Device.String() + "/" + v.ID.String() + "/" + v.Native + "/" + key.String())
 		return
 	}
 	w.WriteHeader(409)

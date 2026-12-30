@@ -8,15 +8,15 @@ import (
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/localgit"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 	"log/slog"
+	"os"
 	"strconv"
 	"time"
 )
 
 func (s *ownerServer) configureLibrary() (*githubapp.MemorySource, error) {
-	dir, id, branch := compat.Getenv("WUMODE_MEMORY_GIT_DIR"), compat.Getenv("WUMODE_MEMORY_REPOSITORY_ID"), compat.Getenv("WUMODE_MEMORY_BRANCH")
+	dir, id, branch := os.Getenv("WUMODE_MEMORY_GIT_DIR"), os.Getenv("WUMODE_MEMORY_REPOSITORY_ID"), os.Getenv("WUMODE_MEMORY_BRANCH")
 	if dir == "" {
 		return configuredMemory(s.github, id, branch)
 	}

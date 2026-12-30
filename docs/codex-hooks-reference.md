@@ -47,7 +47,7 @@
 
 Interrupt 与 SessionEnd 的 command handler 默认约 1 秒，配置上限 3 秒，宜快速保存最小事件，再由本地组件可靠转发。不要在其中做耗时下载或完整复盘。[超时规则](https://learn.chatgpt.com/docs/hooks#config-shape)
 
-## 对witchup的建议映射（设计建议，非已实现）
+## 对wumode的建议映射（设计建议，非已实现）
 
 1. **指令核对**：SessionStart 与 UserPromptSubmit 获取平台当前 Instructions／工具清单版本，提供必要的上下文或明确要求读取；必要时结合 PreToolUse 检查受影响操作。不能用 PreModelRequest 注入指令，它是诊断事件。
 2. **运行观察**：UserPromptSubmit 作为提交新轮次的信号；Interrupt 记录明确用户中断；Stop 记录收尾观察。UserPromptSubmit 可能被阻止，Stop hook 可能让轮次继续，因此这些信号不能独立证明持续 running 或最终结束。

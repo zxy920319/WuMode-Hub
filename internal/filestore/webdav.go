@@ -94,9 +94,6 @@ func (d *webDAV) check(k Key) error {
 	}
 	b, _, err := d.request("GET", ".wumode-volume", nil, "")
 	if err != nil {
-		b, _, err = d.request("GET", ".witchup-volume", nil, "")
-	}
-	if err != nil {
 		return err
 	}
 	if strings.TrimSpace(string(b)) != d.Volume {

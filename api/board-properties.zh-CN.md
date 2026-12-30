@@ -10,7 +10,7 @@ GET /app/board/workspace/timeline/{项目 UUID} 返回最近 500 条项目事件
 
 ## 设备管理项目标签
 
-带 read 权限的设备向 witchup manage 提交 `{"kind":"labels"}` 获取标签样式数组和 row_version。更新需要 project:manage。传 kind 为 set_labels、当前 row_version（初次为 0）、新 request_id 及 task.Labels 完整数组。每项提供 Name、Color（#RRGGBB）和 Description。冲突时刷新并比较，送达未知时沿用原键。写入只更新标签库，不覆盖自定义字段。
+带 read 权限的设备向 wumode manage 提交 `{"kind":"labels"}` 获取标签样式数组和 row_version。更新需要 project:manage。传 kind 为 set_labels、当前 row_version（初次为 0）、新 request_id 及 task.Labels 完整数组。每项提供 Name、Color（#RRGGBB）和 Description。冲突时刷新并比较，送达未知时沿用原键。写入只更新标签库，不覆盖自定义字段。
 
 任务关联仍通过有权限的 manage task 编辑 Tags。重命名、合并或删除时，先逐项核对更新关联任务，再修改标签库。历史文本标签在没有样式时仍然显示。
 

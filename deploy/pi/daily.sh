@@ -4,7 +4,7 @@ umask 077
 cd "$(dirname "$0")"
 source ./names.sh
 : "${WEBDAV_DIR:?dedicated HTTPS folder}" "${WEBDAV_CONFIG:?private curl config}" "${PI_ROOT:?}"
-[[ ( $WEBDAV_DIR == https://*/wumode/ || $WEBDAV_DIR == https://*/witchup/ ) && $(stat -c '%a' "$WEBDAV_CONFIG") =~ ^[46]00$ ]] || exit 2
+[[ ( $WEBDAV_DIR == https://*/wumode/ ) && $(stat -c '%a' "$WEBDAV_CONFIG") =~ ^[46]00$ ]] || exit 2
 exec 9>/run/wumode-backup.lock
 flock -n 9
 export DB_CONTAINER

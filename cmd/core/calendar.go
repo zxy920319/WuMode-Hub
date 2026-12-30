@@ -39,13 +39,13 @@ func (v calendarView) store() db.CalendarStore {
 }
 
 func calendarPreview(ctx context.Context, base http.Handler) (http.Handler, func(), error) {
-	dsn := compat.Getenv("WUMODE_CALENDAR_DATABASE")
+	dsn := os.Getenv("WUMODE_CALENDAR_DATABASE")
 	if dsn == "" {
 		return base, func() {}, nil
 	}
-	project, err := uuid.Parse(compat.Getenv("WUMODE_CALENDAR_PROJECT"))
-	token := compat.Getenv("WUMODE_CALENDAR_TOKEN")
-	if err != nil || len(token) < 32 || token == compat.Getenv("WUMODE_CORE_FIXTURE_TOKEN") {
+	project, err := uuid.Parse(os.Getenv("WUMODE_CALENDAR_PROJECT"))
+	token := os.Getenv("WUMODE_CALENDAR_TOKEN")
+	if err != nil || len(token) < 32 || token == os.Getenv("WUMODE_CORE_FIXTURE_TOKEN") {
 		return nil, nil, errors.New("invalid calendar configuration")
 	}
 	pool, err := openDatabase(ctx, dsn)
@@ -250,7 +250,7 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 		}
 		if v.token == "" && input.Action == "notify" {
 			// Only explicit configuration proves that notifications are disabled.
-			if compat.Getenv("WUMODE_MESSENGER_ENABLED") == "false" {
+			if os.Getenv("WUMODE_MESSENGER_ENABLED") == "false" {
 				w.Header().Set("X-WuMode-Reminder", "disabled")
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
@@ -278,7 +278,7 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 			receipt = calendarRevision(saved)
 		}
 		if err == nil && receipt != "" {
-			compat.SetHeader(w.Header(), compat.EntryHeader, compat.LegacyEntryHeader, receipt)
+			w.Header().Set(compat.EntryHeader, receipt)
 		}
 	default:
 		w.WriteHeader(405)

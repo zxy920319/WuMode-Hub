@@ -124,7 +124,7 @@ export function TicketSession({
       const uri = await res.json();
       if (
         typeof uri !== "string" ||
-        !(uri.startsWith("wumode-core://ticket/" + command.split(" ")[2] + "/") || uri.startsWith("witchup-core://ticket/" + command.split(" ")[2] + "/"))
+        !(uri.startsWith("wumode-core://ticket/" + command.split(" ")[2] + "/"))
       )
         throw Error();
       set(

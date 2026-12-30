@@ -62,7 +62,7 @@ func entryScope(action, kind string) authority.Scope {
 			scope = authority.Read
 		case "create_project":
 			scope = authority.ProjectCreate
-		case "set_labels", "edit_project", "archive_project", "restore_project":
+		case "foundation_draft", "foundation_patch", "set_labels", "edit_project", "archive_project", "restore_project":
 			scope = authority.ProjectManage
 		case "publish_spec":
 			scope = authority.SpecPublish
@@ -74,8 +74,8 @@ func entryScope(action, kind string) authority.Scope {
 }
 
 func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
-	compat.SetHeader(w.Header(), compat.VersionHeader, compat.LegacyVersionHeader, remote.Version)
-	if !compat.SingleHeader(r, compat.VersionHeader, compat.LegacyVersionHeader, remote.Version) {
+	w.Header().Set(compat.VersionHeader, remote.Version)
+	if !compat.SingleHeader(r, compat.VersionHeader, remote.Version) {
 		w.WriteHeader(426)
 		return
 	}
@@ -409,6 +409,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		out.ContentVersion = out.Version
 		replyRead(err)
+		return
+	}
+	if action == "manage" && (in.Kind == "foundation_draft" || in.Kind == "foundation_patch") {
+		s.remoteDraft(w, r, in, out, func(q *db.Queries) error {
+			return checkScopes(ctx, q, authority.ProjectManage, authority.Read)
+		})
 		return
 	}
 	if action == "manage" && in.Kind == "foundations" {

@@ -1,5 +1,5 @@
 services:
   core:
     environment:
-      WUMODE_MEMORY_REPOSITORY_ID: "${WUMODE_MEMORY_REPOSITORY_ID:-${WITCHUP_MEMORY_REPOSITORY_ID:?selected numeric Memory repository ID}}"
-      WUMODE_MEMORY_BRANCH: "${WUMODE_MEMORY_BRANCH:-${WITCHUP_MEMORY_BRANCH:?explicit Memory branch}}"
+      WUMODE_MEMORY_REPOSITORY_ID: "${WUMODE_MEMORY_REPOSITORY_ID:?selected numeric Memory repository ID}"
+      WUMODE_MEMORY_BRANCH: "${WUMODE_MEMORY_BRANCH:?explicit Memory branch}"

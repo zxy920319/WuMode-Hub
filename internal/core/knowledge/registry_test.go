@@ -49,7 +49,7 @@ func TestRegistryAcceptsAndIndexesAliases(t *testing.T) {
 `
 	spaces := `spaces:
 - id: wumode
-  aliases: [witchup]
+  aliases: [other-space]
   name: WuMode
 `
 	r, err := ReadRegistry([]byte(projects), []byte(spaces), known)
@@ -59,14 +59,14 @@ func TestRegistryAcceptsAndIndexesAliases(t *testing.T) {
 	if r.Slugs["wumode-demo"] != demoID || r.Slugs["demo"] != demoID || r.Slugs["old-demo"] != demoID {
 		t.Fatal("project aliases were not indexed")
 	}
-	if r.SpaceAliases["witchup"] != "wumode" || r.Projects[demoID].Aliases[1] != "old-demo" {
+	if r.SpaceAliases["other-space"] != "wumode" || r.Projects[demoID].Aliases[1] != "old-demo" {
 		t.Fatal("registry aliases were not retained")
 	}
 	for name, pair := range map[string][2]string{
 		"project alias equals current slug":      {strings.Replace(projects, "aliases: [demo, old-demo]", "aliases: [wumode-demo]", 1), spaces},
 		"project alias duplicates another alias": {strings.Replace(projects, "aliases: [demo, old-demo]", "aliases: [demo, demo]", 1), spaces},
-		"space alias equals current id":          {projects, strings.Replace(spaces, "aliases: [witchup]", "aliases: [wumode]", 1)},
-		"space alias duplicates another alias":   {projects, strings.Replace(spaces, "aliases: [witchup]", "aliases: [witchup, witchup]", 1)},
+		"space alias equals current id":          {projects, strings.Replace(spaces, "aliases: [other-space]", "aliases: [wumode]", 1)},
+		"space alias duplicates another alias":   {projects, strings.Replace(spaces, "aliases: [other-space]", "aliases: [other-space, other-space]", 1)},
 	} {
 		if r, err := ReadRegistry([]byte(pair[0]), []byte(pair[1]), known); err == nil || r != nil {
 			t.Errorf("accepted %s", name)
@@ -108,7 +108,7 @@ func TestRegistryPinnedFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Projects) != 7 || len(r.Spaces) != 1 || r.Slugs["wumode-home"] == "" || r.Slugs["witchup-home"] == "" {
+	if len(r.Projects) != 7 || len(r.Spaces) != 1 || r.Slugs["wumode-home"] == "" {
 		t.Fatal("unexpected baseline")
 	}
 	for _, p := range r.Projects {

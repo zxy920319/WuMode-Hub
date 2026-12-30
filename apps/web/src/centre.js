@@ -1,7 +1,7 @@
 // Hub supplies an authenticated JSON request function. Never persist bearer tokens here.
 export function mountCentre(root, request, onCount = () => {}) {
   const panel = document.createElement("section");
-  panel.className = "witchup-centre";
+  panel.className = "wumode-centre";
   panel.innerHTML = `
     <header><h2>Notifications</h2><output aria-live="polite"></output></header>
     <nav aria-label="Notification views">
@@ -39,7 +39,7 @@ export function mountCentre(root, request, onCount = () => {}) {
     if (globalThis.Notification?.permission !== "granted") return;
     for (const n of items) {
       if (shown.get(n.id)?.revision === n.revision || Date.parse(n.expires_at) <= Date.now()) continue;
-      const popup = new Notification(n.title, {body:n.message,tag:"witchup_"+n.id});
+      const popup = new Notification(n.title, {body:n.message,tag:"wumode_"+n.id});
       shown.set(n.id, {revision:n.revision,popup});
     }
   }

@@ -20,7 +20,7 @@ func TestWasteClock(t *testing.T) {
 }
 
 func TestCollectionZone(t *testing.T) {
-	t.Setenv("WITCHUP_COLLECTION_TIMEZONE", "Europe/Dublin")
+	t.Setenv("WUMODE_COLLECTION_TIMEZONE", "Europe/Dublin")
 	for _, invalid := range []string{"", "Local", "Not/AZone"} {
 		t.Setenv("WUMODE_COLLECTION_TIMEZONE", invalid)
 		if _, err := collectionZone(); err == nil {

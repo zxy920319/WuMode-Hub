@@ -95,7 +95,7 @@ func (s *ownerServer) appData(w http.ResponseWriter, r *http.Request, owner uuid
 		v.ownerDay(w, r, strings.TrimPrefix(r.URL.Path, "/app/data/agenda/"))
 		return
 	}
-	if key := compat.Header(r, compat.ProjectHeader, compat.LegacyProjectHeader); key != "" {
+	if key := r.Header.Get(compat.ProjectHeader); key != "" {
 		id, err := uuid.Parse(key)
 		if err != nil {
 			w.WriteHeader(400)

@@ -50,7 +50,7 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	run(uuid.Nil, "reviews.get", map[string]any{"Ticket": link}, 200)
 	run(uuid.Nil, "reviews.get", map[string]any{"Ticket": uuid.New()}, 404)
 	run(uuid.Nil, "board.launch", map[string]any{"Ticket": link, "Session": uuid.New()}, 403)
-	if !bytes.Contains(run(uuid.Nil, "board.launch", map[string]any{"Ticket": link, "Session": chat.Session}, 200), []byte("witchup-core://ticket/")) {
+	if !bytes.Contains(run(uuid.Nil, "board.launch", map[string]any{"Ticket": link, "Session": chat.Session}, 200), []byte("wumode-core://ticket/")) {
 		t.Fatal("missing launch grant")
 	}
 	_, linkErr = h.store.Pool.Exec(ctx, "UPDATE ticket_work SET session_id=NULL WHERE id=$1", link)

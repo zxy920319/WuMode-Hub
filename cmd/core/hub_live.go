@@ -40,9 +40,6 @@ func (s *ownerServer) hubStream(w http.ResponseWriter, r *http.Request, token st
 	if _, err = db.Exec(ctx, "LISTEN wumode_live"); err != nil {
 		return
 	}
-	if _, err = db.Exec(ctx, "LISTEN witchup_live"); err != nil {
-		return
-	}
 	workspace := s.store.Workspace.String()
 	send := func(domain string) bool {
 		event, err := authority.CheckEvent(ctx, s.store, ownerAudit{}, token, authority.Operation{WorkspaceID: workspace, Scope: authority.OwnerOnly}, time.Now())
@@ -80,13 +77,10 @@ func (s *ownerServer) hubStream(w http.ResponseWriter, r *http.Request, token st
 		if !ok || id != workspace {
 			continue
 		}
-		// Old clients still receive the generic invalidation. The canonical
-		// channel includes every board event, including calendar-only edits.
-		if ws.Subprotocol() != "" {
-			if n.Channel == "witchup_live" && domain == "board" {
-				continue
-			}
-			if strings.HasPrefix(domain, "due:") {
+		if strings.HasPrefix(domain, "due:") {
+			if ws.Subprotocol() == "" {
+				domain = "board"
+			} else {
 				if !send(domain) {
 					return
 				}

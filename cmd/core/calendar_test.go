@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
+
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,7 +34,7 @@ func TestCalendarRequiresOwner(t *testing.T) {
 }
 
 func TestCalendarBrowser(t *testing.T) {
-	if compat.Getenv("WUMODE_TEST_CALENDAR_BROWSER") != "1" || compat.Getenv("WUMODE_TEST_POSTGRES") == "" {
+	if os.Getenv("WUMODE_TEST_CALENDAR_BROWSER") != "1" || os.Getenv("WUMODE_TEST_POSTGRES") == "" {
 		t.Skip("requires disposable PostgreSQL, built web client and Edge")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
@@ -45,7 +45,7 @@ func TestCalendarBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg, err := pgxpool.ParseConfig(compat.Getenv("WUMODE_TEST_POSTGRES"))
+	cfg, err := pgxpool.ParseConfig(os.Getenv("WUMODE_TEST_POSTGRES"))
 	if err != nil {
 		t.Fatal("invalid test database")
 	}
@@ -70,7 +70,7 @@ func TestCalendarBrowser(t *testing.T) {
 	must(err)
 	_, err = q.CreateProject(ctx, db.CreateProjectParams{WorkspaceID: v.workspace, ID: v.project, ProjectKey: "DEMO", Name: "Calendar", DefaultTicketType: "general"})
 	must(err)
-	if compat.Getenv("WUMODE_TEST_FEED_SCALE") == "1" {
+	if os.Getenv("WUMODE_TEST_FEED_SCALE") == "1" {
 		testFeedScale(t, ctx, v)
 		return
 	}
@@ -141,8 +141,8 @@ func TestCalendarBrowser(t *testing.T) {
 			if w.Code != want {
 				t.Fatalf("create got %d want %d", w.Code, want)
 			}
-			if w.Header().Get("X-WuMode-Entry") != w.Header().Get("X-Witchup-Entry") {
-				t.Fatal("calendar receipt headers differ")
+			if w.Header().Get("X-Witchup-Entry") != "" {
+				t.Fatal("retired receipt emitted")
 			}
 			return w.Header().Get("X-WuMode-Entry")
 		}

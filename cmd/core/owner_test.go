@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -78,7 +77,7 @@ func TestOwnerBoundary(t *testing.T) {
 }
 
 func TestOwnerSessions(t *testing.T) {
-	dsn := compat.Getenv("WUMODE_TEST_POSTGRES")
+	dsn := os.Getenv("WUMODE_TEST_POSTGRES")
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
@@ -434,8 +433,8 @@ func TestOwnerSessions(t *testing.T) {
 	must(err)
 	call("sessions", b, "", "", "", 401)
 
-	if compat.Getenv("WUMODE_TEST_OWNER_BROWSER") == "1" {
-		if compat.Getenv("WUMODE_TEST_CALENDAR_BROWSER") == "1" {
+	if os.Getenv("WUMODE_TEST_OWNER_BROWSER") == "1" {
+		if os.Getenv("WUMODE_TEST_CALENDAR_BROWSER") == "1" {
 			t.Run("zero projects", runWorkspaceSetupBrowser)
 		}
 		t.Run("independent browsers", func(t *testing.T) {
@@ -484,12 +483,12 @@ func TestOwnerSessions(t *testing.T) {
 				t.Fatal(err)
 			}
 			handler.keys = testKeys{}
-			if compat.Getenv("WUMODE_TEST_CALENDAR_BROWSER") == "1" {
+			if os.Getenv("WUMODE_TEST_CALENDAR_BROWSER") == "1" {
 				handler.app = &installedCalendar{root: "../../apps/web/calendar-dist", project: projectID}
 				_, snap := seedCharterSpace(t, ctx, handler)
 				_, err = pool.Exec(ctx, "INSERT INTO memory_projects VALUES($1,$2,$3,'home','{}')", store.Workspace, snap, projectID)
 				must(err)
-				_, err = pool.Exec(ctx, "INSERT INTO memory_memberships VALUES($1,$2,$3,'witchup')", store.Workspace, snap, projectID)
+				_, err = pool.Exec(ctx, "INSERT INTO memory_memberships VALUES($1,$2,$3,'wumode')", store.Workspace, snap, projectID)
 				must(err)
 			}
 			server.Config.Handler = handler
@@ -635,7 +634,7 @@ func TestOwnerSessions(t *testing.T) {
 		})
 	}
 	t.Run("Tailscale owner", func(t *testing.T) { testTailnetSession(t, h) })
-	if compat.Getenv("WUMODE_TEST_OWNER_BROWSER") != "1" || compat.Getenv("WUMODE_TEST_CALENDAR_BROWSER") != "1" {
+	if os.Getenv("WUMODE_TEST_OWNER_BROWSER") != "1" || os.Getenv("WUMODE_TEST_CALENDAR_BROWSER") != "1" {
 		_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
 		must(err)
 	}

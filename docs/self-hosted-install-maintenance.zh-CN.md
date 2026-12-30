@@ -124,7 +124,7 @@ python deploy/offline/build.py ../kit-messages --messenger ../WuMode-Messenger
 
 只在获准的空测试环境验证。先确认原实例、端口、存储和备份。主机可用时按 [install.md](../install.md) 运行已核对的同版脚本。密码只由本人在受保护的本机入口输入。不要改系统签名策略、自动导入证书或跳过 TLS。
 
-**Windows 发布者迁移。** 新 CLI 和 Deck 使用 WuMode，证书指纹为 `7659F19EFED17A64E7D5FF38842D7B8823412D34`。安装器同时核对发行文件 SHA-256、系统签名状态和发布者。历史 Witchup 仅保留清单中 `cli-2026.12.28` 与 `v0.1.68` 原文件的例外。已有相同旧 CLI 可复用，其他旧包停止并保留现场。自签名只在明确授权信任的测试设备上验证。新设备未信任时应停止，开发机的信任不会传递。更新清单、下载地址和官网须等实际发布后核验。
+**Windows 发布者迁移。** 新 CLI 和 Deck 使用 WuMode，证书指纹为 `7659F19EFED17A64E7D5FF38842D7B8823412D34`。安装器同时核对发行文件 SHA-256、系统签名状态和发布者。下载和复用本机 CLI 均须通过当前发布者检查。自签名只在明确授权信任的测试设备上验证。新设备未信任时应停止，开发机的信任不会传递。更新清单、下载地址和官网须等实际发布后核验。
 
 维护者在干净的 WuMode-Cli main 检出中核对版本，执行 `go build -trimpath -o <输出目录>/wumode.exe ./cmd/wumode`。记录并复核未签名文件的 SHA-256。使用 [sign-cli.ps1](../deploy/install/sign-cli.ps1) 的 `-Source`、`-Sha256`、`-Destination`（新目录）和 `-SignTool`（微软 SDK 完整路径）签名。工具使用当前账户的 WuMode 证书并请求 DigiCert 时间戳，失败时丢弃该次输出。将**签名后**的摘要及发布者登记到 Deck 的 Client 策略，随附与独立 CLI 使用同一份字节。重新签名需要重新核对摘要和配套关系。
 

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io/fs"
 	"net/http/httptest"
 	"os"
@@ -79,14 +78,11 @@ func memoryClientPackage(root string) (string, error) {
 	if clientCmdDir(root, "wumode") {
 		return "./cmd/wumode", nil
 	}
-	if clientCmdDir(root, "witchup") {
-		return "./cmd/witchup", nil
-	}
-	return "", fmt.Errorf("client root must contain cmd/wumode or cmd/witchup")
+	return "", fmt.Errorf("client root must contain cmd/wumode")
 }
 
 func memoryClientRoot() (string, string, error) {
-	root := compat.Getenv("WUMODE_TEST_CLIENT_ROOT")
+	root := os.Getenv("WUMODE_TEST_CLIENT_ROOT")
 	if root == "" {
 		return "", "", fmt.Errorf("WUMODE_TEST_CLIENT_ROOT is required")
 	}

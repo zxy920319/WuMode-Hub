@@ -55,7 +55,7 @@ func (r *Runtime) Digest(token string) ([32]byte, error) {
 	if _, err := hex.Decode(raw[:], []byte(token[4:])); err != nil || hex.EncodeToString(raw[:]) != token[4:] {
 		return [32]byte{}, authority.ErrUnknownCredential
 	}
-	return mac(r.verifier, "witchup/device/v2\x00", raw[:]), nil
+	return mac(r.verifier, "wumode/device/v2\x00", raw[:]), nil
 }
 
 // AgentVerifier looks up current grants and revocation on every decision.
@@ -91,7 +91,7 @@ func (r *Runtime) SealBackup(recoveryDir string) ([]byte, error) {
 	defer clear(data[:])
 	copy(data[:32], r.verifier[:])
 	copy(data[32:], r.signing[:])
-	return aead.Seal(nil, nil, data[:], []byte("witchup/runtime-backup/v1")), nil
+	return aead.Seal(nil, nil, data[:], []byte("wumode/runtime-backup/v1")), nil
 }
 
 func backupCipher(directory string) (cipher.AEAD, key, error) {
@@ -114,7 +114,7 @@ func RecoverBackup(recoveryDir string, sealed []byte) (*Runtime, error) {
 	if err != nil || len(sealed) != 64+aead.Overhead() {
 		return nil, ErrKey
 	}
-	data, err := aead.Open(nil, nil, sealed, []byte("witchup/runtime-backup/v1"))
+	data, err := aead.Open(nil, nil, sealed, []byte("wumode/runtime-backup/v1"))
 	if err != nil {
 		return nil, ErrKey
 	}

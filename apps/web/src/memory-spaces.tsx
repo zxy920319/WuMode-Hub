@@ -106,7 +106,7 @@ export function MemorySpaces({ project, csrf, setup: initial, draft }: {
     !options.some(s => s.ID === latest.Space && s.CharterSource);
 
   function notify() {
-    const channel = new BroadcastChannel("witchup-memory-scope");
+    const channel = new BroadcastChannel("wumode-memory-scope");
     channel.postMessage(project);
     channel.close();
   }

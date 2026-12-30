@@ -1,6 +1,6 @@
 # Private ARM64 package (WU-057)
 
-From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=wumode:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. During upgrade, `witchup:` tags are still accepted. Record the commit and image ID. This default command only builds and smoke-tests. For authorized delivery include the transfer and verification command as described below. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, Hub PWA with board and calendar. The Owner login page links to the installable board at /app/#board and calendar at /app/#calendar. The legacy desktop app and preview credentials are excluded.
+From the repository root on a build machine with Go 1.26.8, Node 24, npm and Docker, run `IMAGE=wumode:$(git rev-parse --short HEAD) sh deploy/pi/build.sh`. Record the commit and image ID. This default command only builds and smoke-tests. For authorized delivery include the transfer and verification command as described below. Never build on the Pi. The isolated build context includes the static Go binary, timezone data, Hub PWA with board and calendar. The Owner login page links to the installable board at /app/#board and calendar at /app/#calendar. The legacy desktop app and preview credentials are excluded.
 
 The base image needs no household feed. Before upgrading a host that mounts
 `/run/messenger/collections.json`, set `WUMODE_COLLECTION_TIMEZONE` to the
@@ -11,11 +11,11 @@ See the [distribution audit](../../docs/distribution-audit.zh-CN.md) before pack
 
 ## Local image lifecycle
 
-Use a local Docker context and Buildx. The dedicated wumode-hub-builds builder uses periodic BuildKit garbage collection with a 4 GB target. If only the legacy witchup-hub-builds builder exists, the build reuses it. Shared Docker caches stay untouched. Use a unique wumode: tag. Save the build command, Git revision, image ID, tag and run ID with the delivery record. Stream the image with docker save over the existing SSH transfer to avoid a second copy.
+Use a local Docker context and Buildx. The dedicated wumode-hub-builds builder uses periodic BuildKit garbage collection with a 4 GB target. If only the legacy wumode-hub-builds builder exists, the build reuses it. Shared Docker caches stay untouched. Use a unique wumode: tag. Save the build command, Git revision, image ID, tag and run ID with the delivery record. Stream the image with docker save over the existing SSH transfer to avoid a second copy.
 
 For an authorized release run `IMAGE=wumode:$(git rev-parse --short HEAD) sh deploy/pi/build.sh ./your-delivery-command`. The command runs from the repository root with IMAGE, EXPECTED_ID, REVISION and RUN_ID exported. It must synchronously transfer the image, activate it and verify service health before returning. Without a command the build never deploys.
 
-The build automatically removes its local smoke container and release tag on success, failure and cancellation. The next build retries interrupted runs using local records in ~/.wumode/hub-builds, and still reads leftover ~/.witchup/hub-builds records, skipping live processes and referenced images. It never cleans up the Pi. No manual Docker removal or scheduled job is needed. Rebuild an older application from a clean checkout of its recorded commit using the matching build instructions. Restore database backups separately.
+The build automatically removes its local smoke container and release tag on success, failure and cancellation. The next build retries interrupted runs using local records in ~/.wumode/hub-builds, skipping live processes and referenced images. It never cleans up the Pi. No manual Docker removal or scheduled job is needed. Rebuild an older application from a clean checkout of its recorded commit using the matching build instructions. Restore database backups separately.
 
 ## Select optional integrations
 
@@ -40,7 +40,7 @@ After startup, verify the intended repository via Owner lookup and check the lat
 
 ## Prepare a fresh host
 
-Use Linux and Compose v2. New installs use Compose project `wumode-pi`, database `wumode`, and release path `/opt/wumode`. Existing `witchup-pi`, `witchup`, `/opt/witchup` and `/etc/witchup` stay readable until the operator migrate in [MIGRATE.md](MIGRATE.md). The current Pi 4 uses microSD by Owner decision. Check `findmnt -T "$PI_ROOT"` and the underlying device before startup. Keep PostgreSQL durability enabled and verify [daily encrypted backups](RECOVERY.md). If moving data to an external drive, require its mount before Docker starts. Never create an empty replacement when an expected volume is missing. Use a new directory outside the checkout for each environment. Use the root compose.yaml only for development. Do not mount its data, secrets or .env into this stack.
+Use Linux and Compose v2. New installs use Compose project `wumode-pi`, database `wumode`, and release path `/opt/wumode`. Check [deployment prerequisites](MIGRATE.md) before upgrading an existing installation. The current Pi 4 uses microSD by Owner decision. Check `findmnt -T "$PI_ROOT"` and the underlying device before startup. Keep PostgreSQL durability enabled and verify [daily encrypted backups](RECOVERY.md). If moving data to an external drive, require its mount before Docker starts. Never create an empty replacement when an expected volume is missing. Use a new directory outside the checkout for each environment. Use the root compose.yaml only for development. Do not mount its data, secrets or .env into this stack.
 
 Set IMAGE, PI_ROOT (absolute), PI_WORKSPACE (UUID matching the intended workspace), PI_ORIGIN (for example https://device.example.ts.net:9443) and PI_TAILSCALE_USER_ID (the verified decimal UserID from the owner device in tailscale status --json). Keep the environment file outside Git. Set up these paths under PI_ROOT with restricted parent traversal.
 
@@ -81,7 +81,7 @@ Migrations run explicitly against the selected database. Before upgrades take a 
 
 The Pi profile requires a single numeric Tailscale user ID. On a new deployment bootstrap-owner creates the required database binding with a discarded random secret. On upgrades retain the existing row. Its old password cannot be used in this mode. Check the owner ID on a trusted device before changing it. Keep the unprivileged container user, read-only socket directory and host networking. Do not grant the service account Tailscale operator rights.
 
-Core terminates HTTPS on the origin port bound to Linux tailscale0. Reserve that port in the tailnet policy. Remove only the previous Witchup TCP forwarding rule after checking its target, for example `tailscale serve --tcp=9443 off` for the old 127.0.0.1:29457 target. Never enable Funnel for WuMode. The loopback health listener cannot serve the owner UI. Keep certificate renewal in place.
+Core terminates HTTPS on the origin port bound to Linux tailscale0. Reserve that port in the tailnet policy. Remove only the previous WuMode TCP forwarding rule after checking its target, for example `tailscale serve --tcp=9443 off` for the old 127.0.0.1:29457 target. Never enable Funnel for WuMode. The loopback health listener cannot serve the owner UI. Keep certificate renewal in place.
 
 Core uses the local tailscaled WhoIs API on each browser request. Only an untagged node with the configured owner ID and matching peer address can sign in. Browser requests need the same identity even with a valid cookie. Opening the app renews the browser session automatically. Ending a session clears it but cannot revoke a device. Remove a lost device in Tailscale. CLI grants and feed credentials remain independent.
 

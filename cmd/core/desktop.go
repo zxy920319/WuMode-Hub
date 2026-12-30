@@ -21,7 +21,7 @@ import (
 // Owner authorization is checked by ServeHTTP, Agent identity by the
 // existing grant service. Neither is accepted as a Desktop credential.
 func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
-	compat.SetHeader(w.Header(), compat.VersionHeader, compat.LegacyVersionHeader, remote.Version)
+	w.Header().Set(compat.VersionHeader, remote.Version)
 	if r.Method != "POST" || !single(r, "Content-Type", "application/json") {
 		w.WriteHeader(400)
 		return
@@ -45,15 +45,15 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 	operation := authority.Operation{WorkspaceID: ws.String(), ProjectID: p.String(), Scope: authority.ExecutionStart}
 	if owner == uuid.Nil {
 		raw := r.Header.Get("Authorization")
-		if len(r.Header.Values("Cookie")) != 0 || !compat.SingleHeader(r, compat.VersionHeader, compat.LegacyVersionHeader, remote.Version) || !single(r, "Authorization", raw) || !strings.HasPrefix(raw, "Bearer ") {
+		if len(r.Header.Values("Cookie")) != 0 || !compat.SingleHeader(r, compat.VersionHeader, remote.Version) || !single(r, "Authorization", raw) || !strings.HasPrefix(raw, "Bearer ") {
 			w.WriteHeader(401)
 			return
 		}
 		token = strings.TrimPrefix(raw, "Bearer ")
 		switch op {
 		case "dispatch", "status", "cancel":
-			native := compat.Header(r, compat.NativeHeader, compat.LegacyNativeHeader)
-			if native == "" || len(native) > 256 || !compat.SingleHeader(r, compat.NativeHeader, compat.LegacyNativeHeader, native) {
+			native := r.Header.Get(compat.NativeHeader)
+			if native == "" || len(native) > 256 || !compat.SingleHeader(r, compat.NativeHeader, native) {
 				w.WriteHeader(403)
 				return
 			}
@@ -68,7 +68,7 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 			agent = id.Grant
 			sid = uuid.MustParse(id.SessionID)
 		case "offer", "poll", "receipt", "withdraw", "decline", "model-once", "apply-once", "disconnect", "probe":
-			if len(token) != 68 || !strings.HasPrefix(token, "wd1_") || compat.HeaderCount(r, compat.NativeHeader, compat.LegacyNativeHeader) != 0 {
+			if len(token) != 68 || !strings.HasPrefix(token, "wd1_") || len(r.Header.Values(compat.NativeHeader)) != 0 {
 				w.WriteHeader(403)
 				return
 			}

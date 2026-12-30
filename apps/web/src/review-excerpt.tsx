@@ -33,7 +33,7 @@ export function ReviewExcerpt({project,id,revision,csrf,ready}:{
       const indexed=result.Status==="searchable";
       report((indexed ? fields?t("Shared in project Memory","已共享到项目记忆"):t("Excerpt withdrawn","摘录已撤回")
         : t("Saved, indexing pending. Retry to check.","已保存，等待索引。重试可核对。"))+" · "+result.Commit);
-      const channel=new BroadcastChannel("witchup-memory-scope");
+      const channel=new BroadcastChannel("wumode-memory-scope");
       channel.postMessage(project);channel.close();
       if(indexed) request.current={payload:"",key:""};
     } catch {report(t("Unconfirmed. Retry unchanged to check the original request.","结果待核实，请保留输入重试，系统会核对原请求。"))}

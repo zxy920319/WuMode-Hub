@@ -42,7 +42,7 @@ mkdir -m 700 /mnt/wumode-stage/wumode-work
 touch /mnt/wumode-stage/wumode-work/residue
 if bash daily.sh; then exit 1; fi
 [[ -f /mnt/wumode-stage/wumode-work/residue ]]
-touch /mnt/wumode-stage/wumode-work/.witchup-scratch
+touch /mnt/wumode-stage/wumode-work/.wumode-scratch
 if FREE=262145 bash daily.sh; then exit 1; fi
 [[ ! -e /tmp/dumped && $(cat "$PI_ROOT/last-backup") == previous ]]
 if FAIL_UPLOAD=1 bash daily.sh; then exit 1; fi

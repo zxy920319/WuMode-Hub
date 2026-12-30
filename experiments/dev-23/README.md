@@ -8,7 +8,7 @@
 |---|---|---|
 | 桌面附带 CLI 0.167.0，继承桌面启动环境 | initialize/start/start-turn/history/resume 通过；Default 输入工具不可用；审批 request 到达并正确响应，但命令启动报 `registered Core launch requires an installed app` | 不接受为完整能力组合 |
 | 官方 npm `@openai/codex@0.172.0`，继承桌面启动环境 | managed 往返通过；子进程启用 `default_mode_request_user_input` 后真实输入 request 返回 `SHAPE=Circle`；命令启动报 runtime provisioning 不可用 | 环境配置需区分独立进程与桌面 Core |
-| 0.172.0，独立子进程不继承 `CODEX_WINDOWS_REGISTERED_CORE` | 保留 read-only sandbox、untrusted/user 审批，实际 request ID 0 返回 accept，命令输出 `WITCHUP_APPROVAL_TEST`、exitCode 0 | 支持矩阵的已证实组合；不修改用户持久配置 |
+| 0.172.0，独立子进程不继承 `CODEX_WINDOWS_REGISTERED_CORE` | 保留 read-only sandbox、untrusted/user 审批，实际 request ID 0 返回 accept，命令输出 `WUMODE_APPROVAL_TEST`、exitCode 0 | 支持矩阵的已证实组合；不修改用户持久配置 |
 
 Node 为26.13.1；模型为用户现有配置返回的 `gpt-6.1-sol`，effort low；不是本产品已绑定模型。实验只使用 `experiments/dev-23/workspace`，没有读取或续写用户已有聊天。CLI 自身在用户 Codex home 写入运行状态；这需要超出工作区执行沙箱，未改变 CLI 的 thread sandbox。
 

@@ -1,6 +1,6 @@
 # Core HTTP contract
 
-WuMode writes `WUMODE_*` environment variables, `WuMode-Version`, `X-WuMode-*` and `wumode-core://`. During upgrade, matching `WITCHUP_*`, `Witchup-Version`, `X-Witchup-*` and `witchup-core://` names are still accepted.
+WuMode writes `WUMODE_*` environment variables, `WuMode-Version`, `X-WuMode-*` and `wumode-core://`.
 
 [Headless business capabilities](capabilities.md) documents the read-only Agent query,
 caller and target checks, availability reasons and Web coverage test.
@@ -50,7 +50,7 @@ event ID fails. Sequence ordering cannot resolve clock drift in legacy
 clients. Downgrade refuses to discard recorded ordering decisions.
 Migration 42 refuses rollback with agent runs to preserve session ownership.
 
-## Project calendar over witchup manage
+## Project calendar over wumode manage
 
 Use kind `calendar` with optional item `object_id` and a fresh request_id
 for project-only rows including archived entries and local-preview delivery
@@ -69,7 +69,7 @@ uses three attempts within 24 hours. No external notification is implied.
 
 Regenerate the checked-in Go client with `go generate ./internal/coreclient`. Run `go test ./...` to exercise the generated client against the live handler, including storage failure and unknown versions.
 
-The legacy write fixture in [compat/project-update.json](compat/project-update.json) exercises the real legacy API with isolated SQLite. The source test is archived at `witchup-legacy-final:apps/api/test/core-v2-contract.test.ts`. The fixture records response status, error body, ETag and persisted effects for missing preconditions, successful writes, replay, key reuse and stale updates. Run `go test ./internal/core -run TestProjectUpdateFixture` to replay the same cases against the Go handler.
+The legacy write fixture in [compat/project-update.json](compat/project-update.json) exercises the real legacy API with isolated SQLite. The source test is archived at `9a44915d396a65cb0e0f7b1fd0bbadae5da4356f:apps/api/test/core-v2-contract.test.ts`. The fixture records response status, error body, ETag and persisted effects for missing preconditions, successful writes, replay, key reuse and stale updates. Run `go test ./internal/core -run TestProjectUpdateFixture` to replay the same cases against the Go handler.
 
 Health responses are plain status objects. The error and conditional-write components are for migrated business operations. By default, project writes return 401. For an isolated loopback test, supply a fresh random process-only `WUMODE_CORE_FIXTURE_TOKEN` to the development binary and use it as a bearer token. Never reuse installed credentials. The fixture identity expires after one hour and can only rename the empty in-memory project `00000000-0000-4000-8000-000000000001` via `PATCH /api/v1/projects/{id}`. Its initial name is Original and its first ETag is `"project-00000000-0000-4000-8000-000000000001-v1"`. Send only the name property, a UUID Idempotency-Key and the quoted If-Match value. Restarting discards the project and replay records. Other project fields, durable storage and live login remain outside this preview.
 
@@ -118,7 +118,7 @@ leaves them unchanged. Once all effective children finish, the parent awaits
 owner acceptance. A cancelled or archived subtree contributes no work.
 The [shared parent fixture](compat/parent-acceptance.json) records the legacy
 To Do column and Core's In Progress column separately. Core follows revision 1
-of the published Witchup Spec 父卡自动进入进行中与用户验收
+of the published WuMode Spec 父卡自动进入进行中与用户验收
 (`64832bf6-af39-4e58-a1d5-138484f55ffa`, revision 1, story 23). Invalidation
 records the reason and returns accepted ancestors to In Progress. Starting a
 child preserves an existing parent block until it is explicitly resolved.
@@ -221,7 +221,7 @@ Home rechecks the project list before writing. If a target disappears, a nonempt
 
 ## Browser session drafts
 
-Signing out from Account prompts only when the current session has a detected draft or pending retry. Cancel keeps the session and drafts. Account checks this tab and shared calendar storage, and waits up to 250 ms for other live Witchup tabs via BroadcastChannel. Sleeping or disconnected tabs may miss this check. A denied save alone does not prove expiry. Confirmed expiry and revocation clear matching drafts and recent visits without prompting when detected. Browser storage restrictions can prevent detection and removal. Session keys isolate other sessions. The PWA migrates the former shared calendar draft only when its session matches.
+Signing out from Account prompts only when the current session has a detected draft or pending retry. Cancel keeps the session and drafts. Account checks this tab and shared calendar storage, and waits up to 250 ms for other live WuMode tabs via BroadcastChannel. Sleeping or disconnected tabs may miss this check. A denied save alone does not prove expiry. Confirmed expiry and revocation clear matching drafts and recent visits without prompting when detected. Browser storage restrictions can prevent detection and removal. Session keys isolate other sessions. The PWA migrates the former shared calendar draft only when its session matches.
 
 ## Attachments, drafts and recovery (WU-015, CORE-05)
 
@@ -437,15 +437,15 @@ localhost bridge is used. Linux Core needs the HTTPS owner configuration,
 device keys, migrations through 00035, a project-bound grant and a stored ticket
 snapshot. Use a disposable project for initial verification.
 
-1. Run `witchup config https://core.example PROJECT_UUID`. Optionally append a
+1. Run `wumode config https://core.example PROJECT_UUID`. Optionally append a
    trusted PEM CA path for private TLS. Reconfiguration replaces this native
    session's profile and clears its login. Redirects are refused.
-2. Pipe the newly issued grant from a protected source into `witchup login`
+2. Pipe the newly issued grant from a protected source into `wumode login`
    on stdin. The command verifies access before saving a DPAPI profile in
    the current Windows user's configuration directory. The default grant
    remains limited to one conversation.
    Never put a token in arguments, environment variables or shell history.
-3. Use `witchup status` to recheck authorization. The remaining commands read
+3. Use `wumode status` to recheck authorization. The remaining commands read
    one JSON object on stdin. All UUIDs are strings. Read context before writes.
 
 | Command | Input | Result |
@@ -474,27 +474,27 @@ exposes HTTPS only on a random loopback port and uses a temporary Windows profil
 
 ## On-demand Codex checks and managed Skill (WU-033)
 
-Run `witchup doctor` on Windows. The client calls the local codex.exe with
+Run `wumode doctor` on Windows. The client calls the local codex.exe with
 fixed version and login status arguments. It never prints login output.
-The Witchup grant is independently checked with remote status when a profile
+The WuMode grant is independently checked with remote status when a profile
 exists. An unverified response can indicate either lost access or connectivity.
 No Core-side Codex executable, background task or model credential is needed.
 
-Vault runs `witchup skill sync` using the installed Windows CLI until Desktop
+Vault runs `wumode skill sync` using the installed Windows CLI until Desktop
 adopts the WuMode binary. Source builds from WuMode-Cli use `wumode skill sync`.
 The CLI embeds WuMode-Cli `cmd/wumode/SKILL.md` and `cmd/wumode/skills/*/*.md`.
 Full sync writes the base and five independent modules under ~/.agents/skills.
 Hosts may use each SKILL.md or load its adjacent guide.md only when needed. Run
-`witchup skill list` on the installed PATH client, or `wumode skill list` from a
+`wumode skill list` on the installed PATH client, or `wumode skill list` from a
 source build, for relative path, bundled SHA-256 and local status.
 Supply an exact directory name to list, install, update or sync only that
 entry. Unknown contents are preserved. Sync can stop after installing some
 files, so check the inventory and reconcile protected files before retrying.
 When shipping a new revision, recognize only reviewed prior file hashes.
-Sync then moves recognized witchup-remote and witchup-codex originals to
+Sync then moves recognized wumode-remote and wumode-codex originals to
 previous-*.bak beside each original. Review unknown variants manually.
 Restore a backup as SKILL.md only after checking edits and disabling duplicate
-entries. Without a name the standalone install and update commands target only witchup.
+entries. Without a name the standalone install and update commands target only wumode.
 No connection, grant, owner consent or project selection is required for
 local installation. Login and diagnostics do not install skills.
 
@@ -504,7 +504,7 @@ The owner-only /app/messenger/ proxy supports GET active, history, preferences, 
 
 GET /app/board/stream upgrades a same-origin owner session to a read-only WebSocket. Migration 55 uses PostgreSQL LISTEN/NOTIFY so rolled-back writes produce no invalidation. After subscribing the server sends sync, then only board, projects, calendar, vault or assistant. Each event and heartbeat requires a live owner session for the workspace. No record, credential or identifier is sent to the browser. At most 16 dedicated listeners per Core process are admitted outside the HTTP pool. Additional tabs retry with backoff and use HTTP reconciliation every 15 seconds while disconnected. Clients re-read mounted views after sync and on return to the page. Messenger remains independent. Acknowledgement and action responses remain separate from read state.
 
-Use Witchup Messenger with the optional push configuration described in SERVICE.md. Enable this device in Settings → Notifications over HTTPS. Explicit browser permission and a Messenger audience grant are both necessary. Without configuration the in-app inbox remains usable. Closing a tab does not cancel its subscription. Unsubscribe before handing a device to someone else. The service worker displays counts only and opens the authenticated Hub. A browser or OS can suppress alerts. The UTC digest applies to Web Push, while each enabled delivery route still enforces access and quiet hours.
+Use WuMode Messenger with the optional push configuration described in SERVICE.md. Enable this device in Settings → Notifications over HTTPS. Explicit browser permission and a Messenger audience grant are both necessary. Without configuration the in-app inbox remains usable. Closing a tab does not cancel its subscription. Unsubscribe before handing a device to someone else. The service worker displays counts only and opens the authenticated Hub. A browser or OS can suppress alerts. The UTC digest applies to Web Push, while each enabled delivery route still enforces access and quiet hours.
 
 Producers may supply project and ticket IDs and a result flag for deep links. Reuse an occurrence key with a newer revision to resolve or replace an item. Progress updates are grouped per source, project and ticket. This UI does not create new external subscriptions, install providers or convert a read into an acceptance.
 
@@ -517,7 +517,7 @@ The Windows handler sends the action as the optional launch UUID in resume-check
 ## Same-device Windows resume (WU-034 · ID-05)
 
 With a stable installed client path, explicitly run `wumode register-uri`
-once to register the current user's wumode-core scheme. Existing witchup-core
+once to register the current user's wumode-core scheme. Existing wumode-core
 registrations are preserved during upgrade. Registration is optional and is never performed at login.
 Before removing the client, remove only its own matching registration under
 HKCU/Software/Classes/wumode-core.
@@ -539,7 +539,7 @@ open rollout writers and concurrent launcher instances are rejected. The
 fixed invocation is `codex.exe --no-daemon resume --cd DIRECTORY UUID`.
 Use a version supporting that option (verified with CLI 0.175.0). A failed
 redemption consumes the link. Generate another only after resolving the error.
-This does not supervise unrelated processes started outside Witchup.
+This does not supervise unrelated processes started outside WuMode.
 
 ## Device settings and two-device verification (WU-035 · ID-01–05, OPS-02)
 
@@ -604,7 +604,7 @@ Omitting expiry in this mode means until revoked (stored as 9999-12-31 UTC).
 The selected device, profile, checkout, project and scopes remain fixed.
 Existing session grants retain their original scope and lifetime.
 
-The CLI stores one default connection in `Witchup/codex-device.dpapi`.
+The CLI stores one default connection in `WuMode/codex-device.dpapi`.
 A later device login replaces this default. Explicit thread profiles take
 precedence. Each new CODEX_THREAD_ID resolves on first use to a distinct
 session. Repeated and concurrent requests for that thread reuse its session.
@@ -653,7 +653,7 @@ descendants. The snapshot pins the branch and revision and includes github_id
 as a decimal string for new bindings. Older snapshots omit that optional field
 and retain their original serialized form. Re-resolve and compare before
 acceptance. A moved target invalidates pending checks without editing history.
-Witchup owns the intended configuration. GitHub observations and CI results
+WuMode owns the intended configuration. GitHub observations and CI results
 must still be obtained separately.
 
 ### Read-only GitHub App (WU-037)
@@ -710,7 +710,7 @@ Migration 00015 appends detections and decisions separately. Export both tables 
 
 On the signed-in Owner page, choose a project under Ticket evidence and select View evidence. Choose a ticket to inspect snapshots, execution IDs and commit-specific PR, CI, acceptance, deployment and runtime records. Expand a status for its source and digest. Missing indicates no matching observation. Unknown is a recorded inconclusive result. Imported references remain unverified.
 
-POST /owner/evidence requires the existing session and CSRF header. Send Project and optionally Ticket UUIDs to list choices or retrieve the trace. The Windows CLI command witchup evidence accepts the same ticket_id JSON input as context over POST /remote/v1/evidence with project read scope and native session binding. The response includes provenance, evidence.Steps, Observations, Missing and Legacy. A progress report returns agent_report and cannot create verified checks. No schema changes. Roll back the client and endpoint together.
+POST /owner/evidence requires the existing session and CSRF header. Send Project and optionally Ticket UUIDs to list choices or retrieve the trace. The Windows CLI command wumode evidence accepts the same ticket_id JSON input as context over POST /remote/v1/evidence with project read scope and native session binding. The response includes provenance, evidence.Steps, Observations, Missing and Legacy. A progress report returns agent_report and cannot create verified checks. No schema changes. Roll back the client and endpoint together.
 
 ### Read-only calendar subscriptions (WU-052)
 
@@ -730,7 +730,7 @@ The live test used the existing RP4 HA worker as the authenticated transport. No
 
 ### Home Assistant and MagicMirror (WU-054)
 
-The ICS route also accepts HTTP Basic with user witchup and a scoped feed token over HTTPS. This supports HA Remote Calendar's challenge flow. Agenda remains bearer-only. Both endpoints reject writes. See [consumer setup, rehearsal and rollback](../integrations/magicmirror/README.md).
+The ICS route also accepts HTTP Basic with user wumode and a scoped feed token over HTTPS. This supports HA Remote Calendar's challenge flow. Agenda remains bearer-only. Both endpoints reject writes. See [consumer setup, rehearsal and rollback](../integrations/magicmirror/README.md).
 
 ### Installed calendar (WU-058)
 
@@ -754,7 +754,7 @@ The owner-only workspace accepts sync, charter and fact operations. A fact uses 
 
 Owner GET /app/board/workspace/catalog lists active and archived projects in the authenticated workspace. Each summary includes basic fields, board appearance, default ticket type, running ticket count, distinct active agent count, blocked or due open tickets, and latest recorded activity (creation, publication, snapshot, move, execution, progress or result). Repository settings and session details are excluded. Copy and template actions open an editable new-project draft and submit the existing project command with a fresh ID and key. No task, document, repository binding, access grant or execution is copied. The project page keeps personal favorites, pins, ordering, icon, tint and view in browser storage scoped to the login session. Recent visits use the existing tab history.
 
-GET /app/board/workspace/{project} returns document metadata. Append /{document} for its body and history. GET /app/board/workspace/overview/{project} and POST /remote/v1/overview expose the project name, goal, explicitly adopted charter revisions, sync status and five recent sources. The remote action requires a bound native session and Read on the project. The Go CLI command is witchup overview. Adopting a revision shares that revision with project readers. Another project never inherits by name.
+GET /app/board/workspace/{project} returns document metadata. Append /{document} for its body and history. GET /app/board/workspace/overview/{project} and POST /remote/v1/overview expose the project name, goal, explicitly adopted charter revisions, sync status and five recent sources. The remote action requires a bound native session and Read on the project. The Go CLI command is wumode overview. Adopting a revision shares that revision with project readers. Another project never inherits by name.
 
 ### Offline initialization
 
@@ -819,11 +819,11 @@ Use two authorized CLI profiles with plan:write in one workspace. Read source
 contexts first. Supply JSON on stdin, retry uncertain delivery with identical
 input and session. Replace placeholders with UUIDs.
 
-1. Run `witchup --project SOURCE_UUID manage` with
+1. Run `wumode --project SOURCE_UUID manage` with
    `{"kind":"offer_tickets","object_id":"OFFER_UUID","source":"DESTINATION_UUID","task":{"TICKET_UUID":5},"request_id":"FIRST_UUID"}`.
    Use a new offer ID and map 1–50 ticket IDs to current row versions.
    The source field names the destination. Offers expire after 30 minutes.
-2. Run `witchup --project DESTINATION_UUID manage` with
+2. Run `wumode --project DESTINATION_UUID manage` with
    `{"kind":"accept_tickets","object_id":"OFFER_UUID","request_id":"SECOND_UUID"}`.
    Acceptance rechecks the source grant and moves the batch atomically.
 3. Read destination contexts by original ID. Verify transfer_origin, scope,
@@ -840,7 +840,7 @@ Downgrade refuses to discard accepted transfers.
 ## Large task publications
 
 If context lists body_bytes instead of body, read every referenced
-instruction and spec before work. Pipe JSON to the same witchup context
+instruction and spec before work. Pipe JSON to the same wumode context
 command with kind=publication, ticket_id, snapshot_id, object_id (document
 id) and offset=0. Use context.next as the next offset until null. Each page
 has up to 16384 Unicode characters. Resume on the same snapshot and offset.
