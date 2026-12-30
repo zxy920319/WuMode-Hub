@@ -20,6 +20,42 @@ func testFoundationClient(t *testing.T, run func(uuid.UUID, bool, string, ...str
 	if !bytes.Contains(overview, []byte("guidance")) || !bytes.Contains(overview, []byte(p.String())) {
 		t.Fatal("missing project guidance", string(overview))
 	}
+	// Follow a handoff in a second session with the same project and revision.
+	if !bytes.Contains(overview, []byte("Fewer failed reviews")) {
+		t.Fatal("missing outcome", string(overview))
+	}
+	var board struct{ Tickets []struct{ Key string } }
+	if json.Unmarshal(read(b, nil, "next"), &board) != nil || len(board.Tickets) != 1 {
+		t.Fatal("expected a single ticket")
+	}
+	key := board.Tickets[0].Key
+	ticket := read(b, nil, "brief", "--ticket", key, "--intent", "implement")
+	if !bytes.Contains(ticket, []byte("Check the audit trail")) || !bytes.Contains(ticket, []byte("Fewer failed reviews")) {
+		t.Fatal("handoff lacks guidance", string(ticket))
+	}
+	var before, after map[string]any
+	for _, v := range []struct {
+		target *map[string]any
+		data   []byte
+	}{{&before, overview}, {&after, ticket}} {
+		var r struct {
+			Verified struct{ Guidance map[string]any }
+		}
+		if json.Unmarshal(v.data, &r) != nil {
+			t.Fatal("invalid brief")
+		}
+		*v.target = r.Verified.Guidance
+	}
+	first, _ := json.Marshal(before["sources"])
+	second, _ := json.Marshal(after["sources"])
+	if len(first) < 5 || !bytes.Equal(first, second) {
+		t.Fatal("changed published revision")
+	}
+	suggestions := read(b, nil, "next", "--suggest")
+	if !bytes.Contains(suggestions, []byte(key)) {
+		t.Fatal("same ticket missing from comparison")
+	}
+	t.Log("M5 project and implementation briefs use the same published sources and goal in distinct sessions")
 	var refs []correctionRef
 	for _, once := range []bool{false, true, false} {
 		n := correctionNote{Key: "check-binding", Scope: "checkout", Kind: "deterministic", Context: "PRIVATE", Evidence: "case", Expected: "fewer errors", Counterexample: "override", Once: once}
