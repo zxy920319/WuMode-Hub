@@ -24,7 +24,7 @@ export async function checkNotebook(page,projects){
       return excerpts.length===1?r.abort():r.fulfill({json:receipt});
     }
     if(x.Action==="receipt"){assert.equal(x.Receipt,receipt.RequestID);return r.fulfill({json:receipt})}
-    if(x.Action==="notebook_list")return r.fulfill({json:{Groups:groups,Items:!n.Group||members.has(n.Group)?[{...note,Groups:[...members]},...excerpts]:[]}});
+    if(x.Action==="notebook_list")return r.fulfill({json:{Groups:groups,Items:!n.Group||members.has(n.Group)?[{...note,Groups:[...members]},...(n.Group?[]:excerpts)]:[]}});
     if(x.Action==="set_view"||x.Action==="set_day"){
       if(x.Action==="set_view")groups.find(g=>g.ID===n.Group).View=n.View;
       else note.Day=note.ReadingDay=n.Day;
@@ -124,7 +124,7 @@ export async function checkNotebook(page,projects){
   await page.locator(".personal-entry button").click();
   const select=modal.getByLabel("分组",{exact:true});
   for(let i=0;i<2;i++){
-    await modal.getByText("管理分组").click();
+    if(i===0)await modal.getByText("管理分组").click();
     await modal.getByLabel("分组名称").fill("访谈");
     await button(modal,"新建分组").click();
     await select.locator("option").nth(i+1).waitFor({state:"attached"});
@@ -201,6 +201,58 @@ export async function checkNotebook(page,projects){
   await modal.locator("a[href*='review=']").waitFor();
   assert.equal(excerpts[1].Notebook.Target,report.id);
   await close();
+  for(mode of ["read","","write"]){
+    await page.goto(url+"#home");
+    await page.reload();
+    await page.locator(".personal-entry button").click();
+    await modal.getByText("修改的原文",{exact:true}).waitFor();
+    assert.equal(await modal.getByText("管理分组").count(),mode==="write"?1:0);
+    assert.equal(await modal.locator(".notebook-panel").count()>0,!!mode);
+    if(mode){
+      await panel.first().locator("summary").click();
+      await panel.first().locator(".nb-row").first().waitFor();
+      assert.equal(await button(panel.first(),"关联已有记录").count(),mode==="write"?1:0);
+    }
+    await close();
+  }
+  for(const name of ["groups","references","excerpts"]){
+    await page.evaluate(n=>localStorage.setItem("wumode.ia."+n,"off"),name);
+    await page.reload();
+    await page.locator(".personal-entry button").click();
+    await modal.getByText("修改的原文",{exact:true}).waitFor();
+    assert.equal(await modal.getByText("管理分组").count(),name==="groups"?0:1);
+    assert.equal(await modal.locator(".notebook-panel").count()>0,name!=="references");
+    await close();
+    if(name==="excerpts"){
+      await page.goto(url+"#ideas?id="+idea.id);
+      await page.locator(".idea-detail pre").filter({hasText:idea.original}).waitFor();
+      assert.equal(await clip.count(),0);
+      await page.goto(url+"#home");
+    }
+    await page.evaluate(n=>localStorage.removeItem("wumode.ia."+n),name);
+  }
+  await page.evaluate(()=>localStorage.setItem("witchup-language","en"));
+  for(const [width,height,zoom] of [[1440,900,"200%"],[390,844,"100%"],[320,660,"100%"]]){
+    await page.setViewportSize({width,height});
+    await page.reload();
+    await page.evaluate(z=>document.documentElement.style.zoom=z,zoom);
+    const trigger=page.locator(".personal-entry button");
+    await trigger.focus();await page.keyboard.press("Enter");
+    const groupsControl=modal.getByLabel("Group",{exact:true});
+    await groupsControl.focus();
+    await page.keyboard.press("ArrowDown");
+    await modal.locator(".nb-date article").waitFor();
+    assert.ok(await groupsControl.evaluate(e=>document.activeElement===e));
+    assert.ok(await modal.locator(".modal-content").evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+    const edit=button(modal,"Edit").first();
+    await edit.focus();await page.keyboard.press("Enter");
+    await button(modal,"Back").focus();await page.keyboard.press("Enter");
+    await edit.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.hasAttribute("data-edit"));
+    await close();
+    await page.waitForFunction(()=>document.activeElement?.closest(".personal-entry")!=null);
+  }
+  console.log("Keyboard group selection, edit return, focus and English zoom passed");
   console.log("Idea & review excerpt preview, cancellation, recovery, provenance passed");
   console.log("Groups and membership passed");
   console.log("Project creation verified by original ID, recovered link only");

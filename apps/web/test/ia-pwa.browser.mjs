@@ -18,7 +18,7 @@ const mime={html:"text/html",js:"text/javascript",css:"text/css",png:"image/png"
 const project={ID:crypto.randomUUID(),Name:"Upgrade demo"};
 const rows=[], attempts=[];
 let version=previous;
-let note;
+let note,notebook;
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,"http://127.0.0.1").pathname;
   res.setHeader("cache-control","no-store");
@@ -30,7 +30,7 @@ const server=createServer(async(req,res)=>{
   }
   res.setHeader("content-type","application/json");
   const reply=obj=>res.end(JSON.stringify(obj));
-  if(path==="/owner/sessions")return reply({current:"fixture",csrf:"test",calendar:true,sessions:[]});
+  if(path==="/owner/sessions")return reply({current:"fixture",csrf:"test",calendar:true,sessions:[],notebook});
   if(path==="/owner/setup")return reply({has_projects:true,preferences:{version:0}});
   if(path==="/owner/personal-memory"){
     let data="";
@@ -42,7 +42,7 @@ const server=createServer(async(req,res)=>{
       return reply(note);
     }
     if(input.Action==="note_titles")return reply([]);
-    return reply({Items:note?[note]:[],Settings:{Mode:"off",Preferences:false,Revision:0}});
+    return reply({Groups:input.Action==="notebook_list"?[]:undefined,Items:note?[note]:[],Settings:{Mode:"off",Preferences:false,Revision:0}});
   }
   if(path==="/app/board" && req.method==="POST") {
     let body="";
@@ -68,11 +68,13 @@ try {
   if(process.env.WUMODE_M1_PWA){
     const isolated=await browser.newContext({locale:"zh-CN",serviceWorkers:"block"});
     isolated.setDefaultTimeout(6000);
+    notebook="write";
     version=process.env.WUMODE_M1_PWA;
     const earlier=await isolated.newPage();
     await earlier.goto(base);
     await earlier.locator(".personal-entry button").waitFor();
     version=current;
+    notebook=undefined;
     const newer=await isolated.newPage();
     await newer.goto(base);
     await newer.getByText("写笔记",{exact:true}).click();
@@ -81,6 +83,7 @@ try {
     await modal(newer).getByLabel(/来源/).fill("书摘");
     await modal(newer).getByText("保存笔记").click();
     await modal(newer).getByText("兼容笔记",{exact:true}).waitFor();
+    assert.equal(await modal(newer).locator(".notebook-panel").count(),0);
     await modal(newer).getByText("编辑",{exact:true}).first().click();
     await modal(newer).locator("textarea").fill("并发草稿");
     await earlier.locator(".personal-entry button").click();
@@ -117,7 +120,7 @@ try {
     assert.ok(again.url().endsWith(last.ID));
     await isolated.close();
     rows.length=0;version=previous;
-    console.log("M1 shell edited M2 note with original source. New tab recovered WU-21 before WU-99.");
+    console.log("Earlier shell edited newer note with original source. New tab recovered WU-21 before WU-99.");
   }
   const old=await context.newPage();
   const errors=[];

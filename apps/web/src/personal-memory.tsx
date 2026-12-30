@@ -47,7 +47,8 @@ export function PersonalMemory({ clip,zone,csrf, close, logout, newNote, initial
   const [offset, move] = useState(0);
   const [historyID, history] = useState("");
   const [page, display] = useState<Page>();
-  const view=historyID||!organized?"list":group?page?.Groups?.find(g=>g.ID===group)?.View||"list":layout;
+  const [catalog,groups]=useState<Group[]>();
+  const view=historyID||!organized?"list":group?catalog?.find(g=>g.ID===group)?.View||"list":layout;
   const [refresh, reload] = useState(0);
   function blank(): Entry {
     return {ID: crypto.randomUUID(), Revision: 0, Category: "note", Title: "", Body: "", Disabled: false};
@@ -98,6 +99,7 @@ export function PersonalMemory({ clip,zone,csrf, close, logout, newNote, initial
         if (!r.ok) throw Error();
         const result: Page = await r.json();
         if (!signal.aborted) {
+          if(!historyID)groups(result.Groups);
           if(group&&!historyID&&!result.Groups?.some(g=>g.ID===group))pick("");
           else display(result);
         }
@@ -264,7 +266,7 @@ export function PersonalMemory({ clip,zone,csrf, close, logout, newNote, initial
           {t("New memory", "新增记忆")}
         </button>
       </div>}
-      {!historyID&&organized&&page?.Groups&&<NoteGroups view={view} change={v=>{change(v);move(0)}} csrf={csrf} groups={page.Groups} group={group} pick={id=>{pick(id);move(0)}} reload={()=>reload(n=>n+1)}/>}
+      {!historyID&&organized&&catalog&&<NoteGroups view={view} change={v=>{display(undefined);change(v);move(0)}} csrf={csrf} groups={catalog} group={group} pick={id=>{display(undefined);pick(id);move(0)}} reload={()=>{move(0);reload(n=>n+1)}}/>}
       {error && <button onClick={() => reload(refresh+1)}>{t("Retry","重试")}</button>}
       {!page && !error && <p role="status">{t("Loading…", "读取中…")}</p>}
       {page?.Items.length === 0 && <p>{query || disabled || offset ? t("No matches", "没有匹配的记忆") :
