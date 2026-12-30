@@ -26,7 +26,9 @@ use the **current** revision as the base and a fresh RequestID. Restoring
 copies selected content into a new revision. Disabling hides an entry from
 the default list and keeps all versions.
 
-Replay an uncertain save unchanged, including RequestID, to retrieve the
+For an uncertain save, send `{"Action":"receipt","Receipt":"<original RequestID>"}`.
+Check the returned ID and revision. Keep the draft if this check fails.
+On a missing receipt (404), replay the save unchanged, including RequestID, to retrieve the
 original result. A subsequent edit may already exist. Check history for the
 latest version. HTTP 409 means a stale revision or conflicting request ID.
 Keep the draft and compare before resubmitting. Malformed input returns 400,
