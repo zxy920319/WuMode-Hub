@@ -395,6 +395,7 @@ func TestAssistant(t *testing.T) {
 		call("owner:develop", 400)
 		limit = 9000
 		call("owner:develop", 200)
+		call("owner:develop", 200) // Lost response: replay before the single reservation below.
 		limit = 10000
 		call("owner:develop", 409) // conflicting replay
 		input.TokenBudget = nil

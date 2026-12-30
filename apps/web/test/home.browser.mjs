@@ -10,12 +10,13 @@ for (const asset of ["index.html","calendar.css","assets/calendar.js","sw.js"]) 
 }
 const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome", headless: true });
 try {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     locale: "zh-CN",
     timezoneId: "Asia/Shanghai",
     hasTouch: (process.env.WUMODE_STREAM_TEST || process.env.WUMODE_INBOX_TEST || process.env.WUMODE_PANEL_TEST || process.env.WUMODE_UX_TEST || process.env.WUMODE_SETUP_TEST || process.env.WUMODE_ACCESS_TEST || process.env.WUMODE_COLLECTION_TEST || process.env.WUMODE_DETAIL_TEST || process.env.WUMODE_PROJECT_TEST || process.env.WUMODE_P1_TEST || process.env.WUMODE_DRAFT_TEST) === "mobile",
     serviceWorkers: "block",
   });
+  const page=await context.newPage();
   page.setDefaultTimeout(4000);
   async function checkRail(selector = ".hub-rail") {
     const rail = page.locator(selector);
@@ -66,7 +67,9 @@ try {
   ]);
   let visibleProjects = projects;
   let captures = 0;
-  await page.route("**/*", (r) => {
+  // The concurrent editing scenario opens two tabs sharing the same fixture.
+  const routes=process.env.WUMODE_IA4_TEST==="editing"?page.context():page;
+  await routes.route("**/*", (r) => {
     const req = r.request(),
       path = new URL(req.url()).pathname;
     const core = (name) =>
@@ -160,6 +163,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if(process.env.WUMODE_IA4_TEST){
+    const {check}=await import("./ia4-"+process.env.WUMODE_IA4_TEST+".browser.mjs");
+    await check(page,projects,rows);
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if(process.env.WUMODE_IA3_TEST){
     const {checkNotebook}=await import("./ia3.browser.mjs");
     await checkNotebook(page,projects);
@@ -270,7 +280,7 @@ try {
   }
   if (process.env.WUMODE_ACCESS_TEST) {
     const { checkAccess } = await import("./access.browser.mjs");
-    await checkAccess(page, projects, process.env.WUMODE_ACCESS_TEST === "mobile");
+    await checkAccess(page, projects, process.env.WUMODE_ACCESS_TEST === "mobile", rows[0][0]);
     assert.deepEqual(errors, []);
     await browser.close();
     process.exit(0);

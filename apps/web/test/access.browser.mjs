@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import {checkLogin} from "./login-target.browser.mjs";
 import { readFileSync } from "node:fs";
 
-export async function checkAccess(page, projects, mobile) {
+export async function checkAccess(page, projects, mobile, ticket) {
   const owner = "https://fixture.invalid/owner/";
-  await checkLogin(page,owner,projects[0].ID,mobile);
+  await checkLogin(page,owner,projects[0].ID,mobile,ticket);
   const core = name => readFileSync(new URL("../../../cmd/core/" + name, import.meta.url), "utf8");
   const html = core("owner.html").replace("/* hub-theme */", core("hub.css"))
     .replace(/<form hidden id="login"[\s\S]*?<\/form>/, "");
@@ -249,5 +249,27 @@ export async function checkAccess(page, projects, mobile) {
   await press('[data-consent] button:text-is("取消")');
   assert.equal(await el("[data-consent]").count(),0);
   assert.equal(writes,3);
+  const revoked=[];
+  await page.route("**/owner/revoke",r=>{
+    const {id}=r.request().postDataJSON();
+    assert.ok(id!==sessions[0].id&&sessions.some(s=>s.id===id));
+    revoked.push(id);
+    sessions.splice(sessions.findIndex(s=>s.id===id),1);
+    return r.fulfill({status:204});
+  });
+  await page.goto(owner);
+  await press('[aria-controls="browsers"]');
+  await press("#other-sessions summary");
+  const first=page.locator("#session-list article").first();
+  const id=(await first.innerText()).match(/demo\d+/)[0];
+  for(const action of ["cancel","revoke"]){
+    await first.locator("button").click();
+    await page.locator("#session-confirm").getByText(/其他浏览器会话与 Agent 授权不受影响/).waitFor();
+    assert.deepEqual(revoked,[]);
+    await press("#session-confirm [data-"+action+"]");
+  }
+  await visible("#message:text('已撤销该浏览器会话')");
+  assert.deepEqual(revoked,[id]);
+  assert.equal(decisions,3);
   console.log("Verified access, session paging, consent feedback, locale and evidence", mobile ? "touch" : "desktop");
 }
