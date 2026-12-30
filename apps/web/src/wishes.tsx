@@ -18,7 +18,7 @@ type Goal=Partial<Record<keyof typeof fields,string|null>>;
 const keys=Object.keys(fields) as (keyof Goal)[];
 export type WishEvent={
  ID:string;Seq:number;Request:string;Revision:number;At:string;Action:string;
- Goal?:Goal;Original:string;Source:string;Reason:string;Affected:string;Effective:string;Project:string;Summary:string
+ Goal?:Goal;Original:string;Source:string;Reason:string;Affected:string;Effective:string;Project:string;Summary:string;Contribution:string;Verification:string
 };
 export function wishList(events:WishEvent[]){
  const grouped=new Map<string,WishEvent[]>();
@@ -128,14 +128,16 @@ export function Wishes({projects,csrf}:{projects:Project[];csrf:string}){
  </form>
  {latest&&<>
  <details><summary>{t("Project access","项目分享")} · {shares.size}</summary>
- {[...shares.values()].map(e=><p key={e.Seq}>{name(e.Project)} · v{e.Revision} · {e.Summary}{" "}
+ {[...shares.values()].map(e=><p key={e.Seq}>{name(e.Project)} · v{e.Revision} · {e.Summary} · {e.Contribution} · {e.Verification}{" "}
  <button disabled={dirty||shareDirty||stale} onClick={()=>{if(confirm(t("Stop future reads by ","停止以下项目后续读取，保留历史 · ")+name(e.Project)+"?"))save("revoke",{Project:e.Project})}}>{t("Revoke","撤销分享")}</button></p>)}
  <form key={epoch} autoComplete="off" onChange={()=>{sharing(true);base(x=>x??latest?.Seq??0)}} onSubmit={e=>{
-  e.preventDefault();const d=new FormData(e.currentTarget),Project=String(d.get("Project")),Summary=String(d.get("Summary"));
-  if(confirm(t("Replace the visible goal for everyone with read access to ","向所有有读取权的成员和设备分享以下目标，替换原授权 · ")+name(Project)+"\n"+Summary))save("share",{Project,Summary})
+  e.preventDefault();const d=new FormData(e.currentTarget),Project=String(d.get("Project")),Summary=String(d.get("Summary")),Contribution=String(d.get("Contribution")),Verification=String(d.get("Verification"));
+  if(confirm(t("Replace the visible goal for everyone with read access to ","向所有有读取权的成员和设备分享以下目标，替换原授权 · ")+name(Project)+"\n"+[Summary,Contribution,Verification].join("\n")))save("share",{Project,Summary,Contribution,Verification})
  }}>
  <label>{t("Project","项目")}<select name="Project" required><option value="">—</option>{projects.filter(p=>!p.archived).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
- <label>{t("Only this summary is shared","只分享下方摘要")}<textarea required name="Summary"/></label>
+ <label>{t("Shared goal","分享的目标")}<textarea required name="Summary"/></label>
+ <label>{t("Expected contribution","预期贡献")}<input required name="Contribution"/></label>
+ <label>{t("How to verify","如何验证")}<input required name="Verification"/></label>
  {dirty&&<small>{t("Save the goal first","请先保存愿景修改")}</small>}
  {shareDirty&&<button type="reset" onClick={()=>{sharing(false);if(!dirty)base(undefined)}}>{t("Clear sharing draft","清除分享草稿")}</button>}
  <button disabled={dirty||stale}>{t("Review sharing","核对分享范围")}</button>
@@ -144,7 +146,7 @@ export function Wishes({projects,csrf}:{projects:Project[];csrf:string}){
  {[...history].reverse().map(e=><div key={e.Seq} className="wish-history">
  <strong>v{e.Revision} · {new Date(e.At).toLocaleString()}</strong>
  {goalVersion(e)?<>{changes(e,versions[versions.indexOf(e)-1])}
- <p>{e.Effective} {e.Reason} {e.Affected}</p></>:<p>{name(e.Project)} · {e.Summary||t("Revoked","已撤销")}</p>}
+ <p>{e.Effective} {e.Reason} {e.Affected}</p></>:<p>{name(e.Project)} · {e.Action==="prepare"?t("Private plan","私有建项意向"):e.Summary||t("Revoked","已撤销")} {e.Contribution} {e.Verification}</p>}
  </div>)}
  </details></>}
  </fieldset>}

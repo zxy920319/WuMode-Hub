@@ -15,7 +15,8 @@ import (
 // Only explicit fields of the latest grant may leave the owner's history.
 // Select the last event *before* filtering revocations.
 const sharedWishGoals = `SELECT coalesce(json_agg(json_build_object(
- 'revision',revision,'summary',payload->>'Summary') ORDER BY recorded_at),'[]')
+ 'revision',revision,'summary',payload->>'Summary','contribution',payload->>'Contribution',
+ 'verification',payload->>'Verification') ORDER BY recorded_at),'[]')
  FROM (SELECT DISTINCT ON(owner_id,wish_id) revision,kind,payload,recorded_at
  FROM wish_events WHERE workspace_id=$1 AND project_id=$2 AND kind IN ('share','revoke')
  ORDER BY owner_id,wish_id,seq DESC) g WHERE kind='share'`
@@ -25,15 +26,24 @@ type wishGoal struct {
 	Idea                                             *uuid.UUID
 }
 
+type wishContribution struct {
+	Summary, Contribution, Verification string
+}
+
+func (c wishContribution) valid() bool {
+	return strings.TrimSpace(c.Summary) != "" && strings.TrimSpace(c.Contribution) != "" && strings.TrimSpace(c.Verification) != "" && len(c.Summary)+len(c.Contribution)+len(c.Verification) <= 16000
+}
+
 type wishCommand struct {
 	ID, Request                                           uuid.UUID
 	Expected                                              int64
 	Action, Original, Source, Reason, Affected, Effective string
 	Goal                                                  *wishGoal
 	Project                                               *uuid.UUID
-	Summary                                               string
+	wishContribution
 }
 
+var errWishDenied = errors.New("owner only")
 var errWishConflict = errors.New("refresh wish history")
 var errWishInput = errors.New("invalid wish change")
 
@@ -61,7 +71,7 @@ func (s *ownerServer) wishes(w http.ResponseWriter, r *http.Request, owner uuid.
 		return
 	}
 	var c wishCommand
-	if !readLimited(w, r, &c, 32768) || c.ID == uuid.Nil || c.Request == uuid.Nil || c.Expected < 0 {
+	if !readLimited(w, r, &c, 32768) || c.ID == uuid.Nil || c.Request == uuid.Nil || c.Expected < 0 || c.Action == "prepare" {
 		w.WriteHeader(400)
 		return
 	}
@@ -69,6 +79,8 @@ func (s *ownerServer) wishes(w http.ResponseWriter, r *http.Request, owner uuid.
 	switch {
 	case err == nil:
 		w.WriteHeader(204)
+	case errors.Is(err, errWishDenied):
+		w.WriteHeader(403)
 	case errors.Is(err, errWishConflict):
 		w.WriteHeader(409)
 	case errors.Is(err, errWishInput):
@@ -81,7 +93,9 @@ func (s *ownerServer) wishes(w http.ResponseWriter, r *http.Request, owner uuid.
 func appendWish(ctx context.Context, tx pgx.Tx, ws, owner uuid.UUID, c wishCommand) error {
 	// Serialize the short owner write, including first creation and request replay.
 	var ok bool
-	if err := tx.QueryRow(ctx, `SELECT true FROM actors WHERE workspace_id=$1 AND id=$2 AND role='owner' FOR UPDATE`, ws, owner).Scan(&ok); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT role='owner' FROM actors WHERE workspace_id=$1 AND id=$2 FOR UPDATE`, ws, owner).Scan(&ok); errors.Is(err, pgx.ErrNoRows) || err == nil && !ok {
+		return errWishDenied
+	} else if err != nil {
 		return err
 	}
 	raw, err := json.Marshal(c)
@@ -112,7 +126,7 @@ func appendWish(ctx context.Context, tx pgx.Tx, ws, owner uuid.UUID, c wishComma
 	}
 	switch c.Action {
 	case "create", "revise":
-		if c.Project != nil || c.Summary != "" {
+		if c.Project != nil || c.wishContribution != (wishContribution{}) {
 			return errWishInput
 		}
 		if c.Action == "create" {
@@ -136,14 +150,14 @@ func appendWish(ctx context.Context, tx pgx.Tx, ws, owner uuid.UUID, c wishComma
 			}
 		}
 		rev++
-	case "share", "revoke":
-		if c.Project == nil || c.Goal != nil || (c.Action == "share") != (strings.TrimSpace(c.Summary) != "") {
+	case "prepare", "share", "revoke":
+		if c.Project == nil || c.Goal != nil || (c.Action != "revoke" && !c.wishContribution.valid()) || (c.Action == "revoke" && c.wishContribution != (wishContribution{})) {
 			return errWishInput
 		}
-		if c.Action == "share" {
+		if c.Action != "revoke" {
 			err = tx.QueryRow(ctx, `SELECT true FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR SHARE`, ws, *c.Project).Scan(&ok)
 		} else {
-			err = tx.QueryRow(ctx, `SELECT kind='share' FROM wish_events WHERE workspace_id=$1 AND owner_id=$2 AND wish_id=$3 AND project_id=$4 AND kind IN ('share','revoke') ORDER BY seq DESC LIMIT 1`, ws, owner, c.ID, *c.Project).Scan(&ok)
+			err = tx.QueryRow(ctx, `SELECT kind IN ('prepare','share') FROM wish_events WHERE workspace_id=$1 AND owner_id=$2 AND wish_id=$3 AND project_id=$4 AND kind IN ('prepare','share','revoke') ORDER BY seq DESC LIMIT 1`, ws, owner, c.ID, *c.Project).Scan(&ok)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errWishInput

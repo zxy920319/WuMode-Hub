@@ -17,6 +17,7 @@ import (
 )
 
 type panelCommand struct {
+	SetupWish                                               *wishSetup
 	SetupSpace                                              string
 	ReviewDraft                                             bool
 	TargetKind, TargetRef, AppliesTo                        string
@@ -179,6 +180,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
       (SELECT max(recorded_at) FROM execution_results WHERE workspace_id=p.workspace_id AND project_id=p.id)) updated
   FROM projects p WHERE p.workspace_id=$1)t`, ws).Scan(&result)
 		} else if path == "" {
+			w.Header().Set("Cache-Control", "private, no-store")
 			err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(t ORDER BY t.archived,t.name),'[]') FROM (SELECT id,project_key,name,description,category,background,dimming,archived,row_version,default_ticket_type,
  (SELECT json_build_object('review',i.review_draft,'pending',r.request_id)
  FROM project_space_setup i LEFT JOIN LATERAL (
@@ -189,8 +191,12 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
  ORDER BY a.created_at DESC LIMIT 1
  ) r ON true WHERE i.workspace_id=p.workspace_id AND i.project_id=p.id
  AND (r.request_id IS NULL OR r.state='pending')) AS setup,
+ (SELECT json_build_object('ID',i.wish_id,'Revision',i.revision,'Expected',i.seq,
+ 'Summary',i.payload->>'Summary','Contribution',i.payload->>'Contribution','Verification',i.payload->>'Verification')
+ FROM wish_events i WHERE i.workspace_id=p.workspace_id AND i.owner_id=$2 AND i.project_id=p.id AND i.kind='prepare'
+ AND NOT EXISTS(SELECT FROM wish_events e WHERE e.workspace_id=i.workspace_id AND e.owner_id=i.owner_id AND e.wish_id=i.wish_id AND e.project_id=i.project_id AND e.seq>i.seq AND e.kind IN ('share','revoke'))) AS wish,
  json_build_object('URL',e.canonical_url,'Branch',e.integration_branch,'Version',e.version,'Aliases',e.aliases,'Strategy',e.strategy) repository
- FROM projects p JOIN (`+effectiveSettings+`) e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws).Scan(&result)
+ FROM projects p JOIN (`+effectiveSettings+`) e ON p.workspace_id=e.workspace_id AND p.id=e.project_id WHERE p.workspace_id=$1)t`, ws, owner).Scan(&result)
 			if err == nil {
 				result, err = addGuidance(result)
 			}
@@ -359,6 +365,9 @@ func (s *ownerServer) panelMutation(ctx context.Context, pool businessStore, own
 						if _, err := tx.Exec(ctx, `INSERT INTO project_space_setup(workspace_id,project_id,space_id,review_draft) VALUES($1,$2,$3,$4)`, ws, c.Project, c.SetupSpace, c.ReviewDraft); err != nil {
 							return err
 						}
+					}
+					if err := saveWishSetup(ctx, tx, ws, owner, c, inserted.RowsAffected() == 0); err != nil {
+						return err
 					}
 					if inserted.RowsAffected() == 0 && c.Repository != nil {
 						if err := tx.QueryRow(ctx, `SELECT project_id FROM effective_repositories WHERE workspace_id=$1 AND project_id=$2 AND canonical_url=$3 AND integration_branch=$4`, ws, c.Project, c.Repository.URL, c.Repository.Branch).Scan(&c.Project); err != nil {

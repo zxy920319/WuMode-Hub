@@ -24,7 +24,7 @@ type Doc = {
   revisions: { revision: number; body: string }[];
 };
 type Overview = {
-  wish_goals?: {revision:number;summary:string}[];
+  wish_goals?: {revision:number;summary:string;contribution:string;verification:string}[];
   Principles: Charter[];
   Spaces?: { id: string; version: number }[];
   Repository: {
@@ -149,7 +149,7 @@ export function ProjectCharter({
       {failed && (
         <p role="alert">{t("Refresh before retrying", "请刷新核对后重试")}</p>
       )}
-      {overview?.wish_goals?.map((goal,i)=><p key={i}><strong>Wish · v{goal.revision}</strong> {goal.summary}</p>)}
+      {overview?.wish_goals?.map((goal,i)=><p key={i}><strong>Wish · v{goal.revision}</strong> {goal.summary}<br/>{t("Contribution","预期贡献")} · {goal.contribution}<br/>{t("Verify","验证方式")} · {goal.verification}</p>)}
       {overview?.Repository.name && (
         <p>
           {overview.Repository.name} · {overview.Repository.branch} ·{" "}

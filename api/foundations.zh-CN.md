@@ -107,4 +107,6 @@
 项目列表的 Wish 入口允许先记一句原话。浏览器本人用 GET `/app/board/workspace/wishes` 核对私有历史，用带 CSRF 的 POST 提交变更。每次传 ID、Request 两个 UUID、Expected（该 Wish 最新 Seq，初始 0）和 Action。成功 204 后按 Request 回读，丢回执沿用原请求，冲突 409 对比历史，输入无效 400 修正后重提。私密草稿只保留在当前页面内存。迁移 00123 降级前先保全个人历史。
 
 - create 需要 Original，可填 Source。Goal 中可填 Beneficiary、Pain、Vision、Boundaries、Signs、AI 与 Idea UUID。只引用同工作区 Idea，不复制正文。revise 提交新的完整 Goal、Reason、Affected，可填日期 Effective（YYYY-MM-DD，缺省按记录日期），新 Revision 保留旧版和原话。
-- share 明示 Project 和 Summary，向该项目全部有读取权的成员与设备公开此版本摘要。项目 overview 的 wish_goals 只按当前授权投影。目标改版不会扩展授权。revoke 指明 Project，停止后续读取，已取得的副本无法追回。原文、AI 整理、历史、私人身份和 Idea 引用不通过此入口分享。
+- share 明示 Project、Summary、Contribution 和 Verification，向该项目全部有读取权的成员与设备公开该版本的摘要、预期贡献和验证方式。项目 overview 的 wish_goals 只按当前授权投影。目标改版不会扩展授权。revoke 指明 Project，停止后续读取，已取得的副本无法追回。原文、AI 整理、历史、私人身份和 Idea 引用不通过此入口分享。
+
+从愿望建项可在本人建项请求中选填 SetupWish，包含 ID、Expected、Summary、Contribution、Verification。它与 SetupSpace 互不依赖。项目 UUID 同时作为建项意向的请求号，同一事务记录私有 prepare。项目列表仅向本人返回待确认的 wish 和独立的 setup。核对项目和三项内容后，以 wish.Expected 为准调用 share 或用 revoke 取消意向。关联失败只重试该步骤，丢回执核对原请求，冲突重新核对目标版本。解除一对关联保留项目和历史，其余授权不变。项目概览按每对的最新授权输出 revision、summary、contribution、verification。

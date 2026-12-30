@@ -8,6 +8,7 @@ import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
 import {Memory} from "./memory";
+import {WishPicker,WishSetupReview, type WishSetup, incompleteWish} from "./project-wish";
 import { MemorySpaces, SpacePicker, type SpaceSetup } from "./memory-spaces";
 import { Modal } from "./modal";
 import { FileLibrary } from "./file-library";
@@ -23,6 +24,7 @@ import { t } from "./pwa-language";
 const base = "/app/board/workspace";
 type Project = {
   setup?:SpaceSetup;
+  wish?:WishSetup;
   targetSpace?:string;
   category?: string;
   background?: string;
@@ -396,14 +398,14 @@ export function WorkspacePanel({
     warn("");
   }
   async function afterCreation(id:string) {
-    if(p?.targetSpace && !p.row_version) {
+    if(p && (p.targetSpace || p.wish) && !p.row_version) {
       setStartedHere(id);
       mark(false);
       selectArea("settings");
       try {await refresh(id)}
       catch {
         checkProject(id);
-        warn(t("Project saved. Reopen this ID to finish space setup.","项目已保存，请核对原项目编号继续加入空间。"));
+        warn(t("Project saved. Reopen this ID to finish setup.","项目已保存，请核对原项目编号继续设置。"));
       }
       return;
     }
@@ -454,7 +456,7 @@ export function WorkspacePanel({
     } finally { wait(false) }
   }
   async function save(publish = false, archive = false) {
-    if (!p || busy || uncertain) return;
+    if (!p || busy || uncertain || (!p.row_version && incompleteWish(p.wish))) return;
     const body = d
       ? {
           Action: d.kind === "retro" ? "retro" : "document",
@@ -469,6 +471,7 @@ export function WorkspacePanel({
         }
       : {
           Action: "project",
+          SetupWish: !p.row_version?p.wish:undefined,
           SetupSpace: !p.row_version ? p.targetSpace : undefined,
           ReviewDraft: !p.row_version && assist,
           Category: p.category || "",
@@ -546,7 +549,7 @@ export function WorkspacePanel({
       ? t("This project key is already in use.", "该项目编号已被占用。")
       : "";
   const saveButton = p && (
-    <button type="button" className="primary" disabled={busy || !!uncertain || !dirty || !p.name.trim() || !!keyError}
+    <button type="button" className="primary" disabled={busy || !!uncertain || !dirty || !p.name.trim() || !!keyError || (!p.row_version && incompleteWish(p.wish))}
       onClick={() => save()}>
       {t("Save project", "保存项目")}
     </button>
@@ -616,11 +619,11 @@ export function WorkspacePanel({
             <>
               {!p.row_version && (
                 <>
-                {projects.filter(x=>x.setup&&!x.archived).map(x=>
+                {projects.filter(x=>(x.setup||x.wish)&&!x.archived).map(x=>
                   <button type="button" key={x.id} onClick={()=>{
                     if(!discard())return;
                     selectArea("settings");setStartedHere(x.id);void load(x.id);
-                  }}>{t("Resume space setup","继续加入空间")} · {x.name}</button>)}
+                  }}>{x.wish?t("Resume Wish setup","继续关联愿望"):t("Resume space setup","继续加入空间")} · {x.name}</button>)}
                 <label className="project-idea">
                   <span id="project-idea-label">{t("Describe this project in one sentence", "用一句话介绍这个项目")}</span>
                   <textarea
@@ -649,6 +652,7 @@ export function WorkspacePanel({
                   />
                   <small id="project-idea-hint">{t("We’ll suggest a name and key. You can also enter them below.", "自动生成项目名称和编号，也可以直接在下方填写。")}</small>
                 </label>
+                <WishPicker key={"wish"+p.id} selected={p.wish} choose={wish=>{select({...p,wish});mark(true)}}/>
                 <SpacePicker key={p.id} projects={projects} csrf={csrf}
                   selected={p.targetSpace??""} choose={targetSpace=>{select({...p,targetSpace});mark(true)}}
                   template={seed?.name|| (p.default_ticket_type==="code"?t("Code","代码项目"):t("General","通用项目"))}/>
@@ -809,6 +813,8 @@ export function WorkspacePanel({
                   </label>
                 )}
                 <div className="project-options full-field" key={p.id+":"+creating}>
+                  {!!p.row_version && !p.archived && p.wish && <WishSetupReview project={p.id} name={p.name} csrf={csrf} intent={p.wish} />}
+                  {startedHere===p.id && assist && p.wish && !p.setup && <button type="button" onClick={async()=>{if(discard()){wait(true);try{await openDraft(p.id)}finally{wait(false)}}}}>{t("Review collaboration draft","整理协作草稿")}</button>}
                   {!!p.row_version && !p.archived && <MemorySpaces project={p.id} csrf={csrf} setup={p.setup} draft={async()=>{
                     if(!discard())return;
                     wait(true);
