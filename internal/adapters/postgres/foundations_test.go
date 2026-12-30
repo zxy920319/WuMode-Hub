@@ -100,4 +100,26 @@ func TestFoundations(t *testing.T) {
 	if _, err = q.GetRevision(ctx, GetRevisionParams{WorkspaceID: w, ProjectID: p, DocumentID: ins, Revision: 2}); err != nil {
 		t.Fatal(err)
 	}
+	stage := func(name string) string {
+		return "```wumode-foundations\n" + `{"objective":{"phase":"` + name + `","outcome":"Fewer failed imports"}}` + "\n```"
+	}
+	check(t, draft(p, ins, 6, stage("pilot")))
+	publish(p, ins, 7)
+	first := read("available").Sources[1]
+	if first.Guide.Objective.Phase != "pilot" {
+		t.Fatal(first)
+	}
+	check(t, draft(p, ins, 8, stage("rollout")))
+	if read("available").Sources[1].Guide.Objective.Phase != "pilot" {
+		t.Fatal("unpublished phase")
+	}
+	publish(p, ins, 9)
+	if next := read("available").Sources[1]; next.Guide.Objective.Phase != "rollout" || next.Revision != first.Revision+1 {
+		t.Fatal(next)
+	}
+	prev, err := q.GetRevision(ctx, GetRevisionParams{WorkspaceID: w, ProjectID: p, DocumentID: ins, Revision: first.Revision})
+	check(t, err)
+	if prev.Body != stage("pilot") || prev.BodySha256 != first.Digest {
+		t.Fatal("lost prior phase")
+	}
 }

@@ -10,9 +10,10 @@ import (
 // A guide annotates a publication. It cannot grant permissions or replace
 // the original document. Unstructured text remains an explicit review item.
 type Guide struct {
-	Mission  string         `json:"mission,omitempty"`
-	Audience string         `json:"audience,omitempty"`
-	Rules    []GuidanceRule `json:"rules,omitempty"`
+	Objective *Objective     `json:"objective,omitempty"`
+	Mission   string         `json:"mission,omitempty"`
+	Audience  string         `json:"audience,omitempty"`
+	Rules     []GuidanceRule `json:"rules,omitempty"`
 }
 
 type GuidanceRule struct {
@@ -23,14 +24,16 @@ type GuidanceRule struct {
 }
 
 type GuideSource struct {
-	Kind     string `json:"kind"`
-	Project  string `json:"source_project"`
-	Document string `json:"document_id"`
-	Revision int64  `json:"revision"`
-	Adoption int64  `json:"adoption,omitempty"`
-	Digest   string `json:"sha256"`
-	Format   string `json:"format"`
-	Guide    *Guide `json:"guide,omitempty"`
+	OwnerPublished   bool   `json:"-"`
+	PendingObjective bool   `json:"pending_objective,omitempty"`
+	Kind             string `json:"kind"`
+	Project          string `json:"source_project"`
+	Document         string `json:"document_id"`
+	Revision         int64  `json:"revision"`
+	Adoption         int64  `json:"adoption,omitempty"`
+	Digest           string `json:"sha256"`
+	Format           string `json:"format"`
+	Guide            *Guide `json:"guide,omitempty"`
 }
 
 type GuideConflict struct {
@@ -40,14 +43,15 @@ type GuideConflict struct {
 }
 
 type Foundations struct {
-	Version         int             `json:"version"`
-	Project         string          `json:"project_id"`
-	Description     string          `json:"description,omitempty"`
-	ProjectRevision int64           `json:"project_revision"`
-	Status          string          `json:"status"`
-	Sources         []GuideSource   `json:"sources"`
-	Conflicts       []GuideConflict `json:"conflicts"`
-	Review          []int           `json:"review"`
+	Ticket          *TicketObjective `json:"ticket,omitempty"`
+	Version         int              `json:"version"`
+	Project         string           `json:"project_id"`
+	Description     string           `json:"description,omitempty"`
+	ProjectRevision int64            `json:"project_revision"`
+	Status          string           `json:"status"`
+	Sources         []GuideSource    `json:"sources"`
+	Conflicts       []GuideConflict  `json:"conflicts"`
+	Review          []int            `json:"review"`
 }
 
 func parseGuide(body string) (*Guide, string) {
@@ -94,7 +98,7 @@ func parseGuide(body string) (*Guide, string) {
 	d := json.NewDecoder(strings.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&g) != nil || len(g.Rules) > 24 ||
-		(strings.TrimSpace(g.Mission+g.Audience) == "" && len(g.Rules) == 0) {
+		(strings.TrimSpace(g.Mission+g.Audience) == "" && len(g.Rules) == 0 && g.Objective == nil) || (g.Objective != nil && !g.Objective.valid()) {
 		return nil, "invalid"
 	}
 	for _, r := range g.Rules {
@@ -137,6 +141,10 @@ func guideKey(key string) bool {
 
 func (f *Foundations) Add(source GuideSource, body string) {
 	source.Guide, source.Format = parseGuide(body)
+	if source.Guide != nil && source.Guide.Objective != nil && (source.Kind != "instruction" || !source.OwnerPublished) {
+		source.Guide.Objective = nil
+		source.PendingObjective = true
+	}
 	f.Sources = append(f.Sources, source)
 }
 
@@ -161,6 +169,10 @@ func (f *Foundations) Resolve() {
 				f.Status = "incomplete"
 			}
 			continue
+		}
+		if s.PendingObjective {
+			f.Review = append(f.Review, i)
+			f.Status = "incomplete"
 		}
 		rules := s.Guide.Rules
 		if s.Guide.Mission != "" {
