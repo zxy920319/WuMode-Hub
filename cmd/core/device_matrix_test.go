@@ -156,6 +156,27 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			})
 		})
 	}
+	t.Run("document sources", func(t *testing.T) {
+		device := connect()
+		in := remote.Request{Kind: "document_sources", Project: p, Native: native.String()}
+		out := send(t, "manage", device.Hub[p], in, 200)
+		var view sourceList
+		must(json.Unmarshal(out.Context, &view))
+		if len(view.Entries) != 2 || view.Entries[0].ID != view.Entries[1].ID || view.Entries[0].Kind == view.Entries[1].Kind || view.Status["memory"] != "restricted" || view.Status["git"] != "restricted" {
+			t.Fatal(view)
+		}
+		in.Task, _ = json.Marshal(sourceQuery{Document: p, Revision: 1})
+		out = send(t, "manage", device.Hub[p], in, 200)
+		must(json.Unmarshal(out.Context, &view))
+		if len(view.Entries) != 1 || view.Entries[0].Pinned != 1 || view.Entries[0].Published != 1 || view.Entries[0].Draft == 0 {
+			t.Fatal(view)
+		}
+		must(grants.RevokeDevice(ctx, owner, device.Device))
+		rr := request("manage", device.Hub[p], in)
+		if (rr.Code != 403 && rr.Code != 401) || bytes.Contains(rr.Body.Bytes(), []byte("Matrix")) {
+			t.Fatal(rr.Code)
+		}
+	})
 	t.Run("device_project_and_native_identity", func(t *testing.T) {
 		sessions := map[uuid.UUID]bool{}
 		for _, d := range []db.DeviceBundle{a, b} {

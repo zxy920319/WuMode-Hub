@@ -297,7 +297,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	boardRead := s.app != nil && r.Method == "GET" && (r.URL.Path == boardPath || strings.HasPrefix(r.URL.Path, boardPath+"/"))
-	boardWrite := s.app != nil && r.Method == "POST" && (r.URL.Path == boardPath+"/find" || r.URL.Path == boardPath+"/context-preview" || r.URL.Path == boardPath+"/memory" || r.URL.Path == boardPath || r.URL.Path == boardPath+"/files" || r.URL.Path == boardPath+"/properties" || r.URL.Path == boardPath+"/ideas" || r.URL.Path == boardPath+"/automation" || r.URL.Path == boardPath+"/waza" || r.URL.Path == boardPath+"/launch" || r.URL.Path == boardPath+"/delivery" || r.URL.Path == boardPath+"/edit" || r.URL.Path == boardPath+"/workspace" || r.URL.Path == boardPath+"/vault" || r.URL.Path == boardPath+"/vault/dispatch" || r.URL.Path == boardPath+"/vault/control")
+	boardWrite := s.app != nil && r.Method == "POST" && (r.URL.Path == boardPath+"/document-sources" || r.URL.Path == boardPath+"/find" || r.URL.Path == boardPath+"/context-preview" || r.URL.Path == boardPath+"/memory" || r.URL.Path == boardPath || r.URL.Path == boardPath+"/files" || r.URL.Path == boardPath+"/properties" || r.URL.Path == boardPath+"/ideas" || r.URL.Path == boardPath+"/automation" || r.URL.Path == boardPath+"/waza" || r.URL.Path == boardPath+"/launch" || r.URL.Path == boardPath+"/delivery" || r.URL.Path == boardPath+"/edit" || r.URL.Path == boardPath+"/workspace" || r.URL.Path == boardPath+"/vault" || r.URL.Path == boardPath+"/vault/dispatch" || r.URL.Path == boardPath+"/vault/control")
 	appRead := s.app != nil && r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/app/data/")
 	appWrite := s.app != nil && r.Method == "POST" && r.URL.Path == "/app/data"
 	route := r.Method + " " + r.URL.Path
@@ -452,6 +452,10 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/owner/assistant" {
 		s.assistant(w, r, uuid.MustParse(event.ActorID))
+		return
+	}
+	if boardWrite && r.URL.Path == boardPath+"/document-sources" {
+		s.browserSources(w, r, event.SessionID)
 		return
 	}
 	if boardWrite && r.URL.Path == boardPath+"/memory" {
