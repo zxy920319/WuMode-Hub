@@ -109,6 +109,9 @@ export function Ideas({
     [tag,setTag]=useState<string>(prior?.tag || ""),
     [offset,page]=useState<number>(prior?.offset || 0);
   const [catalogReady, ready] = useState(false);
+  const destinationName = destination
+    ? projects.find(p=>p.ID===destination)?.Name ?? t("original project","原项目")
+    : t("Independent idea","独立想法");
   const [created,track]=useState("");
   const [data, setData] = useState<Result>(),
     [revision, reload] = useState(0),
@@ -117,6 +120,11 @@ export function Ideas({
     [message, say] = useState("");
   const [pending, retry] = useState<object>(),
     [oldest, sort] = useState<boolean>(!!prior?.oldest);
+  useEffect(()=>{
+    // Restore the two independent choices even after leaving via the rail.
+    history.replaceState({...history.state,ideas:{...history.state?.ideas,
+      session,project,destination,query,status,tag,offset,oldest}}, "");
+  },[session,project,destination,query,status,tag,offset,oldest]);
   function openIdea(id:string){
     const ideas={session,project,destination,query,status,tag,offset,oldest,scroll:window.scrollY};
     history.replaceState({...history.state,ideas},"",location.href);
@@ -133,7 +141,7 @@ export function Ideas({
       position.current=undefined;
     }
   },[data,selected]);
-  const name = (id: string) => projects.find((p) => p.ID === id)?.Name || id;
+  const name = (id: string) => projects.find((p) => p.ID === id)?.Name || t("Unavailable project","暂不可用的项目");
   useEffect(() => {
     try {
       localDrafts.current.set(storage,draft);
@@ -265,8 +273,11 @@ export function Ideas({
             disabled={busy || !!pending}
             onChange={(e) => { setDraft(e.target.value); say(""); }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
                 e.currentTarget.form?.requestSubmit();
+              }
             }}
           />
           <small>{t("Ctrl or ⌘ + Enter to save. Filtering the list keeps this destination.", "Ctrl 或 ⌘ + Enter 保存。筛选列表不会改变保存位置。")}</small>
@@ -290,7 +301,7 @@ export function Ideas({
             >
               <Plus size={16} />
               {pending ? t("Retry", "重试") : destination
-                ? t("Save to ", "记到 ") + (projects.find(p=>p.ID===destination)?.Name ?? t("original project","原项目"))
+                ? t("Save to ", "记到 ") + destinationName
                 : t("Save independent idea", "记录独立想法")}
             </button>
           </footer>
@@ -365,6 +376,10 @@ export function Ideas({
               : t("Latest first", "最近更新 ↓")}
           </button>
         </div>
+        <small className="idea-range">
+          {t("Viewing: ","正在看 · ")}{project ? name(project) : t("All projects","所有项目")}
+          {" · "}{t("Saving to: ","保存到 · ")}{destinationName}
+        </small>
         {!offline &&
           (error ? (
             <p role="alert">{error} <button onClick={() => reload((v) => v + 1)}>{t("Retry","重试")}</button></p>
