@@ -158,7 +158,13 @@ Core 的 release-once 由受控执行机显式调用，不是后台任务。只�
 
 助手用 Git merge-tree 检查冲突，以两个父提交建合并提交，再普通推送。分支前移要重新核对目标和受影响测试。冲突交原票整改，跨模块约定由负责人协调。禁止强推。回执不明时用相同参数复查远端第一父链。保护要求 PR 时，按仓库原流程从工作分支向集成分支提 PR，保留合并提交，遵循检查、评审和授权。保护拒绝、无法读取规则或无法证明双亲时保留缺口。
 
-负责人用具备 execution:complete 的会话向 manage 提交 kind=milestone_integrate、ticket_id、row_version（成果 version）、snapshot_id、request_id，task 为助手输出的 integration（result_id、baseline_revision、before、after），保护路径补 pr 编号。Hub 核实仓库、上游基线、双亲、目标可达性和适用的 PR，再锁定重核版本。回读 milestone_results 的 status=integrated、integration 和 current。证据只代表该版本的内部汇合。回执不明先查结果或重放同一请求。
+负责人用具备 execution:complete 的会话向 manage 提交 kind=milestone_integrate、ticket_id、row_version（成果 version）、snapshot_id、request_id，task 为助手输出的 integration（result_id、baseline_revision、before、after），保护路径补 pr 编号。Hub 核实仓库、上游基线、双亲、目标可达性和适用的 PR，再锁定重核版本。回读 milestone_results 的 status=integrated、integration 和 current。普通代码子票在同一事务写入本票完成凭证，响应 state=done，row_version 为关单后的版本。milestone_results 保留原交接版本、集成证明并标记 completed=true。内部汇合不证明已上 main。若本票另有尚未满足的必需交付，响应 state=integrated，集成记录保留。回执不明先查结果或重放同一请求。
+
+### 正常关闭子票和恢复存量工作（#618）
+
+- 非代码票已交接、旧版本已集成但仍在进行中的代码票，以及补齐必需交付的子票，均可由负责人按当前 context 调用 `complete`，传 `kind=milestone_child`、`ticket_id`、`row_version`、`snapshot_id` 和新的 `request_id`。使用已验收的原交接，无须再认领、重传证据、创建逐票 PR 或申请强关。执行已结束，不传 execution_id、task、merges 或 evidence。读回票面 done 与 milestone_results。重复提交用原键。
+- 旧票先核对当前成果及集成版本。仍待集成时先完成集成。已有下游交接时，按下游到上游顺序核对，快照变化先复查。普通分组按自身验收提交普通 complete。子看板可先关，里程碑继续合验。已登记候选的旧清单可沿用原合验流程，避免在交付中途改变清单。
+- 已强关的历史票保持原审计和未验证结论，不生成验收凭证。跨里程碑的普通顺序依赖在核对当前强关回执、无未解决缺陷和特殊验收后可认领、启动。此时 dependencies 保留 completion_id=null，标记 availability=closed_unverified、verified=false 和 closure_version。不得把它当作可用实现或交付证据。明确的 merged、deployed、运行或人工验收仍需相应证据。无需删除依赖。若要重开已结束范围，仍遵循本人授权及祖先确认规则。
 
 ### 里程碑进度与下游
 
@@ -191,6 +197,8 @@ Hub 根据当前有效的 integration 自动汇总贡献，逐一核对不同的
 3. 在对应仓库用 `gh pr list --state all --head <集成分支> --base main` 先对账。核对来源、目标、清单和 SHA。未存在才用 `gh pr create --head <集成分支> --base main --title <用户目标> --body-file <汇总说明>`。说明列出目标、工单、贡献、五项结果和遗留。按现行 CI、评审和授权合并，使用 `gh pr merge <编号> --merge --match-head-commit <候选提交>`。内层向上层交接，遵守上层保护。目标或候选变化时先更新验证。回执丢失要核对原 PR 和远端，不能重复开单。
 4. 同一 manage 入口提交 kind=milestone_delivery，task 传 manifest、github_id、previous（候选 revision）、head、pr、result（合并 SHA）。内层直接集成可省略 pr。核实后 progress.deliveries 按仓记录 PR、分支、候选、证据和逐票引用，delivery_gaps 列出缺仓或缺合并。多仓仅补缺失部分。身份、父提交、候选、目标或清单不一致时不签发交付。请求结果不明先查进度或重放原请求。合并证明仍需后续实际目标合验。
 
+若汇总 PR 已合并且当前清单尚未登记候选，直接调用 `milestone_delivery`。传 `previous=0`，同时填写步骤 2 的全部候选字段和步骤 4 的 pr、result。base 和 head 分别为真实合并提交的第一、第二父提交。五项检查必须对应原候选，缺失时在该版本补验。Hub 核对逐票贡献与基线包含关系、双亲、PR 仓库及分支、真实合并和当前目标可达性，一次写入候选和交付。无需回退 main、恢复已删分支或再开 PR。已登记候选时沿用步骤 4。回读 deliveries 后继续原目标合验。
+
 ### 里程碑 GitHub 校验与限流恢复
 
 每次新校验都向 GitHub 核对仓库数字 ID 和名称。候选与目标分支、PR 合并状态和当前目标可达性按阶段实时核对。Hub 在单个进程内按项目、绑定版本、仓库 ID 与名称、认证范围复用已证实的完整 SHA 祖先关系和有序双亲。连成一条链的贡献优先比较链尾，缺少证明时才补查。拒绝访问时清除对应缓存，重启或容量淘汰后重新查证。缓存只保存提交关系，不保存令牌、分支结论或交付状态。
@@ -207,9 +215,9 @@ GitHub 返回 429 或明确限流的 403 时，Hub 返回 HTTP 429、Retry-After
 
 ### 从原始场景收口
 
-负责人重新读里程碑 context 和 milestone_progress，核对原话、环境、清单、逐票成果与 delivery_gaps。合验通过前，不要把已交接的子票单独改为完成。
+负责人重新读里程碑 context 和 milestone_progress，核对原话、环境、清单、逐票成果与 delivery_gaps。已完成子票保留其验收和贡献，合验时关联主分支证据，不重复关单。仅交接且未集成的代码仍不能完成。
 
-- 发现问题用 complete，kind=milestone_review，传当前里程碑 ticket_id、row_version、snapshot_id、request_id、summary 和 task。task 包含 manifest、issue。ticket 问题另传 ticket_id 指向原子票，原执行者或合法接手人重新认领、修复和交接。contract 表示负责人协调，omission 表示原目标漏项，addition 表示范围决定归用户，release 表示待发布。新增需求单独跟踪，不能把范围建议当用户决定。
+- 发现问题用 complete，kind=milestone_review，传当前里程碑 ticket_id、row_version、snapshot_id、request_id、summary 和 task。task 包含 manifest、issue。ticket 问题另传 ticket_id 指向原子票，未关闭的里程碑下，局部完成的子票可退回进行中，历史仍保留。若会使已关闭祖先失效，先核对影响并按原流程取得确认。原执行者或合法接手人重新认领、修复和交接。contract 表示负责人协调，omission 表示原目标漏项，addition 表示范围决定归用户，release 表示待发布。新增需求单独跟踪，不能把范围建议当用户决定。
 - 通过时同一入口传 kind=milestone_close、summary、evidence（原 AC 与 goal.status、goal.result、goal.evidence、goal.gaps）及以下 task。负责人负责核实含义和观察真实性。Hub 核对原 Goal、版本、要求的场景、预期与观察是否一致及既有权限。明确要求人工确认的项不能自动签发。
 - 场景按用户原话列出预期。单机测试即使通过也无法替代下例第二台设备的实际观察。每个必需 AC 都要有对应场景和证据。
 

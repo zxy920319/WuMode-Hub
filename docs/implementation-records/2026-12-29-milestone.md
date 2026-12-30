@@ -6,7 +6,7 @@
 
 1. 用户在现有父卡填写 Goal 和验收条件，把类型改为 Milestone。后代默认归最近的 Milestone。普通分组照常展开，内层 Milestone 合验后向外层交一份结果。
 2. 负责人把需求版本、接口约定、环境和验证方法记入基线。代码项目逐仓确认保护规则，从目标分支准备集成分支。示例为 `main → milestone/M`。无代码时直接核对交付物。
-3. 每位执行者在独立目录和任务分支工作。按本票 AC 自检，代码票提交单测、提交号和改动路径，用 `complete` 的 `milestone_result` 交接。执行结束，卡片等待合验。负责人串行把任务分支合入集成分支。仓库要求内部 PR 时按保护规则提 PR。下游从已核实的集成结果继续，显式规定等合并或部署的依赖仍要等。
+3. 每位执行者在独立目录和任务分支工作。按本票 AC 自检，代码票提交单测、提交号和改动路径，用 `complete` 的 `milestone_result` 交接。执行结束，负责人串行把任务分支合入集成分支。按 #618 的更新，普通代码票经 `milestone_integrate` 核实后正常完成，非代码或存量已集成票可用 `complete` 的 `milestone_child` 完成。里程碑另行合验。仓库要求内部 PR 时按保护规则提 PR。下游从已核实的集成结果继续，显式规定等合并或部署的依赖仍要等。
 4. 负责人查看 `milestone_progress`。例如 23/23 只表示全部交出，待集成时仍有缺口。可合验后同步目标分支，对同一候选跑集成、E2E、构建、回归和 Goal 预检。逐仓登记候选，默认每仓开一份从集成分支到 main 的 PR，按原保护要求合并并回读。内层只交给外层。部分仓库失败时只补缺失的仓库。
 5. 负责人按原 Goal 在要求的环境复测。用 `milestone_review` 记录缺陷并退回原票，接口冲突和漏拆由负责人协调，新增需求由用户决定。通过后用 `milestone_close` 集中收口。明确要求本人验收或运行版本时需对应证据。回执丢失先查进度与历史，再按原请求键重试。
 
@@ -25,6 +25,7 @@ npm ci --ignore-scripts
 npm run docs:build
 npm run check
 $env:WUMODE_TEST_BUSINESS_EXE = (Get-Command wumode).Source
+$env:WUMODE_TEST_MILESTONE_NEXT = '1'  # #618，使用支持 next 的 CLI
 go test -count=1 -v ./internal/milestonegit ./internal/adapters/postgres ./cmd/core -run 'TestNestedMilestoneCandidate|TestMilestoneManualCheck|TestLocalPreparation|TestSerialIntegration|TestUserScenario|TestDeviceTicketMatrix|TestBusinessSessionCLI'
 $env:WUMODE_TEST_OWNER_BROWSER = '1'
 $env:WUMODE_TEST_CALENDAR_BROWSER = '1'

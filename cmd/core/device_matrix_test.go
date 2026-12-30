@@ -269,6 +269,48 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		_, err := pool.Exec(ctx, "INSERT INTO repository_bindings(workspace_id,project_id,binding_id,revision,github_id,full_name,canonical_branch,merge_method) VALUES($1,$2,$3,1,42,'team/result','main','merge')", w, q, uuid.New())
 		must(err)
 	}
+	t.Run("milestone child completion", func(t *testing.T) {
+		manager := connect(authority.ProjectManage)
+		call := func(action string, in remote.Request, want int) remote.Response {
+			t.Helper()
+			in.Native, in.Project = native.String(), q
+			if in.Key == uuid.Nil && in.Kind != "milestone_progress" && in.Kind != "milestone_results" {
+				in.Key = uuid.New()
+			}
+			return send(t, action, manager.Hub[q], in, want)
+		}
+		j := progressJourney{t, call, uuid.New()}
+		j.crossScopeDependency()
+		scope := j.newScope()
+		group := scope.create("general", uuid.Nil, "")
+		sub := progressJourney{t, call, group}
+		producer := sub.create("general", uuid.Nil, "")
+		sub.submit(producer)
+		leaf := sub.create("general", producer, "")
+		c := call("context", remote.Request{Ticket: leaf}, 200)
+		call("complete", remote.Request{Ticket: leaf, Version: c.Version, Snapshot: *c.Snapshot, Kind: "milestone_child"}, 409)
+		sub.submit(leaf)
+		c = call("context", remote.Request{Ticket: leaf}, 200)
+		results := make(chan int, 2)
+		for range 2 {
+			req := remote.Request{Native: native.String(), Project: q, Ticket: leaf, Version: c.Version, Snapshot: *c.Snapshot, Kind: "milestone_child", Key: uuid.New()}
+			go func() { results <- request("complete", manager.Hub[q], req).Code }()
+		}
+		codes := []int{<-results, <-results}
+		slices.Sort(codes)
+		if !slices.Equal(codes, []int{200, 409}) {
+			t.Fatal("concurrent child completions", codes)
+		}
+		producerCtx := call("context", remote.Request{Ticket: producer}, 200)
+		call("complete", remote.Request{Ticket: producer, Version: producerCtx.Version, Snapshot: *producerCtx.Snapshot, Kind: "milestone_child"}, 200)
+		g := call("context", remote.Request{Ticket: group}, 200)
+		call("complete", remote.Request{Ticket: group, Version: g.Version, Snapshot: *g.Snapshot, Summary: "group", Evidence: map[string]string{"AC-1": "verified"}}, 200)
+		if p := scope.read(); !p.Ready || p.Items[0].Result == nil || p.State == "done" {
+			t.Fatal("group lost child proof", p.Gaps)
+		}
+		scope.closeVerified()
+		j.mergedBeforeRegistration()
+	})
 	t.Run("milestone code checkout", func(t *testing.T) {
 		id := uuid.New()
 		var secondTicket uuid.UUID
@@ -360,12 +402,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			provider.reject = true
 			call("manage", in, 422)
 			provider.reject = false
+			call("complete", remote.Request{Ticket: job.Ticket, Kind: "milestone_child", Snapshot: job.Snapshot, Version: view.Current.Version}, 422)
 			call("manage", in, 200)
 			count := provider.calls
 			call("manage", in, 200)
 			res = call("manage", remote.Request{Ticket: job.Ticket, Kind: "milestone_results"}, 200)
 			if json.Unmarshal(res.Context, &view) != nil || view.Status != "integrated" || view.Integration == nil || count == 0 || provider.calls != count {
 				t.Fatal(string(res.Context), count, provider.calls)
+			}
+			if !view.Completed || call("context", remote.Request{Ticket: job.Ticket}, 200).State != "done" {
+				t.Fatal("integrated child still active")
 			}
 			if index == 0 {
 				journey.ready(downstream, true, "dddddddddddddddddddddddddddddddddddddddd")

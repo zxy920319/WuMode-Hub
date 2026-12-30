@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/milestonegit"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
@@ -64,10 +65,25 @@ func (q *Queries) IntegrateMilestone(ctx context.Context, c Command, in remote.R
 			return Reply{}, nil, err
 		}
 	}
+	// Internal integration satisfies the default code gate. A separately
+	// required delivery may still be pending; keep the verified integration.
+	closed := view.Completed
+	if !closed {
+		err = q.completeHandoff(ctx, a, r, &proof)
+		closed = err == nil
+		var gap DeliveryGap
+		if err != nil && !errors.As(err, &gap) {
+			return Reply{}, nil, err
+		}
+	}
 	body, err := json.Marshal(proof)
 	if err != nil {
 		return Reply{}, nil, err
 	}
-	raw, err := json.Marshal(remote.Response{Session: *c.SessionID, Version: r.Version, State: "integrated", Context: body})
+	state, version := "integrated", r.Version
+	if closed {
+		state, version = "done", r.Version+1
+	}
+	raw, err := json.Marshal(remote.Response{Session: *c.SessionID, Version: version, State: state, Context: body})
 	return Reply{Status: 200, Body: raw}, nil, err
 }

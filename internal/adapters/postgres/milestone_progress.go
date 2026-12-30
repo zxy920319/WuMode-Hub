@@ -67,6 +67,21 @@ func (q *Queries) milestoneDependencies(ctx context.Context, a RemoteContextPara
 				return err
 			}
 			plan := book.Plans[id]
+			if done && plan.Verified && plan.MergeVersion != dep["result_commit"] {
+				// Local completion is immutable. Only the matching final receipt
+				// can promote this dependency from its feature SHA to main.
+				for i := len(book.History) - 1; i >= 0; i-- {
+					change := book.History[i].Change
+					if change.Action != "verified" || len(change.Tickets) != 1 || change.Tickets[0] != id {
+						continue
+					}
+					var proof VerifiedDelivery
+					if json.Unmarshal([]byte(change.Evidence), &proof) == nil && proof.MilestoneResult == dep["completion_id"] && proof.Target == "main" && proof.Result == plan.MergeVersion {
+						dep["result_commit"] = proof.Result
+					}
+					break
+				}
+			}
 			valid := done && plan.Verified && !plan.Abandoned && plan.MergeVersion != "" && plan.MergeVersion == dep["result_commit"]
 			if gate == "deployed" {
 				count := 0
@@ -88,6 +103,18 @@ func (q *Queries) milestoneDependencies(ctx context.Context, a RemoteContextPara
 		}
 		upstream := a
 		upstream.ID = key
+		if dep["state"] == "done" {
+			version, err := q.closedPredecessor(ctx, upstream, c.Milestone.ID)
+			if err != nil {
+				return err
+			}
+			if version != 0 {
+				dep["availability"], dep["verified"], dep["closure_version"] = "closed_unverified", false, version
+				continue
+			}
+			c.Ready = false
+			continue
+		}
 		v, err := q.currentResult(ctx, upstream)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -251,6 +278,21 @@ func (q *Queries) MilestoneProgress(ctx context.Context, a RemoteContextParams) 
 		switch {
 		case x.Status == "repair":
 		case x.State == "done":
+			if x.Type != "milestone" {
+				child := a
+				child.ID = x.Ticket
+				view, err := q.currentResult(ctx, child)
+				if err != nil {
+					return p, err
+				}
+				if view.Completed {
+					if view.Current == nil || view.Current.Milestone != a.ID || x.Type == "code" && view.Integration == nil {
+						x.Status = "repair"
+						break
+					}
+					x.Result, x.Integration = view.Current, view.Integration
+				}
+			}
 			x.Status = "completed"
 			x.Responsibility = "milestone"
 			p.Implemented++
@@ -297,4 +339,47 @@ func (q *Queries) MilestoneProgress(ctx context.Context, a RemoteContextParams) 
 		return p, err
 	}
 	return p, nil
+}
+
+// A relayed owner closure can satisfy an ordering dependency across scopes.
+// It is not a completion, a passing test, or evidence for a delivery gate.
+func (q *Queries) closedPredecessor(ctx context.Context, a RemoteContextParams, scope uuid.UUID) (int64, error) {
+	var version int64
+	err := q.db.QueryRow(ctx, `SELECT t.row_version FROM ticket_work t
+ JOIN owner_board_moves m ON (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(t.workspace_id,t.project_id,t.id,t.row_version,t.state)
+ WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.state='done'
+ AND NOT EXISTS(SELECT FROM outstanding_defects WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3)
+ AND EXISTS(SELECT FROM command_receipts cr WHERE cr.workspace_id=$1 AND cr.project_id=$2 AND cr.actor_id=m.actor_id
+ AND cr.operation='POST /remote/v1/manage/force_close/'||$3::uuid::text
+ AND convert_from(cr.response,'UTF8')::json->>'row_version'=t.row_version::text)`, a.WorkspaceID, a.ProjectID, a.ID).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	// Fetch the definition without recursively resolving its dependencies.
+	var canonical, milestone *string
+	err = q.db.QueryRow(ctx, importedContext, a.WorkspaceID, a.ProjectID, a.ID).Scan(nil, nil, &canonical, nil, &milestone)
+	if err != nil {
+		return 0, err
+	}
+	var parent MilestoneScope
+	var req Requirements
+	if canonical == nil || milestone == nil || json.Unmarshal([]byte(*milestone), &parent) != nil || parent.ID == uuid.Nil || parent.ID == scope || json.Unmarshal([]byte(*canonical), &req) != nil {
+		return 0, nil
+	}
+	for _, ac := range req.Ticket.Definition.Acceptance {
+		if ac.Required && (needsOwner(ac.Verification) || ac.Check != nil && ac.Check.Method != "automated") {
+			return 0, nil
+		}
+	}
+	if err = q.CheckDelivery(ctx, a.WorkspaceID, a.ProjectID, a.ID, req.Ticket.Type == "code", false); err != nil {
+		var gap DeliveryGap
+		if errors.As(err, &gap) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	return version, nil
 }
