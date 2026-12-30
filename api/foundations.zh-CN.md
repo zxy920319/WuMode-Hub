@@ -75,3 +75,11 @@
 一句话建项仍可直接完成。勾选协作草稿可在创建后审阅，也可稍后从项目 Instructions 打开。负责人可以手填，或粘贴当前 Agent 给出的 JSON 建议，例如 `{"audience":"项目维护者","verification":"在空目录演练首次配置"}`。页面不调用外部模型。导入只补充尚未处理的空白项，保留已有描述、修改、拒绝及暂缓的决定。
 
 迁移 `00117` 为每个项目单独保存审阅草稿。创建或保存回执丢失时，先用原项目 ID 或请求键核对。版本冲突时保留本地内容，核对较新版本后再编辑。只有明确采纳的内容才能转入 Instructions 编辑器。已有配置块需人工合并。保存审阅和转入编辑器都不会发布，仍需按原权限确认发布，之后新会话才能读到该版。
+
+## 通过当前对话补全同一份草稿
+
+迁移 `00119` 为原草稿记录可由 Agent 接续的字段，并单独保留无正文的幂等回执。原有内容默认私有。只有同一项目的 `read` 及 `project:manage` 同时有效时才可调用。无权或已撤销的会话不能读取草稿。普通概览、工单和已发布依据不包含这些内容。
+
+- 查询 `projects.foundation_draft` 能力后向 manage 提交 `{"kind":"foundation_draft"}`。context 内有 project_id、version、items、locked，最近一次经此入口保存时还有 request。locked 仅列本人维护的键，不返回正文。本人之后编辑某一项即收回该项的对话访问权。
+- 展示差异并获得用户明确保存授权后，按 `projects.foundation_patch` 能力调用 manage。提交 `kind=foundation_patch`、原 row_version（首次为 0）、新 request_id 和 task，例如 `{"confirmed":true,"items":{"boundary":{"source":"manual","state":"accept","text":"只调整洗衣时段"}}}`。建议只能以 suggestion 和 pending 组合提交。服务在事务中重新核对项目权限，confirmed 表示调用方已核对用户意图，不能授予权限。
+- 保存后回读，同键同版本同内容可重试。409 表示版本、键或字段归属冲突，重新核对后才能更新。没有能力时在本人原入口继续。任何保存都不会代替发布。降级前需先保全回执。
