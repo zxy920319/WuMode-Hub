@@ -1,6 +1,6 @@
 # 读取项目协作指南
 
-在当前设备和项目上查询 `projects.foundations` 能力。有 `read` 权限时，把 `{"kind":"foundations"}` 交给 `wumode --project <UUID> manage`。可选 `object_id` 指定一份本项目已发布的 Spec。仅在当前工单或项目规则明确引用该 Spec 时使用。请求不带写入键、工单、正文或版本。此接口不认领、不确认、不写入，也不依赖仓库绑定。
+在当前设备和项目上查询 `projects.foundations` 能力。有 `read` 权限时，把 `{"kind":"foundations"}` 交给 `wumode --project <UUID> manage`。可选 `object_id` 指定一份本项目已发布的 Spec。仅在当前工单或项目规则明确引用该 Spec 时使用。可选 `ticket_id` 指定同项目的工单以比较目标。请求不带写入键、正文或版本。此接口不认领、不确认、不写入，也不依赖仓库绑定。
 
 ## 正文与来源
 
@@ -37,3 +37,31 @@
 例如 `{"status":"unconfigured","sources":[]}` 表示无配置。`{"status":"conflict","conflicts":[{"decision":"release","scope":"web","sources":[0,1]}]}` 表示需核对 `sources[0]` 和 `sources[1]`。下标从零开始，仅在当前响应内有效。401、403、404 不返回指南正文。
 
 保存仍使用 `instruction` 或 `spec` 和最新 `row_version`，发布使用对应的 `publish_instruction` 或 `publish_spec` 及独立权限。草稿不进入摘要。回执丢失先核对原请求，同一请求键和原载荷可幂等重试。409 时重新读取并核对他人修订。恢复旧内容应另存草稿后按权限发布新修订，不改写历史。
+
+## 阶段目标与贡献
+
+项目描述和纯文字使命继续有效。需要量化时，可以在 Instructions 的同一个协作指南块内添加以下 `objective` 字段。这里使用虚构的导入功能示例。
+
+```json
+{
+  "objective": {
+    "phase": "小范围试用",
+    "period": "试用期",
+    "outcome": "编辑在提交前能发现错误的列名",
+    "contributions": [
+      {
+        "subsystem": "导入预览",
+        "change": "预览时标明错误列名",
+        "measure": "每 10 个列名错误样本中成功提示的个数",
+        "baseline": 0,
+        "target": null,
+        "evidence": "导入样例集第一版，列名校验组"
+      }
+    ]
+  }
+}
+```
+
+只需要文字时仅填 `outcome`。贡献可选，最多 12 项。每项说明子系统、改变和可回查的验证依据。数值需配观察口径，未知为 `null`，已测得零为 `0`。不采集遥测。保存草稿不会改变当前目标。本接口只把项目负责人发布的本项目 Instructions 中的阶段目标作为正式值。其他来源的阶段目标标为 `pending_objective` 并省略内容。授权编辑可保留建议供审阅。切换阶段后通过旧交接记录中的文档 ID、修订与摘要核对旧版。
+
+按票读取时，`ticket` 同时返回本票、实际目标来源票、来源版本、目标与比较结果。`project_source` 是对应发布来源的下标，缺省时参考项目描述。不同措辞会提示 `clarify_contribution`，需核对本票如何促成当前结果，不能据此判定冲突或改写任一目标。`same_text` 仅代表文字相同，`unknown` 表示缺少依据。父票引用失效时不自动换用另一个目标。
