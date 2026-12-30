@@ -53,9 +53,10 @@ export function Caption({ item }: { item: Item }) {
     </>
   );
 }
-import {ReleaseGroups,type ReleaseGroup} from "./release-home";
+import {ReleaseGroups,useReleases} from "./release-home";
 export function Pending({
- releases,
+  revision,
+  logout,
   items,
   projects,
   presence,
@@ -66,7 +67,8 @@ export function Pending({
   notices,
   drafts,
 }: {
-  releases: ReleaseGroup[];
+  revision: number;
+  logout: () => void;
   items: Item[];
   projects: Project[];
   presence: Row[] | null;
@@ -112,7 +114,8 @@ export function Pending({
     : undefined;
   const missing=unresolved(presence,items).filter(({r})=>
     (!scope || scope===r.project) && (!kind || kind==="0"));
-  const batches=kind?[]:releases.filter(g=>!scope||g.project.ID===scope);
+  const releases=useReleases(projects,revision,!failed,logout);
+  const batches=kind?[]:releases.needed.filter(g=>!scope||g.project.ID===scope);
   const names=new Map(projects.map(p=>[p.ID,p.Name]));
   presence?.forEach(r=>names.set(r.project,r.name));
   function focusItem() {
@@ -172,6 +175,7 @@ export function Pending({
         </span>
         <NoticeSummary status={notices}/>
       </div>
+      {releases.error&&!kind&&!failed&&<p role="status">{t("Release data unavailable","发布信息暂不可用")} <button onClick={reload}>{t("Retry releases","重试读取发布")}</button></p>}
       <ReleaseGroups groups={batches}/>
       {scope && <a href={boardRoute(scope,{})}>{t("Project requests, connections and acceptance","项目待决定、连接与验收提醒")}</a>}
       {!presence && (

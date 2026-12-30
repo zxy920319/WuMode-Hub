@@ -51,7 +51,7 @@ export function useReleases(
       ? [{ project, rows, attention: releaseNeeds(rows) }]
       : [];
   });
-  return { groups, error, needed: groups.filter((g) => g.attention.length) };
+  return { error, needed: groups.filter((g) => g.attention.length) };
 }
 export function ReleaseGroups({ groups }: { groups: Group[] }) {
   if (!groups.length) return null;
@@ -91,4 +91,3 @@ export function ReleaseGroups({ groups }: { groups: Group[] }) {
     </section>
   );
 }
-export type ReleaseGroup = Group;
