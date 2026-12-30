@@ -111,7 +111,7 @@ export async function checkSetup(page,fixture,mobile){
   await page.goto(root+"#projects");
   await page.getByRole("button",{name:"新建项目",exact:true}).click();
   const dialog=page.getByRole("dialog",{name:"新建项目",exact:true});
-  const idea=dialog.getByLabel("用一句话介绍你的想法");
+  const idea=dialog.getByLabel("用一句话介绍这个项目");
   await idea.waitFor();
   assert.equal(await dialog.getByLabel("管理项目").count(),0);
   assert.equal(await dialog.locator("details[open]").count(),0);
@@ -274,7 +274,9 @@ export async function checkSetup(page,fixture,mobile){
   await page.reload();
   const guide=page.locator(".service-guide");
   await guide.getByText("暂无可见设备").waitFor();
-  assert.equal(await guide.locator("article").count(),10);
+  assert.equal(await guide.locator("article.maintenance").count(),1);
+  assert.deepEqual(await guide.locator("article:not(.maintenance) > div:first-child > strong").allTextContents(),
+    ["Deck","CLI / Hook","Messenger","MQTT","项目记忆","文件存储","Vault","Home Assistant","Git","PWA"]);
   await guide.getByText("未接入",{exact:true}).waitFor();
   await page.route("**/owner/setup",r=>r.fulfill({json:{preferences:{version:0},authentication:"tailnet",has_projects:true,
     services:{git:true,reminders:false,mqtt:true,files:false,memory:true}}}),{times:1});

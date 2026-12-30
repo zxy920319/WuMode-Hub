@@ -7,6 +7,8 @@ export function useDraftGuard(active: boolean, canLeave: () => boolean) {
     if (!active) return;
     const url = location.href, state = history.state;
     const back = (event: PopStateEvent) => {
+      // This back step belongs to the modal above the still-mounted editor.
+      if (location.href === url && document.querySelector("dialog.personal-memory[open]")) return;
       if (canLeave()) return;
       event.stopImmediatePropagation();
       history.pushState(state, "", url);

@@ -154,6 +154,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_IA_TEST) {
+    const {checkIA} = await import("./ia.browser.mjs");
+    await checkIA(page, projects, rows);
+    assert.deepEqual(errors, []);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_SCREENSHOTS) {
     const {screenSweep}=await import("./screen-sweep.browser.mjs");
     await screenSweep(page,projects,rows);
@@ -924,7 +931,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
     })
     await page.goto("https://fixture.invalid/app/#board?project="+projects[0].ID)
     await page.getByRole("button",{name:"菜单",exact:true}).click()
-    await page.locator("#project-menu").getByRole("button",{name:"Memory",exact:true}).click()
+    await page.locator("#project-menu").getByRole("button",{name:"项目知识库",exact:true}).click()
     await page.getByText("知识图谱",{exact:true}).click()
     for(const layout of ["force","radial","antv-dagre","circular","combo"]){
       await page.locator('[aria-label="布局"]').selectOption(layout)

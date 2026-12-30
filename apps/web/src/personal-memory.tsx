@@ -1,5 +1,6 @@
 import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
+import { useDialogBack } from "./use-dialog-back";
 import { Modal } from "./modal";
 import { t } from "./pwa-language";
 import "./personal-memory.css";
@@ -17,9 +18,9 @@ type Entry = {
   SavedAt?: string;
 };
 type Page = { Items: Entry[]; More: boolean };
-type Props = { csrf: string; close: () => void; logout: () => void };
+type Props = { newNote?: boolean; csrf: string; close: () => void; logout: () => void };
 
-export function PersonalMemory({ csrf, close, logout }: Props) {
+export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
   const label = t("My memories", "我的记忆");
   const types = {
     preference: t("Preference", "偏好"), habit: t("Habit", "习惯"),
@@ -32,8 +33,11 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
   const [historyID, history] = useState("");
   const [page, display] = useState<Page>();
   const [refresh, reload] = useState(0);
-  const [draft, edit] = useState<Entry>();
-  const [base, select] = useState<Entry>();
+  function blank(): Entry {
+    return {ID: crypto.randomUUID(), Revision: 0, Category: "note", Title: "", Body: "", Disabled: false};
+  }
+  const [base, select] = useState<Entry | undefined>(() => newNote ? blank() : undefined);
+  const [draft, edit] = useState<Entry | undefined>(base);
   const [busy, wait] = useState(false);
   const [chosen, choose] = useState<Entry[]>([]);
   const [error, warn] = useState("");
@@ -117,8 +121,9 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
     } catch { warn(t("Deletion unconfirmed. Verify the current version and erasure journal.","删除未确认，请核对当前版本和遗忘记录卷。")); }
     finally {wait(false);}
   }
+  const dismiss = useDialogBack(close, discard);
   return <Modal dialog={dialog} heading={label} label={label} className="personal-memory"
-    onDismiss={() => { if (discard()) close(); }}>
+    onDismiss={dismiss}>
     {error && <p role="alert">{error}</p>}
     {draft ? <>
       <div className="pm-row">
@@ -154,7 +159,7 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
           </button>
         </article>}
         <button className="pm-primary" disabled={!!latest || !dirty || !draft.Title.trim() || !draft.Body.trim()}
-          onClick={() => void save(draft)}>{busy ? t("Saving…","保存中…") : t("Save", "保存")}</button>
+          onClick={() => void save(draft)}>{busy ? t("Saving…","保存中…") : draft.Category === "note" ? t("Save note","保存笔记") : t("Save", "保存")}</button>
       </fieldset>
     </> : <>
       {!historyID&&<MemoryTools csrf={csrf} reload={()=>{choose([]);reload(n=>n+1);}}/>}
@@ -169,7 +174,7 @@ export function PersonalMemory({ csrf, close, logout }: Props) {
         <select aria-label={t("Status", "状态")} value={disabled ? "off":"on"} onChange={e => { filter(e.target.value==="off"); move(0); }}>
           <option value="on">{t("Active","使用中")}</option><option value="off">{t("Disabled","已停用")}</option>
         </select>
-        <button className="pm-primary" onClick={() => begin({ID: crypto.randomUUID(), Revision: 0, Category: "note", Title: "", Body: "", Disabled: false})}>
+        <button className="pm-primary" onClick={() => begin(blank())}>
           {t("New memory", "新增记忆")}
         </button>
       </div>}

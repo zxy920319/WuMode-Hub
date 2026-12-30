@@ -257,6 +257,7 @@ export function OwnerBoard({
   }, [title, busy, retry, project, loading]);
   const editor = useRef<{ canDismiss: () => boolean }>(null);
   const detail = useRef<HTMLDialogElement>(null);
+  const detailClosed = useRef(false);
   useEffect(() => {
     if (offline) return;
     const controller = new AbortController();
@@ -957,6 +958,7 @@ export function OwnerBoard({
       trigger.current = document.activeElement?.closest(".pop")
         ? document.querySelector<HTMLButtonElement>(".board-page button[aria-expanded].icon-button")
         : document.activeElement as HTMLElement;
+      detailClosed.current = false;
       detail.current?.showModal();
     }
     inspect(c.ID);
@@ -1585,7 +1587,7 @@ export function OwnerBoard({
                   </button>
                 ))}
                   <small>{t("Connections","连接")}</small>
-                  <button disabled={!ready} onClick={()=>{toggle(false);openMemory(true)}}><Database aria-hidden />Memory</button>
+                  <button disabled={!ready} onClick={()=>{toggle(false);openMemory(true)}}><Database aria-hidden />{t("Project knowledge","项目知识库")}</button>
                   <button disabled={!ready} onClick={()=>{toggle(false);openAssistant()}}><Bot aria-hidden />WuMode Deck</button>
                   <button disabled={!project || offline || loading} onClick={()=>{toggle(false);showSettings(true);settings.current?.showModal()}}>
                     <Settings2 aria-hidden />{t("Settings", "设置")}
@@ -1685,6 +1687,7 @@ export function OwnerBoard({
               <span>{p.Name}</span>
             </button>)}
           </div>}}
+        knowledge={ready && !reviews.global && !offline ? ()=>openMemory(true) : undefined}
         board={openColumns} project={project} review={()=>{if(!pageGuard.current||pageGuard.current())reviews.browse()}}
         links={[
           ...projects.map(p=>({label:p.Name,href:boardRoute(p.ID,{})})),
@@ -1733,7 +1736,7 @@ export function OwnerBoard({
                   placeholder={t("What do you want to get done?","写下这次想完成的事")} onChange={e=>{warn("");edit(e.target.value)}}/>
                 <button disabled={busy||!title.trim()}>{retry?t("Verify and retry","核对并重试"):t("Record goal","记录目标")}</button>
               </form>}
-            board={openColumns} about={()=>sectionPanel("about")} activity={()=>setTimeline(true)} show={show} logout={logout}/>}
+            knowledge={()=>openMemory(true)} board={openColumns} about={()=>sectionPanel("about")} activity={()=>setTimeline(true)} show={show} logout={logout}/>}
           {offline && (
             <p role="status">
               {t(
@@ -2481,7 +2484,9 @@ export function OwnerBoard({
         onDismiss={dismissDetail}
         onClose={() => {
           // A fast Back from a sub-board can reopen the reader before the old close event runs.
-          if (detail.current?.open) return;
+          // Two queued close events (sub-board, then Escape) must consume only one entry.
+          if (detail.current?.open || detailClosed.current) return;
+          detailClosed.current = true;
           if (window.history.state?.boardDetail) window.history.go(-(window.history.state.taskDepth || 1));
           setLaterEdit("");
           setEditing(false);

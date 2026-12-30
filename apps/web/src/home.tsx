@@ -1,3 +1,4 @@
+import { enabled } from "./ia-features";
 import { postJSON } from "./post-json";
 import { savedCapture } from "./capture";
 import { ArrowRight, CalendarDays, Lightbulb, Plus, ScrollText, WandSparkles } from "lucide-react";
@@ -15,7 +16,7 @@ import { HubRail } from "./hub-rail";
 import { NoticeSummary,type NoticeStatus } from "./inbox";
 import "./home.css";
 import { ControlCenter } from "./control-center";
-import { PersonalMemory } from "./personal-memory";
+import { usePersonalMemory } from "./personal-access";
 
 import { needsAction } from "./pending-action";
 type Summary = Pick<Card,"ID"|"Key"|"Title"|"State"|"Due">;
@@ -77,7 +78,7 @@ export function Home({
 }) {
   const [presence, report]=useState<Row[]|null>(null);
   const drafts=useRef(new Map<string,string>());
-  const [personal, showPersonal] = useState(false);
+  const openMemory = usePersonalMemory();
   const [pendingNotices,attention]=useState<NoticeStatus>({});
   const [projects, list] = useState<Project[]>([]),
     [items, set] = useState<Item[]>([]),
@@ -381,6 +382,8 @@ export function Home({
           </form>
           <div className="capture-options">
             <a href="#ideas">{t("Save an idea without a project","记想法，无需项目")}</a>
+            {enabled("memory") && <button type="button" disabled={!openMemory}
+              onClick={e=>openMemory?.(e.currentTarget,true)}>{t("Write a note","写笔记")}</button>}
             <button ref={fullEditor} type="button" disabled={!projects.length || busy || !!pending || offline} onClick={fullTask}>{t("Full task editor","完整新建任务")}</button>
           </div>
           <dialog className="settings-dialog capture-project" ref={projectStep} aria-labelledby="capture-project-title">
@@ -446,7 +449,7 @@ export function Home({
               {!!running.length && (
                 <section>
                   <h2>
-                    {t("Continue working","继续工作")} ·{" "}
+                    {t("Tasks in progress","进行中的任务")} ·{" "}
                     {running.length}
                   </h2>
                   {running.slice(0, runningAll ? undefined : 5).map(row)}
@@ -482,7 +485,7 @@ export function Home({
                 )}
               </section>
               <section className="personal-entry">
-                <button disabled={offline} onClick={() => showPersonal(true)}>
+                <button disabled={offline} onClick={e => openMemory?.(e.currentTarget)}>
                   {t("My memories", "我的记忆")}<HubIcon name="ArrowUpRight" />
                 </button>
                 <small>{t("Preferences, habits, goals and notes", "偏好、习惯、目标与笔记")}</small>
@@ -502,7 +505,6 @@ export function Home({
           </nav>
         </div>
       </main>
-      {personal && !offline && <PersonalMemory csrf={csrf} close={() => showPersonal(false)} logout={logout} />}
     </div>
   );
 }

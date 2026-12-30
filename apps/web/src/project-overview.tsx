@@ -1,6 +1,9 @@
+import { ProjectHistory } from "./project-history";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Card } from "./board-client";
 import { t } from "./pwa-language";
 import { ArrowRight, Columns3 } from "lucide-react";
+import { enabled } from "./ia-features";
 import { NextWork } from "./next-work";
 
 export function ProjectOverview({
@@ -10,7 +13,7 @@ export function ProjectOverview({
   show,
   board,
   about,
-  activity,
+  activity, knowledge,
   logout,
 }: {
   csrf: string; code:boolean; recorded:string; capture:React.ReactNode;
@@ -21,8 +24,20 @@ export function ProjectOverview({
   board: () => void;
   about: () => void;
   activity: () => void;
+  knowledge: () => void;
   logout: () => void;
 }) {
+  const [historyOpen, setHistory] = useState(false);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const ideasLink = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(()=>{
+    const saved = history.state?.overviewReturn;
+    if (saved?.project !== project || !ideasLink.current) return;
+    ideasLink.current.focus({preventScroll:true});
+    window.scrollTo(0,saved.scroll);
+    const {overviewReturn, ...rest} = history.state;
+    history.replaceState(rest,"");
+  },[project]);
   const active = cards.filter((c) => !c.Archived && (c.State === "in_progress" || c.State === "blocked"));
   const blocked = active.filter(c => c.State === "blocked");
   const preview = [...blocked, ...active.filter(c => c.State !== "blocked")].slice(0,4);
@@ -40,6 +55,16 @@ export function ProjectOverview({
         <button onClick={about}>
           {t("About this project", "关于此项目")} <ArrowRight size={16} />
         </button>
+        {enabled("projects") && <nav className="overview-resources" aria-label={t("Project resources","项目资料")}>
+          <a ref={ideasLink} href={"#ideas?"+new URLSearchParams({project})} onClick={e=>{
+            if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            history.replaceState({...history.state,overviewReturn:{project,scroll:window.scrollY}},"");
+            history.pushState({fromOverview:project},"",e.currentTarget.href);
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          }}>{t("Related ideas","关联想法")}</a>
+          <button type="button" onClick={knowledge}>{t("Project knowledge","项目知识库")}</button>
+        </nav>}
       </div>
       <div>
         <h2>
@@ -55,7 +80,14 @@ export function ProjectOverview({
         <button onClick={activity}>
           {t("Project activity", "查看项目动态")} <ArrowRight size={16} />
         </button>
+        {enabled("history") && <button type="button" ref={historyButton}
+          aria-expanded={historyOpen} aria-controls={historyOpen ? "project-history" : undefined}
+          onClick={()=>setHistory(!historyOpen)}>{t("Project history","项目历程")} <ArrowRight size={16} /></button>}
       </div>
+      {historyOpen && <ProjectHistory activity={activity} project={project} cards={cards} show={show} close={()=>{
+        setHistory(false);
+        historyButton.current?.focus();
+      }}/>}
     </section>
   );
 }
