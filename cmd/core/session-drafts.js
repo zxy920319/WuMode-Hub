@@ -22,6 +22,7 @@ if (typeof window !== "undefined") window.witchupDrafts = (() => {
       if (remove) sessionStorage.removeItem("wu-recent:" + id);
     } catch {}
     try {
+      if (remove) localStorage.removeItem("wu-recent:" + id);
       if (localStorage.getItem(calendar(id)) !== null) {
         found = true;
         if (remove) localStorage.removeItem(calendar(id));

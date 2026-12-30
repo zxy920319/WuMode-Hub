@@ -1,3 +1,5 @@
+import { readVisits } from "./recent-visits";
+import { enabled } from "./ia-features";
 import { boardRoute, overviewLink } from "./board-route";
 import {useLive} from "./live";
 import { useState, useEffect, useRef } from "react";
@@ -45,17 +47,7 @@ function prefs(session: string): Pref {
   }
 }
 export function recent(session: string): string[] {
-  try {
-    return [
-      ...new Set<string>(
-        JSON.parse(sessionStorage.getItem("wu-recent:" + session) || "[]").map(
-          (v: { project: string }) => v.project,
-        ),
-      ),
-    ];
-  } catch {
-    return [];
-  }
+  return [...new Set(readVisits(session,enabled("recent")).rows.map(v=>v.project))];
 }
 export function ProjectSearch({
   current,

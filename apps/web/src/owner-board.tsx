@@ -660,10 +660,15 @@ export function OwnerBoard({
     select(id);
     choose(id);
   }
+  const opened = useRef({project:"",ticket:""});
   useEffect(() => {
-    if (project && synced && !loading && !readError && !draft)
+    if (!project || offline || !synced || loading || readError || draft) return;
+    if (focus && (!indexed || indexed.Archived)) return;
+    // Closing a task or refreshing its data isn't another visit to the board.
+    if (opened.current.project!==project || (focus && opened.current.ticket!==focus))
       remember(sessionID, project, focus);
-  }, [project, synced, loading, readError, draft, sessionID, focus]);
+    opened.current={project,ticket:focus};
+  }, [project, synced, loading, readError, draft, sessionID, focus, indexed, offline]);
   useEffect(() => {
     if (!project || loading || readError || !synced || !location.hash.startsWith("#board")) return;
     const handoff=fromCapture.current;

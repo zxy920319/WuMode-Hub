@@ -21,7 +21,7 @@ import { usePersonalMemory } from "./personal-access";
 import { needsAction } from "./pending-action";
 type Summary = Pick<Card,"ID"|"Key"|"Title"|"State"|"Due">;
 type Item = { p: Project; c: Summary };
-type Visit = { project: string; ticket: string };
+import { readVisits, recordVisit } from "./recent-visits";
 type EventRow = {
   ID: string;
   Occurrence: string | null;
@@ -34,28 +34,8 @@ type EventRow = {
   AllDay: boolean;
   Kind: string;
 };
-function visits(session: string): Visit[] {
-  try {
-    const rows = JSON.parse(
-      sessionStorage.getItem("wu-recent:" + session) || "[]",
-    );
-    return rows.filter((x: Visit) => x?.project);
-  } catch {
-    return [];
-  }
-}
-export function remember(session: string, project: string, ticket: string) {
-  try {
-    const rows = visits(session).filter(
-      (v) => v.project !== project || v.ticket !== ticket,
-    );
-    sessionStorage.setItem(
-      "wu-recent:" + session,
-      JSON.stringify([{ project, ticket }, ...rows].slice(0, 12)),
-    );
-  } catch {
-    /* Optional history */
-  }
+export function remember(session:string,project:string,ticket:string) {
+  recordVisit(session,project,ticket,enabled("recent"));
 }
 const link = (p: string, id = "") =>
   "#board?project=" +
@@ -101,7 +81,8 @@ export function Home({
   const busy = operation !== null;
   const [pending, hold] = useState<string>(saved?.pending || "");
   const [runningAll, showRunning] = useState(false);
-  const recent = visits(session);
+  const showVisits = enabled("recent");
+  const {rows:recent,persistent} = readVisits(session,showVisits);
   function persist(project: string, title: string, pending: string) {
     try {
       if (!title) sessionStorage.removeItem(storageKey);
@@ -231,7 +212,7 @@ export function Home({
         if (!saved) throw Error();
       }
       persist(project, "", "");
-      remember(session, project, id);
+      if (!showVisits) remember(session, project, id);
       edit("");
       hold("");
       say([t("Task added", "已添加任务"), saved.Key].filter(Boolean).join(" · "));
@@ -313,6 +294,7 @@ export function Home({
             <span>
               {item ? [item.c.Key, item.c.Title].filter(Boolean).join(" · ") : p.Name}
               {item && <small>{p.Name}</small>}
+              {showVisits && v.at && <small>{t("Opened","打开于")} · {new Date(v.at).toLocaleString()}</small>}
             </span>
             <HubIcon name="ArrowUpRight" />
           </a>,
@@ -429,6 +411,12 @@ export function Home({
             available={!offline && !loading && !failed} />
           <div className="wh-grid">
             <div>
+              {!loading && !failed && !offline && (history.length>0 || showVisits && !persistent) &&
+                <section className="recent-visits">
+                  <h2>{showVisits?t("Recently opened","最近打开"):t("Recent","最近访问")}</h2>
+                  {showVisits && <small>{persistent?t("This browser · current login","本浏览器 · 当前登录期间"):t("This visit only","本次浏览")}</small>}
+                  {history.slice(0,5)}
+                </section>}
               <section className="next-needs">
                 <h2><a href="#pending">{t("Needs my attention","需要我处理")} <small>{t("Project items","项目事项")} {loading || failed || offline ? "—":totalQueue}</small><ArrowRight size={17}/></a></h2>
                 {status(t("Pending","待处理"),loading,failed)}
@@ -490,12 +478,6 @@ export function Home({
                 </button>
                 <small>{t("Preferences, habits, goals and notes", "偏好、习惯、目标与笔记")}</small>
               </section>
-              {!!history.length && (
-                <section>
-                  <h2>{t("Recent", "最近访问")}</h2>
-                  {history.slice(0, 5)}
-                </section>
-              )}
             </div>
           </div>
           <nav className="next-highlights" aria-label={t("Shortcuts","快捷入口")}>
