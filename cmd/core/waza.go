@@ -18,16 +18,17 @@ import (
 )
 
 type promptRequest struct {
-	Combo   bool        `json:"combo,omitempty"`
-	Steps   []uuid.UUID `json:"steps,omitempty"`
-	Kind    string      `json:"kind"`
-	ID      uuid.UUID   `json:"id"`
-	Key     uuid.UUID   `json:"request_id"`
-	Version int64       `json:"version"`
-	Title   string      `json:"title"`
-	Body    string      `json:"body"`
-	Query   string      `json:"query"`
-	Offset  int         `json:"offset"`
+	Sync    *syncRequest `json:"sync,omitempty"`
+	Combo   bool         `json:"combo,omitempty"`
+	Steps   []uuid.UUID  `json:"steps,omitempty"`
+	Kind    string       `json:"kind"`
+	ID      uuid.UUID    `json:"id"`
+	Key     uuid.UUID    `json:"request_id"`
+	Version int64        `json:"version"`
+	Title   string       `json:"title"`
+	Body    string       `json:"body"`
+	Query   string       `json:"query"`
+	Offset  int          `json:"offset"`
 }
 
 func (s *ownerServer) waza(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
@@ -64,11 +65,15 @@ func (s *ownerServer) waza(w http.ResponseWriter, r *http.Request, owner uuid.UU
 }
 
 func (in promptRequest) readOnly() bool {
-	return in.Kind == "choices" || in.Kind == "list" || in.Kind == "get"
+	return in.Kind == "sync" || in.Kind == "choices" || in.Kind == "list" || in.Kind == "get"
 }
 
 func (in *promptRequest) valid() bool {
-	if in.Offset < 0 || strings.ContainsRune(in.Title+in.Body+in.Query, 0) {
+	if in.Kind == "sync" {
+		return !in.Combo && in.Sync != nil && in.Sync.valid() && in.Key == uuid.Nil &&
+			in.ID == uuid.Nil && in.Version == 0 && in.Offset == 0 && in.Title == "" && in.Body == "" && in.Query == "" && len(in.Steps) == 0
+	}
+	if in.Sync != nil || in.Offset < 0 || strings.ContainsRune(in.Title+in.Body+in.Query, 0) {
 		return false
 	}
 	if in.readOnly() {
@@ -90,6 +95,8 @@ func (in promptRequest) read(ctx context.Context, pool db.DBTX, ws uuid.UUID, de
 	var data []byte
 	var err error
 	switch in.Kind {
+	case "sync":
+		return in.Sync.page(ctx, pool, ws)
 	case "choices":
 		err = pool.QueryRow(ctx, `SELECT coalesce(json_agg(p),'[]') FROM (SELECT id,title FROM waza_prompts WHERE workspace_id=$1 ORDER BY title,id) p`, ws).Scan(&data)
 	case "get":
@@ -139,6 +146,8 @@ func (in promptRequest) promptError(w http.ResponseWriter, err error) {
 		} else {
 			w.WriteHeader(422)
 		}
+	case errors.Is(err, errSyncWorkspace):
+		w.WriteHeader(http.StatusForbidden)
 	case errors.Is(err, db.ErrKeyReused), errors.Is(err, db.ErrPromptChanged):
 		w.WriteHeader(409)
 	case errors.Is(err, pgx.ErrNoRows):

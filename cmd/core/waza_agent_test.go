@@ -93,6 +93,14 @@ func testAgentPrompts(t *testing.T, h *ownerServer, call func(string, string, an
 			t.Fatal("search or reuse failed")
 		}
 	}
+	sync := promptRequest{Kind: "sync", Sync: &syncRequest{Workspace: h.store.Workspace}}
+	call(route, legacy.Hub[p1], req(p1, "waza", sync), nil, 403)
+	invoke(p1, "combo", sync, 400)
+	invoke(p1, "waza", promptRequest{Kind: "sync", Sync: &syncRequest{Workspace: uuid.New()}}, 403)
+	if c.Operations["waza.sync"].Status != "available" {
+		t.Fatal("missing Waza sync capability")
+	}
+	testSyncPages(t, h.store.Workspace, a, b, func(r promptRequest, code int) json.RawMessage { return invoke(p1, "waza", r, code) })
 	combo := promptRequest{Kind: "save", ID: uuid.New(), Key: uuid.New(), Title: "Flow", Steps: []uuid.UUID{a.ID, b.ID}}
 	invoke(p2, "combo", combo, 200)
 	combo.Version = 1
@@ -143,6 +151,7 @@ func testAgentPrompts(t *testing.T, h *ownerServer, call func(string, string, an
 	invoke(p2, "waza", promptRequest{Kind: "get", ID: a.ID}, 404)
 	return func() {
 		for _, p := range []uuid.UUID{p1, p2} {
+			call(route, fresh.Hub[p], req(p, "waza", sync), nil, 401)
 			call(route, fresh.Hub[p], req(p, "waza", list), nil, 401)
 			call(route, fresh.Hub[p], req(p, "combo", combo), nil, 401)
 		}
@@ -195,4 +204,88 @@ func testWazaCLI(t *testing.T, h *ownerServer, exe string, b db.DeviceBundle, p 
 	}
 	run(fmt.Sprintf(`{"kind":"combo","request_id":"%s","task":{"kind":"delete","id":"%s","version":1}}`, uuid.New(), id), "manage")
 	t.Log("CLI over TLS: combo save, replay, get and delete passed")
+}
+
+func testSyncPages(t *testing.T, ws uuid.UUID, a, b promptRequest, invoke func(promptRequest, int) json.RawMessage) {
+	t.Helper()
+	type entry struct {
+		ID          uuid.UUID
+		Title, Body *string
+		Revision    string
+		Version     int
+		Effect      json.RawMessage
+	}
+	type page struct {
+		Schema    int
+		Workspace uuid.UUID `json:"workspace_id"`
+		Items     []entry
+		Next      *uuid.UUID
+		Snapshot  string
+	}
+	read := func(s syncRequest) page {
+		t.Helper()
+		var result page
+		if json.Unmarshal(invoke(promptRequest{Kind: "sync", Sync: &s}, 200), &result) != nil || result.Schema != 1 || result.Workspace != ws || len(result.Snapshot) != 64 || len(result.Items) > 25 {
+			t.Fatal("invalid sync page")
+		}
+		return result
+	}
+	s := syncRequest{Workspace: ws}
+	first := read(s)
+	if first.Next == nil || len(first.Items) != 25 {
+		t.Fatal("missing continuation")
+	}
+	s.After, s.Snapshot = first.Next, first.Snapshot
+	last := read(s)
+	if last.Next != nil || len(last.Items) != 2 || first.Snapshot != last.Snapshot {
+		t.Fatal("inconsistent page")
+	}
+	known := map[uuid.UUID]string{}
+	for _, v := range append(first.Items, last.Items...) {
+		if known[v.ID] != "" || v.Revision == "" || v.Version != 1 || v.Body == nil || v.Title == nil || string(v.Effect) != "null" {
+			t.Fatal("duplicate or incomplete prompt")
+		}
+		if v.ID == a.ID && *v.Body != a.Body || v.ID == b.ID && *v.Body != b.Body {
+			t.Fatal("body mismatch")
+		}
+		known[v.ID] = v.Revision
+	}
+	if known[a.ID] == "" || known[b.ID] == "" {
+		t.Fatal("lost items")
+	}
+	long := promptRequest{Kind: "save", ID: uuid.New(), Key: uuid.New(), Title: "Long", Body: "\n    " + strings.Repeat("测", 31995)}
+	invoke(long, 200)
+	invoke(promptRequest{Kind: "sync", Sync: &s}, 409)
+	scan := func(want bool) {
+		t.Helper()
+		s := syncRequest{Workspace: ws, Known: known}
+		found := false
+		for {
+			p := read(s)
+			for _, v := range p.Items {
+				if v.ID == long.ID {
+					if found || v.Body == nil || *v.Body != long.Body || v.Version != int(long.Version+1) {
+						t.Fatal("missing update")
+					}
+					found = true
+					known[v.ID] = v.Revision
+				} else if v.Body != nil || v.Title != nil || v.Revision != known[v.ID] {
+					t.Fatal("unchanged prompt resent")
+				}
+			}
+			if p.Next == nil {
+				break
+			}
+			s.After, s.Snapshot = p.Next, p.Snapshot
+		}
+		if found != want {
+			t.Fatal("add/delete not observed")
+		}
+	}
+	scan(true)
+	long.Key, long.Version, long.Body = uuid.New(), 1, "new\n  code  "
+	invoke(long, 200)
+	scan(true)
+	invoke(promptRequest{Kind: "delete", ID: long.ID, Version: 2, Key: uuid.New()}, 200)
+	scan(false)
 }
