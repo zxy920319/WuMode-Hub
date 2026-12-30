@@ -147,6 +147,52 @@ export async function checkSetup(page,fixture,mobile){
   assert.ok(await footer.getByRole("button",{name:"保存项目"}).isDisabled());
   await dialog.getByLabel("项目编号").fill("PR");
   assert.equal(await page.getByRole("checkbox",{name:/创建后选择 Agent/}).count(),0);
+  if(process.env.WUMODE_FOUNDATIONS_TEST){
+    await dialog.getByLabel(/创建后整理协作草稿/).check();
+    let draft={items:{},version:0}, saved=0, creates=0;
+    await page.route("**/app/board/workspace",r=>{
+      if(r.request().method()==="GET")return r.fulfill({json:projects});
+      const p=r.request().postDataJSON();
+      assert.equal(p.Action,"project");
+      creates++;
+      projects.push({id:p.Project,name:p.Name,description:p.Description,project_key:p.Key,repository:p.Repository,row_version:1});
+      return r.abort();
+    });
+    await page.route("**/app/board/workspace/*",r=>r.fulfill({json:[]}));
+    await page.route("**/app/board/workspace/activity/*",r=>r.fulfill({json:{reports:[],feeds:[],files:[],repos:[],tools:[],sessions:[]}}));
+    await page.route("**/app/board/workspace/foundation-draft/*",r=>{
+      if(r.request().method()==="GET")return r.fulfill({json:draft});
+      const body=r.request().postDataJSON();
+      if(++saved>1)return r.fulfill({status:409});
+      draft={...body,version:body.version+1};
+      return r.abort();
+    });
+    await dialog.getByRole("button",{name:"保存项目"}).click();
+    const editor=page.locator(".foundation-editor");
+    await editor.getByRole("button",{name:"保存审阅结果"}).waitFor();
+    assert.equal(creates,1);
+    assert.equal(await editor.getByLabel(/项目使命/).first().inputValue(),"整理搬家清单");
+    await editor.locator("select").nth(0).selectOption("accept");
+    await editor.locator(".foundation-row textarea").nth(1).fill("待澄清的用户");
+    await editor.locator("select").nth(1).selectOption("defer");
+    await editor.getByRole("button",{name:"保存审阅结果"}).click();
+    await editor.getByText("已核实保存结果。").waitFor();
+    await editor.getByRole("button",{name:"重新读取"}).click();
+    await editor.getByRole("button",{name:"将已保存的采纳项加入指令草稿"}).click();
+    const markdown=await page.getByLabel("Markdown 正文").inputValue();
+    assert.match(markdown,/整理搬家清单/);
+    assert.doesNotMatch(markdown,/待澄清的用户/);
+    assert.equal(await editor.locator("select").nth(1).inputValue(),"defer");
+    await editor.locator(".foundation-row textarea").nth(1).fill("保留修改");
+    await editor.getByRole("button",{name:"保存审阅结果"}).click();
+    await editor.getByText(/有人先保存了新版/).waitFor();
+    assert.equal(await editor.locator(".foundation-row textarea").nth(1).inputValue(),"保留修改");
+    assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.equal(creates,1);
+    assert.equal(writes.length,0);
+    console.log("Foundation editor, dropped receipts and conflict passed",width);
+    return;
+  }
   await page.getByRole("button",{name:"保存项目"}).click();
   await page.waitForURL(/#board\?project=/);
   await page.locator(".work:visible .columns").waitFor();

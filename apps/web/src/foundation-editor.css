@@ -1,0 +1,31 @@
+.workspace-panel .foundation-editor {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+.workspace-panel .foundation-editor fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  padding: 0;
+  border: none;
+}
+.workspace-panel .foundation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+.workspace-panel .foundation-editor :is(textarea, select) { width: 100%; box-sizing: border-box }
+.workspace-panel .foundation-row small { font-weight: normal; opacity: .8 }
+.workspace-panel .foundation-actions { display: flex; flex-wrap: wrap; gap: 8px }
+.workspace-panel .foundation-editor summary { cursor: pointer }
+.workspace-panel .foundation-editor pre { white-space: pre-wrap; overflow-wrap: anywhere }
+@media (max-width: 540px) {
+  .workspace-panel .foundation-row { grid-template-columns: 1fr; gap: 4px }
+}
+.workspace-panel .foundation-opt-in { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.workspace-panel .foundation-opt-in input[type=checkbox] { width: auto; margin: 0 }
+.workspace-panel .foundation-opt-in small { flex-basis: 100% }
