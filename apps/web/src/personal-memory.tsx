@@ -1,3 +1,5 @@
+import { noteLimit, noteTitle } from "./note-input";
+import { enabled } from "./ia-features";
 import { postJSON } from "./post-json";
 import { useEffect, useRef, useState } from "react";
 import { useDialogBack } from "./use-dialog-back";
@@ -38,15 +40,19 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
   }
   const [base, select] = useState<Entry | undefined>(() => newNote ? blank() : undefined);
   const [draft, edit] = useState<Entry | undefined>(base);
+  const quick = newNote && draft?.Revision===0 && enabled("quickNote");
+  const content = useRef<HTMLTextAreaElement>(null);
+  const title = draft && quick ? noteTitle(draft.Body,draft.Title) : draft?.Title || "";
+  const limit = draft && noteLimit(title,draft.Body,draft.Origin);
   const [busy, wait] = useState(false);
   const [chosen, choose] = useState<Entry[]>([]);
   const [error, warn] = useState("");
   const [latest, compare] = useState<Entry>();
   const request = useRef({ payload: "", key: "" });
   const dirty = draft && (draft.Title !== base?.Title || draft.Body !== base.Body ||
-    draft.Context !== base.Context || draft.Category !== base.Category || draft.Disabled !== base.Disabled);
+    draft.Origin !== base.Origin || draft.Context !== base.Context || draft.Category !== base.Category || draft.Disabled !== base.Disabled);
 
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => { dialog.current?.showModal(); content.current?.focus(); }, []);
   function post(input: object, signal?: AbortSignal) {
     return postJSON("/owner/personal-memory", csrf, input, signal);
   }
@@ -131,24 +137,41 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
         {draft.Revision > 0 && <small>v{draft.Revision}</small>}
       </div>
       <fieldset disabled={busy}>
+        {quick ? <>
+          <label>{t("Content","内容")}
+            <textarea ref={content} rows={7} placeholder={t("Write a note…","写下想记住的事…")}
+              value={draft.Body} onChange={e=>edit({...draft, Body:e.target.value})}/>
+          </label>
+          <label>{t("Title (optional)","标题（选填）")}
+            <input aria-label={t("Title","标题")} placeholder={title || t("Use the first line","默认使用第一行内容")}
+              value={draft.Title} onChange={e=>edit({...draft, Title:e.target.value})}/>
+          </label>
+          <label>{t("Source (optional)","来源（选填）")}
+            <input value={draft.Origin || ""} onChange={e=>edit({...draft, Origin:e.target.value})}/>
+          </label>
+        </> : <>
         <label>{t("Category", "类别")}
           <select value={draft.Category} onChange={e => edit({...draft, Category: e.target.value as Entry["Category"]})}>
             {Object.entries(types).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
         <label>{t("Title", "标题")}
-          <input value={draft.Title} maxLength={200} onChange={e => edit({...draft, Title: e.target.value})} />
+          <input value={draft.Title} onChange={e => edit({...draft, Title: e.target.value})} />
         </label>
         <label>{t("Content", "内容")}
-          <textarea aria-label={t("Content", "内容")} rows={7} maxLength={16384} value={draft.Body} onChange={e => edit({...draft, Body: e.target.value})} />
+          <textarea aria-label={t("Content", "内容")} rows={7} value={draft.Body} onChange={e => edit({...draft, Body: e.target.value})} />
         </label>
         <label>{t("Applies to (leave blank for all tasks)", "适用情境（留空表示所有任务）")}
           <input value={draft.Context||""} maxLength={256} onChange={e=>edit({...draft,Context:e.target.value})}/>
         </label>
+        </>}
+        {limit && <p role="alert">{limit==="body" ? t("Content exceeds 16,384 characters.","正文超过 16,384 个字符。")
+          : limit==="title" ? t("Title exceeds 200 characters.","标题超过 200 个字符。")
+          : t("Source exceeds 1,024 bytes.","来源超过 1,024 字节。")}</p>}
         {base && draft.Revision>0 && dirty && <details><summary>{t("Compare saved version","对比已保存版本")} v{base.Revision}</summary>
           <strong>{base.Title}</strong><pre>{base.Body}</pre><small>{base.Context} · {types[base.Category]} · {base.Disabled?t("Disabled","已停用"):t("Active","使用中")}</small></details>}
-        <label><input type="checkbox" checked={draft.Disabled} onChange={e => edit({...draft, Disabled: e.target.checked})} />
-          {t("Disable and keep history", "停用并保留历史")}</label>
+        {!quick && <label><input type="checkbox" checked={draft.Disabled} onChange={e => edit({...draft, Disabled: e.target.checked})} />
+          {t("Disable and keep history", "停用并保留历史")}</label>}
         {latest && <article>
           <strong>{t("Current version", "当前版本")} v{latest.Revision} · {latest.Title}</strong>
           <p>{types[latest.Category]} · {latest.Disabled ? t("Disabled","已停用") : t("Active","使用中")}</p>
@@ -158,8 +181,8 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
             {t("Keep draft and review against this version", "保留草稿，基于此版本继续编辑")}
           </button>
         </article>}
-        <button className="pm-primary" disabled={!!latest || !dirty || !draft.Title.trim() || !draft.Body.trim()}
-          onClick={() => void save(draft)}>{busy ? t("Saving…","保存中…") : draft.Category === "note" ? t("Save note","保存笔记") : t("Save", "保存")}</button>
+        <button className="pm-primary" disabled={!!latest || !dirty || !!limit || !title.trim() || !draft.Body.trim()}
+          onClick={() => void save({...draft,Title:title})}>{busy ? t("Saving…","保存中…") : draft.Category === "note" ? t("Save note","保存笔记") : t("Save", "保存")}</button>
       </fieldset>
     </> : <>
       {!historyID&&<MemoryTools csrf={csrf} reload={()=>{choose([]);reload(n=>n+1);}}/>}
