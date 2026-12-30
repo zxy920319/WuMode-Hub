@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import type { Card } from "./board-client";
 import { t } from "./pwa-language";
 import { ArrowRight, Columns3 } from "lucide-react";
@@ -25,6 +26,15 @@ export function ProjectOverview({
   knowledge: () => void;
   logout: () => void;
 }) {
+  const ideasLink = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(()=>{
+    const saved = history.state?.overviewReturn;
+    if (saved?.project !== project || !ideasLink.current) return;
+    ideasLink.current.focus({preventScroll:true});
+    window.scrollTo(0,saved.scroll);
+    const {overviewReturn, ...rest} = history.state;
+    history.replaceState(rest,"");
+  },[project]);
   const active = cards.filter((c) => !c.Archived && (c.State === "in_progress" || c.State === "blocked"));
   const blocked = active.filter(c => c.State === "blocked");
   const preview = [...blocked, ...active.filter(c => c.State !== "blocked")].slice(0,4);
@@ -43,7 +53,13 @@ export function ProjectOverview({
           {t("About this project", "关于此项目")} <ArrowRight size={16} />
         </button>
         {enabled("projects") && <nav className="overview-resources" aria-label={t("Project resources","项目资料")}>
-          <a href={"#ideas?"+new URLSearchParams({project})}>{t("Related ideas","关联想法")}</a>
+          <a ref={ideasLink} href={"#ideas?"+new URLSearchParams({project})} onClick={e=>{
+            if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            history.replaceState({...history.state,overviewReturn:{project,scroll:window.scrollY}},"");
+            history.pushState({fromOverview:project},"",e.currentTarget.href);
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          }}>{t("Related ideas","关联想法")}</a>
           <button type="button" onClick={knowledge}>{t("Project knowledge","项目知识库")}</button>
         </nav>}
       </div>

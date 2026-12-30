@@ -59,6 +59,7 @@ export function Ideas({
 }) {
   const saved=history.state?.ideas;
   const prior=saved?.session===session?saved:undefined;
+  const source = history.state?.fromOverview;
   const position=useRef<number|undefined>(prior?.scroll);
   const selected=new URLSearchParams(location.hash.split("?")[1]).get("id") || "";
   const [project,setProject]=useState<string>(prior?.project ?? initial),
@@ -126,17 +127,18 @@ export function Ideas({
       session,project,destination,query,status,tag,offset,oldest}}, "");
   },[session,project,destination,query,status,tag,offset,oldest]);
   function openIdea(id:string){
-    const ideas={session,project,destination,query,status,tag,offset,oldest,scroll:window.scrollY};
+    const ideas={session,project,destination,query,status,tag,offset,oldest,focus:id,scroll:window.scrollY};
     history.replaceState({...history.state,ideas},"",location.href);
     const params=new URLSearchParams(location.hash.split("?")[1]);
     if(id) params.set("id",id);else params.delete("id");
     const hash="#ideas"+(params.size?"?"+params:"");
-    if(id)history.pushState({ideas,ideaDetail:true},"",hash);
-    else history.replaceState({ideas},"",hash);
+    if(id)history.pushState({ideas,ideaDetail:true,fromOverview:source},"",hash);
+    else history.replaceState({...history.state,ideas},"",hash);
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }
   useEffect(()=>{
     if(data && !selected && position.current!==undefined){
+      if (prior?.focus) document.getElementById("idea-"+prior.focus)?.focus({preventScroll:true});
       window.scrollTo(0,position.current);
       position.current=undefined;
     }
@@ -224,6 +226,7 @@ export function Ideas({
         <header>
           <Lightbulb aria-hidden size={29} />
           <h1>{t("Ideas","想法")}</h1>
+          {source && <button type="button" onClick={()=>history.back()}>{t("Back to overview","返回项目概况")}</button>}
           {project && <a href={"#board?project=" + project}>{name(project)}</a>}
         </header>
         <form
@@ -417,7 +420,7 @@ export function Ideas({
                   </button>
                   <div>
                     <button
-                      className="idea-title"
+                      id={"idea-"+i.id} className="idea-title"
                       onClick={() => openIdea(i.id)}
                     >
                       {i.title}
