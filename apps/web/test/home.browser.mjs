@@ -280,7 +280,7 @@ try {
   }
   if (process.env.WUMODE_ACCESS_TEST) {
     const { checkAccess } = await import("./access.browser.mjs");
-    await checkAccess(page, projects, process.env.WUMODE_ACCESS_TEST === "mobile");
+    await checkAccess(page, projects, process.env.WUMODE_ACCESS_TEST === "mobile", rows[0][0]);
     assert.deepEqual(errors, []);
     await browser.close();
     process.exit(0);

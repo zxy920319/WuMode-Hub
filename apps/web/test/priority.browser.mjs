@@ -376,8 +376,15 @@ export async function checkPriority(page, projects, rows, mobile){
       assert.equal(await editor.getByRole("radio",{checked:true}).count(),1);
       const zone=editor.getByLabel("时区",{exact:true});
       await zone.fill("Asia/Shanghai");
-      const start=await times.first().inputValue();
-      await times.last().fill(start.slice(0,10)+"T10:00");
+      const day=(await times.first().inputValue()).slice(0,10);
+      const start=day+"T14:30",end=day+"T16:00";
+      await times.first().fill(start);
+      await times.last().fill(end);
+      await allDay.check();
+      await allDay.uncheck();
+      await type.selectOption("recurring_task");
+      await editor.getByLabel("重复频率").selectOption("FREQ=WEEKLY");
+      await type.selectOption("event");
       await click(editor.getByRole("button",{name:"保存",exact:true}));
       await click(page.getByText(title,{exact:true}));
       assert.equal(created.Project,isProject);
@@ -385,6 +392,7 @@ export async function checkPriority(page, projects, rows, mobile){
       await zone.waitFor();
       assert.equal(await zone.inputValue(),"Asia/Shanghai");
       assert.equal(await times.first().inputValue(),start);
+      assert.equal(await times.last().inputValue(),end);
       assert.ok(await (isProject?projectTarget:personalTarget).isChecked());
       await click(editor.getByRole("button",{name:"关闭",exact:true}));
     }
@@ -402,9 +410,11 @@ export async function checkPriority(page, projects, rows, mobile){
     await page.goto("about:blank");
     console.log(path, "calendar scope, error recovery, dates and rules passed");
   }
+  let choices=[{id:"A",title:"A"},{id:"B",title:"B"}];
   await page.route("**/app/board/waza",r=>{
     const body=r.request().postDataJSON();
-    return r.fulfill({json:body.kind==="choices"?[{id:"A",title:"A"},{id:"B",title:"B"}]:[]});
+    assert.ok(["list","choices"].includes(body.kind));
+    return r.fulfill({json:body.kind==="choices"?choices:[]});
   });
   await page.goto("https://fixture.invalid/app/#waza");
   const waza=page.locator(".pocket");
@@ -423,6 +433,14 @@ export async function checkPriority(page, projects, rows, mobile){
   await click(waza.locator(".primary"));
   await waza.locator("form input").fill("组合测试");
   for(const id of ["A","B","A"]) await waza.locator("select").selectOption(id);
+  choices=choices.slice(0,1);
+  await page.goto("https://fixture.invalid/app/#home");
+  await page.locator("#quick-task").waitFor();
+  await page.goto("https://fixture.invalid/app/#waza");
+  const second=waza.locator("form section[draggable]").nth(1);
+  await second.getByText(/2\. 招式已不可用/).waitFor();
+  await click(second.getByRole("button",{name:"移除",exact:true}));
+  await waza.locator("select").selectOption("A");
   await page.reload();
   assert.equal(await waza.locator("form input").inputValue(),"组合测试");
   assert.equal(await waza.locator("form section[draggable]").count(),3);
