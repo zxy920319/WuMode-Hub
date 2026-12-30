@@ -379,6 +379,31 @@ func TestBusinessSessionCLI(t *testing.T) {
 		if len(results.History) != 2 || results.Current == nil || results.Current.ID != second.Items[0].Result.ID {
 			t.Fatal("lost or duplicate handoff")
 		}
+		local := read(chat, original, "context", remote.Request{Ticket: child})
+		complete := remote.Request{Kind: "milestone_child", Ticket: child, Snapshot: *local.Snapshot, Version: local.Version, Key: uuid.New()}
+		read(chat, original, "complete", complete)
+		read(chat, original, "complete", complete)
+		second = progress()
+		if !second.Ready || second.State != "in_progress" || second.Items[0].State != "done" || second.Items[0].Result == nil ||
+			read(other, original, "context", remote.Request{Ticket: child}).State != "done" {
+			t.Fatal("local closure not reflected in Web and CLI")
+		}
+		var hist struct {
+			Tasks []struct {
+				ID    uuid.UUID
+				State string
+			}
+		}
+		must(json.Unmarshal(read(chat, original, "history", remote.Request{Object: child}).Context, &hist))
+		if len(hist.Tasks) != 1 || hist.Tasks[0].ID != child || hist.Tasks[0].State != "done" {
+			t.Fatal("history did not retain local closure")
+		}
+		if os.Getenv("WUMODE_TEST_MILESTONE_NEXT") == "1" {
+			list := run(chat, true, "", "--project", original.String(), "next")
+			if bytes.Contains(list, []byte(child.String())) || !bytes.Contains(list, []byte(parent.String())) {
+				t.Fatal("next should show only the open milestone of this pair")
+			}
+		}
 		review(second, "", "read B", true)
 		restart()
 		if p := progress(); p.State != "done" || len(p.History) != 2 || p.Review == nil || p.Review.Status != "achieved" ||

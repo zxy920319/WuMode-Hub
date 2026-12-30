@@ -110,6 +110,10 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 		s.files(w, r, in, owner, remote.Response{}, nil)
 		return
 	}
+	if r.Method == "POST" && r.URL.Path == boardPath+"/find" {
+		s.findObjects(w, r)
+		return
+	}
 	if r.Method == "POST" && r.URL.Path == boardPath+"/ideas" {
 		s.ownerIdeas(w, r, owner)
 		return

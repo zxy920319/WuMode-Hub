@@ -24,6 +24,11 @@ import (
 // a CLI implementation exists. Printing gaps makes the backlog inspectable.
 func TestCapabilitiesCoverage(t *testing.T) {
 	ops := capabilityAccess{}.operations()
+	for _, key := range []string{"board.find", "ideas.idea_recent", "memory.personal.note_titles", "memory.personal.open_note"} {
+		if ops[key].Status != "owner_required" || ops[key].Target != "workspace" || ops[key].Entry != "" {
+			t.Errorf("%s must remain owner-only", key)
+		}
+	}
 	if ops["board.context-preview"].Status != "owner_required" {
 		t.Fatal("Owner preview must not grant an Agent access to the browser's context")
 	}
@@ -73,6 +78,7 @@ func TestCapabilitiesCoverage(t *testing.T) {
 	})
 	handlers := map[string]string{
 		"/context-preview": "board.context-preview",
+		"/find":            "board.find",
 		"/memory":          "memory.capabilities", "/files": "files.list", "/properties": "board.properties", "/ideas": "ideas.idea_search",
 		"/automation": "automation.catalog", "/waza": "waza.list", "/launch": "board.launch", "/delivery": "board.delivery",
 		"/edit": "board.task", "/workspace": "projects.edit_project", "/vault": "vault.vault_status", "/vault/dispatch": "vault.vault_dispatch",
@@ -127,7 +133,7 @@ func TestCapabilitiesCoverage(t *testing.T) {
 		switch kind {
 		case "move_candidates":
 			return ops["board.move_candidates"].Entry == "status move_candidates"
-		case "milestone_close", "milestone_review":
+		case "milestone_close", "milestone_review", "milestone_child":
 			return ops["board."+kind].Entry == "complete "+kind
 		case "milestone_result":
 			return ops["board.milestone_result"].Entry == "complete milestone_result"

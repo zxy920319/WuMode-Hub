@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"github.com/google/uuid"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -49,6 +51,28 @@ func TestHomeBoardPostgres(t *testing.T) {
 	_, err = pool.Exec(ctx, `INSERT INTO ticket_work(workspace_id,project_id,id,state,due_date)
  VALUES($1,$2,$3,'done',null),($1,$2,$4,'blocked',null),($1,$2,gen_random_uuid(),'cancelled',date '2026-01-01'),($1,$2,gen_random_uuid(),'todo',date '2026-01-02')`, ws, p, done, blocked)
 	must(err)
+	find := func(query string) []byte {
+		data, _ := json.Marshal(map[string]string{"query": query})
+		req := httptest.NewRequest("POST", boardPath+"/find", bytes.NewReader(data))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.board(rec, req, owner)
+		if rec.Code != 200 {
+			t.Fatal(rec.Code)
+		}
+		return rec.Body.Bytes()
+	}
+	var key string
+	must(pool.QueryRow(ctx, "SELECT ticket_key FROM ticket_numbers WHERE workspace_id=$1 AND ticket_id=$2", ws, blocked).Scan(&key))
+	if raw := string(find(strings.Replace(strings.ToLower(key), "-00", "-", 1))); !strings.Contains(raw, blocked.String()) || !strings.Contains(raw, p.String()) || !strings.Contains(raw, "blocked") {
+		t.Fatal(raw)
+	}
+	if raw := string(find("hub")); !strings.Contains(raw, p.String()) || !strings.Contains(raw, "project") {
+		t.Fatal(raw)
+	}
+	if raw := string(find("TEST-9999")); raw != "[]" {
+		t.Fatal(raw)
+	}
 	path := "/home/2026-01-01"
 	must(json.Unmarshal(read(path), &projects))
 	if len(projects) != 1 || len(projects[0].Cards) != 1 || projects[0].Cards[0].ID != blocked {

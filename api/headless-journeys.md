@@ -53,3 +53,9 @@
 ```
 
 `complete_occurrence` 和 `skip_occurrence` 使用相同版本字段，无需 Start。单次操作保留 ID 并推进实例版本。返回 `previous_reminders_invalidated=true` 和 `reminders_created=0`，旧版待发送提醒失效，不撤回已经派发的消息。改期后按需用新版本重新设置提醒。
+
+### 浏览器按编号找任务
+
+已登录的工作区所有者通过带 CSRF 的 POST /app/board/find 发送 `{"query":"WU-21"}`。编号不区分大小写，短序号补齐三位。只返回当前工作区可见、未归档任务的 id、title、key、state、project、name。转移后按当前项目定位。成功未命中返回空数组，客户端不得在请求失败时改用旧缓存跳转。
+
+同一入口也接受 1 至 200 字符关键词。关键词匹配当前项目名、编号、介绍以及任务标题和描述，最多返回 16 条，kind 区分 project 与 ticket。想法和笔记各走原有独立授权接口，各限八条。输入仅用于当前检索，返回时在同标签会话临时恢复。

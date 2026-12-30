@@ -22,7 +22,8 @@ import {
   X,
 } from "lucide-react";
 import { t } from "./pwa-language";
-import { overviewLink } from "./board-route";
+import { useLookup } from "./finder";
+import { boardRoute, overviewLink } from "./board-route";
 import { usePersonalMemory } from "./personal-access";
 import { enabled } from "./ia-features";
 import logo from "./assets/wumode.svg";
@@ -44,6 +45,21 @@ export type Destination = {
   ticketKey?: string;
 };
 type Result = Destination & { action?: () => void; group: string; icon: typeof House };
+// Project changes can reload the shell. Keep search text out of URLs and browser history.
+let lastQuery="";
+function rememberQuery(value:string){
+  lastQuery=value;
+  try {sessionStorage.setItem("wu-finder:"+sessionStorage.getItem("witchup-active-session"),value)}catch{}
+}
+function takeQuery(){
+  try{
+    const key="wu-finder:"+sessionStorage.getItem("witchup-active-session");
+    lastQuery=sessionStorage.getItem(key)||lastQuery;
+    sessionStorage.removeItem(key);
+  }catch{}
+  const query=lastQuery;lastQuery="";
+  return query;
+}
 const accessLabel = t("Access management", "访问管理");
 
 function matches(query: string, pages: Result[], links: Destination[]) {
@@ -102,6 +118,8 @@ export function Navigation({
 }) {
   const [query, search] = useState("");
   const [searching, setSearching] = useState(false);
+  const lookup=useLookup(searching?query:"");
+  const [queued,queue]=useState("");
   const [picked, pick] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
   const finder = useRef<HTMLDialogElement>(null);
@@ -148,13 +166,27 @@ export function Navigation({
         find();
       }
     };
+    // Mark only the source entry. Native Back restores its filters and scroll.
+    function restore() {
+      const prior=history.state?.finderReturn;
+      if(!prior || prior.hash!==location.hash)return;
+      const source=new URLSearchParams(location.hash.split("?")[1]).get("project");
+      if(location.hash.startsWith("#board") && (page!=="board" || source && source!==project))return;
+      history.replaceState({...history.state,finderReturn:undefined},"");
+      const term=takeQuery();if(!term)return;search(term);pick(undefined);setSearching(true);
+    }
+    let timer=setTimeout(restore,0);
+    const back=()=>{clearTimeout(timer);timer=setTimeout(restore,0)};
+    window.addEventListener("hashchange",back);
     window.addEventListener("keydown", keys);
     window.addEventListener("hashchange", close);
     return () => {
+      clearTimeout(timer);
+      window.removeEventListener("hashchange",back);
       window.removeEventListener("keydown", keys);
       window.removeEventListener("hashchange", close);
     };
-  }, []);
+  }, [page,project]);
   function showMemory(trigger: HTMLElement) {
     close();
     memory?.(trigger);
@@ -197,12 +229,37 @@ export function Navigation({
     </>
   );
   const group = t("Pages", "页面");
-  const results = searching ? matches(query, [
+  const local = searching ? matches(query, [
     ...destinations.map(([id, label, icon, href]) => ({
       label, href, icon, group, context:id === "board" ? projectName : undefined,
     })),
     { label: accessLabel, href: "/owner/", icon: ShieldCheck, group },
   ], links) : [];
+  const projectNames=new Map(links.filter(l=>!l.ticketKey).map(l=>[new URLSearchParams(l.href.split("?")[1]).get("project"),l.label]));
+  const remote:Result[]=lookup.items.map(hit=>{
+    const label=hit.title || t("Untitled","未命名");
+    if(hit.kind==="note")return {href:"note:"+hit.id,label,context:hit.origin||t("My memories","我的记忆"),
+      group:t("Notes","笔记"),icon:BookOpen,action:()=>{
+        close();
+        memory?.(searchButton.current!,false,hit.id,()=>setSearching(true));
+      }};
+    if(hit.kind==="idea")return {href:"#ideas?"+new URLSearchParams({id:hit.id}),label,
+      context:hit.projects?.map(id=>projectNames.get(id)||id).join(" · ") || t("Idea pocket","想法箱"),
+      group:t("Ideas","想法"),icon:Lightbulb};
+    if(hit.kind==="project")return {href:boardRoute(hit.id,{}),label:label+t(" · Board"," · 看板"),
+      context:hit.key,group:t("Projects","项目"),icon:Columns3};
+    return {href:boardRoute(hit.project!,{ticket:hit.id}),label:hit.key+" · "+label,
+      context:hit.name+" · "+hit.state,group:t("Tickets","任务"),icon:Ticket};
+  });
+  const results=lookup.exact?remote:remote.concat(local.filter(link=>
+    !remote.some(item=>item.href===link.href) && (!lookup.active || link.icon!==Ticket)));
+  useEffect(()=>{
+    if(queued && !lookup.pending){
+      queue("");
+      if(searching && queued===query && (lookup.exact?lookup.items.length===1:lookup.items.length>0) && finder.current?.open)
+        finder.current.querySelector<HTMLElement>("[data-enter]")?.click();
+    }
+  },[queued,searching,query,lookup.pending,lookup.items.length]);
   const actions: Result[] = [];
   const needle = query.trim().toLowerCase();
   const actionGroup = t("Actions","操作");
@@ -306,7 +363,7 @@ export function Navigation({
           closedby="any"
           aria-labelledby="finder-title"
           ref={finder}
-          onClose={() => setSearching(false)}
+          onClose={() => {queue("");setSearching(false)}}
         >
           <div>
             <strong id="finder-title">{t("Jump to", "快速跳转")}</strong>
@@ -323,14 +380,17 @@ export function Navigation({
             aria-describedby="finder-status"
             aria-controls="finder-results"
             aria-activedescendant={visible.length ? "jump-"+selected : undefined}
-            onChange={(e) => {search(e.target.value); pick(undefined);}}
-            placeholder={
+            onChange={(e) => {queue("");search(e.target.value); pick(undefined);}}
+            placeholder={enabled("search") ? t("Ticket number, title or text","任务编号、标题或正文") :
               links.length
                 ? t("Pages and loaded items", "搜索页面和已加载的内容")
                 : t("Search pages", "搜索页面")
             }
             onKeyDown={(e) => {
-              if (!visible.length || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              if(e.key==="Escape"){e.preventDefault();close();return}
+              if(e.key==="Enter" && lookup.pending && (lookup.exact || !visible.length)){e.preventDefault();queue(query);return}
+              if(!visible.length)return;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
                 const delta = e.key === "ArrowDown" ? 1 : -1;
@@ -342,7 +402,7 @@ export function Navigation({
             }}
           />
           <small id="finder-status" role="status">
-            {links.length ? t("Pages and loaded items only","仅搜索页面和已加载的内容") : t("Pages only", "仅搜索页面")}
+            {lookup.status || (links.length ? t("Pages and loaded items only","仅搜索页面和已加载的内容") : t("Pages only", "仅搜索页面"))}
             {" · "}{visible.length} / {total}
             {total > 40 && t(" · Narrow your search", " · 请补充关键词缩小范围")}
           </small>
@@ -352,12 +412,21 @@ export function Navigation({
                 {visible[index-1]?.group !== group && <h3 aria-hidden>{group}</h3>}
                 {action ? <button type="button" role="option" aria-selected={index === selected} id={"jump-"+index}
                   data-enter={index === selected || undefined} onClick={action}>
-                  <Icon size={18} aria-hidden />{label}
+                  <Icon size={18} aria-hidden /><span>{label}{context && <small>{context}</small>}</span>
                 </button> : <a role="option" aria-selected={index === selected} id={"jump-"+index} data-enter={index === selected || undefined}
                   href={href}
                   onClick={(e) => {
                     close();
                     if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+                    if(lookup.active && href!==location.hash && remote.some(r=>r.href===href)){
+                      rememberQuery(query);
+                      history.replaceState({...history.state,finderReturn:{hash:location.hash}},"");
+                      e.preventDefault();
+                      history.pushState(href.includes("ticket=")?{boardDetail:true,taskDepth:1}:href.startsWith("#ideas")?{ideaDetail:true}:{},"",href);
+                      window.dispatchEvent(new PopStateEvent("popstate",{state:history.state}));
+                      window.dispatchEvent(new HashChangeEvent("hashchange"));
+                      return;
+                    }
                     const open = href === "#board"+params ? board : href === "#board?reviews=1" ? review : undefined;
                     if (open) { e.preventDefault(); open(); }
                   }}>
@@ -368,7 +437,9 @@ export function Navigation({
               </div>
             ))}
           </section>
-          {!visible.length && <p role="status">{t("No matches here","当前范围无匹配项")}</p>}
+          {!visible.length && (!lookup.status || (lookup.complete && !lookup.exact)) && <p role="status">{t("No matches here","当前范围无匹配项")}</p>}
+          {lookup.active && !lookup.exact && memoryEnabled && memory && !actions.some(a=>a.href==="personal") &&
+            <button type="button" className="directory-link" onClick={()=>showMemory(searchButton.current!)}><BookOpen size={18} aria-hidden/>{memoryLabel}</button>}
           {memoryEnabled && query.trim() && <a className="directory-link" onClick={close}
             href={"#ideas?"+new URLSearchParams({...project?{project}:{},q:query.trim()})}>
             <Lightbulb size={18} aria-hidden/>{t("Search in Ideas","去想法中查")}

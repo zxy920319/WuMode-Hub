@@ -160,13 +160,32 @@ func (q *Queries) ReviewMilestone(ctx context.Context, c Command, a RemoteContex
 	case "milestone_review":
 		switch v.Issue {
 		case "ticket":
-			if !slices.ContainsFunc(p.Items, func(x MilestoneItem) bool { return x.Ticket == v.Ticket && x.State != "done" }) {
+			if !slices.ContainsFunc(p.Items, func(x MilestoneItem) bool { return x.Ticket == v.Ticket && (x.State != "done" || x.Result != nil) }) {
 				return Reply{}, nil, ErrInvalidCommand
 			}
 			v.Responsibility = "contributor"
 			for _, x := range p.Items {
 				if x.Ticket == v.Ticket && x.Result != nil {
 					v.ResultID = x.Result.ID
+					if x.State == "done" {
+						// Only a local child receipt in an open scope may be
+						// returned. Never invalidate accepted ancestors implicitly.
+						impact, err := q.lockReopenChain(ctx, c.WorkspaceID, BoardEdit{Project: c.ProjectID, ID: x.Ticket}, nil)
+						if err != nil {
+							return Reply{}, nil, err
+						}
+						if len(impact.Ancestors) > 0 {
+							return Reply{}, nil, DeliveryGap("review closed ancestors before returning this child")
+						}
+						tag, err := q.db.Exec(ctx, `UPDATE ticket_work SET state='in_progress',row_version=row_version+1
+ WHERE (workspace_id,project_id,id,row_version)=($1,$2,$3,$4) AND state='done' AND session_id IS NULL`, c.WorkspaceID, c.ProjectID, x.Ticket, x.Version)
+						if err != nil {
+							return Reply{}, nil, err
+						}
+						if tag.RowsAffected() != 1 {
+							return Reply{}, nil, pgx.ErrNoRows
+						}
+					}
 				}
 			}
 		case "contract", "omission":

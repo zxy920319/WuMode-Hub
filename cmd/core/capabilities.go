@@ -112,13 +112,15 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		}
 	}
 	web("board", "project", "context-preview", true)
+	web("board", "workspace", "find", true)
+	web("ideas", "workspace", "idea_recent", true)
 	web("workspace", "project", "charter review stop", true)
 	web("workspace", "workspace", "setup", true)
 	web("assistant", "project", "savePolicy summaryAccess pair disconnect revoke", true)
 	web("assistant", "workspace", "pairWorkspace", true)
 	web("automation", "project", "options manager caller grant", true)
 	web("memory", "project", "settings decide", true)
-	web("memory.personal", "workspace", "settings decide forget import apply", true)
+	web("memory.personal", "workspace", "settings decide forget import apply note_titles open_note", true)
 	web("access", "workspace", "approve deny revoke pair", true)
 	web("account", "workspace", "settings recovery", true)
 
@@ -166,7 +168,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	}
 	add("projects.foundations", "manage", "foundations", "manage foundations", false)
 	add("board.milestone_progress", "manage", "milestone_progress", "manage milestone_progress", true)
-	for _, kind := range []string{"milestone_review", "milestone_close"} {
+	for _, kind := range []string{"milestone_review", "milestone_close", "milestone_child"} {
 		add("board."+kind, "complete", kind, "complete "+kind, true)
 	}
 	add("board.milestone_result", "complete", "milestone_result", "complete milestone_result", true)

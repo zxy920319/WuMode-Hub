@@ -123,6 +123,12 @@ try {
         ],
       });
     }
+    if(path==="/app/board/find"){
+      const q=req.postDataJSON().query.toUpperCase();
+      return r.fulfill({json:visibleProjects.flatMap(p=>rows[projects.indexOf(p)].filter(c=>c.Key===q).map(c=>({
+        id:c.ID,title:c.Title,state:c.State,key:c.Key,name:p.Name,project:p.ID
+      })))});
+    }
     if (path.startsWith("/app/board/home/")) {
       return r.fulfill({json:visibleProjects.map(p=>({...p,Cards:rows[projects.indexOf(p)]}))});
     }
@@ -154,6 +160,13 @@ try {
         rows[projects.findIndex((p) => path === "/app/board/" + p.ID)] || [],
     });
   });
+  if (process.env.WUMODE_IA2_TEST) {
+    const {checkIA2}=await import("./ia2.browser.mjs");
+    await checkIA2(page,projects,rows);
+    assert.deepEqual(errors,[]);
+    await browser.close();
+    process.exit(0);
+  }
   if (process.env.WUMODE_IA_TEST) {
     const {checkIA} = await import("./ia.browser.mjs");
     await checkIA(page, projects, rows);
