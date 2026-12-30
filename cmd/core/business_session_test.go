@@ -127,7 +127,11 @@ func TestBusinessSessionCLI(t *testing.T) {
 	must(err)
 	dir := t.TempDir()
 	actor := uuid.MustParse(who.ActorID)
-	_, err = pool.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$2,'instruction','','Review work')", w, original)
+	body := "Review work"
+	if os.Getenv("WUMODE_TEST_FOUNDATIONS") == "1" {
+		body += "\n```wumode-foundations\n" + `{"mission":"Review work","objective":{"outcome":"Fewer failed reviews"},"rules":[{"scope":"project","decision":"verification","value":"Check the audit trail"}]}` + "\n```"
+	}
+	_, err = pool.Exec(ctx, "INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES($1,$2,$2,'instruction','',$3)", w, original, body)
 	must(err)
 	_, err = q.Publish(ctx, db.PublishParams{WorkspaceID: w, ProjectID: original, ID: original, RowVersion: 1, ActorID: actor, ChangeNote: "initial"})
 	must(err)
