@@ -21,3 +21,11 @@ POST /assistant/v1/readiness 沿用当前配对的 Authorization、Origin、proj
 ## 回归入口
 
 构建 PWA 后，在桌面和触屏环境分别以 WUMODE_SETUP_TEST=desktop 和 WUMODE_SETUP_TEST=mobile 运行 npm run test:home -w @wumode/web。隔离 PostgreSQL 的 TestAssistant 覆盖设备接收与回读。TestReadProtection 使用独立规则样例。真实设备授权与真实交付验收另行核对。
+
+## Doctor 与受保护的 Cursor Hook
+
+在项目健康检查中选择会话发现及已连接的电脑。电脑需有有效租约、项目摘要权限、Deck 上独立启用的本项目 Hook 修复和已核实的 Client。用户在正常 Cursor 环境执行 `wumode doctor protect --for hook` 才能保护当前注册。缺少任一能力时保留手动交接。
+
+浏览器使用原本人会话和 CSRF 的 POST /owner/assistant。doctorStatus 读取本项目、电脑的最近运行。doctorCheck 只检查注册与事件，不恢复文件。doctorRepair 在用户明确操作后恢复丢失的受保护注册。doctorRefresh、doctorResume 和 doctorCancel 分别核对、继续或取消原运行。使用 projectId、deviceId、requestId（原运行 UUID）和 dispatch（本次操作 UUID）。收到请求后保留原键，结果不明先查记录。仅在原宿主产生新事件后继续复验，不能将 pending 或 awaiting_event 当作恢复成功。
+
+Deck 在 reconcile 发现 doctorVersion 1 后，可在已授权项目的 register 或 renew 声明支持，沿用当前 leaseId。仅返回当前授权及租约内的一分钟有效请求。POST /assistant/v1/doctor 在原设备和租约下回报 run_id、command_id、状态、受限原因、回退及实际时间。无外部文本、任意命令或登录信息。记录由现有 assistant_events 和本机 Client 的受保护日志保存。断线后通过原编号核对，既有能力缺失时不改派。
