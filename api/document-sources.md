@@ -6,6 +6,14 @@
 - Only a visible, existing WuMode Space architecture file is eligible for the new static edit path. Use memory work with Action architecture_update, Decision explicit, Origin set to the authorized document ID, Commit and Revision from the current source, Note with the reason, Body containing the full Markdown body including its heading without front matter, and RequestID. Owner calls also require Confirm. Delegated changes require business, Memory and project management and planning access on the adopted charter source project. No path, charter or membership changes are accepted. Other shared edits continue through existing native procedures.
 - A saved_pending_index receipt is not proof of visibility. Retry the original request to reconcile pending work. Check GitHead, Head, Active, Commit and the authorized project read. For head_advanced compare the new version before any further edits. Losing authority prevents replay via the edit route.
 
+## Track a repository edit
+
+After a ready preview, use the existing Git workflow in the bound repository. Only primary Git items require a checkout. For FULL-SPEC.md select a source chapter, rebuild and check using plan.checks, and include regenerated files and manifest in the same PR. Check consumers of shared rules separately.
+
+Pass task.pull with binding_revision, path, branch (work branch), base (original target SHA), head (work SHA) and optionally number (existing PR). Query the same branch and PR again after a lost response. This read-only check never submits a PR. The target is always the bound branch. For staged integrations verify the final PR to that branch. A branch alone is a candidate. Pending, closed and base_changed do not mean delivered. Visible requires a changed file in a merged same-repository PR reachable from the target with the same blob at the current tip. Merged_changed means the content differs or has since disappeared. A missing receipt is unverified. Recheck the binding and PR before retrying.
+
+Review_audience warns about a matching basename. Different guides can coexist, so record the audience in the PR and keep both where appropriate. Check_upstream warns about a generated copy without a changed Markdown input. These hints do not authorize a write or block a PR.
+
 ## Find and preview
 
 To preview a change before opening a file or worktree, pass task.intent instead of query. An optional task.ticket UUID must belong to this project. The browser and remote client share this read-only route. Each plan returns primary, review, generated or candidate items, a reason and native route, unknown coverage and source status. An unavailable or ambiguous plan never authorizes creation. A preview is not a permission grant. Follow the source's native write checks. The first routing vocabulary covers the WuMode shared architecture, design and charter, instructions, interaction rules, explicit paths and the reading copy. Other requests may need clarification.
