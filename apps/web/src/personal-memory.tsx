@@ -1,4 +1,5 @@
-import {NoteGroups,Membership,type Group} from "./note-groups";
+import {Fragment} from 'react';
+import {EventDay,NoteGroups,Membership,type Group} from "./note-groups";
 import {useNotebook} from "./notebook";
 import { NoteLinks } from "./note-links";
 import { noteLimit, noteTitle } from "./note-input";
@@ -12,7 +13,7 @@ import "./personal-memory.css";
 import { MemoryTools, exportFile } from "./memory-tools";
 
 type Entry = {
-  Groups?:string[];
+  Groups?:string[];Day?:string;ReadingDay?:string;
   ID: string;
   Revision: number;
   Title: string;
@@ -23,11 +24,11 @@ type Entry = {
   Origin?: string;
   SavedAt?: string;
 };
-function original({Groups,...item}:Entry){return item}
+function original({Groups,Day,ReadingDay,...item}:Entry){return item}
 type Page = { Groups?:Group[]; Items: Entry[]; More: boolean };
-type Props = { initialID?:string; newNote?: boolean; csrf: string; close: () => void; logout: () => void };
+type Props = { zone?:string;initialID?:string; newNote?: boolean; csrf: string; close: () => void; logout: () => void };
 
-export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Props) {
+export function PersonalMemory({ zone,csrf, close, logout, newNote, initialID }: Props) {
   const label = t("My memories", "我的记忆");
   const types = {
     preference: t("Preference", "偏好"), habit: t("Habit", "习惯"),
@@ -37,11 +38,15 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
   const [requested,requestNote]=useState(initialID);
   const [group,pick]=useState("");
   const organized=!!useNotebook()&&enabled("groups");
+  const [layout,change]=useState("list");
+  const tz=zone||Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC";
+  const position=useRef<{offset:number;scroll:number;id:string}|undefined>(undefined);
   const [query, search] = useState("");
   const [disabled, filter] = useState(false);
   const [offset, move] = useState(0);
   const [historyID, history] = useState("");
   const [page, display] = useState<Page>();
+  const view=historyID||!organized?"list":group?page?.Groups?.find(g=>g.ID===group)?.View||"list":layout;
   const [refresh, reload] = useState(0);
   function blank(): Entry {
     return {ID: crypto.randomUUID(), Revision: 0, Category: "note", Title: "", Body: "", Disabled: false};
@@ -85,7 +90,7 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
           return;
         }
         const r = await post(historyID ? { Action: "history", ID: historyID, Offset: offset }
-          : { Action: organized?"notebook_list":"list",Notebook:organized?{Group:group||undefined}:undefined, Query: query, Disabled: disabled, Offset: offset }, signal);
+          : { Action: organized?"notebook_list":"list",Notebook:organized?{Group:group||undefined,Zone:tz,View:layout}:undefined, Query: query, Disabled: disabled, Offset: offset }, signal);
         if (r.status === 401) return logout();
         if (!r.ok) throw Error();
         const result: Page = await r.json();
@@ -98,8 +103,22 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
       }
     }, !historyID && query && !offset ? 150 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [csrf, query, disabled, historyID, offset, refresh, draft, requested,organized,group]);
+  }, [csrf, query, disabled, historyID, offset, refresh, draft, requested,organized,group,layout,tz]);
 
+  useEffect(()=>{
+    if(!page||historyID||draft||!position.current)return;
+    const container=dialog.current?.querySelector(".modal-content");
+    const {scroll,id}=position.current;
+    position.current=undefined;
+    if(container){
+      container.querySelectorAll<HTMLButtonElement>("[data-edit]").forEach(b=>{if(b.dataset.edit===id)b.focus({preventScroll:true})});
+      container.scrollTop=scroll;
+    }
+  },[page,historyID,draft]);
+  function remember(id:string){
+    position.current={offset,scroll:dialog.current?.querySelector(".modal-content")?.scrollTop||0,id};
+    display(undefined);
+  }
   function begin(entry: Entry) {
     warn(""); compare(undefined); select(entry); edit(entry);
   }
@@ -108,7 +127,7 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
   }
   function back() {
     if (!discard()) return;
-    verify(undefined); edit(undefined); compare(undefined); history(""); move(0); warn("");
+    verify(undefined); edit(undefined); compare(undefined); history(""); move(position.current?.offset||0); warn("");
   }
   async function save(entry: Entry) {
     const { ID, Revision, Category, Title, Body, Disabled } = entry;
@@ -137,7 +156,7 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
       const receipt: Entry = await r.json();
       if (receipt.ID !== ID || receipt.Revision !== Revision + 1) throw Error();
       verify(undefined); compare(undefined);
-      choose([]); filter(Disabled); search(""); move(0); edit(undefined); history(""); select(undefined);
+      choose([]); filter(Disabled); if(!Revision){search("");pick("")} move(position.current?.offset||0); edit(undefined); history(""); select(undefined);
     } catch {
       verify(entry);
       warn(t("Save unconfirmed. Your draft is here. Check the receipt before replaying the same request.",
@@ -236,31 +255,37 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
           {t("New memory", "新增记忆")}
         </button>
       </div>}
-      {!historyID&&organized&&page?.Groups&&<NoteGroups csrf={csrf} groups={page.Groups} group={group} pick={id=>{pick(id);move(0)}} reload={()=>reload(n=>n+1)}/>}
+      {!historyID&&organized&&page?.Groups&&<NoteGroups view={view} change={v=>{change(v);move(0)}} csrf={csrf} groups={page.Groups} group={group} pick={id=>{pick(id);move(0)}} reload={()=>reload(n=>n+1)}/>}
       {error && <button onClick={() => reload(refresh+1)}>{t("Retry","重试")}</button>}
       {!page && !error && <p role="status">{t("Loading…", "读取中…")}</p>}
       {page?.Items.length === 0 && <p>{query || disabled || offset ? t("No matches", "没有匹配的记忆") :
         t("Add a preference, habit, goal or note. No project needed.", "记下偏好、习惯、目标或笔记，无需选择项目。")}</p>}
-      {page?.Items?.map(entry => <article key={entry.ID + entry.Revision}>
-        <small>{types[entry.Category]} · v{entry.Revision} · {new Date(entry.SavedAt!).toLocaleString()}
+      {view==="date"&&<p>{t("Event day if specified, otherwise saved day","按发生日排列，未填写时使用保存日")} · {tz}</p>}
+      <div className={"nb-"+view}>
+      {page?.Items?.map((entry,i) => <Fragment key={entry.ID + entry.Revision}>
+        {view==="date"&&entry.ReadingDay!==page.Items[i-1]?.ReadingDay&&<h3>{entry.ReadingDay}</h3>}
+        <article>
+        <small>{types[entry.Category]} · v{entry.Revision} · {t("Saved","保存于")} {new Date(entry.SavedAt!).toLocaleString(undefined,{timeZone:tz})}
           {entry.Disabled && t(" · Disabled"," · 已停用")}</small>
         <h3>{!historyID&&<input type="checkbox" aria-label={t("Select ","选择 ")+entry.Title}
           checked={chosen.some(x=>x.ID===entry.ID)} onChange={e=>choose(e.target.checked?[...chosen,entry]:chosen.filter(x=>x.ID!==entry.ID))}/>} {entry.Title}</h3>
         <small>{[entry.Context,entry.Origin].filter(Boolean).join(" · ")}</small>
         <pre>{entry.Body}</pre>
+        {!historyID&&page.Groups&&<EventDay csrf={csrf} id={entry.ID} day={entry.Day||""} reload={()=>reload(n=>n+1)}/>}
         {!historyID&&page.Groups&&<Membership groups={page.Groups} csrf={csrf} reload={()=>reload(n=>n+1)} id={entry.ID} ids={entry.Groups||[]}/>}
         {!historyID&&!entry.Disabled&&entry.Category==="note"&&<NoteLinks note={entry.ID} csrf={csrf}/>}
         <div className="pm-row">
           {!historyID ? <>
             <button disabled={busy} onClick={()=>void forget(entry)}>{t("Forget","忘记")}</button>
-            <button onClick={() => begin(entry)}>{t("Edit", "编辑")}</button>
-            <button onClick={() => { select(entry); history(entry.ID); move(0); }}>{t("History", "历史")}</button>
+            <button data-edit={entry.ID} onClick={() => {remember(entry.ID);begin(entry)}}>{t("Edit", "编辑")}</button>
+            <button onClick={() => { remember(entry.ID); select(entry); history(entry.ID); move(0); }}>{t("History", "历史")}</button>
           </> : base && entry.Revision < base.Revision &&
             <button onClick={() => { edit({...entry, Revision: base.Revision, Disabled:base.Disabled || entry.Disabled}); }}>{t("Review restore", "预览恢复")}</button>}
           <button onClick={() => exportFile("memory-" + entry.ID + "-v" + entry.Revision + ".json",
             {format:"wumode-personal-v1",entries:[original(entry)]})}>{t("Export JSON", "导出 JSON")}</button>
         </div>
-      </article>)}
+      </article></Fragment>)}
+      </div>
       <div className="pm-row">
         {offset > 0 && <button onClick={() => move(offset-25)}>{t("Previous","上一页")}</button>}
         {page?.More && <button onClick={() => move(offset+25)}>{t("Next","下一页")}</button>}

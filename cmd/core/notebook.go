@@ -8,12 +8,13 @@ import (
 )
 
 type notebookRequest struct {
-	Kind      string
-	Target    uuid.UUID
-	Group     uuid.UUID
-	Name      string
-	Revision  int64
-	Direction int
+	View, Day, Previous, Zone string
+	Kind                      string
+	Target                    uuid.UUID
+	Group                     uuid.UUID
+	Name                      string
+	Revision                  int64
+	Direction                 int
 }
 
 // This switch cannot grant access. Owners and devices still use memoryWork.
@@ -30,7 +31,7 @@ func notebookMode() string {
 
 func notebookAction(action string) bool {
 	switch action {
-	case "notebook_list", "make_group", "rename_group", "move_group", "remove_group", "join_group", "leave_group", "references", "link_record", "unlink_record":
+	case "set_day", "set_view", "notebook_list", "make_group", "rename_group", "move_group", "remove_group", "join_group", "leave_group", "references", "link_record", "unlink_record":
 		return true
 	}
 	return false

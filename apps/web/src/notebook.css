@@ -16,3 +16,8 @@
 .notebook-panel small{display:block;color:var(--muted);font-size:13px}
 .notebook-panel input[type=search]{flex:1 1 140px}
 @media(max-width:600px){.notebook-panel :is(button,input,summary,select){min-height:44px}}
+
+.personal-memory .nb-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr));gap:12px}
+.personal-memory .nb-cards article{min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.personal-memory article summary,.personal-memory section summary{padding:8px 0;cursor:pointer;overflow-wrap:anywhere}
+.personal-memory article pre{white-space:pre-wrap;overflow-wrap:anywhere}

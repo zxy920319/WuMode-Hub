@@ -10,8 +10,8 @@ export const usePersonalOpen=()=>useContext(Editing);
 const Access = createContext<Open | undefined>(undefined);
 export const usePersonalMemory = () => useContext(Access);
 
-export function PersonalAccess({children, csrf, offline, logout, notebook,session}: {
-  session:string;notebook?:string;children: ReactNode; csrf?: string; offline: boolean; logout: () => void;
+export function PersonalAccess({zone,children, csrf, offline, logout, notebook,session}: {
+  zone:string;session:string;notebook?:string;children: ReactNode; csrf?: string; offline: boolean; logout: () => void;
 }) {
   const [entry, setEntry] = useState<{trigger: HTMLElement; note: boolean; id?:string; onReturn?:()=>void}>();
   function open(trigger: HTMLElement, note = false, id?:string,onReturn?:()=>void) {
@@ -26,6 +26,6 @@ export function PersonalAccess({children, csrf, offline, logout, notebook,sessio
     <FinderSession.Provider value={!offline ? csrf : undefined}>
       <Editing.Provider value={!!entry}>{children}</Editing.Provider>
     </FinderSession.Provider>
-    {entry && csrf && <PersonalMemory newNote={entry.note} initialID={entry.id} csrf={csrf} close={close} logout={logout} />}
+    {entry && csrf && <PersonalMemory zone={zone} newNote={entry.note} initialID={entry.id} csrf={csrf} close={close} logout={logout} />}
   </Access.Provider></NotebookMode.Provider></NotebookSession.Provider>;
 }
