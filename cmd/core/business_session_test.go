@@ -249,6 +249,11 @@ func TestBusinessSessionCLI(t *testing.T) {
 		t.Fatal("missing capability guidance")
 	}
 	t.Log("skill list and skill sync wumode installed the bundled guide in a disposable profile")
+	if os.Getenv("WUMODE_TEST_FOUNDATIONS") == "1" {
+		testFoundationClient(t, run, original, chat, other)
+		// Slim clients ship business instructions as an on-demand topic.
+		guide = run(chat, true, "", "guide", "business")
+	}
 	checkRevokedBusiness := testBusinessCLI(t, run, original, ticket, chat, other, guide)
 	command := func(id, project uuid.UUID, action string, request remote.Request, ok bool) []byte {
 		t.Helper()

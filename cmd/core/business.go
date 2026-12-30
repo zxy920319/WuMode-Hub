@@ -198,6 +198,10 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 	case "workspace.archives":
 		return scan(archiveSQL, ws, p)
 	case "workspace.retro_get":
+		var selection struct{ Corrections []correctionRef }
+		if strictBusiness(t.Input, &selection) && selection.Corrections != nil {
+			return reviewCorrections(ctx, tx, ws, p, selection.Corrections)
+		}
 		var v struct {
 			ID, TicketID uuid.UUID
 			Revision     int64
