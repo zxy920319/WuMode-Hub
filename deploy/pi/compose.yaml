@@ -46,8 +46,8 @@ services:
     depends_on:
       db: {condition: service_healthy}
     environment:
-      WUMODE_SYNC_PROJECT: `{WUMODE_SYNC_PROJECT:-}
-      WUMODE_COLLECTION_TIMEZONE: "`{WUMODE_COLLECTION_TIMEZONE:-}"
+      WUMODE_SYNC_PROJECT: ${WUMODE_SYNC_PROJECT:-}
+      WUMODE_COLLECTION_TIMEZONE: "${WUMODE_COLLECTION_TIMEZONE:-}"
       WUMODE_CORE_ADDR: 127.0.0.1:29457
       WUMODE_OWNER_DATABASE: "host=/var/run/postgresql user=nobody dbname=wumode sslmode=disable pool_max_conns=8"
       WUMODE_OWNER_PROJECT: "${PI_PROJECT:-}"
