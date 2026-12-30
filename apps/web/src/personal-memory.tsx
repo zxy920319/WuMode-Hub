@@ -1,3 +1,5 @@
+import {NoteGroups,Membership,type Group} from "./note-groups";
+import {useNotebook} from "./notebook";
 import { NoteLinks } from "./note-links";
 import { noteLimit, noteTitle } from "./note-input";
 import { enabled } from "./ia-features";
@@ -10,6 +12,7 @@ import "./personal-memory.css";
 import { MemoryTools, exportFile } from "./memory-tools";
 
 type Entry = {
+  Groups?:string[];
   ID: string;
   Revision: number;
   Title: string;
@@ -20,7 +23,8 @@ type Entry = {
   Origin?: string;
   SavedAt?: string;
 };
-type Page = { Items: Entry[]; More: boolean };
+function original({Groups,...item}:Entry){return item}
+type Page = { Groups?:Group[]; Items: Entry[]; More: boolean };
 type Props = { initialID?:string; newNote?: boolean; csrf: string; close: () => void; logout: () => void };
 
 export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Props) {
@@ -31,6 +35,8 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
   };
   const dialog = useRef<HTMLDialogElement>(null);
   const [requested,requestNote]=useState(initialID);
+  const [group,pick]=useState("");
+  const organized=!!useNotebook()&&enabled("groups");
   const [query, search] = useState("");
   const [disabled, filter] = useState(false);
   const [offset, move] = useState(0);
@@ -79,17 +85,20 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
           return;
         }
         const r = await post(historyID ? { Action: "history", ID: historyID, Offset: offset }
-          : { Action: "list", Query: query, Disabled: disabled, Offset: offset }, signal);
+          : { Action: organized?"notebook_list":"list",Notebook:organized?{Group:group||undefined}:undefined, Query: query, Disabled: disabled, Offset: offset }, signal);
         if (r.status === 401) return logout();
         if (!r.ok) throw Error();
         const result: Page = await r.json();
-        if (!signal.aborted) display(result);
+        if (!signal.aborted) {
+          if(group&&!historyID&&!result.Groups?.some(g=>g.ID===group))pick("");
+          else display(result);
+        }
       } catch {
         if (!signal.aborted) warn(requested ? t("Note unavailable. Check access or retry.","笔记暂不可用，请核对权限或重试。") : t("Could not read My memories. Retry here. Project memory is checked separately.", "个人记忆读取失败，请在这里重试。项目记忆单独核对。"));
       }
     }, !historyID && query && !offset ? 150 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [csrf, query, disabled, historyID, offset, refresh, draft, requested]);
+  }, [csrf, query, disabled, historyID, offset, refresh, draft, requested,organized,group]);
 
   function begin(entry: Entry) {
     warn(""); compare(undefined); select(entry); edit(entry);
@@ -212,7 +221,7 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
       </fieldset>
     </> : <>
       {!requested && !historyID&&<MemoryTools csrf={csrf} reload={()=>{choose([]);reload(n=>n+1);}}/>}
-      {chosen.length>0&&<div className="pm-row"><button onClick={()=>exportFile("personal-memory.json",{format:"wumode-personal-v1",entries:chosen})}>{t("Export selected","导出所选")} · {chosen.length}</button>
+      {chosen.length>0&&<div className="pm-row"><button onClick={()=>exportFile("personal-memory.json",{format:"wumode-personal-v1",entries:chosen.map(original)})}>{t("Export selected","导出所选")} · {chosen.length}</button>
         <button onClick={()=>choose([])}>{t("Clear","清空选择")}</button></div>}
       {requested ? <button onClick={()=>requestNote(undefined)}>{t("Back to my memories","返回我的记忆")}</button> : historyID ? <div className="pm-row">
         <button onClick={back}>{t("Back", "返回")}</button>
@@ -227,6 +236,7 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
           {t("New memory", "新增记忆")}
         </button>
       </div>}
+      {!historyID&&organized&&page?.Groups&&<NoteGroups csrf={csrf} groups={page.Groups} group={group} pick={id=>{pick(id);move(0)}} reload={()=>reload(n=>n+1)}/>}
       {error && <button onClick={() => reload(refresh+1)}>{t("Retry","重试")}</button>}
       {!page && !error && <p role="status">{t("Loading…", "读取中…")}</p>}
       {page?.Items.length === 0 && <p>{query || disabled || offset ? t("No matches", "没有匹配的记忆") :
@@ -238,6 +248,7 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
           checked={chosen.some(x=>x.ID===entry.ID)} onChange={e=>choose(e.target.checked?[...chosen,entry]:chosen.filter(x=>x.ID!==entry.ID))}/>} {entry.Title}</h3>
         <small>{[entry.Context,entry.Origin].filter(Boolean).join(" · ")}</small>
         <pre>{entry.Body}</pre>
+        {!historyID&&page.Groups&&<Membership groups={page.Groups} csrf={csrf} reload={()=>reload(n=>n+1)} id={entry.ID} ids={entry.Groups||[]}/>}
         {!historyID&&!entry.Disabled&&entry.Category==="note"&&<NoteLinks note={entry.ID} csrf={csrf}/>}
         <div className="pm-row">
           {!historyID ? <>
@@ -247,7 +258,7 @@ export function PersonalMemory({ csrf, close, logout, newNote, initialID }: Prop
           </> : base && entry.Revision < base.Revision &&
             <button onClick={() => { edit({...entry, Revision: base.Revision, Disabled:base.Disabled || entry.Disabled}); }}>{t("Review restore", "预览恢复")}</button>}
           <button onClick={() => exportFile("memory-" + entry.ID + "-v" + entry.Revision + ".json",
-            {format:"wumode-personal-v1",entries:[entry]})}>{t("Export JSON", "导出 JSON")}</button>
+            {format:"wumode-personal-v1",entries:[original(entry)]})}>{t("Export JSON", "导出 JSON")}</button>
         </div>
       </article>)}
       <div className="pm-row">

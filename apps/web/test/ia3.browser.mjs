@@ -4,6 +4,7 @@ export async function checkNotebook(page,projects){
   const [a,b]=projects;
   const note={ID:crypto.randomUUID(),Title:"访谈方法",Body:"原文",Revision:1,Category:"note",SavedAt:new Date().toISOString()};
   const idea={id:crypto.randomUUID(),title:"林间声音",original:"第一句。第二句。第三句。",tags:[],status:"Inbox",projects:[],updated_at:note.SavedAt,version:1,context:[]};
+  const groups=[],members=new Set();
   const pairs=new Set(),writes=[];
   let mode="write",lost=true;
   const catalog=projects.map((p,i)=>({id:p.ID,title:"同名项目",label:"P"+i}));
@@ -14,6 +15,14 @@ export async function checkNotebook(page,projects){
   });
   await page.route("**/owner/personal-memory",r=>{
     const x=r.request().postDataJSON(),n=x.Notebook;
+    if(x.Action==="notebook_list")return r.fulfill({json:{Groups:groups,Items:!n.Group||members.has(n.Group)?[{...note,Groups:[...members]}]:[]}});
+    if(x.Action.endsWith("_group")){
+      if(x.Action==="make_group")groups.push({ID:n.Group,Name:n.Name,Revision:1});
+      if(x.Action==="join_group")members.add(n.Group);
+      if(x.Action==="remove_group"){groups.splice(groups.findIndex(g=>g.ID===n.Group),1);members.delete(n.Group)}
+      if(x.Action==="rename_group")groups.find(g=>g.ID===n.Group).Name=n.Name;
+      return r.fulfill({json:{Status:x.Action}});
+    }
     if(x.Action==="references"){
       const rows=n.Target?[{id:note.ID,title:note.Title,revision:note.Revision}]:n.Kind==="idea"?[idea]:catalog;
       return r.fulfill({json:rows.map(row=>({...row,linked:pairs.has(n.Target||row.id)}))});
@@ -98,6 +107,31 @@ export async function checkNotebook(page,projects){
   assert.equal(creates,1);
   assert.ok(pairs.has(created.id));
   await close();
+  await page.locator(".personal-entry button").click();
+  const select=modal.getByLabel("分组",{exact:true});
+  for(let i=0;i<2;i++){
+    await modal.getByText("管理分组").click();
+    await modal.getByLabel("分组名称").fill("访谈");
+    await button(modal,"新建分组").click();
+    await select.locator("option").nth(i+1).waitFor({state:"attached"});
+    await modal.getByText("所属分组 · "+i).click();
+    await modal.locator("article details input[type=checkbox]").nth(i).click();
+    await modal.getByText("所属分组 · "+(i+1)).waitFor();
+  }
+  assert.notEqual(...(await select.locator("option").allTextContents()).slice(1));
+  assert.equal(members.size,2);
+  await select.selectOption(groups[0].ID);
+  await modal.getByText("管理分组").click();
+  page.once("dialog",d=>d.dismiss());
+  await button(modal,"移除分组").click();
+  assert.equal(groups.length,2);
+  page.once("dialog",d=>d.accept());
+  await button(modal,"移除分组").click();
+  await modal.getByText("所属分组 · 1").waitFor();
+  assert.equal(groups.length,1);
+  assert.ok(pairs.has(created.id));
+  await close();
+  console.log("Groups and membership passed");
   console.log("Project creation verified by original ID, recovered link only");
   console.log("Note pairs, retries, same-name targets, three paths to current revision, cancel and unlink passed");
 }
