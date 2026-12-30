@@ -357,7 +357,7 @@ export function PropertiesPanel({
     [includedIds, setIncludedIds] = useState(""),
     [name, pick] = useState("");
   const [busy, lock] = useState(false),
-    [message, say] = useState(""),
+    [message, say] = useState<React.ReactNode>(""),
     [target, merge] = useState("");
   useEffect(() => {
     dialog.current?.showModal();
@@ -374,12 +374,16 @@ export function PropertiesPanel({
     lock(true);
     say("");
     let count = 0;
+    let index = 0;
     try {
       for (const c of list) {
         const Tags = [...new Set(transform(c.Tags || []))];
-        if (JSON.stringify(Tags) === JSON.stringify(c.Tags || [])) continue;
+        if (JSON.stringify(Tags) === JSON.stringify(c.Tags || [])) {
+          index++;
+          continue;
+        }
         const [full]: Card[] = await readBoard("/"+project+"/"+c.ID,new AbortController().signal,()=>location.reload());
-        if (!full || full.ID !== c.ID || full.Version !== c.Version) throw Error("stale");
+        if (!full || full.ID !== c.ID || full.Version !== c.Version) throw Error(t("Task changed. Check the latest version.","任务已变化，请核对最新版本。"));
         await post("/edit", csrf, {
           ID: c.ID,
           Project: project,
@@ -391,6 +395,7 @@ export function PropertiesPanel({
           Tags,
         });
         count++;
+        index++;
       }
       if (labels) {
         await m.save({ ...m.data, Labels: labels });
@@ -404,7 +409,22 @@ export function PropertiesPanel({
         t("Renamed “"+name+"” to “"+savedName+"” · Tasks updated: "+count,
           "已将「"+name+"」重命名为「"+savedName+"」 · 已更新任务 "+count));
     } catch (e) {
-      say(count + " / " + list.length + " · " + String(e));
+      // Only a bulk tag edit owns the selection. Rename and merge use all linked cards.
+      if (!labels) {
+        for (const c of list.slice(0,index)) select(c.ID,false);
+      }
+      const reason = e instanceof Error && !(e instanceof TypeError)
+        ? e.message : t("Result unknown. Check the current tags.", "结果待核对，请检查当前标签。");
+      say(<>
+        {index===list.length ? t("Could not save label changes.", "标签设置未保存。") :
+          labels ? t("Task update interrupted.", "任务更新中断。") :
+          t("Review the remaining selection, then repeat the same action.", "请核对剩余选项，再次执行同一操作。")}
+        {" "}{reason}
+        {list.map((c,i)=><span key={c.ID} style={{display:"block",overflowWrap:"anywhere"}}>
+          {i<index?t("Succeeded","已成功"):i>index?t("Not attempted","未尝试"):
+            e instanceof TypeError?t("Unconfirmed","待核对"):t("Failed","失败")} · {c.Key} · {c.Title}
+        </span>)}
+      </>);
     } finally {
       setIncludedIds("");
       lock(false);
