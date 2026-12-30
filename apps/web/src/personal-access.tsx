@@ -1,24 +1,30 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { PersonalMemory } from "./personal-memory";
 
-type Open = (trigger: HTMLElement, note?: boolean) => void;
+type Open = (trigger: HTMLElement, note?: boolean, id?:string, onReturn?:()=>void) => void;
+const FinderSession=createContext<string | undefined>(undefined);
+export const useFinderSession=()=>useContext(FinderSession);
+const Editing=createContext(false);
+export const usePersonalOpen=()=>useContext(Editing);
 const Access = createContext<Open | undefined>(undefined);
 export const usePersonalMemory = () => useContext(Access);
 
 export function PersonalAccess({children, csrf, offline, logout}: {
   children: ReactNode; csrf?: string; offline: boolean; logout: () => void;
 }) {
-  const [entry, setEntry] = useState<{trigger: HTMLElement; note: boolean}>();
-  function open(trigger: HTMLElement, note = false) {
+  const [entry, setEntry] = useState<{trigger: HTMLElement; note: boolean; id?:string; onReturn?:()=>void}>();
+  function open(trigger: HTMLElement, note = false, id?:string,onReturn?:()=>void) {
     if (entry || document.querySelector("dialog[open]")) return;
-    setEntry({trigger, note});
+    setEntry({trigger, note, id,onReturn});
   }
   function close() {
     setEntry(undefined);
-    requestAnimationFrame(() => entry?.trigger.focus({preventScroll:true}));
+    requestAnimationFrame(() => entry?.onReturn ? entry.onReturn() : entry?.trigger.focus({preventScroll:true}));
   }
   return <Access.Provider value={csrf && !offline ? open : undefined}>
-    {children}
-    {entry && csrf && <PersonalMemory newNote={entry.note} csrf={csrf} close={close} logout={logout} />}
+    <FinderSession.Provider value={!offline ? csrf : undefined}>
+      <Editing.Provider value={!!entry}>{children}</Editing.Provider>
+    </FinderSession.Provider>
+    {entry && csrf && <PersonalMemory newNote={entry.note} initialID={entry.id} csrf={csrf} close={close} logout={logout} />}
   </Access.Provider>;
 }

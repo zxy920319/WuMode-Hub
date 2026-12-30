@@ -26,7 +26,9 @@ use the **current** revision as the base and a fresh RequestID. Restoring
 copies selected content into a new revision. Disabling hides an entry from
 the default list and keeps all versions.
 
-Replay an uncertain save unchanged, including RequestID, to retrieve the
+For an uncertain save, send `{"Action":"receipt","Receipt":"<original RequestID>"}`.
+Check the returned ID and revision. Keep the draft if this check fails.
+On a missing receipt (404), replay the save unchanged, including RequestID, to retrieve the
 original result. A subsequent edit may already exist. Check history for the
 latest version. HTTP 409 means a stale revision or conflicting request ID.
 Keep the draft and compare before resubmitting. Malformed input returns 400,
@@ -38,3 +40,5 @@ Export JSON downloads the selected version locally in a
 increment supports explicit owner entries only. It does not collect
 conversation data, publish to Git or inject entries into Agent context.
 Permanent erasure and recovery of older backups are separate from disabling.
+
+The owner-only read action note_titles returns two recent active note titles or up to eight matches for a nonblank Query (title or body, 200 code points). Each row contains id, saved_at, title, origin and external. No body is included. The owner-only action open_note takes ID and returns the current active note or 404. Both actions use the existing session and erasure checks.

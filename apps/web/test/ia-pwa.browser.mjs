@@ -18,6 +18,7 @@ const mime={html:"text/html",js:"text/javascript",css:"text/css",png:"image/png"
 const project={ID:crypto.randomUUID(),Name:"Upgrade demo"};
 const rows=[], attempts=[];
 let version=previous;
+let note;
 const server=createServer(async(req,res)=>{
   const path=new URL(req.url,"http://127.0.0.1").pathname;
   res.setHeader("cache-control","no-store");
@@ -31,6 +32,18 @@ const server=createServer(async(req,res)=>{
   const reply=obj=>res.end(JSON.stringify(obj));
   if(path==="/owner/sessions")return reply({current:"fixture",csrf:"test",calendar:true,sessions:[]});
   if(path==="/owner/setup")return reply({has_projects:true,preferences:{version:0}});
+  if(path==="/owner/personal-memory"){
+    let data="";
+    for await(const part of req)data+=part;
+    const input=JSON.parse(data);
+    if(input.Action==="save"){
+      if(input.Revision!==(note?.Revision||0)){res.statusCode=409;return reply({})}
+      note={...input,Revision:input.Revision+1,SavedAt:new Date().toISOString()};
+      return reply(note);
+    }
+    if(input.Action==="note_titles")return reply([]);
+    return reply({Items:note?[note]:[],Settings:{Mode:"off",Preferences:false,Revision:0}});
+  }
   if(path==="/app/board" && req.method==="POST") {
     let body="";
     for await(const part of req)body+=part;
@@ -52,6 +65,60 @@ try {
   const context=await browser.newContext({locale:"zh-CN"});
   context.setDefaultTimeout(6000);
   const base="http://127.0.0.1:"+server.address().port+"/app/#home";
+  if(process.env.WUMODE_M1_PWA){
+    const isolated=await browser.newContext({locale:"zh-CN",serviceWorkers:"block"});
+    isolated.setDefaultTimeout(6000);
+    version=process.env.WUMODE_M1_PWA;
+    const earlier=await isolated.newPage();
+    await earlier.goto(base);
+    await earlier.locator(".personal-entry button").waitFor();
+    version=current;
+    const newer=await isolated.newPage();
+    await newer.goto(base);
+    await newer.getByText("写笔记",{exact:true}).click();
+    const modal=p=>p.locator("dialog.personal-memory[open]");
+    await modal(newer).locator("textarea").fill("兼容笔记\n原文");
+    await modal(newer).getByLabel(/来源/).fill("书摘");
+    await modal(newer).getByText("保存笔记").click();
+    await modal(newer).getByText("兼容笔记",{exact:true}).waitFor();
+    await modal(newer).getByText("编辑",{exact:true}).first().click();
+    await modal(newer).locator("textarea").fill("并发草稿");
+    await earlier.locator(".personal-entry button").click();
+    await modal(earlier).getByText("编辑",{exact:true}).first().click();
+    assert.equal(await modal(earlier).locator("textarea").inputValue(),note.Body);
+    await modal(earlier).locator("textarea").fill("旧版编辑");
+    await modal(earlier).getByText("保存笔记").click();
+    await modal(earlier).getByText("旧版编辑",{exact:true}).waitFor();
+    assert.deepEqual([note.Revision,note.Title,note.Origin],[2,"兼容笔记","书摘"]);
+    await modal(newer).getByText("保存笔记").click();
+    await modal(newer).getByText("旧版编辑",{exact:true}).waitFor();
+    assert.equal(await modal(newer).locator("textarea").inputValue(),"并发草稿");
+    await modal(newer).getByText(/保留草稿，基于此版本/).click();
+    assert.equal(note.Revision,2);
+    await modal(newer).getByText("保存笔记").click();
+    await modal(newer).getByText("并发草稿",{exact:true}).waitFor();
+    assert.equal(note.Revision,3);
+    await newer.keyboard.press("Escape");
+    await modal(newer).waitFor({state:"detached"});
+    const card=key=>({ID:crypto.randomUUID(),Key:key,Title:key+" sample",State:"in_progress",Due:"",Activity:[],Tags:[],Evidence:[],Criteria:[],Specs:[],Dependencies:[]});
+    const last=card("WU-21");
+    rows.push(last);
+    await newer.goto(base.split("#")[0]+"#board?project="+project.ID+"&ticket="+last.ID);
+    await newer.locator(".task-reader[open]").waitFor();
+    await newer.waitForFunction(()=>JSON.parse(localStorage.getItem("wu-recent:fixture")||"[]")[0]?.ticket);
+    await newer.close();
+    rows.unshift(card("WU-99"));
+    const again=await isolated.newPage();
+    await again.goto(base);
+    const first=again.locator(".recent-visits a").first();
+    assert.match(await first.innerText(),/WU-21/);
+    await first.click();
+    await again.locator(".task-reader[open]").waitFor();
+    assert.ok(again.url().endsWith(last.ID));
+    await isolated.close();
+    rows.length=0;version=previous;
+    console.log("M1 shell edited M2 note with original source. New tab recovered WU-21 before WU-99.");
+  }
   const old=await context.newPage();
   const errors=[];
   context.on("weberror",e=>errors.push(e.error().message));

@@ -95,7 +95,7 @@ func readMemoryAction(action string) bool {
 	switch action {
 	case "space_list", "space_preview":
 		return true
-	case "reviews", "capabilities", "list", "history", "preferences", "pending", "receipt", "events", "lessons", "activity", "preview", "organize", "export", "changes", "diff":
+	case "note_titles", "open_note", "reviews", "capabilities", "list", "history", "preferences", "pending", "receipt", "events", "lessons", "activity", "preview", "organize", "export", "changes", "diff":
 		return true
 	}
 	return false
@@ -111,6 +111,9 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 	personal := in.Project == uuid.Nil
 	scope := in.Project
 	if !personal && scope != c.project {
+		return nil, deniedMemory
+	}
+	if (in.Action == "note_titles" || in.Action == "open_note") && (!personal || !c.owner) {
 		return nil, deniedMemory
 	}
 	if personal {

@@ -133,6 +133,32 @@ func (m *workSession) personal(in memoryCommand) (any, error) {
 		return nil, pgx.ErrNoRows
 	}
 	switch in.Action {
+	case "note_titles":
+		if in.ID != uuid.Nil || in.Offset != 0 || strings.ContainsRune(in.Query, 0) || len([]rune(in.Query)) > 200 {
+			return nil, badMemory
+		}
+		limit := 2
+		if strings.TrimSpace(in.Query) != "" {
+			limit = 8
+		}
+		return m.jsonRows(`SELECT id,title,saved_at,origin,
+ EXISTS (SELECT FROM memory_actions a WHERE a.workspace_id=$1 AND a.scope_id=$1 AND a.request_id=v.request_id AND a.item=v.id AND a.actor<>$1) AS external
+ FROM (SELECT DISTINCT ON (id) id,category,disabled,title,body,saved_at,origin,request_id
+ FROM personal_memory_versions WHERE workspace_id=$1 ORDER BY id,revision DESC) v
+ WHERE NOT disabled AND category='note' AND ($2='' OR strpos(lower(title),lower($2))>0 OR strpos(lower(body),lower($2))>0)
+ ORDER BY saved_at DESC,id LIMIT $3`, m.ws, strings.TrimSpace(in.Query), limit)
+	case "open_note":
+		if in.ID == uuid.Nil {
+			return nil, badMemory
+		}
+		items, err := q.ReadPersonal(m.ctx, m.ws, in.ID, "", false, 0)
+		if err != nil {
+			return nil, err
+		}
+		if len(items) == 0 || items[0].Disabled || items[0].Category != "note" {
+			return nil, pgx.ErrNoRows
+		}
+		return items[0], nil
 	case "preferences":
 		if !m.owner && !m.settings.Preferences {
 			return nil, deniedMemory

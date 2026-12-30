@@ -399,7 +399,7 @@ async function timeHome(page,url) {
   await page.locator(".next-projects .wh-row").first().waitFor();
   for(let i=0;i<10;i++) for(const mode of (i%2?["off","on"]:["on","off"])) {
     await page.evaluate(value=>{
-      for(const k of ["history","memory","projects"]) localStorage.setItem("wumode.ia."+k,value);
+      for(const k of ["quickNote","previews","recent","search"]) localStorage.setItem("wumode.ia."+k,value);
     },mode);
     await page.reload({waitUntil:"commit"});
     const ms=await page.evaluate(()=>new Promise((resolve,reject)=>{
