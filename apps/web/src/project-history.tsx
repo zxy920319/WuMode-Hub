@@ -7,15 +7,15 @@ import { ArrowDownUp, X } from "lucide-react";
 import { getJSON } from "./get-json";
 import { mergeDate } from "./merge-date";
 import { t, zh } from "./pwa-language";
-import type { Merge, Page } from "./change-timeline";
+import { kinds, type Merge, type Page, type RecordRow } from "./change-timeline";
 import { appendMerges, groupMerges } from "./history-pages";
 import "./project-history.css";
 
 type Tasks = { cards: Card[]; show: (card:Card)=>void };
-type Props = Tasks & { project: string; close: () => void };
+type Props = Tasks & { activity: () => void; project: string; close: () => void };
 const london = (iso: string) => mergeDate(iso,zh);
 
-export function ProjectHistory({project,close,cards,show}: Props) {
+export function ProjectHistory({project,close,cards,show,activity}: Props) {
   const [query,search] = useState("");
   const panel = useRef<HTMLElement>(null);
   const base = "/app/board/workspace/changes/"+encodeURIComponent(project);
@@ -29,6 +29,8 @@ export function ProjectHistory({project,close,cards,show}: Props) {
       <h2 id="history-heading">{t("Project history","项目历程")}</h2>
       <button onClick={close} aria-label={t("Close history","关闭历程")}><X aria-hidden size={18}/></button>
     </header>
+    <DeliveryHistory base={base} activity={activity}/>
+    <h3>{t("Merged changes","合并变更")}</h3>
     <form className="history-search" onSubmit={e=>{
       e.preventDefault();
       search(String(new FormData(e.currentTarget).get("q") || "").trim());
@@ -39,6 +41,45 @@ export function ProjectHistory({project,close,cards,show}: Props) {
       {query && <button type="reset" onClick={()=>search("")}>{t("Clear","清除")}</button>}
     </form>
     <Merges key={query} {...{base,query,cards,show}}/>
+  </section>;
+}
+
+function DeliveryHistory({base,activity}:{base:string;activity:()=>void}) {
+  const [records,display] = useState<RecordRow[]>([]);
+  const [offset,load] = useState(0);
+  const [attempt,retry] = useState(0);
+  const [status,setStatus] = useState<"reading"|"failed"|"more"|"end">("reading");
+  useEffect(()=>{
+    setStatus("reading");
+    return loadJSON<Page>(base+"?view=evidence&offset="+offset, data=>{
+      if (!data || !Array.isArray(data.records) && !(data.records===null && data.more===false)) {
+        setStatus("failed");
+        return;
+      }
+      display(previous=>[...new Map([...previous,...(data.records || [])].map(r=>[r.Revision,r])).values()]);
+      setStatus(data.more ? "more" : "end");
+    },()=>setStatus("failed"));
+  },[base,offset,attempt]);
+  return <section className="history-evidence">
+    <details>
+      <summary>{t("Delivery and rollback evidence","交付与回滚证据")}
+        {records.length>0 && t(" · Loaded "+records.length," · 已载入 "+records.length)}</summary>
+      <small>{t("Local time · each entry verifies only its own step and environment.",
+        "本地时间 · 每条记录只证明对应环境的这一步。")}</small>
+      {records.map(r=><article key={r.Revision}>
+        <time dateTime={r.At}>{new Date(r.At).toLocaleString()}</time>
+        <strong>{[r.Product || r.Release,kinds[r.Action] || r.Action,r.Stage].filter(Boolean).join(" · ")}</strong>
+        <span>{[r.Environment || t("Environment unknown","环境未注明"),r.Version].filter(Boolean).join(" · ")}</span>
+        <pre>{r.Evidence}</pre>
+      </article>)}
+      {status==="end" && !records.length && <p>{t("No delivery evidence recorded","暂无交付证据")}</p>}
+      {status==="more" && <button onClick={()=>load(offset+20)}>{t("Earlier evidence","更早的交付证据")}</button>}
+    </details>
+    {status==="reading" && <small role="status">{t("Reading evidence…","正在读取交付证据…")}</small>}
+    {status==="failed" && <p role="alert">{t("Evidence unavailable.","交付证据暂不可用。")}
+      <button onClick={()=>retry(x=>x+1)}>{t("Retry","重试")}</button></p>}
+    <button type="button" onClick={activity}>{t("Recent project activity","查看最近项目动态")}</button>
+    <small>{t("Latest 500 events · local time, not deliveries","最近 500 条 · 本地时间，操作不计为交付")}</small>
   </section>;
 }
 
@@ -117,6 +158,10 @@ function Merges({base,query,cards,show}:Tasks & {base:string;query:string}) {
             <a href={item.merge.url} rel="noreferrer" target="_blank">PR #{item.merge.pr} ↗</a>
             {detail===item.id && <div className="history-detail">
               <small>{t("Merged into","已合并至")} {item.merge.target} · {item.merge.sha.slice(0,9)}</small>
+              {!item.evidence?.some(e=>e.kind==="deployment" && e.sha && e.sha===item.merge.sha) &&
+                <p>{t("Deployment not confirmed","部署情况未知")}</p>}
+              {item.evidence?.filter(e=>kinds[e.kind] && e.sha && e.sha===item.merge.sha).map(e=>
+                <p key={e.id}>{kinds[e.kind]} · {e.coverage || t("Scope unknown","范围未知")} · {new Date(e.at).toLocaleString()} {t("local","本地时间")}</p>)}
               <Source base={base} item={item}/>
               {item.linked?.map(key=>{
                 const card = byKey.get(key);

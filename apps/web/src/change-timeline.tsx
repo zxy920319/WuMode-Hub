@@ -27,7 +27,7 @@ export type Merge = {
       }[]
     | null;
 };
-type RecordRow = {
+export type RecordRow = {
   At: string;
   Revision: number;
   Action: string;
@@ -164,7 +164,7 @@ function Linked({
     </details>
   );
 }
-const kinds: Record<string, string> = {
+export const kinds: Record<string, string> = {
   check: t("Check", "检查"),
   release: t("Release", "发布"),
   deployment: t("Deployment", "部署"),
