@@ -67,6 +67,9 @@ func TestHomeBoardPostgres(t *testing.T) {
 	if raw := string(find(strings.Replace(strings.ToLower(key), "-00", "-", 1))); !strings.Contains(raw, blocked.String()) || !strings.Contains(raw, p.String()) || !strings.Contains(raw, "blocked") {
 		t.Fatal(raw)
 	}
+	if raw := string(find("hub")); !strings.Contains(raw, p.String()) || !strings.Contains(raw, "project") {
+		t.Fatal(raw)
+	}
 	if raw := string(find("TEST-9999")); raw != "[]" {
 		t.Fatal(raw)
 	}

@@ -235,14 +235,28 @@ export function Navigation({
     })),
     { label: accessLabel, href: "/owner/", icon: ShieldCheck, group },
   ], links) : [];
-  const results:Result[]=lookup.exact?lookup.items.map(hit=>({
-    href:boardRoute(hit.project,{ticket:hit.id}),label:hit.key+" · "+hit.title,
-    context:hit.name+" · "+hit.state,group:t("Tickets","任务"),icon:Ticket
-  })):local;
+  const projectNames=new Map(links.filter(l=>!l.ticketKey).map(l=>[new URLSearchParams(l.href.split("?")[1]).get("project"),l.label]));
+  const remote:Result[]=lookup.items.map(hit=>{
+    const label=hit.title || t("Untitled","未命名");
+    if(hit.kind==="note")return {href:"note:"+hit.id,label,context:hit.origin||t("My memories","我的记忆"),
+      group:t("Notes","笔记"),icon:BookOpen,action:()=>{
+        close();
+        memory?.(searchButton.current!,false,hit.id,()=>setSearching(true));
+      }};
+    if(hit.kind==="idea")return {href:"#ideas?"+new URLSearchParams({id:hit.id}),label,
+      context:hit.projects?.map(id=>projectNames.get(id)||id).join(" · ") || t("Idea pocket","想法箱"),
+      group:t("Ideas","想法"),icon:Lightbulb};
+    if(hit.kind==="project")return {href:boardRoute(hit.id,{}),label:label+t(" · Board"," · 看板"),
+      context:hit.key,group:t("Projects","项目"),icon:Columns3};
+    return {href:boardRoute(hit.project!,{ticket:hit.id}),label:hit.key+" · "+label,
+      context:hit.name+" · "+hit.state,group:t("Tickets","任务"),icon:Ticket};
+  });
+  const results=lookup.exact?remote:remote.concat(local.filter(link=>
+    !remote.some(item=>item.href===link.href) && (!lookup.active || link.icon!==Ticket)));
   useEffect(()=>{
     if(queued && !lookup.pending){
       queue("");
-      if(searching && queued===query && lookup.items.length===1 && finder.current?.open)
+      if(searching && queued===query && (lookup.exact?lookup.items.length===1:lookup.items.length>0) && finder.current?.open)
         finder.current.querySelector<HTMLElement>("[data-enter]")?.click();
     }
   },[queued,searching,query,lookup.pending,lookup.items.length]);
@@ -367,7 +381,7 @@ export function Navigation({
             aria-controls="finder-results"
             aria-activedescendant={visible.length ? "jump-"+selected : undefined}
             onChange={(e) => {queue("");search(e.target.value); pick(undefined);}}
-            placeholder={
+            placeholder={enabled("search") ? t("Ticket number, title or text","任务编号、标题或正文") :
               links.length
                 ? t("Pages and loaded items", "搜索页面和已加载的内容")
                 : t("Search pages", "搜索页面")
@@ -375,7 +389,7 @@ export function Navigation({
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
               if(e.key==="Escape"){e.preventDefault();close();return}
-              if(e.key==="Enter" && lookup.pending){e.preventDefault();queue(query);return}
+              if(e.key==="Enter" && lookup.pending && (lookup.exact || !visible.length)){e.preventDefault();queue(query);return}
               if(!visible.length)return;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
@@ -398,17 +412,17 @@ export function Navigation({
                 {visible[index-1]?.group !== group && <h3 aria-hidden>{group}</h3>}
                 {action ? <button type="button" role="option" aria-selected={index === selected} id={"jump-"+index}
                   data-enter={index === selected || undefined} onClick={action}>
-                  <Icon size={18} aria-hidden />{label}
+                  <Icon size={18} aria-hidden /><span>{label}{context && <small>{context}</small>}</span>
                 </button> : <a role="option" aria-selected={index === selected} id={"jump-"+index} data-enter={index === selected || undefined}
                   href={href}
                   onClick={(e) => {
                     close();
                     if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-                    if(lookup.exact && href!==location.hash){
+                    if(lookup.active && href!==location.hash && remote.some(r=>r.href===href)){
                       rememberQuery(query);
                       history.replaceState({...history.state,finderReturn:{hash:location.hash}},"");
                       e.preventDefault();
-                      history.pushState({boardDetail:true,taskDepth:1},"",href);
+                      history.pushState(href.includes("ticket=")?{boardDetail:true,taskDepth:1}:href.startsWith("#ideas")?{ideaDetail:true}:{},"",href);
                       window.dispatchEvent(new PopStateEvent("popstate",{state:history.state}));
                       window.dispatchEvent(new HashChangeEvent("hashchange"));
                       return;
@@ -423,7 +437,9 @@ export function Navigation({
               </div>
             ))}
           </section>
-          {!visible.length && !lookup.status && <p role="status">{t("No matches here","当前范围无匹配项")}</p>}
+          {!visible.length && (!lookup.status || (lookup.complete && !lookup.exact)) && <p role="status">{t("No matches here","当前范围无匹配项")}</p>}
+          {lookup.active && !lookup.exact && memoryEnabled && memory && !actions.some(a=>a.href==="personal") &&
+            <button type="button" className="directory-link" onClick={()=>showMemory(searchButton.current!)}><BookOpen size={18} aria-hidden/>{memoryLabel}</button>}
           {memoryEnabled && query.trim() && <a className="directory-link" onClick={close}
             href={"#ideas?"+new URLSearchParams({...project?{project}:{},q:query.trim()})}>
             <Lightbulb size={18} aria-hidden/>{t("Search in Ideas","去想法中查")}
