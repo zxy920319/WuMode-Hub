@@ -13,7 +13,7 @@ export async function screenSweep(page,projects,rows) {
     r.request().postDataJSON().kind==="options"
       ? {projects:projects.map(({ID,Name})=>({id:ID,name:Name})),devices:[],policies:[],revisions:[]}
       : []}));
-  await page.route("**/app/board/waza",r=>r.fulfill({json:[
+  await page.route("**/app/board/waza",r=>r.fulfill({json:r.request().postDataJSON().kind==="effect_list"?[]:[
     {id:"1",title:"检查交付细节",body:"核对项目要求、代码变更和测试证据。",version:1},
     {id:"2",title:"Review a change",body:"Check the affected screens for regressions.",version:1}
   ]}));

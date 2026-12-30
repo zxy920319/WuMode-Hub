@@ -25,7 +25,8 @@ export async function checkCollections(page, projects, mobile) {
   });
   await page.route("**/app/board/workspace/catalog", r=>r.fulfill({json:catalog}));
   await page.route("**/app/board/waza", r=>{
-    const {query} = r.request().postDataJSON();
+    const {query,kind} = r.request().postDataJSON();
+    if(kind==="effect_list")return r.fulfill({json:[]});
     return r.fulfill({json:prompts.filter(p=>(p.title+p.body).includes(query))});
   });
   await page.clock.setFixedTime(new Date("2026-12-26T03:00:00Z"));

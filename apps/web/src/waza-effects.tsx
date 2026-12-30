@@ -47,6 +47,7 @@ export function Effects({csrf,prompt,changed}:Props) {
   }
   async function load(){
     const data=await api<Effect[]>("list",{});
+    if(!Array.isArray(data)||data.some(r=>!r.id||!r.version||!Array.isArray(r.refs)))throw Error("invalid");
     setRows(data);
     const current=data.find(r=>r.refs.some(ref=>ref.id===prompt?.id));
     setPick(current?key(current):"");
