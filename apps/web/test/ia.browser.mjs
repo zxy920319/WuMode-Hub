@@ -59,9 +59,40 @@ export async function checkIA(page,projects,rows) {
   assert.deepEqual(await capture.evaluate(e=>[e.selectionStart,e.selectionEnd]),[2,5]);
   await capture.fill("");
   const overview = url+"#board?project="+projects[0].ID+"&overview=1";
+  const log = [];
+  const changes = Array.from({length:22},(_,id)=>({
+    id:"m"+id,linked:id===0?[rows[0][0].Key]:[], mentioned:["REF-89"],
+    merge:{pr:id+101,url:"https://fixture.invalid/pr/"+(id+101),sha:"a".repeat(40),target:"main",
+      merged_at:id<19?"2026-03-30T23:30:00Z":"2026-03-29T23:30:00Z",
+      summary:id===1?"长文字".repeat(60):"想法变化 "+id}
+  }));
+  await page.route("**/app/board/workspace/changes/**",r=>{
+    const params=new URL(r.request().url()).searchParams;
+    log.push(params);
+    assert.equal(r.request().method(),"GET");
+    return r.fulfill({json:params.get("offset")==="20"?{items:changes.slice(19)}:{items:changes.slice(0,20),next_offset:20}});
+  });
   await page.goto(overview);
   const resources = page.locator(".overview-resources");
   assert.equal(await resources.locator("a").getAttribute("href"),"#ideas?project="+projects[0].ID);
+  const past = page.locator("#project-history");
+  const openHistory = page.getByText("项目历程",{exact:true}).first();
+  assert.equal(log.length,0);
+  await openHistory.click();
+  await past.getByText(/已载入 20 条/).waitFor();
+  await past.getByText("查看更早").click();
+  await past.getByText(/已载入 22 条/).waitFor();
+  await past.locator(".history-days button").last().press("Enter");
+  await past.locator(".history-days [aria-pressed=true] b").waitFor();
+  assert.equal(await past.locator("article").count(),3);
+  await past.getByText("从最早看").click();
+  await past.getByText("全部日期").click();
+  assert.equal(await past.locator("article").count(),22);
+  assert.match(await past.locator("h3").first().innerText(),/3\/30/);
+  await page.setViewportSize({width:320,height:680});
+  assert.ok(await past.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.setViewportSize({width:1366,height:768});
+  await past.getByRole("button",{name:"关闭历程"}).click();
   await resources.getByText("项目知识库").click();
   await page.locator(".memory-dialog .mem").waitFor();
   await page.keyboard.press("Escape");

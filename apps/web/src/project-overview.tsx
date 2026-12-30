@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
+import { ProjectHistory } from "./project-history";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Card } from "./board-client";
 import { t } from "./pwa-language";
 import { ArrowRight, Columns3 } from "lucide-react";
@@ -26,6 +27,8 @@ export function ProjectOverview({
   knowledge: () => void;
   logout: () => void;
 }) {
+  const [historyOpen, setHistory] = useState(false);
+  const historyButton = useRef<HTMLButtonElement>(null);
   const ideasLink = useRef<HTMLAnchorElement>(null);
   useLayoutEffect(()=>{
     const saved = history.state?.overviewReturn;
@@ -77,7 +80,14 @@ export function ProjectOverview({
         <button onClick={activity}>
           {t("Project activity", "查看项目动态")} <ArrowRight size={16} />
         </button>
+        {enabled("history") && <button type="button" ref={historyButton}
+          aria-expanded={historyOpen} aria-controls={historyOpen ? "project-history" : undefined}
+          onClick={()=>setHistory(!historyOpen)}>{t("Project history","项目历程")} <ArrowRight size={16} /></button>}
       </div>
+      {historyOpen && <ProjectHistory project={project} close={()=>{
+        setHistory(false);
+        historyButton.current?.focus();
+      }}/>}
     </section>
   );
 }
