@@ -3,6 +3,7 @@ import {postJSON} from "./post-json";
 import {t} from "./pwa-language";
 import "./notebook.css";
 
+export const NotebookSession=createContext("");
 export const NotebookMode=createContext("");
 export const useNotebook=()=>useContext(NotebookMode);
 
