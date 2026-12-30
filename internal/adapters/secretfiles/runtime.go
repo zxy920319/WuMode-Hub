@@ -55,7 +55,9 @@ func (r *Runtime) Digest(token string) ([32]byte, error) {
 	if _, err := hex.Decode(raw[:], []byte(token[4:])); err != nil || hex.EncodeToString(raw[:]) != token[4:] {
 		return [32]byte{}, authority.ErrUnknownCredential
 	}
-	return mac(r.verifier, "wumode/device/v2\x00", raw[:]), nil
+	// This domain is part of the stored database key. The server never
+	// retains plaintext device tokens and cannot re-key them on a rename.
+	return mac(r.verifier, "witchup/device/v2\x00", raw[:]), nil
 }
 
 // AgentVerifier looks up current grants and revocation on every decision.

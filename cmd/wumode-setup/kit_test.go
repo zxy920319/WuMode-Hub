@@ -65,6 +65,7 @@ func TestLocalPublication(t *testing.T) {
 func TestKitIntegrity(t *testing.T) {
 	dir := t.TempDir()
 	k := kit{Schema: 1, Arch: "amd64", Revision: strings.Repeat("a", 40), Core: "sha256:" + strings.Repeat("1", 64), Postgres: "sha256:" + strings.Repeat("2", 64), Files: map[string]string{}}
+	k.ImageManifests = map[string]string{k.Core: "sha256:" + strings.Repeat("a", 64), k.Postgres: "sha256:" + strings.Repeat("b", 64)}
 	write := func(name string, b []byte) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, name), b, 0600); err != nil {

@@ -47,14 +47,6 @@ func TestOfflineImageStores(t *testing.T) {
 		if _, err := k.resolveImages(func(string) (string, error) { return k.Core + " linux/amd64", nil }); err == nil {
 			t.Fatal("mismatched inspect response")
 		}
-		old := k
-		old.ImageManifests = nil
-		if !old.validImageIDs() || old.matches(record(k.manifestIDs())) {
-			t.Fatal("legacy identity")
-		}
-		if _, err := old.resolveImages(inspect(k, k.Arch)); err != nil {
-			t.Fatal(err)
-		}
 		for _, bad := range []string{"", "image:latest", k.Postgres, id("b")} {
 			k.ImageManifests[k.Core] = bad
 			if k.validImageIDs() {

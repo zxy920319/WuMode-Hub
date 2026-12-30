@@ -86,7 +86,7 @@ func (k kit) imageIDs() []string {
 
 func (k kit) validImageIDs() bool {
 	ids := k.imageIDs()
-	if k.ImageManifests != nil && len(k.ImageManifests) != len(ids) {
+	if len(k.ImageManifests) != len(ids) {
 		return false
 	}
 	seen := map[string]bool{}
@@ -95,19 +95,17 @@ func (k kit) validImageIDs() bool {
 			return false
 		}
 		seen[id] = true
-		if k.ImageManifests != nil {
-			m := k.ImageManifests[id]
-			if !imageID.MatchString(m) || seen[m] {
-				return false
-			}
-			seen[m] = true
+		m := k.ImageManifests[id]
+		if !imageID.MatchString(m) || seen[m] {
+			return false
 		}
+		seen[m] = true
 	}
 	return true
 }
 
 // Different Docker stores expose different immutable IDs for the same image.
-// Select one complete set, never a mixture or a tag. Older kits have only configs.
+// Select one complete set, never a mixture or a tag.
 func (k kit) manifestIDs() kit {
 	m := k.ImageManifests
 	k.Core, k.Postgres = m[k.Core], m[k.Postgres]
@@ -118,7 +116,7 @@ func (k kit) manifestIDs() kit {
 }
 
 func (k kit) matches(i instance) bool {
-	if k.ImageManifests != nil && i.Core == k.ImageManifests[k.Core] {
+	if i.Core == k.ImageManifests[k.Core] {
 		k = k.manifestIDs()
 	}
 	return i.Core == k.Core && i.Postgres == k.Postgres &&
@@ -126,11 +124,7 @@ func (k kit) matches(i instance) bool {
 }
 
 func (k kit) resolveImages(inspect func(string) (string, error)) (kit, error) {
-	options := []kit{k}
-	if k.ImageManifests != nil {
-		options = append(options, k.manifestIDs())
-	}
-	for _, candidate := range options {
+	for _, candidate := range []kit{k, k.manifestIDs()} {
 		valid := true
 		for _, id := range candidate.imageIDs() {
 			if got, err := inspect(id); err != nil || got != id+" linux/"+k.Arch {
