@@ -282,6 +282,17 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 	out := memoryResult{"snapshot": v.Snapshot, "commit": v.Commit, "local": s.localMemory != nil}
 	q := db.New(pool)
 	switch in.Action {
+	case "charter":
+		if s.localMemory == nil {
+			memoryError(w, 503)
+			return
+		}
+		ref := sharedCharter(v)
+		if !s.currentCharter(ctx, ref) {
+			memoryError(w, 409)
+			return
+		}
+		out["shared_charter"] = ref
 	case "library":
 		out["library"], err = s.memoryLibrary(ctx, v, true)
 	case "document":

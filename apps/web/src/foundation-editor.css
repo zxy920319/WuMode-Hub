@@ -22,6 +22,7 @@
 .workspace-panel .foundation-row small { font-weight: normal; opacity: .8 }
 .workspace-panel .foundation-actions { display: flex; flex-wrap: wrap; gap: 8px }
 .workspace-panel .foundation-editor summary { cursor: pointer }
+.workspace-panel .foundation-editor :is(details, p) { min-width: 0; overflow-wrap: anywhere }
 .workspace-panel .foundation-editor pre { white-space: pre-wrap; overflow-wrap: anywhere }
 @media (max-width: 540px) {
   .workspace-panel .foundation-row { grid-template-columns: 1fr; gap: 4px }

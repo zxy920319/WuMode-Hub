@@ -4,13 +4,15 @@ import {postJSON} from "./post-json";
 import {t} from "./pwa-language";
 import {parts,preview,propose,suggest,type Choices,type Decision,type Draft} from "./foundation-model";
 import "./foundation-editor.css";
+import {FoundationSources} from "./foundation-sources";
 
 type Props={
+  published:number|null;
   project:string;description:string;csrf:string;body:string;initial:boolean;
   apply:(text:string)=>void; editing:(dirty:boolean)=>void;
 };
 
-export function FoundationEditor({project,description,csrf,body,initial,apply,editing}:Props){
+export function FoundationEditor({project,description,csrf,body,initial,apply,editing,published}:Props){
   const [expanded,expand]=useState(initial);
   const [draft,setDraft]=useState<Draft>();
   const [error,warn]=useState("");
@@ -19,6 +21,7 @@ export function FoundationEditor({project,description,csrf,body,initial,apply,ed
   const [saving,wait]=useState(false);
   const [changed,mark]=useState(false);
   const [reload,retry]=useState(0);
+  const [concurrent,compare]=useState<Draft>();
   const path="/app/board/workspace/foundation-draft/"+project;
   useEffect(()=>{
     if(!expanded||draft)return;
@@ -52,6 +55,7 @@ export function FoundationEditor({project,description,csrf,body,initial,apply,ed
     try{
       const response=await postJSON(path,csrf,sent);
       if(response.status===409){
+        compare(await getJSON<Draft>(path).catch(()=>undefined));
         warn(t("A newer draft exists. Your edits are still here. Copy them before reloading.","有人先保存了新版。你的编辑仍在，请先复制需要保留的内容再重新读取。"));
         return;
       }
@@ -75,7 +79,13 @@ export function FoundationEditor({project,description,csrf,body,initial,apply,ed
       {t("Project collaboration draft","项目协作草稿")}{draft?.version?" · v"+draft.version:""}{changed?" *":""}
     </button>
     {expanded&&<>
-      <p>{t("Complete only what matters. Decisions stay separate until you add the adopted items to Instructions.","只填会影响决策的内容。逐项审阅后，只有采纳的内容才能加入项目指令。")}</p>
+      <FoundationSources project={project} csrf={csrf}/>
+      <strong>{t("This project · Instructions","本项目 · 指令")} {published?"v"+published:t("Unpublished","尚未发布")}</strong>
+      <p>{t("Keep the vision in the project description. Add only local goals, exceptions and execution details here. Saving decisions leaves published rules unchanged.","愿景沿用项目描述。这里只补充本项目的目标、例外和执行细则。保存审阅结果不会改变已发布的规则。")}</p>
+      {concurrent&&draft&&<details><summary>{t("Compare saved draft","对照已保存草稿")} v{concurrent.version}</summary>
+        {parts.filter(k=>JSON.stringify(draft.items[k])!==JSON.stringify(concurrent.items[k])).map(k=>
+          <p key={k}>{labels[k]} · {states[concurrent.items[k].state]} · {concurrent.items[k].text}</p>)}
+      </details>}
       {error&&<p role="alert">{error}</p>}
       {status&&<p role="status">{status}</p>}
       {!draft&&error&&<button type="button" onClick={()=>retry(reload+1)}>{t("Retry","重试")}</button>}
@@ -110,7 +120,7 @@ export function FoundationEditor({project,description,csrf,body,initial,apply,ed
           <button type="button" disabled={!changed} onClick={save}>{t("Save decisions","保存审阅结果")}</button>
           <button type="button" onClick={()=>{
             if(changed&&!confirm(t("Discard unsaved decisions?","放弃未保存的审阅修改？")))return;
-            mark(false);notify("");setDraft(undefined);
+            mark(false);notify("");compare(undefined);setDraft(undefined);
           }}>{t("Reload decisions","重新读取")}</button>
         </div>
         {large&&<p role="alert">{t("Shorten adopted text to 8 KiB.","请将采纳内容缩减至 8 KiB 以内。")}</p>}

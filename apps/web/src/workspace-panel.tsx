@@ -625,7 +625,7 @@ export function WorkspacePanel({
                 <label className="foundation-opt-in">
                   <input type="checkbox" checked={assist} onChange={event=>setAssist(event.target.checked)}/>
                   {t("Review a collaboration draft after creation","创建后整理协作草稿")}
-                  <small>{t("Optional. Also available later in Instructions.","可跳过，之后可在项目指令中继续。")}</small>
+                  <small>{t("Optional. Review inherited rules later in Instructions. Only add project differences.","可跳过。之后在项目指令中查看继承条款，只需补充本项目的差异。")}</small>
                 </label></>
               )}
               {!!p.row_version && (
@@ -1181,7 +1181,7 @@ export function WorkspacePanel({
                 <>
                   <strong>Instructions</strong>
                   {!p.archived && !d.archived && <FoundationEditor key={p.id+":"+d.id}
-                    project={p.id} csrf={csrf} description={p.description} body={d.body}
+                    project={p.id} csrf={csrf} description={p.description} body={d.body} published={d.published}
                     editing={setReviewEditing} initial={p.id===startedHere} apply={body=>edit({...d,body})}/>}
                 </>
               )}
