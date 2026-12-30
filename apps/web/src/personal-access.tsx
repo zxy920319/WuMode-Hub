@@ -19,6 +19,6 @@ export function PersonalAccess({children, csrf, offline, logout}: {
   }
   return <Access.Provider value={csrf && !offline ? open : undefined}>
     {children}
-    {entry && csrf && <PersonalMemory csrf={csrf} close={close} logout={logout} />}
+    {entry && csrf && <PersonalMemory newNote={entry.note} csrf={csrf} close={close} logout={logout} />}
   </Access.Provider>;
 }

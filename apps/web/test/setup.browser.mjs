@@ -111,7 +111,7 @@ export async function checkSetup(page,fixture,mobile){
   await page.goto(root+"#projects");
   await page.getByRole("button",{name:"新建项目",exact:true}).click();
   const dialog=page.getByRole("dialog",{name:"新建项目",exact:true});
-  const idea=dialog.getByLabel("用一句话介绍你的想法");
+  const idea=dialog.getByLabel("用一句话介绍这个项目");
   await idea.waitFor();
   assert.equal(await dialog.getByLabel("管理项目").count(),0);
   assert.equal(await dialog.locator("details[open]").count(),0);
