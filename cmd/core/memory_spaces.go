@@ -7,7 +7,7 @@ import (
 )
 
 func spaceAction(action string) bool {
-	return action == "space_list" || action == "space_preview" || action == "space_apply"
+	return action == "architecture_update" || action == "space_list" || action == "space_preview" || action == "space_apply"
 }
 
 type spaceOption struct {

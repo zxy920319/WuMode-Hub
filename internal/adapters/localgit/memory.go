@@ -148,10 +148,32 @@ func (r *Repo) Retire(ctx context.Context, parent, name string, key uuid.UUID, a
 	return r.prepare(ctx, parent, name, nil, key, mode)
 }
 
+const SharedArchitecture = "data/spaces/wumode/architecture/ARCHITECTURE.md"
+
+// PrepareArchitecture is deliberately separate from lesson creation and
+// retirement. Never accept a path or create a missing shared document.
+func (r *Repo) PrepareArchitecture(ctx context.Context, parent string, data []byte, key uuid.UUID) (string, error) {
+	if !sha.MatchString(parent) || key == uuid.Nil || len(data) == 0 {
+		return "", ErrSource
+	}
+	tree, err := r.Tree(ctx, parent)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := tree.BlobID(SharedArchitecture); !exists {
+		return "", ErrSource
+	}
+	return r.writeObject(ctx, parent, SharedArchitecture, data, key, "save")
+}
+
 func (r *Repo) prepare(ctx context.Context, parent, name string, data []byte, key uuid.UUID, mode string) (string, error) {
 	if !sha.MatchString(parent) || !allowed.MatchString(name) || key == uuid.Nil {
 		return "", ErrSource
 	}
+	return r.writeObject(ctx, parent, name, data, key, mode)
+}
+
+func (r *Repo) writeObject(ctx context.Context, parent, name string, data []byte, key uuid.UUID, mode string) (string, error) {
 	dir, err := os.MkdirTemp(r.dir, "memory-index-")
 	if err != nil {
 		return "", err

@@ -156,6 +156,33 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			})
 		})
 	}
+	t.Run("native document versions", func(t *testing.T) {
+		device := connect(authority.InstructionPublish)
+		edit := remote.Request{Kind: "instruction", Project: q, Native: native.String(), Object: q, Version: 2, Key: uuid.New(), Summary: "Draft one"}
+		send(t, "manage", device.Hub[q], edit, 200)
+		send(t, "manage", device.Hub[q], edit, 200)
+		edit.Key = uuid.New()
+		send(t, "manage", device.Hub[q], edit, 409)
+		edit.Version, edit.Summary, edit.Key = 3, "Draft two", uuid.New()
+		send(t, "manage", device.Hub[q], edit, 200)
+		read := func(rev int64, draft, published int64) {
+			fresh := connect()
+			task, _ := json.Marshal(sourceQuery{Document: q, Revision: rev})
+			out := send(t, "manage", fresh.Hub[q], remote.Request{Kind: "document_sources", Native: uuid.NewString(), Project: q, Task: task}, 200)
+			var view sourceList
+			must(json.Unmarshal(out.Context, &view))
+			if len(view.Entries) != 1 || view.Entries[0].ID != q.String() || view.Entries[0].Draft != draft || view.Entries[0].Published != published || view.Entries[0].Pinned != rev {
+				t.Fatal(view)
+			}
+		}
+		read(1, 4, 1)
+		edit.Kind, edit.Version, edit.Summary, edit.Key = "publish_instruction", 4, "Explicit publication", uuid.New()
+		send(t, "manage", a.Hub[q], edit, 403)
+		send(t, "manage", device.Hub[q], edit, 200)
+		send(t, "manage", device.Hub[q], edit, 200)
+		read(1, 5, 2)
+		read(2, 5, 2)
+	})
 	t.Run("document sources", func(t *testing.T) {
 		device := connect()
 		in := remote.Request{Kind: "document_sources", Project: p, Native: native.String()}

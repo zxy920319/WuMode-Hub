@@ -252,7 +252,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		}
 		ops[key] = op
 	}
-	for _, name := range []string{"space_list", "space_preview", "space_apply"} {
+	for _, name := range []string{"space_list", "space_preview", "space_apply", "architecture_update"} {
 		memory("memory."+name, name, "memory work", true, false)
 	}
 	for _, name := range strings.Fields("capabilities receipt lessons history changes diff export propose feedback save events reviews review pending activity preview import") {
