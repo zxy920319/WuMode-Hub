@@ -650,6 +650,16 @@
   padding: 20px;
   overflow-wrap: anywhere;
 }
+.overview-resources {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:4px 16px;
+  margin-top:12px;
+  border-top:1px solid var(--border);
+  padding-top:8px;
+}
+.overview-resources a {display:inline-flex; align-items:center; min-height:44px; color:var(--accent)}
 .next-overview h2 {
   font-size: 18px;
   margin-bottom: 12px;

@@ -43,7 +43,7 @@ export type Destination = {
   context?: string;
   ticketKey?: string;
 };
-type Result = Destination & { group: string; icon: typeof House };
+type Result = Destination & { action?: () => void; group: string; icon: typeof House };
 const accessLabel = t("Access management", "访问管理");
 
 function matches(query: string, pages: Result[], links: Destination[]) {
@@ -85,6 +85,7 @@ export function Navigation({
   children,
   links = [],
   review,
+  knowledge,
   board,
 }: {
   page: Page;
@@ -97,6 +98,7 @@ export function Navigation({
   links?: Destination[];
   board?: () => void;
   review?: () => void;
+  knowledge?: () => void;
 }) {
   const [query, search] = useState("");
   const [searching, setSearching] = useState(false);
@@ -201,15 +203,21 @@ export function Navigation({
     })),
     { label: accessLabel, href: "/owner/", icon: ShieldCheck, group },
   ], links) : [];
+  const actions: Result[] = [];
+  const needle = query.trim().toLowerCase();
+  const actionGroup = t("Actions","操作");
   const memoryLabel = t("Open My memories", "打开我的记忆");
-  const memoryMatches = memoryEnabled && !!memory &&
-    (memoryLabel + " Memory").toLowerCase().includes(query.trim().toLowerCase());
-  const visible = results.slice(0, memoryMatches ? 39 : 40);
-  if (memoryMatches) {
-    const action = {href:"", label:memoryLabel, icon:BookOpen, group:t("Actions","操作")};
-    visible.push(action);
+  if (memoryEnabled && memory && (memoryLabel + " Memory").toLowerCase().includes(needle)) {
+    actions.push({href:"personal",label:memoryLabel,icon:BookOpen,group:actionGroup,
+      action:()=>showMemory(searchButton.current!)});
   }
-  const total = results.length + Number(memoryMatches);
+  const library = t("Project knowledge","项目知识库");
+  if (knowledge && enabled("projects") && (library + " Memory").toLowerCase().includes(needle)) {
+    actions.push({href:"knowledge",label:library,icon:BookOpen,group:actionGroup,
+      action:()=>{close(); knowledge();}});
+  }
+  const visible = results.slice(0,40-actions.length).concat(actions);
+  const total = results.length + actions.length;
   const selected = Math.max(0, visible.findIndex(item => item.href === picked));
   useEffect(() => {
     if (!searching) return;
@@ -339,11 +347,11 @@ export function Navigation({
             {total > 40 && t(" · Narrow your search", " · 请补充关键词缩小范围")}
           </small>
           <section role="listbox" id="finder-results" aria-label={t("Results","搜索结果")}>
-            {visible.map(({label, href, group, icon: Icon, context}, index) => (
+            {visible.map(({label, href, action, group, icon: Icon, context}, index) => (
               <div role="presentation" key={href}>
                 {visible[index-1]?.group !== group && <h3 aria-hidden>{group}</h3>}
-                {!href ? <button type="button" role="option" aria-selected={index === selected} id={"jump-"+index}
-                  data-enter={index === selected || undefined} onClick={() => showMemory(searchButton.current!)}>
+                {action ? <button type="button" role="option" aria-selected={index === selected} id={"jump-"+index}
+                  data-enter={index === selected || undefined} onClick={action}>
                   <Icon size={18} aria-hidden />{label}
                 </button> : <a role="option" aria-selected={index === selected} id={"jump-"+index} data-enter={index === selected || undefined}
                   href={href}

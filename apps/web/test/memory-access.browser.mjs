@@ -33,7 +33,7 @@ export async function checkMemoryAccess(page, project) {
   });
   await page.goto("https://fixture.invalid/app/#board?project="+project.ID);
   await page.getByRole("button",{name:"菜单",exact:true}).click();
-  await page.locator("#project-menu").getByRole("button",{name:"Memory",exact:true}).click();
+  await page.locator("#project-menu").getByRole("button",{name:"项目知识库",exact:true}).click();
   const panel=page.locator(".memory-dialog .mem");
   const enable=panel.getByRole("button",{name:/允许本次浏览器会话读取/});
   const visible=async text=>panel.getByText(text).first().waitFor();
@@ -89,7 +89,7 @@ export async function checkMemoryAccess(page, project) {
   await page.getByText(/离线/).first().waitFor({state:"hidden"});
   if(!await panel.isVisible()){
     await page.getByRole("button",{name:"菜单",exact:true}).click();
-    await page.locator("#project-menu").getByRole("button",{name:"Memory",exact:true}).click();
+    await page.locator("#project-menu").getByRole("button",{name:"项目知识库",exact:true}).click();
   }
   await visible("Protected lesson");
   assert.equal(enabled,1);
