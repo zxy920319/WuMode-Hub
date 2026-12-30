@@ -1,0 +1,205 @@
+package knowledge
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/zxy920319/WuMode-Hub/internal/core/canonical"
+)
+
+// A guide annotates a publication. It cannot grant permissions or replace
+// the original document. Unstructured text remains an explicit review item.
+type Guide struct {
+	Objective *Objective     `json:"objective,omitempty"`
+	Mission   string         `json:"mission,omitempty"`
+	Audience  string         `json:"audience,omitempty"`
+	Rules     []GuidanceRule `json:"rules,omitempty"`
+}
+
+type GuidanceRule struct {
+	Decision  string `json:"decision"`
+	Value     string `json:"value"`
+	Scope     string `json:"scope"`
+	Exception string `json:"exception,omitempty"`
+}
+
+type GuideSource struct {
+	OwnerPublished   bool   `json:"-"`
+	PendingObjective bool   `json:"pending_objective,omitempty"`
+	Kind             string `json:"kind"`
+	Project          string `json:"source_project"`
+	Document         string `json:"document_id"`
+	Revision         int64  `json:"revision"`
+	Adoption         int64  `json:"adoption,omitempty"`
+	Digest           string `json:"sha256"`
+	Format           string `json:"format"`
+	Guide            *Guide `json:"guide,omitempty"`
+}
+
+type GuideConflict struct {
+	Decision string `json:"decision"`
+	Scope    string `json:"scope"`
+	Sources  []int  `json:"sources"`
+}
+
+type Foundations struct {
+	Ticket          *TicketObjective `json:"ticket,omitempty"`
+	Version         int              `json:"version"`
+	Project         string           `json:"project_id"`
+	Description     string           `json:"description,omitempty"`
+	ProjectRevision int64            `json:"project_revision"`
+	Status          string           `json:"status"`
+	Sources         []GuideSource    `json:"sources"`
+	Conflicts       []GuideConflict  `json:"conflicts"`
+	Review          []int            `json:"review"`
+}
+
+func parseGuide(body string) (*Guide, string) {
+	const marker = "```wumode-foundations"
+	var lines []string
+	var inside, found bool
+	var otherFence string
+	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if otherFence != "" {
+			if len(trimmed) >= len(otherFence) && strings.Trim(trimmed, otherFence[:1]) == "" {
+				otherFence = ""
+			}
+			continue
+		}
+		switch {
+		case !inside && line != marker && (strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")):
+			otherFence = trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
+		case line == marker:
+			if found {
+				return nil, "invalid"
+			}
+			found, inside = true, true
+		case inside && line == "```":
+			inside = false
+		case inside:
+			lines = append(lines, line)
+		}
+	}
+	if !found {
+		return nil, "plain_text"
+	}
+	raw := strings.Join(lines, "\n")
+	if inside || len(raw) > 8192 {
+		return nil, "invalid"
+	}
+	// Reject duplicate keys (including case aliases) instead of silently
+	// letting the last declaration win.
+	doc, err := canonical.Parse([]byte(raw))
+	if err != nil || !lowerKeys(doc) {
+		return nil, "invalid"
+	}
+	var g Guide
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.DisallowUnknownFields()
+	if d.Decode(&g) != nil || len(g.Rules) > 24 ||
+		(strings.TrimSpace(g.Mission+g.Audience) == "" && len(g.Rules) == 0 && g.Objective == nil) || (g.Objective != nil && !g.Objective.valid()) {
+		return nil, "invalid"
+	}
+	for _, r := range g.Rules {
+		if r.Decision == "mission" || r.Decision == "audience" || strings.TrimSpace(r.Value) == "" || !guideKey(r.Decision) || !guideKey(r.Scope) {
+			return nil, "invalid"
+		}
+	}
+	return &g, "structured"
+}
+
+func lowerKeys(value any) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, child := range v {
+			if !guideKey(key) || !lowerKeys(child) {
+				return false
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if !lowerKeys(child) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func guideKey(key string) bool {
+	if key == "" || len(key) > 64 {
+		return false
+	}
+	for _, r := range key {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *Foundations) Add(source GuideSource, body string) {
+	source.Guide, source.Format = parseGuide(body)
+	if source.Guide != nil && source.Guide.Objective != nil && (source.Kind != "instruction" || !source.OwnerPublished) {
+		source.Guide.Objective = nil
+		source.PendingObjective = true
+	}
+	f.Sources = append(f.Sources, source)
+}
+
+// Only explicit, overlapping declarations can establish a conflict.
+// Keep both sides, including exceptions, for the caller to resolve.
+func (f *Foundations) Resolve() {
+	f.Conflicts = []GuideConflict{}
+	f.Review = []int{}
+	f.Status = "available"
+	if len(f.Sources) == 0 && strings.TrimSpace(f.Description) == "" {
+		f.Status = "unconfigured"
+	}
+	type origin struct {
+		rule  GuidanceRule
+		index int
+	}
+	seen := map[string][]origin{}
+	for i, s := range f.Sources {
+		if s.Guide == nil {
+			f.Review = append(f.Review, i)
+			if s.Format == "invalid" {
+				f.Status = "incomplete"
+			}
+			continue
+		}
+		if s.PendingObjective {
+			f.Review = append(f.Review, i)
+			f.Status = "incomplete"
+		}
+		rules := s.Guide.Rules
+		if s.Guide.Mission != "" {
+			rules = append(rules, GuidanceRule{Decision: "mission", Scope: "project", Value: s.Guide.Mission})
+		}
+		if s.Guide.Audience != "" {
+			rules = append(rules, GuidanceRule{Decision: "audience", Scope: "project", Value: s.Guide.Audience})
+		}
+		for _, r := range rules {
+			for _, prev := range seen[r.Decision] {
+				p := prev.rule
+				if p.Scope != r.Scope && p.Scope != "project" && r.Scope != "project" {
+					continue
+				}
+				if p.Value == r.Value && p.Exception == r.Exception {
+					continue
+				}
+				scope := r.Scope
+				if scope == "project" {
+					scope = p.Scope
+				}
+				f.Conflicts = append(f.Conflicts, GuideConflict{r.Decision, scope, []int{prev.index, i}})
+			}
+			seen[r.Decision] = append(seen[r.Decision], origin{r, i})
+		}
+	}
+	if len(f.Conflicts) > 0 {
+		f.Status = "conflict"
+	}
+}

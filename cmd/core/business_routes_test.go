@@ -130,6 +130,57 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 		bytes.Contains(get(map[string]any{"ID": retro.ID}, 200), []byte("approved")) {
 		t.Fatal("decision must follow original revision")
 	}
+	// Compare only specific revisions, without disclosing any source text.
+	var refs []correctionRef
+	for _, once := range []bool{false, true, false} {
+		note := correctionNote{Key: "verify-before-use", Scope: "project", Kind: "deterministic", Context: "PRIVATE", Evidence: "case", Expected: "fewer errors", Counterexample: "override", Once: once}
+		raw, err := json.Marshal(note)
+		must(err)
+		report := panelCommand{ID: uuid.New(), Title: "Private example", Body: "wumode-correction/v1\n" + string(raw)}
+		run(uuid.New(), "workspace.retro", report, 200)
+		refs = append(refs, correctionRef{report.ID, 1})
+	}
+	compare := func(refs []correctionRef, code int) []byte { return get(map[string]any{"Corrections": refs}, code) }
+	if !bytes.Contains(compare(refs[:1], 200), []byte("observe")) {
+		t.Fatal("one example must not make a rule")
+	}
+	redacted := compare(refs, 200)
+	if bytes.Contains(redacted, []byte("PRIVATE")) || bytes.Contains(redacted, []byte("verify-before-use")) || !bytes.Contains(redacted, []byte("review_merge")) || !bytes.Contains(redacted, []byte("one_case_only")) {
+		t.Fatal("correction grouping", string(redacted))
+	}
+	compare([]correctionRef{refs[0], refs[0]}, 400)
+	compare([]correctionRef{{retro.ID, 1}}, 409)
+	compare([]correctionRef{{uuid.New(), 1}}, 404)
+	follow := panelCommand{ID: uuid.New(), Kind: "candidate", Note: refs[0].ID.String() + "@1", Title: "Test a guard", Body: "synthetic check", AppliesTo: "project"}
+	followKey := uuid.New()
+	run(followKey, "workspace.record", follow, 200)
+	run(followKey, "workspace.record", follow, 200)
+	run(uuid.New(), "workspace.record", follow, 409)
+	independent := uuid.New()
+	must(db.New(h.store.Pool).RegisterTicket(ctx, db.RegisterTicketParams{WorkspaceID: ws, ProjectID: p, ID: independent}))
+	for _, kind := range []string{"approved", "action", "implemented", "unknown", "effective", "unchanged", "regressed"} {
+		follow.Version++
+		follow.Kind = kind
+		switch kind {
+		case "approved":
+			follow.TargetKind = "Skill"
+			follow.TargetRef = "test"
+		case "action":
+			follow.Note = link.String()
+		case "implemented":
+			follow.Note = "revision-1"
+		default:
+			follow.Note = independent.String()
+		}
+		run(uuid.New(), "workspace.record", follow, 200)
+		result := compare(refs, 200)
+		if !bytes.Contains(result, []byte(kind)) || bytes.Contains(result, []byte("synthetic check")) {
+			t.Fatal("missing record state", kind, string(result))
+		}
+	}
+	if !bytes.Contains(compare(refs, 200), []byte("review_revision_or_retirement")) {
+		t.Fatal("regression")
+	}
 	if !bytes.Contains(read("workspace.records"), []byte("approved")) {
 		t.Fatal("missing decision")
 	}

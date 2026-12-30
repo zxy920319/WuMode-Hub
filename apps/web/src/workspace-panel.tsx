@@ -1,3 +1,4 @@
+import { FoundationEditor } from "./foundation-editor";
 import {useDraftGuard} from "./use-draft-guard";
 import { Image } from "lucide-react";
 import "./workspace-panel.css";
@@ -248,9 +249,12 @@ export function WorkspacePanel({
     [revision, compare] = useState(0),
     [dirty, mark] = useState(false);
   const [recordEditing, setRecordEditing] = useState(false);
+  const [assist, setAssist] = useState(false);
+  const [startedHere, setStartedHere] = useState("");
+  const [reviewEditing, setReviewEditing] = useState(false);
   const discard = () =>
-    (!recordEditing && !dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
-  useDraftGuard(embedded&&(dirty||recordEditing||!!note.trim()),discard);
+    (!reviewEditing && !recordEditing && !dirty && !note.trim()) || confirm(t("Discard unsaved changes?", "放弃未保存的修改？"));
+  useDraftGuard(embedded&&(dirty||reviewEditing||recordEditing||!!note.trim()),discard);
   useEffect(()=>{
     if(guard){
       guard.current=()=>!busy&&discard();
@@ -270,13 +274,14 @@ export function WorkspacePanel({
   }
   const exit = () => {
     if (busy || !discard()) return false;
+    if(startedHere && created){finishProject(startedHere);return true}
     closePanel();
     close();
     return true;
   };
   const [updates, background] = useState(0);
   // An unsaved document has no server copy to reconcile yet.
-  const paused = !!(busy || dirty || recordEditing || note || revision || !p?.row_version || (d && !d.row_version));
+  const paused = !!(busy || dirty || reviewEditing || recordEditing || note || revision || !p?.row_version || (d && !d.row_version));
   useLive("projects", () => background(v => v + 1), paused);
   async function refresh(id: string, doc?: string, active = () => true) {
     const rows = await read<Project[]>("");
@@ -365,14 +370,14 @@ export function WorkspacePanel({
     return () => window.removeEventListener("popstate", back);
   });
   useEffect(() => {
-    if (!dirty && !recordEditing) return;
+    if (!dirty && !reviewEditing && !recordEditing) return;
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [dirty, recordEditing]);
+  }, [dirty, reviewEditing, recordEditing]);
   function edit(next: Doc) {
     open(next);
     mark(true);
@@ -386,6 +391,33 @@ export function WorkspacePanel({
     mark(false);
     warn("");
   }
+  async function afterCreation(id:string) {
+    if(!assist) {
+      if(created) finishProject(id);
+      else await load(id);
+      return;
+    }
+    // Project creation already succeeded. Never resubmit the project when
+    // opening the optional planning step fails.
+    setStartedHere(id);
+    mark(false);
+    try {
+      await refresh(id);
+      const docs=await read<Doc[]>("/"+id);
+      const instructions=docs.find(doc=>doc.kind==="instruction");
+      if(instructions) {
+        const [detail]=await read<Doc[]>("/"+id+"/"+instructions.id);
+        if(!detail)throw Error();
+        open(detail);
+      }else{
+        open({id:crypto.randomUUID(),title:"",body:"",kind:"instruction",row_version:0,
+          published:null,archived:false,revisions:[]});
+      }
+    }catch{
+      checkProject(id);
+      warn(t("Project created. Check its ID to reopen the collaboration draft.","已建项，核对原项目编号后可重新打开协作草稿。"));
+    }
+  }
   async function verifyProject(id:string) {
     wait(true);
     try {
@@ -396,8 +428,7 @@ export function WorkspacePanel({
         return;
       }
       mark(false);
-      if(created){finishProject(id);return}
-      await load(id);
+      await afterCreation(id);
     } catch {
       checkProject(id);
       warn(t("Creation unconfirmed. Verify this ID before saving again.","创建结果未知，再次保存前请核对原项目编号。")+" "+id);
@@ -464,7 +495,7 @@ export function WorkspacePanel({
       }
       if([401,403].includes(res.status)){warn(t("Not saved. Check project permissions.","未保存，请核对项目权限。"));return}
       if (!res.ok) throw Error();
-      if (!p.row_version && created) {finishProject(p.id);return;}
+      if (!p.row_version && !d) {await afterCreation(p.id);return;}
       await load(p.id, d?.id);
     } catch {
       if(!p.row_version && !d){ await verifyProject(p.id);return }
@@ -563,7 +594,7 @@ export function WorkspacePanel({
           (!d ? (
             <>
               {!p.row_version && (
-                <label className="project-idea">
+                <><label className="project-idea">
                   <span id="project-idea-label">{t("Describe this project in one sentence", "用一句话介绍这个项目")}</span>
                   <textarea
                     rows={2}
@@ -591,6 +622,11 @@ export function WorkspacePanel({
                   />
                   <small id="project-idea-hint">{t("We’ll suggest a name and key. You can also enter them below.", "自动生成项目名称和编号，也可以直接在下方填写。")}</small>
                 </label>
+                <label className="foundation-opt-in">
+                  <input type="checkbox" checked={assist} onChange={event=>setAssist(event.target.checked)}/>
+                  {t("Review a collaboration draft after creation","创建后整理协作草稿")}
+                  <small>{t("Optional. Also available later in Instructions.","可跳过，之后可在项目指令中继续。")}</small>
+                </label></>
               )}
               {!!p.row_version && (
                 <>
@@ -1142,7 +1178,12 @@ export function WorkspacePanel({
                   />
                 </label>
               ) : (
-                <strong>Instructions</strong>
+                <>
+                  <strong>Instructions</strong>
+                  {!p.archived && !d.archived && <FoundationEditor key={p.id+":"+d.id}
+                    project={p.id} csrf={csrf} description={p.description} body={d.body}
+                    editing={setReviewEditing} initial={p.id===startedHere} apply={body=>edit({...d,body})}/>}
+                </>
               )}
               <label>
                 {t("Markdown source", "Markdown 正文")}
@@ -1182,7 +1223,7 @@ export function WorkspacePanel({
                 />
               </span>
               <button
-                disabled={!dirty || p.archived || d.archived}
+                disabled={!dirty || reviewEditing || p.archived || d.archived}
                 onClick={() => save()}
               >
                 {d.kind === "retro"
@@ -1207,7 +1248,7 @@ export function WorkspacePanel({
                   <button
                     className="primary"
                     disabled={
-                      p.archived || d.archived || !note.trim() || !d.body.trim()
+                      reviewEditing || p.archived || d.archived || !note.trim() || !d.body.trim()
                     }
                     onClick={() => save(true)}
                   >
