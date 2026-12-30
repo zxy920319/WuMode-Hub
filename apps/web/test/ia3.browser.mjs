@@ -69,5 +69,35 @@ export async function checkNotebook(page,projects){
   await button(panel,"解除关联").click();
   await panel.getByText("还没有关联记录").waitFor();
   assert.deepEqual([...pairs],[b.ID,idea.id]);
+  let created;
+  let creates=0;
+  await page.route("**/app/board/workspace",r=>{
+    if(r.request().method()==="GET")return r.fulfill({json:created?[created]:[]});
+    const x=r.request().postDataJSON();
+    creates++;
+    created={id:x.Project,name:x.Name,project_key:x.Key,title:x.Name,label:x.Key};
+    catalog.push(created);
+    return r.abort();
+  });
+  await page.goto(url+"#home");
+  await page.locator(".personal-entry button").click();
+  await panel.locator("summary").click();
+  await panel.locator(".nb-create summary").click();
+  const description=panel.getByLabel("用一句话介绍这个项目");
+  assert.equal(await description.inputValue(),"");
+  await description.fill("Sample Project");
+  assert.equal(await panel.getByLabel("项目编号").inputValue(),"SP");
+  await button(panel,"创建项目").click();
+  await button(panel,"核对并重试创建").click();
+  await panel.getByText("尚未关联笔记").waitFor();
+  assert.ok(!pairs.has(created.id));
+  lost=true;
+  await button(panel,"关联这条笔记").click();
+  await button(panel,"按原请求重试").click();
+  await panel.getByText("笔记已关联").waitFor();
+  assert.equal(creates,1);
+  assert.ok(pairs.has(created.id));
+  await close();
+  console.log("Project creation verified by original ID, recovered link only");
   console.log("Note pairs, retries, same-name targets, three paths to current revision, cancel and unlink passed");
 }

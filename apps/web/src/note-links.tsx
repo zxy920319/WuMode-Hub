@@ -1,3 +1,4 @@
+import {NoteProject} from "./note-project";
 import {useEffect,useState} from "react";
 import {overviewLink} from "./board-route";
 import {t} from "./pwa-language";
@@ -54,6 +55,7 @@ function Picker({csrf,note,project,idea}:Props){
       {editing&&<input type="search" aria-label={t("Search records","搜索已有记录")} placeholder={t("Search records","搜索已有记录")}
         value={query} onChange={e=>{search(e.target.value);move(0)}}/>}
     </div>
+    {note&&kind==="project"&&mode==="write"&&<NoteProject csrf={csrf} note={note} refresh={refresh}/>}
     {feedback}
     {error?<p role="alert">{error}<button onClick={refresh}>{t("Retry","重试")}</button></p>:
       !visible?<small role="status">{t("Loading…","正在读取…")}</small>:
