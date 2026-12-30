@@ -7,15 +7,15 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/migrations"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
 
 func TestVaultPostgres(t *testing.T) {
-	url := compat.Getenv("WUMODE_TEST_POSTGRES")
+	url := os.Getenv("WUMODE_TEST_POSTGRES")
 	if url == "" {
 		t.Skip("requires disposable postgres")
 	}

@@ -118,7 +118,7 @@ SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*inte
 			t.Fatal(err)
 		}
 		defer conn.Release()
-		if _, err = conn.Exec(ctx, "LISTEN wumode_live; LISTEN witchup_live"); err != nil {
+		if _, err = conn.Exec(ctx, "LISTEN wumode_live"); err != nil {
 			t.Fatal(err)
 		}
 		defer conn.Exec(ctx, "UNLISTEN *")
@@ -156,19 +156,16 @@ SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*inte
 			t.Fatal(err)
 		}
 		expect("wumode_live", "due:"+p.String()+":"+ticket.String()+":2:2026-12-30")
-		expect("witchup_live", "board")
 		args.RowVersion++
 		args.DueDate = pgtype.Date{}
 		if _, err = updates.SetTicketDue(ctx, args); err != nil {
 			t.Fatal(err)
 		}
 		expect("wumode_live", "due:"+p.String()+":"+ticket.String()+":3:")
-		expect("witchup_live", "board")
 		if _, err = sender.Exec(ctx, "UPDATE ticket_work SET row_version=row_version+1,due_date=current_date WHERE project_id=$1 AND id=$2", p, ticket); err != nil {
 			t.Fatal(err)
 		}
 		expect("wumode_live", "board")
-		expect("witchup_live", "board")
 	})
 	var hidden uuid.UUID
 	must(pool.QueryRow(ctx, `SELECT ticket_id FROM owner_board_moves WHERE project_id=$1 ORDER BY at LIMIT 1`, p).Scan(&hidden))

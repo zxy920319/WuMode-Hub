@@ -1,7 +1,7 @@
 // Shared by the server-rendered owner page and the bundled PWA.
-if (typeof window !== "undefined") window.witchupDrafts = (() => {
-  const marker = "witchup-active-session";
-  const calendar = id => "witchup-calendar:" + id;
+if (typeof window !== "undefined") window.wumodeDrafts = (() => {
+  const marker = "wumode-active-session";
+  const calendar = id => "wumode-calendar:" + id;
   let active = "";
   try { active = sessionStorage.getItem(marker) || ""; } catch {}
   function inspect(id, remove = false) {
@@ -9,13 +9,13 @@ if (typeof window !== "undefined") window.witchupDrafts = (() => {
     let found = false;
     try {
       for (const key of Object.keys(sessionStorage)) {
-        const legacy = key === "witchup-editor" || key === "witchup-board-draft";
+        const legacy = key === "wumode-editor" || key === "wumode-board-draft";
         if (legacy) {
           try {
             const item = JSON.parse(sessionStorage.getItem(key));
             if ((item?.sessionID || item?.session) !== id) continue;
           } catch { continue; }
-        } else if (!key.startsWith("witchup-draft::" + id + ":")) continue;
+        } else if (!key.startsWith("wumode-draft::" + id + ":")) continue;
         found = true;
         if (remove) sessionStorage.removeItem(key);
       }
@@ -28,16 +28,16 @@ if (typeof window !== "undefined") window.witchupDrafts = (() => {
         found = true;
         if (remove) localStorage.removeItem(calendar(id));
       }
-      const old = JSON.parse(localStorage.getItem("witchup-draft"));
+      const old = JSON.parse(localStorage.getItem("wumode-draft"));
       if (old?.session === id) {
         found = true;
-        if (remove) localStorage.removeItem("witchup-draft");
+        if (remove) localStorage.removeItem("wumode-draft");
       }
     } catch {}
     return found;
   }
   let channel;
-  try { channel = new BroadcastChannel("witchup-session"); } catch {}
+  try { channel = new BroadcastChannel("wumode-session"); } catch {}
   let onEnd;
   function clear(id = active, notify = true) {
     if (!id) return;

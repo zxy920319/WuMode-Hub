@@ -15,7 +15,7 @@ func TestICS(t *testing.T) {
 		}
 	}
 	title := strings.Repeat("遛狗", 30) + ",;\r\nBEGIN:VEVENT"
-	text := ICS([]AgendaEvent{{UID: "example@witchup", Title: title, Sequence: 4, Start: "2026-12-01", AllDay: true, Status: "skipped"}}, time.Now())
+	text := ICS([]AgendaEvent{{UID: "example@wumode", Title: title, Sequence: 4, Start: "2026-12-01", AllDay: true, Status: "skipped"}}, time.Now())
 	for _, line := range strings.Split(text, "\r\n") {
 		if len(line) > 75 || !utf8.ValidString(line) {
 			t.Fatal(line)

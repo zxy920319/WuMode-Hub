@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"log/slog"
 	"net"
 	"net/http"
@@ -75,7 +74,7 @@ func main() {
 			return
 		case "healthcheck":
 			if err := ready(ctx); err != nil {
-				if compat.Getenv("WUMODE_DOCKER_LOCAL") == "1" {
+				if os.Getenv("WUMODE_DOCKER_LOCAL") == "1" {
 					slog.Error(localHealthHint(err))
 				}
 				os.Exit(1)
@@ -107,7 +106,7 @@ func main() {
 
 func ownerMode() bool {
 	for _, key := range []string{"DATABASE", "ORIGIN", "WORKSPACE", "PROXY", "TAILSCALE_ID", "CERT", "KEY"} {
-		if compat.Getenv("WUMODE_OWNER_"+key) != "" {
+		if os.Getenv("WUMODE_OWNER_"+key) != "" {
 			return true
 		}
 	}
@@ -122,7 +121,7 @@ func run(ctx context.Context, addr string) error {
 	defer listener.Close()
 
 	if ownerMode() {
-		if compat.Getenv("WUMODE_CORE_FIXTURE_TOKEN") != "" || compat.Getenv("WUMODE_CALENDAR_DATABASE") != "" {
+		if os.Getenv("WUMODE_CORE_FIXTURE_TOKEN") != "" || os.Getenv("WUMODE_CALENDAR_DATABASE") != "" {
 			return errors.New("owner mode cannot serve preview fixtures")
 		}
 		store, err := ownerStore(ctx)
@@ -130,15 +129,15 @@ func run(ctx context.Context, addr string) error {
 			return err
 		}
 		defer store.Pool.Close()
-		proxy := compat.Getenv("WUMODE_OWNER_PROXY")
-		owner, err := ownerHandler(store, compat.Getenv("WUMODE_OWNER_ORIGIN"), proxy)
+		proxy := os.Getenv("WUMODE_OWNER_PROXY")
+		owner, err := ownerHandler(store, os.Getenv("WUMODE_OWNER_ORIGIN"), proxy)
 		if err != nil {
 			return err
 		}
-		if err := owner.configureMove(compat.Getenv("WUMODE_MOVE_NOTICE")); err != nil {
+		if err := owner.configureMove(os.Getenv("WUMODE_MOVE_NOTICE")); err != nil {
 			return err
 		}
-		if err := owner.installApp("/web/calendar", compat.Getenv("WUMODE_OWNER_PROJECT")); err != nil {
+		if err := owner.installApp("/web/calendar", os.Getenv("WUMODE_OWNER_PROJECT")); err != nil {
 			return err
 		}
 		if _, err = owner.integrationConfig(); err != nil {
@@ -152,7 +151,7 @@ func run(ctx context.Context, addr string) error {
 			defer stopWatch()
 			go owner.watchLocalMemory(watchCtx)
 		}
-		if path := compat.Getenv("WUMODE_DEVICE_KEYS"); path != "" {
+		if path := os.Getenv("WUMODE_DEVICE_KEYS"); path != "" {
 			keys, err := secretfiles.Load(path)
 			if err != nil {
 				return err
@@ -165,7 +164,7 @@ func run(ctx context.Context, addr string) error {
 			go owner.runMessenger(messengerCtx)
 			go forwardBoards(messengerCtx)
 		}
-		if v := compat.Getenv("WUMODE_TICKET_SCAN_PROJECT"); v != "" {
+		if v := os.Getenv("WUMODE_TICKET_SCAN_PROJECT"); v != "" {
 			id, err := uuid.Parse(v)
 			if err != nil || id == uuid.Nil {
 				return errors.New("invalid ticket scan project")
@@ -174,7 +173,7 @@ func run(ctx context.Context, addr string) error {
 			defer stop()
 			go owner.followPullTickets(scanCtx, id)
 		}
-		if v := compat.Getenv("WUMODE_SYNC_PROJECT"); v != "" {
+		if v := os.Getenv("WUMODE_SYNC_PROJECT"); v != "" {
 			id, err := uuid.Parse(v)
 			if err != nil || id == uuid.Nil {
 				return errors.New("invalid sync project")
@@ -183,8 +182,8 @@ func run(ctx context.Context, addr string) error {
 			defer stop()
 			go owner.followMerges(syncCtx, id)
 		}
-		cert, key := compat.Getenv("WUMODE_OWNER_CERT"), compat.Getenv("WUMODE_OWNER_KEY")
-		tailID, tailMode := compat.LookupEnv("WUMODE_OWNER_TAILSCALE_ID")
+		cert, key := os.Getenv("WUMODE_OWNER_CERT"), os.Getenv("WUMODE_OWNER_KEY")
+		tailID, tailMode := os.LookupEnv("WUMODE_OWNER_TAILSCALE_ID")
 		if tailMode && proxy != "" {
 			return errors.New("Tailscale requires direct TLS")
 		}
@@ -193,7 +192,7 @@ func run(ctx context.Context, addr string) error {
 			if err != nil {
 				return errors.New("owner TLS certificate and key required")
 			}
-			if compat.Getenv("WUMODE_DOCKER_LOCAL") == "1" {
+			if os.Getenv("WUMODE_DOCKER_LOCAL") == "1" {
 				if err := localCertificate(pair, time.Now()); err != nil {
 					return err
 				}
@@ -212,7 +211,7 @@ func run(ctx context.Context, addr string) error {
 	}
 	storage := &memory.Storage{}
 	defer storage.Close()
-	handler, err := previewHandler(storage, compat.Getenv("WUMODE_CORE_FIXTURE_TOKEN"))
+	handler, err := previewHandler(storage, os.Getenv("WUMODE_CORE_FIXTURE_TOKEN"))
 	if err != nil {
 		return err
 	}
@@ -232,7 +231,7 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler) err
 		IdleTimeout:       30 * time.Second,
 	}
 
-	slog.Info("Core listening", "address", listener.Addr().String(), "calendar_preview", compat.Getenv("WUMODE_CALENDAR_DATABASE") != "")
+	slog.Info("Core listening", "address", listener.Addr().String(), "calendar_preview", os.Getenv("WUMODE_CALENDAR_DATABASE") != "")
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 

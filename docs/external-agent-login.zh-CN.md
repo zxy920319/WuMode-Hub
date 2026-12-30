@@ -1,8 +1,8 @@
-# Witchup Hub 外部会话接入
+# WuMode Hub 外部会话接入
 
 ## Windows Go CLI
 
-当前独立仓库为 [WuMode-Cli](https://github.com/zxy920319/WuMode-Cli)。新版命令使用 `wumode`，下文的 `witchup` 示例保留给旧安装。用 `Get-Command wumode` 检查用户 bin 路径，用 `go version -m` 加可执行文件路径核对构建来源。每次通过 Shell 调用，命令结束后退出。外部 Agent 使用自己的 `--session` 或 `WUMODE_SESSION_ID`，无需设置 CODEX_THREAD_ID。可用 `wumode skill list` 检查随附技能。复用现有设备前先核对项目和操作权限。
+当前独立仓库为 [WuMode-Cli](https://github.com/zxy920319/WuMode-Cli)。命令使用 `wumode`。用 `Get-Command wumode` 检查用户 bin 路径，用 `go version -m` 加可执行文件路径核对构建来源。每次通过 Shell 调用，命令结束后退出。外部 Agent 使用自己的 `--session` 或 `WUMODE_SESSION_ID`，无需设置 CODEX_THREAD_ID。可用 `wumode skill list` 检查随附技能。复用现有设备前先核对项目和操作权限。
 
 - 仅 Hub 时，按项目读取 context，核对身份后进行正式写入。重试保留原始请求和会话。
 - 仅本机时，按 Deck 仓库 desktop/CLIENT.md 使用受控摘要和已有作业查询。Client 的 desktop check-binding 只比较本机绑定指纹，不能证明宿主运行或获得远程权限。
@@ -10,9 +10,9 @@
 
 升级前在独立目录验证候选程序，保留原二进制和加密配置。回退时使用原程序复查同一票和会话，撤销后旧程序也必须拒绝。不要将密文或令牌复制到仓库。复测时用临时 PostgreSQL 的 WUMODE_TEST_POSTGRES，设置 WUMODE_TEST_PREVIOUS_EXE 和 WUMODE_TEST_BUSINESS_EXE 为可信旧版及候选版的不同绝对路径，设置 WUMODE_TEST_BUSINESS_PARITY=1。运行 `go test ./cmd/core -count=1 -run TestBusinessSessionCLI`。此测试使用临时 HTTPS Hub、隔离用户目录和独立 CLI 进程，覆盖无 Codex 环境、更新回退、跨项目拒绝与断线对账。原生 Desktop 宿主及摘要管道的验收见 ASSISTANT-054。
 
-先运行 `witchup projects --access`，按来源和项目 UUID 选择有效授权。`use_device_flag` 为真时，所有命令均使用 `witchup --device <设备 UUID> --project <项目 UUID>` 前缀，否则使用 `witchup --project <项目 UUID>`。运行 `status` 核对权限。`witchup projects` 只返回去重的 UUID。离线时列表可能不完整，不能据此要求重新授权。
+先运行 `wumode projects --access`，按来源和项目 UUID 选择有效授权。`use_device_flag` 为真时，所有命令均使用 `wumode --device <设备 UUID> --project <项目 UUID>` 前缀，否则使用 `wumode --project <项目 UUID>`。运行 `status` 核对权限。`wumode projects` 只返回去重的 UUID。离线时列表可能不完整，不能据此要求重新授权。
 
-新版 CLI 可用 `witchup projects --diagnostics` 仅查看已核实的授权路径数和失败分类计数，不打印项目或设备标识。unconfigured 表示当前会话没有可用来探测的本地配置，partial 表示仅部分可用，unavailable 表示均未核实。revoked_or_invalid 包含撤销和凭据无效，access_denied 表示拒绝访问或不可见。timeout、probe_failed 需要先核实网络和服务，invalid_profile 或 device_mismatch 需要检查本机配置。最多同时探测 4 项，每项最多 4 秒，网络探测总预算 10 秒。
+新版 CLI 可用 `wumode projects --diagnostics` 仅查看已核实的授权路径数和失败分类计数，不打印项目或设备标识。unconfigured 表示当前会话没有可用来探测的本地配置，partial 表示仅部分可用，unavailable 表示均未核实。revoked_or_invalid 包含撤销和凭据无效，access_denied 表示拒绝访问或不可见。timeout、probe_failed 需要先核实网络和服务，invalid_profile 或 device_mismatch 需要检查本机配置。最多同时探测 4 项，每项最多 4 秒，网络探测总预算 10 秒。
 
 创建项目时选择目标工作区内 `project_create` 为真的连接，核对 `workspace_scopes` 中的 `project:create`。统一授权页可单独勾选此项，默认关闭。创建项目不会自动获得新项目的访问权。
 
@@ -27,11 +27,11 @@
 - 会话单独用 `{"history_page":"sessions"}`，每页最多 100 条，按 UUID 升序。将 `context.next_after_session` 作为下一次的 `after_session`，直到 null。会话列表为实时查询，新增会话可能排在已读位置之前。
 - 分页需要支持该功能的 CLI 与 Hub。依然需要当前项目读取权限。旧服务的管理回执可能缺少设备 ID。遇到响应无效，先核对对象及版本，再决定是否原键重试。
 
-在 Windows 上从 Ticket 详情的「关联会话」选择原会话。安装新版 CLI 后，可在 Vault 的「执行与权限」勾选允许通过链接打开 Witchup 并点击「注册启动器」，或手动运行 `witchup register-uri`。退出 Vault 后仍可使用。浏览器可能要求确认打开应用，网页不能确认实际启动。未注册时复制命令到原设备终端运行，无需注册。仅支持有有效授权、匹配原目录和本机记录且无活跃写入的 Codex 会话。不可恢复时复制交接说明，粘贴前检查自由文本，复制不转移归属。
+在 Windows 上从 Ticket 详情的「关联会话」选择原会话。安装新版 CLI 后，可在 Vault 的「执行与权限」勾选允许通过链接打开 WuMode 并点击「注册启动器」，或手动运行 `wumode register-uri`。退出 Vault 后仍可使用。浏览器可能要求确认打开应用，网页不能确认实际启动。未注册时复制命令到原设备终端运行，无需注册。仅支持有有效授权、匹配原目录和本机记录且无活跃写入的 Codex 会话。不可恢复时复制交接说明，粘贴前检查自由文本，复制不转移归属。
 
-从 WuMode-Cli 仓库根目录执行 `go build -o wumode.exe ./cmd/wumode`。在当前会话中运行 `.\wumode.exe doctor` 核对授权。普通命令按 `--session`、`WUMODE_SESSION_ID`、`WUMODE_SESSION_ID`、`CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID`、`CODEBUDDY_SESSION_ID` 识别稳定会话，并用 Windows DPAPI 保存凭据。客户端先读 `WuMode` 配置目录，没有时再读旧的 `Witchup` 目录。`idea-draft`、`skill`、`doctor` 和 `desktop` 不要求会话。`--session` 只声明身份，不能绕过设备或项目授权。不能借用另一会话的配置，也不会在每次调用时生成随机身份。Codex 的规范 UUID 保持原样；Antigravity 与其他非 UUID 身份映射为带命名空间的确定性 UUID。DSH 继续使用 `wumode dsh` 与 `dsh:session-<uuid>` 专用授权路径，会话来自 `--session`、`WUMODE_SESSION_ID` 或 `WUMODE_SESSION_ID`（仅当值为 DSH 标识）、`WUMODE_DSH_SESSION` 或 `DSH_SESSION_ID`。`status` 保留 Hub 返回的 `session_id`，并报告识别到的 Agent、会话来源、`agent_session_id`、`native_id` 和授权状态。日常 PATH 上的已安装程序在 Desktop 采用新版本前仍可能是 `witchup.exe`。
+从 WuMode-Cli 仓库根目录执行 `go build -o wumode.exe ./cmd/wumode`。在当前会话中运行 `.\wumode.exe doctor` 核对授权。普通命令按 `--session`、`WUMODE_SESSION_ID`、`CODEX_THREAD_ID`、`ANTIGRAVITY_CONVERSATION_ID`、`CODEBUDDY_SESSION_ID` 识别稳定会话，并用 Windows DPAPI 保存凭据。客户端先读 `WuMode` 配置目录，没有时再读旧的 `WuMode` 目录。`idea-draft`、`skill`、`doctor` 和 `desktop` 不要求会话。`--session` 只声明身份，不能绕过设备或项目授权。不能借用另一会话的配置，也不会在每次调用时生成随机身份。Codex 的规范 UUID 保持原样；Antigravity 与其他非 UUID 身份映射为带命名空间的确定性 UUID。DSH 继续使用 `wumode dsh` 与 `dsh:session-<uuid>` 专用授权路径，会话来自 `--session`、`WUMODE_SESSION_ID`（仅当值为 DSH 标识）、`WUMODE_DSH_SESSION` 或 `DSH_SESSION_ID`。`status` 保留 Hub 返回的 `session_id`，并报告识别到的 Agent、会话来源、`agent_session_id`、`native_id` 和授权状态。日常 PATH 上的已安装程序在 Desktop 采用新版本前仍可能是 `wumode.exe`。
 
-用 `Get-Command witchup -All` 核对 PATH。日常已安装程序在 Desktop 采用新版本前仍是 `witchup.exe`，因此 PATH 命令仍写 `witchup skill list`、`witchup skill sync` 和 `witchup skill sync witchup-tasks`。从 WuMode-Cli 源码构建时使用 `wumode skill list` 与 `wumode skill sync`；基础入口为 wumode，其他可选项为 wumode-tasks、wumode-ideas、wumode-review、wumode-memory、wumode-desktop。已安装的旧客户端仍识别 witchup、witchup-tasks、witchup-ideas、witchup-review、witchup-memory、witchup-desktop。宿主可按需读取各目录的 guide.md。遇到 protected 时先核对本机修改，保留备份，不能自动覆盖。安装不会授予业务权限或改变项目要求。
+用 `Get-Command wumode -All` 核对 PATH。基础入口为 wumode，其他可选项为 wumode-tasks、wumode-ideas、wumode-review、wumode-memory、wumode-desktop。已安装的旧客户端仍识别 wumode、wumode-tasks、wumode-ideas、wumode-review、wumode-memory、wumode-desktop。宿主可按需读取各目录的 guide.md。遇到 protected 时先核对本机修改，保留备份，不能自动覆盖。安装不会授予业务权限或改变项目要求。
 
 ## 从空设备连接私有 Hub
 
@@ -77,7 +77,7 @@
 
 ## 旧版参考
 
-[桌面 CLI 与安装包说明](https://github.com/zxy920319/WuMode-Hub/blob/witchup-legacy-final/docs/external-agent-login.zh-CN.md) 保留在归档标签中。安装包的本地协议与 Go CLI 不通用。进行中的旧票继续在原系统核对，不以归档标签替代业务数据备份。
+[桌面 CLI 与安装包说明](https://github.com/zxy920319/WuMode-Hub/blob/9a44915d396a65cb0e0f7b1fd0bbadae5da4356f/docs/external-agent-login.zh-CN.md) 保留在归档标签中。安装包的本地协议与 Go CLI 不通用。进行中的旧票继续在原系统核对，不以归档标签替代业务数据备份。
 
 ## 移动已有票据与整棵子树
 

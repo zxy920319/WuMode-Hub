@@ -89,7 +89,7 @@ func testFeed(t *testing.T, ctx context.Context, v calendarView) {
 		t.Fatal(err)
 	}
 	after := read(grant.Token, "calendar.ics", 200)
-	uid := "UID:" + entry.ID.String() + "-" + day.Format(time.DateOnly) + "@witchup"
+	uid := "UID:" + entry.ID.String() + "-" + day.Format(time.DateOnly) + "@wumode"
 	if !strings.Contains(before, uid) || !strings.Contains(after, uid) || !strings.Contains(after, "SEQUENCE:3") || before == after {
 		t.Fatal("reschedule")
 	}

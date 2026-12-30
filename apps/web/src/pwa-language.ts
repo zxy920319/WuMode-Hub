@@ -1,6 +1,6 @@
 export function language() {
   let preferred="";
-  try { preferred=localStorage.getItem("witchup-language") || "" } catch {}
+  try { preferred=localStorage.getItem("wumode-language") || "" } catch {}
   const locale=/^(zh|en)(-|$)/i.test(preferred)?preferred:navigator.language;
   return /^zh(-|$)/i.test(locale) ? "zh-CN" : "en-GB";
 }

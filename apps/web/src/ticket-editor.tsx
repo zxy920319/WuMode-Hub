@@ -318,8 +318,8 @@ export function EditTicket({
         );
         return;
       }
-      if (response.status === 401 && await window.witchupDrafts.expired())
-        return window.witchupDrafts.expire(sessionID);
+      if (response.status === 401 && await window.wumodeDrafts.expired())
+        return window.wumodeDrafts.expire(sessionID);
       if (response.status === 401 || response.status === 403) {
         if (!pending) keep("");
         notify(
@@ -332,7 +332,7 @@ export function EditTicket({
       }
       if (response.status !== 204) throw Error();
       const read = await getResponse(url + "/" + project + "/" + card.ID);
-      if (read.status === 401 && await window.witchupDrafts.expired()) return window.witchupDrafts.expire(sessionID);
+      if (read.status === 401 && await window.wumodeDrafts.expired()) return window.wumodeDrafts.expire(sessionID);
       if (!read.ok) throw Error();
       const [next]: Card[] = await read.json();
       // Restoring a pending edit can reopen the already committed version.

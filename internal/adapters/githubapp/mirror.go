@@ -146,10 +146,10 @@ func (m *Mirror) sync(ctx context.Context, key string, t repository.Target, s mi
 	if bare, err := git("rev-parse", "--is-bare-repository"); err != nil || bare != "true" {
 		return ErrInvalid
 	}
-	if _, err := git("fetch", "--atomic", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "--", s.address, "+"+t.Ref()+":refs/witchup/incoming"); err != nil {
+	if _, err := git("fetch", "--atomic", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "--", s.address, "+"+t.Ref()+":refs/wumode/incoming"); err != nil {
 		return err
 	}
-	tip, err := git("rev-parse", "--verify", "refs/witchup/incoming^{commit}")
+	tip, err := git("rev-parse", "--verify", "refs/wumode/incoming^{commit}")
 	if err != nil || !validSHA(tip) || tip != s.tip {
 		return ErrInvalid
 	}

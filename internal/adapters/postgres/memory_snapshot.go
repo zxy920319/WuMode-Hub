@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
@@ -126,15 +125,15 @@ func (m MemoryIndex) insertCorpus(ctx context.Context, tx pgx.Tx, id uuid.UUID, 
 		return err
 	}
 	for _, s := range c.Registry.Spaces {
-		b.Queue("INSERT INTO memory_spaces VALUES($1,$2,$3,$4,$5)", w, id, compat.CanonicalSlug(s.ID), compat.CanonicalDisplay(s.Name), s.Description)
+		b.Queue("INSERT INTO memory_spaces VALUES($1,$2,$3,$4,$5)", w, id, s.ID, s.Name, s.Description)
 	}
 	for _, p := range c.Registry.Projects {
 		if _, ok := c.Documents["project:"+p.ID]; !ok {
 			return 0, knowledge.ErrRegistry
 		}
-		b.Queue("INSERT INTO memory_projects VALUES($1,$2,$3,$4,$5)", w, id, p.ID, compat.CanonicalSlug(p.Slug), p)
+		b.Queue("INSERT INTO memory_projects VALUES($1,$2,$3,$4,$5)", w, id, p.ID, p.Slug, p)
 		for _, space := range p.Spaces {
-			b.Queue("INSERT INTO memory_memberships VALUES($1,$2,$3,$4)", w, id, p.ID, compat.CanonicalSlug(space))
+			b.Queue("INSERT INTO memory_memberships VALUES($1,$2,$3,$4)", w, id, p.ID, space)
 		}
 	}
 	count := 0
@@ -144,7 +143,7 @@ func (m MemoryIndex) insertCorpus(ctx context.Context, tx pgx.Tx, id uuid.UUID, 
 		}
 		b.Queue(`INSERT INTO memory_documents(workspace_id,snapshot_id,document_id,kind,scope,project_id,space_id,repository_id,component_id,title,path,metadata,markdown,blob_sha,content_hash)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,coalesce($12::jsonb,'{}'),$13,$14,$15)`,
-			w, id, d.ID, d.Type, d.Scope, nullable(d.ProjectID), nullable(compat.CanonicalSlug(d.SpaceID)), nullable(d.RepositoryID), nullable(d.ComponentID), d.Title, d.Path, d.Metadata, d.Markdown, c.Blobs[d.Path], fmt.Sprintf("%x", sha256.Sum256([]byte(d.Markdown))))
+			w, id, d.ID, d.Type, d.Scope, nullable(d.ProjectID), nullable(d.SpaceID), nullable(d.RepositoryID), nullable(d.ComponentID), d.Title, d.Path, d.Metadata, d.Markdown, c.Blobs[d.Path], fmt.Sprintf("%x", sha256.Sum256([]byte(d.Markdown))))
 		for _, chunk := range knowledge.SplitDocument(d) {
 			b.Queue(`INSERT INTO memory_chunks(workspace_id,snapshot_id,chunk_id,document_id,heading_path,section_ordinal,start_line,end_line,body,content_hash,token_count,search_vector)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,to_tsvector('simple',$12))`, w, id, chunk.ID, d.ID, chunk.HeadingPath, chunk.Ordinal, chunk.StartLine, chunk.EndLine, chunk.Text, chunk.Hash, chunk.Tokens, knowledge.Lexemes(d.Title+" "+chunk.Text))

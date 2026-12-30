@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const portableStart = "# Witchup Idea v1\n\n```json\n"
+const portableStart = "# WuMode Idea v1\n\n```json\n"
 const portableEnd = "\n```\n"
 
 type ideaArchive struct {

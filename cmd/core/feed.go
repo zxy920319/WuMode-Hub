@@ -16,7 +16,7 @@ import (
 )
 
 func feedHash(token string) []byte {
-	v := sha256.Sum256([]byte("witchup/calendar/v1:" + token))
+	v := sha256.Sum256([]byte("wumode/calendar/v1:" + token))
 	return v[:]
 }
 
@@ -74,7 +74,7 @@ func (s *ownerServer) feed(w http.ResponseWriter, r *http.Request) {
 	header := r.Header.Get("Authorization")
 	if r.URL.Path == "/feeds/calendar.ics" {
 		// HA probes without credentials and requests Basic only on a challenge.
-		if user, password, ok := r.BasicAuth(); ok && (user == "wumode" || user == "witchup") {
+		if user, password, ok := r.BasicAuth(); ok && user == "wumode" {
 			header = "Bearer " + password
 		}
 		w.Header().Set("WWW-Authenticate", `Basic realm="WuMode calendar"`)
@@ -118,7 +118,7 @@ func (s *ownerServer) feed(w http.ResponseWriter, r *http.Request) {
 		if row.Original != "" {
 			uid += "-" + row.Original
 		}
-		events = append(events, calendar.AgendaEvent{UID: uid + "@witchup", Title: row.Title, Start: start, End: end, Zone: row.Zone, Status: row.Status, Sequence: row.Version + row.SlotVersion, AllDay: row.AllDay})
+		events = append(events, calendar.AgendaEvent{UID: uid + "@wumode", Title: row.Title, Start: start, End: end, Zone: row.Zone, Status: row.Status, Sequence: row.Version + row.SlotVersion, AllDay: row.AllDay})
 	}
 	sort.Slice(events, func(i, j int) bool {
 		if events[i].Start == events[j].Start {

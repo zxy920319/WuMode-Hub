@@ -70,7 +70,7 @@ func TestImmutableVolume(t *testing.T) {
 }
 func TestRejectLink(t *testing.T) {
 	s := Store{t.TempDir(), "test"}
-	if e := os.WriteFile(filepath.Join(s.Root, ".witchup-volume"), []byte("test"), 0600); e != nil {
+	if e := os.WriteFile(filepath.Join(s.Root, ".wumode-volume"), []byte("test"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	if e := os.Symlink(t.TempDir(), filepath.Join(s.Root, "projects")); e != nil {

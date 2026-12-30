@@ -52,7 +52,7 @@ export async function checkMemoryAccess(page, project) {
   // A sibling tab changes the browser privacy control. An old open document
   // must disappear without waiting for a poll or offering a device re-pair.
   const notify=()=>page.evaluate(id=>{
-    const channel=new BroadcastChannel("witchup-memory-scope");
+    const channel=new BroadcastChannel("wumode-memory-scope");
     channel.postMessage(id);
     channel.close();
   },project.ID);

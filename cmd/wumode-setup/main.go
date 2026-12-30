@@ -22,7 +22,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/migrations"
 )
 
@@ -378,7 +377,7 @@ func password(r io.Reader) ([]byte, error) {
 }
 
 func install(ctx context.Context, dir string, input io.Reader) error {
-	return installImages(ctx, dir, input, compat.Getenv("WUMODE_INSTALL_IMAGE"), pgImage, instance{})
+	return installImages(ctx, dir, input, os.Getenv("WUMODE_INSTALL_IMAGE"), pgImage, instance{})
 }
 
 func installImages(ctx context.Context, dir string, input io.Reader, tag, postgres string, selected instance) error {
@@ -386,7 +385,7 @@ func installImages(ctx context.Context, dir string, input io.Reader, tag, postgr
 	if err != nil {
 		return err
 	}
-	raw := compat.Getenv("WUMODE_INSTALL_PORT")
+	raw := os.Getenv("WUMODE_INSTALL_PORT")
 	port, err := portNumber(raw)
 	if err != nil {
 		return err

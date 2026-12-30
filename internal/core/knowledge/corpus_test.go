@@ -89,13 +89,13 @@ func TestCorpusSkipsLegacyAliasCopies(t *testing.T) {
   spaces: [wumode]
 `), []byte(`spaces:
 - id: wumode
-  aliases: [witchup]
+  aliases: [other-space]
   name: WuMode
 `), known)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !legacyAliasDirectory(spaces, "data/spaces/witchup/space.md") || legacyAliasDirectory(spaces, "data/spaces/wumode/space.md") {
+	if !legacyAliasDirectory(spaces, "data/spaces/other-space/space.md") || legacyAliasDirectory(spaces, "data/spaces/wumode/space.md") {
 		t.Fatal("space alias path classification")
 	}
 }

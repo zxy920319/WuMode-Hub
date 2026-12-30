@@ -1,4 +1,4 @@
-// Package canonical implements the shared Witchup JSON digest format.
+// Package canonical implements the shared WuMode JSON digest format.
 package canonical
 
 import (

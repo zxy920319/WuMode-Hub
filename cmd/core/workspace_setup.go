@@ -3,12 +3,11 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 )
 
 type workspacePreferences struct {
@@ -84,7 +83,7 @@ func (s *ownerServer) setupServices() map[string]bool {
 		"git":       s.github != nil,
 		"memory":    s.localMemory != nil || s.memorySource != nil,
 		"reminders": s.messengerRunning.Load(),
-		"mqtt":      s.monitor != nil || compat.Getenv("WUMODE_MONITOR_ADDRESS") != "",
-		"files":     compat.Getenv("WUMODE_FILE_LOCAL") != "" || compat.Getenv("WUMODE_FILE_CUSTOM") != "" || compat.Getenv("WUMODE_FILE_NAS") != "" || compat.Getenv("WUMODE_FILE_ROOT") != "" || compat.Getenv("WUMODE_FILE_WEBDAV") != "",
+		"mqtt":      s.monitor != nil || os.Getenv("WUMODE_MONITOR_ADDRESS") != "",
+		"files":     os.Getenv("WUMODE_FILE_LOCAL") != "" || os.Getenv("WUMODE_FILE_CUSTOM") != "" || os.Getenv("WUMODE_FILE_NAS") != "" || os.Getenv("WUMODE_FILE_ROOT") != "" || os.Getenv("WUMODE_FILE_WEBDAV") != "",
 	}
 }

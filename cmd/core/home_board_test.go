@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -126,7 +126,7 @@ func TestHomeBoardPostgres(t *testing.T) {
 	if len(projects) != 0 {
 		t.Fatal("archived project leaked")
 	}
-	if compat.Getenv("WUMODE_TEST_HOME_SCALE") != "1" {
+	if os.Getenv("WUMODE_TEST_HOME_SCALE") != "1" {
 		return
 	}
 	for _, count := range []int{1, 10, 100} {

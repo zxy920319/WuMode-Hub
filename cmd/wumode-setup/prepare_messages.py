@@ -50,7 +50,7 @@ if not service.exists():
     cfg = {
         "gateway": True, "routes": {}, "users": {"owner": ["private", "household"]},
         "credentials": {
-            secrets.token_hex(32): {"role": "producer", "id": "witchup-hub",
+            secrets.token_hex(32): {"role": "producer", "id": "wumode-hub",
                                     "audiences": ["private", "household"], "board_user": "owner"},
             secrets.token_hex(32): {"role": "user", "id": "owner"},
         },
@@ -100,9 +100,9 @@ if not certfile.exists():
     put(certfile, cert.public_bytes(serialization.Encoding.PEM))
 put(config / "ca.pem", certfile.read_bytes())
 put(broker / "acl", b"""user messenger
-topic write witchup/v1/services/messenger/status
-topic readwrite witchup/v1/users/owner/notices
-topic readwrite witchup/v1/users/owner/board
+topic write wumode/v1/services/messenger/status
+topic readwrite wumode/v1/users/owner/notices
+topic readwrite wumode/v1/users/owner/board
 """)
 put(broker / "broker.conf", b"""listener 8883 127.0.0.1
 allow_anonymous false

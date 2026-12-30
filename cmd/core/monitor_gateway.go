@@ -105,7 +105,7 @@ func (g *monitorGateway) auth(c *packets.ConnectPacket) (time.Time, bool) {
 	if c.Validate() != 0 || c.ProtocolVersion != 4 || !c.CleanSession || c.WillFlag || !c.UsernameFlag || !c.PasswordFlag || c.Username == "" {
 		return time.Time{}, false
 	}
-	token, err := jwt.Parse(string(c.Password), func(*jwt.Token) (any, error) { return &g.key.PublicKey, nil }, jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer("witchup-monitor"), jwt.WithAudience(g.host), jwt.WithSubject(c.Username), jwt.WithExpirationRequired())
+	token, err := jwt.Parse(string(c.Password), func(*jwt.Token) (any, error) { return &g.key.PublicKey, nil }, jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer("wumode-monitor"), jwt.WithAudience(g.host), jwt.WithSubject(c.Username), jwt.WithExpirationRequired())
 	if err != nil || !token.Valid {
 		return time.Time{}, false
 	}

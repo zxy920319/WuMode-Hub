@@ -6,7 +6,7 @@ function sessionDrafts(storage) {
   const window = {};
   runInNewContext(readFileSync(new URL("../../../cmd/core/session-drafts.js", import.meta.url), "utf8"),
     { window, sessionStorage: storage });
-  return window.witchupDrafts;
+  return window.wumodeDrafts;
 }
 test("denied storage and missing channels do not prevent logout", async () => {
   const drafts = sessionDrafts(new Proxy({}, {
@@ -62,14 +62,14 @@ test("separate projects, edits and pending creates survive refresh and clear on 
     );
     assert.equal(readSession(draftKey("s", "p", "edit", "b"), "x"), null);
     const drafts = sessionDrafts(storage);
-    storage["witchup-editor"] = JSON.stringify({ sessionID: "s" });
-    storage["witchup-board-draft"] = JSON.stringify({ sessionID: "second" });
+    storage["wumode-editor"] = JSON.stringify({ sessionID: "s" });
+    storage["wumode-board-draft"] = JSON.stringify({ sessionID: "second" });
     storage[draftKey("second", "p", "quick")] = "keep";
     storage["wu-recent:s"] = "clear";
     drafts.clear("s");
     assert.equal(storage["wu-recent:s"], undefined);
-    assert.equal(storage["witchup-editor"], undefined);
-    assert.ok(storage["witchup-board-draft"]);
+    assert.equal(storage["wumode-editor"], undefined);
+    assert.ok(storage["wumode-board-draft"]);
     assert.equal(storage[draftKey("second", "p", "quick")], "keep");
     assert.equal(creations("s", "p").length, 0);
     assert.equal(storage.other, "saved");

@@ -155,7 +155,7 @@ try {
   await pending.reload();
   await pending.locator(".next-rail .personal-shortcut").waitFor();
   assert.equal(await field(pending).inputValue(),"旧页已发");
-  assert.equal(await pending.evaluate(()=>JSON.parse(sessionStorage.getItem("witchup-draft::fixture:home")).pending),id);
+  assert.equal(await pending.evaluate(()=>JSON.parse(sessionStorage.getItem("wumode-draft::fixture:home")).pending),id);
   await pending.locator(".wh form").getByRole("button",{name:"重试"}).click();
   await pending.getByText("已添加任务").waitFor();
   assert.equal(rows.length,1);

@@ -31,7 +31,7 @@ func TestHASender(t *testing.T) {
 			if channel == persistentService {
 				tag = p.NotificationID
 			}
-			if !strings.HasPrefix(tag, "witchup_") || first != "" && first != tag {
+			if !strings.HasPrefix(tag, "wumode_") || first != "" && first != tag {
 				t.Fatal("unstable key")
 			}
 			first = tag

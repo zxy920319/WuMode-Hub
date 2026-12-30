@@ -27,7 +27,7 @@ test('only read the configured HTTPS feed and send display fields to the mirror'
   await helper.socketNotificationReceived('WUMODE_READ');
   assert.deepEqual(JSON.parse(JSON.stringify(display)),{events:[{title:'Calendar fixture',when:'2099-01-03'}]});
   env.WUMODE_AGENDA_URL='http://core.test/feeds/agenda';
-  await helper.socketNotificationReceived('WITCHUP_READ');
+  await helper.socketNotificationReceived('WUMODE_READ');
   assert.equal(display.failed,true);
   assert.equal(calls,1);
 });

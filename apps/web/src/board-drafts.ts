@@ -1,6 +1,6 @@
 import type { Card } from "./board-client";
 
-const prefix = "witchup-draft:";
+const prefix = "wumode-draft:";
 export function draftKey(
   session: string,
   project: string,

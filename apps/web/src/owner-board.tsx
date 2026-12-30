@@ -162,7 +162,7 @@ export function OwnerBoard({
   const quick = draftKey(sessionID, project, "quick");
   const last = useRef(
     readSession(draftKey(sessionID, requested, "quick"), sessionID) ??
-      readSession("witchup-board-draft", sessionID),
+      readSession("wumode-board-draft", sessionID),
   );
   const [state, setState] = useState(
     Object.hasOwn(labels, initial.current.get("state") || "")
@@ -680,7 +680,7 @@ export function OwnerBoard({
     const handoff=fromCapture.current;
     if(handoff && handoff.project===project && handoff.session===sessionID){
       fromCapture.current=null;
-      const saved=readSession("witchup-draft::"+sessionID+":home",sessionID);
+      const saved=readSession("wumode-draft::"+sessionID+":home",sessionID);
       const next=blankCard(handoff.id,null,projects.find(p=>p.ID===project)?.DefaultType||"general");
       if(saved?.project===project && !saved.pending) next.Title=saved.title;
       window.history.replaceState({boardDetail:true,taskDepth:1,fromCapture:handoff},"",location.href);
@@ -1667,7 +1667,7 @@ export function OwnerBoard({
                   disabled={!!title || busy}
                   onChange={(e) => {
                     try{
-                      localStorage.setItem("witchup-language",e.target.value);
+                      localStorage.setItem("wumode-language",e.target.value);
                       location.reload();
                     }catch{notify(t("Cannot save language. Your input is unchanged.","无法保存语言设置，输入已保留。"))}
                   }}
@@ -2382,7 +2382,7 @@ export function OwnerBoard({
           </button>
         </header>
         {!offline&&<button type="button" onClick={()=>{settings.current?.close();setAssistantOpen(true);assistantPanel.current?.showModal()}}>{t("WuMode Deck devices","WuMode Deck 设备")}</button>}
-        {!offline&&<button type="button" onClick={()=>{settings.current?.close();window.dispatchEvent(new Event("witchup-notice-settings"))}}>{t("Notifications","通知")}</button>}
+        {!offline&&<button type="button" onClick={()=>{settings.current?.close();window.dispatchEvent(new Event("wumode-notice-settings"))}}>{t("Notifications","通知")}</button>}
         {settingsOpen && <Devices key={project} csrf={csrf} project={project} />}
       </dialog>
       <dialog ref={actionSheet} closedby="any" className="card-sheet" aria-labelledby="card-sheet-title" onClose={()=>actionsFor("")}>
@@ -2583,7 +2583,7 @@ export function OwnerBoard({
                 }
                 saved={(next, changedAgain) => {
                   if(draft && window.history.state?.fromCapture?.id===draft.ID){
-                    try{sessionStorage.removeItem("witchup-draft::"+sessionID+":home")}catch{}
+                    try{sessionStorage.removeItem("wumode-draft::"+sessionID+":home")}catch{}
                     window.history.replaceState({},"",boardRoute(project,{}));
                   }
                   const update = draft

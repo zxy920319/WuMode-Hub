@@ -12,12 +12,12 @@ import (
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
-func TestSharedCharterAlias(t *testing.T) {
-	v := &db.MemoryView{Documents: map[string]knowledge.Document{compat.LegacyCharterDocument: {SpaceID: compat.LegacyCharterSpace, Scope: "space"}}}
+func TestSharedCharterScope(t *testing.T) {
+	v := &db.MemoryView{Documents: map[string]knowledge.Document{compat.CharterDocument: {SpaceID: compat.CharterSpace, Scope: "space"}}}
 	if sharedCharter(v).Document != compat.CharterDocument {
-		t.Fatal("lost old identity")
+		t.Fatal("missing charter")
 	}
-	v.Documents[compat.LegacyCharterDocument] = knowledge.Document{Scope: "project"}
+	v.Documents[compat.CharterDocument] = knowledge.Document{Scope: "project"}
 	if sharedCharter(v).Status != "unconfigured" {
 		t.Fatal("private doc passed as shared")
 	}
@@ -45,7 +45,7 @@ func TestProjectFoundationsLifecycle(t *testing.T) {
 		must(err)
 		exec("INSERT INTO memory_projects VALUES($1,$2,$3,$4,'{}')", w, snap, id, id.String())
 		if i < 2 {
-			exec("INSERT INTO memory_memberships VALUES($1,$2,$3,'witchup')", w, snap, id)
+			exec("INSERT INTO memory_memberships VALUES($1,$2,$3,'wumode')", w, snap, id)
 		}
 	}
 	rule := func(val string) string {
@@ -57,7 +57,7 @@ func TestProjectFoundationsLifecycle(t *testing.T) {
 		must(err)
 	}
 	publish(doc, 1)
-	body, _ := json.Marshal(charterSource{Project: a, Doc: doc, Space: "witchup", Revision: 1})
+	body, _ := json.Marshal(charterSource{Project: a, Doc: doc, Space: "wumode", Revision: 1})
 	must(h.adopt(ctx, owner, panelCommand{ID: uuid.New(), Project: a, Body: string(body), Note: "All members"}))
 	exec("INSERT INTO project_charters(workspace_id,project_id,slot,version,request_id,actor_id,source_project,document_id,revision,reason) VALUES($1,$2,'inherited',1,$3,$4,$5,$6,1,'fixed')", w, pin, uuid.New(), owner, a, doc)
 	read := func(p uuid.UUID) knowledge.Foundations {

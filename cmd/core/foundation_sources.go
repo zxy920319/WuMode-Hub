@@ -41,10 +41,8 @@ func (s *ownerServer) foundationSources(ctx context.Context, who db.MemoryIdenti
 }
 
 func sharedCharter(v *db.MemoryView) *knowledge.SharedReference {
-	for _, id := range []string{compat.CharterDocument, compat.LegacyCharterDocument} {
-		if doc, ok := v.Documents[id]; ok && doc.Scope == "space" && (doc.SpaceID == compat.CharterSpace || doc.SpaceID == compat.LegacyCharterSpace) {
-			return &knowledge.SharedReference{Status: "verified", Document: compat.CharterDocument, Commit: v.Commit}
-		}
+	if doc, ok := v.Documents[compat.CharterDocument]; ok && doc.Scope == "space" && doc.SpaceID == compat.CharterSpace {
+		return &knowledge.SharedReference{Status: "verified", Document: compat.CharterDocument, Commit: v.Commit}
 	}
 	return &knowledge.SharedReference{Status: "unconfigured"}
 }

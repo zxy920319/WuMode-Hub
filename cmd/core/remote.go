@@ -74,8 +74,8 @@ func entryScope(action, kind string) authority.Scope {
 }
 
 func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
-	compat.SetHeader(w.Header(), compat.VersionHeader, compat.LegacyVersionHeader, remote.Version)
-	if !compat.SingleHeader(r, compat.VersionHeader, compat.LegacyVersionHeader, remote.Version) {
+	w.Header().Set(compat.VersionHeader, remote.Version)
+	if !compat.SingleHeader(r, compat.VersionHeader, remote.Version) {
 		w.WriteHeader(426)
 		return
 	}

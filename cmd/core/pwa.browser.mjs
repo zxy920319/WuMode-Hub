@@ -21,7 +21,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(await page.evaluate(async () =>
     (await fetch("/app/data/agenda/2026-03-12")).status), 401);
   await page.evaluate(async () => {
-    const cache = await caches.open("witchup-shell-v1");
+    const cache = await caches.open("wumode-shell-v1");
     await cache.put("/app/classic/",new Response("obsolete"));
   });
   await page.getByLabel("Owner password").fill(password);
@@ -318,7 +318,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     await page.evaluate(async (path) => (await fetch(path)).text(), link),
     "# Change Log\n",
   );
-  if ((process.env.WUMODE_LIVE_PR72 || process.env.WITCHUP_LIVE_PR72) === "yes") {
+  if (process.env.WUMODE_LIVE_PR72 === "yes") {
     const changes = panel.locator(".project-changes");
     await changes.getByLabel(/GitHub owner/).fill("zxy920319/WuMode-Hub");
     await changes.getByRole("button", { name: "Connect", exact: true }).click();
@@ -433,7 +433,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await panel.getByText("Published text").waitFor();
   await panel.getByRole("button", { name: "Home", exact: true }).click();
   await panel.getByText(/Charter & sync/).click();
-  await panel.getByLabel("Sharing scope").selectOption("witchup");
+  await panel.getByLabel("Sharing scope").selectOption("wumode");
   await panel.getByLabel("Published spec").selectOption({label:"Decision record v1"});
   await panel.getByLabel("Reason for sharing with the space").fill("Common principles");
   page.once("dialog", dialog=>dialog.dismiss());
@@ -441,7 +441,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(await panel.getByLabel("Reason for sharing with the space").inputValue(),"Common principles");
   page.once("dialog", dialog=>dialog.accept());
   await panel.getByRole("button",{name:"Share latest with space"}).click();
-  await panel.locator("summary").filter({hasText:/Memory Space · witchup.*Decision record v1/}).waitFor();
+  await panel.locator("summary").filter({hasText:/Memory Space · wumode.*Decision record v1/}).waitFor();
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Parent item", { exact: true }).click();
   {
@@ -1349,7 +1349,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   await page.keyboard.press("Escape");
 
   await page.waitForFunction(() => navigator.serviceWorker.controller);
-  if ((process.env.WUMODE_TEST_INSTALL || process.env.WITCHUP_TEST_INSTALL) === "1") {
+  if (process.env.WUMODE_TEST_INSTALL === "1") {
     const client = await browser.newBrowserCDPSession();
     const manifestId = app;
     await client.send("PWA.install", {
@@ -1371,7 +1371,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(JSON.parse(manifest.data).start_url, "/app/#home");
   assert.deepEqual(
     await page.evaluate(async () => {
-      if (await caches.has("witchup-shell-v1")) throw new Error("Old workspace cache survived activation");
+      if (await caches.has("wumode-shell-v1")) throw new Error("Old workspace cache survived activation");
       const cache = await caches.open("wumode-shell-v2");
       return (await cache.keys())
         .map((req) => new URL(req.url).pathname)
@@ -1474,11 +1474,11 @@ export async function testApp(browser, origin, password,access,ticket) {
     ),
   );
   const id = await page.evaluate(() => {
-    const id = window.witchupDrafts.current();
-    sessionStorage.setItem("witchup-draft::" + id + ":project:edit:1", "pending");
+    const id = window.wumodeDrafts.current();
+    sessionStorage.setItem("wumode-draft::" + id + ":project:edit:1", "pending");
     sessionStorage.setItem("wu-recent:" + id, "recent");
-    sessionStorage.setItem("witchup-draft::other:project:create:2", "keep");
-    localStorage.setItem("witchup-calendar:other", "keep");
+    sessionStorage.setItem("wumode-draft::other:project:create:2", "keep");
+    localStorage.setItem("wumode-calendar:other", "keep");
     sessionStorage.setItem("unrelated", "keep");
     return id;
   });
@@ -1487,9 +1487,9 @@ export async function testApp(browser, origin, password,access,ticket) {
   const sibling = await page.context().newPage();
   await sibling.goto(origin + "/owner/");
   await sibling.getByText("Open board").waitFor();
-  await sibling.evaluate(id => sessionStorage.setItem("witchup-draft::" + id + ":project:quick:", "draft"), id);
+  await sibling.evaluate(id => sessionStorage.setItem("wumode-draft::" + id + ":project:quick:", "draft"), id);
   assert.ok(await page.evaluate(async () => {
-    const drafts = window.witchupDrafts;
+    const drafts = window.wumodeDrafts;
     return !(await drafts.hasDraft("absent"));
   }));
   await page.locator('.access-tabs [aria-controls="browsers"]').click();
@@ -1501,19 +1501,19 @@ export async function testApp(browser, origin, password,access,ticket) {
     await prompt.locator(accept ? "[data-revoke]" : "[data-cancel]").click();
   };
   await signOut(false);
-  assert.equal(await page.evaluate(id => sessionStorage.getItem("witchup-draft::" + id + ":project:edit:1"),id),"pending");
-  assert.ok(await page.evaluate(id => localStorage.getItem("witchup-calendar:" + id),id));
+  assert.equal(await page.evaluate(id => sessionStorage.getItem("wumode-draft::" + id + ":project:edit:1"),id),"pending");
+  assert.ok(await page.evaluate(id => localStorage.getItem("wumode-calendar:" + id),id));
   await signOut(true);
   await page.getByLabel("Owner password").waitFor();
   await sibling.getByLabel("Owner password").waitFor();
-  assert.equal(await sibling.evaluate(id => sessionStorage.getItem("witchup-draft::" + id + ":project:quick:"),id),null);
+  assert.equal(await sibling.evaluate(id => sessionStorage.getItem("wumode-draft::" + id + ":project:quick:"),id),null);
   await sibling.close();
   assert.deepEqual(await page.evaluate(id => [
-    sessionStorage.getItem("witchup-draft::" + id + ":project:edit:1"),
+    sessionStorage.getItem("wumode-draft::" + id + ":project:edit:1"),
     sessionStorage.getItem("wu-recent:" + id),
-    localStorage.getItem("witchup-calendar:" + id),
-    sessionStorage.getItem("witchup-draft::other:project:create:2"),
-    localStorage.getItem("witchup-calendar:other"),
+    localStorage.getItem("wumode-calendar:" + id),
+    sessionStorage.getItem("wumode-draft::other:project:create:2"),
+    localStorage.getItem("wumode-calendar:other"),
     sessionStorage.getItem("unrelated"),
   ],id), [null,null,null,"keep","keep","keep"]);
   assert.equal(
@@ -1521,7 +1521,7 @@ export async function testApp(browser, origin, password,access,ticket) {
     401,
   );
   assert.equal(
-    await page.evaluate(() => localStorage.getItem("witchup-draft")),
+    await page.evaluate(() => localStorage.getItem("wumode-draft")),
     null,
   );
   assert.equal(
@@ -1615,9 +1615,9 @@ async function responsiveBoard(page, app) {
       await page.locator(".column:visible").count(),
       width <= 660 ? 1 : 3,
     );
-    if ((process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS))
+    if (process.env.WUMODE_BOARD_SHOTS)
       await page.screenshot({
-        path: (process.env.WUMODE_BOARD_SHOTS || process.env.WITCHUP_BOARD_SHOTS) + "/" + width + ".png",
+        path: process.env.WUMODE_BOARD_SHOTS + "/" + width + ".png",
       });
     const bottom = await page.locator(".cards .card").first().evaluate(e => e.getBoundingClientRect().bottom);
     const navigation = await page.locator(".next-bottom").boundingBox();

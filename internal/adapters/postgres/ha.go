@@ -83,7 +83,7 @@ func HASender(service HAService, channel string, render HARender) (ReminderSende
 		if err != nil || strings.TrimSpace(m.Message) == "" {
 			return PermanentFailure, "ha_invalid_message"
 		}
-		id := fmt.Sprintf("witchup_%x", sha256.Sum256([]byte(key)))
+		id := fmt.Sprintf("wumode_%x", sha256.Sum256([]byte(key)))
 		payload := map[string]any{"title": m.Title, "message": m.Message}
 		if channel == persistentService {
 			payload["notification_id"] = id

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
+	"os"
 	"strings"
 	"testing"
 
@@ -14,7 +14,7 @@ import (
 
 func migratedTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	url := compat.Getenv("WUMODE_TEST_POSTGRES")
+	url := os.Getenv("WUMODE_TEST_POSTGRES")
 	if url == "" {
 		t.Skip("requires disposable postgres")
 	}

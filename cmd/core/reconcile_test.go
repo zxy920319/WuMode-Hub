@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +16,7 @@ import (
 )
 
 func TestReconcileParents(t *testing.T) {
-	dsn := compat.Getenv("WUMODE_TEST_POSTGRES")
+	dsn := os.Getenv("WUMODE_TEST_POSTGRES")
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -333,7 +332,7 @@ func TestBundle(t *testing.T) {
 }
 
 func TestLegacyBridge(t *testing.T) {
-	if compat.Getenv("WUMODE_LEGACY_PARITY") != "1" {
+	if os.Getenv("WUMODE_LEGACY_PARITY") != "1" {
 		t.Skip("requires Node and npm ci")
 	}
 	path, err := filepath.Abs("../../..")

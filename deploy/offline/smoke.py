@@ -25,7 +25,6 @@ def exercise(args, report):
     start = time.monotonic()
     env = os.environ.copy()
     env.pop("DOCKER_DEFAULT_PLATFORM", None)
-    env.pop("WITCHUP_INSTALL_PORT", None)
 
     def stage(name):
         report["stage"] = name

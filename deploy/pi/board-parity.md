@@ -1,6 +1,6 @@
 # Owner board migration coverage
 
-The reference is the browser client at e06f5f7 plus the M3 workspace tests in `witchup-legacy-final:apps/api/test`. The release surface is the Go owner service and calendar-dist. Preview features require the old host and cannot be inferred from a shipped workspace bundle. These are implementation and isolated test results. Confirm deployment separately.
+The reference is the browser client at e06f5f7 plus the M3 workspace tests in `9a44915d396a65cb0e0f7b1fd0bbadae5da4356f:apps/api/test`. The release surface is the Go owner service and calendar-dist. Preview features require the old host and cannot be inferred from a shipped workspace bundle. These are implementation and isolated test results. Confirm deployment separately.
 
 | Prior surface and intended action | Owner PWA entry and data | Evidence and remaining gap |
 | --- | --- | --- |

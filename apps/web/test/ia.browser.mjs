@@ -373,7 +373,7 @@ async function checkFallbacks(page,url,projects,overview) {
   await page.locator("dialog.personal-memory[open]").getByText("无项目笔记").waitFor();
   await page.keyboard.press("Escape");
   await page.evaluate(()=>{
-    localStorage.setItem("witchup-language","en");
+    localStorage.setItem("wumode-language","en");
     for(const k of ["history","memory","projects"]) localStorage.removeItem("wumode.ia."+k);
   });
   await page.setViewportSize({width:1440,height:900});

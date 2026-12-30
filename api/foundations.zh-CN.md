@@ -8,7 +8,7 @@
 
 固定采用标记为 `fixed`，跟随发布的宪章列出当前成员关系对应的 `spaces`。以来源项目、文档 ID、修订去重，保留不同版本及其冲突。旧交接按原修订定位。
 
-本地 Memory 独立检查授权和索引。`shared_charter` 仅在 `verified` 时提供规范文档 ID 和本地提交。读原文用同一项目的 `memory local-charter`，提交变化时重新核对。历史 Witchup 标识仍能解析。未配置、不可见、索引变化和暂不可用分别为 `unconfigured`、`not_visible`、`index_changed`、`unavailable`。字段缺失时沿用原授权入口查证。无法核实只暂停依赖共享内容的判断。个人偏好不参与授权或覆盖项目依据。
+本地 Memory 独立检查授权和索引。`shared_charter` 仅在 `verified` 时提供规范文档 ID 和本地提交。读原文用同一项目的 `memory local-charter`，提交变化时重新核对。历史 WuMode 标识仍能解析。未配置、不可见、索引变化和暂不可用分别为 `unconfigured`、`not_visible`、`index_changed`、`unavailable`。字段缺失时沿用原授权入口查证。无法核实只暂停依赖共享内容的判断。个人偏好不参与授权或覆盖项目依据。
 
 纯文本继续使用原编辑和发布流程，无需迁移。要提供机器可读的摘要，可在已授权的文档中放入一个独立代码块。下列内容仅为样例。
 

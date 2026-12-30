@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io"
 	"os"
 	"time"
@@ -122,7 +121,7 @@ func run() error {
 		return errors.New("bundle validation failed (schema, limits, references, hashes or Node runtime)")
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--apply" {
-		url := compat.Getenv("WUMODE_TRIAL_POSTGRES")
+		url := os.Getenv("WUMODE_TRIAL_POSTGRES")
 		if url == "" {
 			return errors.New("missing trial target")
 		}

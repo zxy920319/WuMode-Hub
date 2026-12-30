@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io"
 	"os"
 
@@ -36,7 +35,7 @@ func reconcileParents(ctx context.Context) error {
 		return err
 	}
 	defer store.Pool.Close()
-	if batch.Workspace != store.Workspace || batch.Project.String() != compat.Getenv("WUMODE_OWNER_PROJECT") {
+	if batch.Workspace != store.Workspace || batch.Project.String() != os.Getenv("WUMODE_OWNER_PROJECT") {
 		return errors.New("target mismatch")
 	}
 	return store.ReconcileParents(ctx, batch.Project, batch.Decisions)

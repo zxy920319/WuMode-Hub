@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/calendar"
 	"log/slog"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 )
 
 var producerFile = "/run/messenger/producer"
+
 const wasteRule = "waste-evening-v1"
 
 var errCollectionZone = errors.New("check WUMODE_COLLECTION_TIMEZONE and existing household calendar entries")
@@ -26,7 +26,7 @@ var errCollectionZone = errors.New("check WUMODE_COLLECTION_TIMEZONE and existin
 type collectionInput struct{ Day, Label string }
 
 func collectionZone() (*time.Location, error) {
-	name := compat.Getenv("WUMODE_COLLECTION_TIMEZONE")
+	name := os.Getenv("WUMODE_COLLECTION_TIMEZONE")
 	if name == "" || name == "Local" {
 		return nil, errors.New("collection feed requires an explicit time zone")
 	}
@@ -87,7 +87,7 @@ func (s *ownerServer) importCollections(ctx context.Context) error {
 		if !expiry.After(time.Now()) {
 			continue
 		}
-		id := uuid.NewSHA1(owner, []byte("witchup/waste-watch/"+date.Day))
+		id := uuid.NewSHA1(owner, []byte("wumode/waste-watch/"+date.Day))
 		title := "垃圾收集 · " + date.Label
 		item, err := q.GetCalendarItem(ctx, db.GetCalendarItemParams{WorkspaceID: w, OwnerID: owner, ID: id})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -114,7 +114,7 @@ func (s *ownerServer) importCollections(ctx context.Context) error {
 func postNotice(ctx context.Context, key, rule string, content map[string]any) (string, error) {
 	// This is the producer id configured in Messenger and the notice de-dupe
 	// key. It is an identity, not a display name; change it only with Messenger.
-	body := map[string]any{"version": 1, "key": "calendar/" + key, "revision": 1, "source": "witchup-hub", "audience": "private"}
+	body := map[string]any{"version": 1, "key": "calendar/" + key, "revision": 1, "source": "wumode-hub", "audience": "private"}
 	if rule == wasteRule {
 		body["audience"] = "household"
 	}

@@ -33,7 +33,7 @@ case ${1:-} in
     cd "$work/source"
     date -u +%s > snapshot-epoch
     docker exec -u postgres "$DB_CONTAINER" pg_dump -Fc -d "$hub_db" > database.dump
-    backup_webdav=${WUMODE_BACKUP_WEBDAV:-${WITCHUP_BACKUP_WEBDAV:-}}
+    backup_webdav=`{WUMODE_BACKUP_WEBDAV:-}
     if [[ -n ${backup_webdav:-} ]]; then
       docker exec -u postgres "$DB_CONTAINER" psql -XAt -v ON_ERROR_STOP=1 -d "$hub_db" \
         -c 'SELECT project_id,file_id,id,sha256 FROM file_versions' |

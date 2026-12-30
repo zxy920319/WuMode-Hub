@@ -68,7 +68,7 @@ export function NoticeSummary({status}:{status:NoticeStatus}) {
     {checked && <small>{t("Last checked","上次核对")} · {new Date(checked).toLocaleString(language())} · {t("Needs action","待处理")} {count}</small>}
   </div>;
   if(issue)return <small>{noticeHint(issue)}</small>;
-  return <button onClick={()=>window.dispatchEvent(new Event("witchup-pending"))}>
+  return <button onClick={()=>window.dispatchEvent(new Event("wumode-pending"))}>
     {t("Actionable notices","待处理通知")} · {count ?? t("Checking…","正在核对…")}
   </button>;
 }
@@ -192,7 +192,7 @@ export function Inbox({
             try {
               const popup = new Notification(n.title, {
                 body: n.message,
-                tag: "witchup_" + n.id,
+                tag: "wumode_" + n.id,
               });
               popups.current.set(n.id, { rev: n.revision, popup });
             } catch {}
@@ -285,7 +285,7 @@ export function Inbox({
       if (open()) void options();
     };
     const push = (e: MessageEvent) => {
-      if (e.data === "witchup-inbox") open();
+      if (e.data === "wumode-inbox") open();
     };
     const resync = () => {
       if(!visible()){disconnect();return}
@@ -297,8 +297,8 @@ export function Inbox({
     const channel=new BroadcastChannel("wumode-notice-preferences");
     channel.onmessage=resync;
     window.addEventListener("offline",disconnect);
-    window.addEventListener("witchup-notice-settings", openSettings);
-    window.addEventListener("witchup-pending", show);
+    window.addEventListener("wumode-notice-settings", openSettings);
+    window.addEventListener("wumode-pending", show);
     window.addEventListener("online", resync);
     navigator.serviceWorker?.addEventListener?.("message", push);
     const sourcePage = location.hash.split("?")[0];
@@ -323,8 +323,8 @@ export function Inbox({
       stopped = true;window.removeEventListener("popstate",restore);
       generation.current++;
       historyVersion.current++;
-      window.removeEventListener("witchup-notice-settings", openSettings);
-      window.removeEventListener("witchup-pending", show);
+      window.removeEventListener("wumode-notice-settings", openSettings);
+      window.removeEventListener("wumode-pending", show);
       window.removeEventListener("online", resync);
       navigator.serviceWorker?.removeEventListener?.("message", push);
       document.removeEventListener("visibilitychange", resync);

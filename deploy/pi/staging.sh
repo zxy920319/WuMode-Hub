@@ -1,5 +1,4 @@
 # Sourced by daily.sh and recovery.sh. The dedicated block device is the hard limit.
-# Prefer /mnt/wumode-stage; keep using /mnt/witchup-stage when only that mount exists.
 volume=$(wumode_stage_volume)
 [[ $(realpath -e "$volume") == "$volume" && $(stat -c '%u:%a' "$volume") == 0:700 ]] || exit 2
 source_device=$(findmnt -rn -M "$volume" -t ext4 -o SOURCE)
@@ -14,8 +13,6 @@ scratch() {
   if [[ -e $dir ]]; then
     [[ -d $dir && ! -L $dir && $(stat -c '%u:%a' "$dir") == 0:700 ]] || exit 2
     if [[ -f $dir/.wumode-scratch && ! -L $dir/.wumode-scratch ]]; then
-      :
-    elif [[ -f $dir/.witchup-scratch && ! -L $dir/.witchup-scratch ]]; then
       :
     else
       echo "Refusing to remove unmarked directory" >&2
