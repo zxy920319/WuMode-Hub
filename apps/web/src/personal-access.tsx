@@ -1,17 +1,17 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { PersonalMemory } from "./personal-memory";
 
-type Open = (trigger: HTMLElement, note?: boolean) => void;
+type Open = (trigger: HTMLElement, note?: boolean, id?:string) => void;
 const Access = createContext<Open | undefined>(undefined);
 export const usePersonalMemory = () => useContext(Access);
 
 export function PersonalAccess({children, csrf, offline, logout}: {
   children: ReactNode; csrf?: string; offline: boolean; logout: () => void;
 }) {
-  const [entry, setEntry] = useState<{trigger: HTMLElement; note: boolean}>();
-  function open(trigger: HTMLElement, note = false) {
+  const [entry, setEntry] = useState<{trigger: HTMLElement; note: boolean; id?:string}>();
+  function open(trigger: HTMLElement, note = false, id?:string) {
     if (entry || document.querySelector("dialog[open]")) return;
-    setEntry({trigger, note});
+    setEntry({trigger, note, id});
   }
   function close() {
     setEntry(undefined);
@@ -19,6 +19,6 @@ export function PersonalAccess({children, csrf, offline, logout}: {
   }
   return <Access.Provider value={csrf && !offline ? open : undefined}>
     {children}
-    {entry && csrf && <PersonalMemory newNote={entry.note} csrf={csrf} close={close} logout={logout} />}
+    {entry && csrf && <PersonalMemory newNote={entry.note} initialID={entry.id} csrf={csrf} close={close} logout={logout} />}
   </Access.Provider>;
 }
