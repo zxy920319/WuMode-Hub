@@ -113,3 +113,54 @@ func TestNotebookLinks(t *testing.T) {
 		t.Fatal("forgotten links")
 	}
 }
+
+func (f *shelfFixture) twoGroups() (notebookRequest, notebookRequest) {
+	a, b := notebookRequest{Group: uuid.New(), Name: "Same"}, notebookRequest{Group: uuid.New(), Name: "Same"}
+	for _, g := range []notebookRequest{a, b} {
+		f.run(book("make_group", uuid.Nil, g))
+		g.Revision = 1
+		for range 2 {
+			f.run(book("join_group", f.n, g))
+		}
+	}
+	a.Revision, b.Revision = 1, 1
+	return a, b
+}
+func TestNotebookGroups(t *testing.T) {
+	f := notebookFixture(t)
+	f.links()
+	a, b := f.twoGroups()
+	f.save(1, false)
+	b.Direction = -1
+	f.run(book("move_group", uuid.Nil, b))
+	if _, err := f.s.runMemory(t.Context(), book("remove_group", uuid.Nil, a), f.owner); !errors.Is(err, conflictMemory) {
+		t.Fatal(err)
+	}
+	a.Revision, b.Revision = 2, 2
+	b.Name = "Second"
+	f.run(book("rename_group", uuid.Nil, b))
+	var list struct {
+		Groups []struct {
+			ID   uuid.UUID
+			Name string
+		}
+		Items []struct {
+			Revision int
+			Category string
+			Groups   []uuid.UUID
+		}
+	}
+	for _, g := range []notebookRequest{a, b} {
+		f.must(json.Unmarshal(f.run(book("notebook_list", uuid.Nil, g)), &list))
+		if len(list.Groups) != 2 || list.Groups[0].ID != b.Group || list.Groups[0].Name != "Second" || len(list.Items) != 1 || len(list.Items[0].Groups) != 2 || list.Items[0].Revision != 2 {
+			t.Fatal(list)
+		}
+	}
+	f.run(book("leave_group", f.n, a))
+	f.run(book("join_group", f.n, a))
+	f.run(book("remove_group", uuid.Nil, a))
+	f.must(json.Unmarshal(f.run(book("notebook_list", uuid.Nil, b)), &list))
+	if len(list.Groups) != 1 || len(list.Items[0].Groups) != 1 || list.Items[0].Category != "note" || bytes.Count(f.run(book("references", f.n, notebookRequest{Kind: "project"})), []byte("true")) != 2 {
+		t.Fatal(list)
+	}
+}

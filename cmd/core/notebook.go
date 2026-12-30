@@ -8,8 +8,12 @@ import (
 )
 
 type notebookRequest struct {
-	Kind   string
-	Target uuid.UUID
+	Kind      string
+	Target    uuid.UUID
+	Group     uuid.UUID
+	Name      string
+	Revision  int64
+	Direction int
 }
 
 // This switch cannot grant access. Owners and devices still use memoryWork.
@@ -26,7 +30,7 @@ func notebookMode() string {
 
 func notebookAction(action string) bool {
 	switch action {
-	case "references", "link_record", "unlink_record":
+	case "notebook_list", "make_group", "rename_group", "move_group", "remove_group", "join_group", "leave_group", "references", "link_record", "unlink_record":
 		return true
 	}
 	return false
@@ -70,6 +74,9 @@ const liveNotebook = `WITH latest AS (
 
 func (m *workSession) notebook(in memoryCommand) (any, error) {
 	n := in.Notebook
+	if in.Action != "references" && in.Action != "link_record" && in.Action != "unlink_record" {
+		return m.groups(in)
+	}
 	if n.Kind != "project" && n.Kind != "idea" {
 		return nil, badMemory
 	}

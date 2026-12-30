@@ -96,7 +96,7 @@ func readMemoryAction(action string) bool {
 	switch action {
 	case "space_list", "space_preview":
 		return true
-	case "references", "note_titles", "open_note", "reviews", "capabilities", "list", "history", "preferences", "pending", "receipt", "events", "lessons", "activity", "preview", "organize", "export", "changes", "diff":
+	case "notebook_list", "references", "note_titles", "open_note", "reviews", "capabilities", "list", "history", "preferences", "pending", "receipt", "events", "lessons", "activity", "preview", "organize", "export", "changes", "diff":
 		return true
 	}
 	return false
