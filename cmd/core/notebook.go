@@ -3,7 +3,7 @@ package main
 import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
+	"os"
 	"strings"
 )
 
@@ -20,7 +20,7 @@ type notebookRequest struct {
 
 // This switch cannot grant access. Owners and devices still use memoryWork.
 func notebookMode() string {
-	switch compat.Getenv("WUMODE_NOTEBOOK_MODE") {
+	switch os.Getenv("WUMODE_NOTEBOOK_MODE") {
 	case "off":
 		return ""
 	case "read":

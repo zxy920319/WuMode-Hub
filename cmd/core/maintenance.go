@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net"
 	"net/http"
 	"os"
@@ -36,11 +35,11 @@ func migrateOwner(ctx context.Context) error {
 // follow redirects or consult an outbound proxy for an internal health check.
 func ready(ctx context.Context) error {
 	addr, err := listenerAddress()
-	origin := compat.Getenv("WUMODE_OWNER_ORIGIN")
+	origin := os.Getenv("WUMODE_OWNER_ORIGIN")
 	if err != nil {
 		return err
 	}
-	pem, err := os.ReadFile(compat.Getenv("WUMODE_OWNER_CERT"))
+	pem, err := os.ReadFile(os.Getenv("WUMODE_OWNER_CERT"))
 	if err != nil {
 		return err
 	}

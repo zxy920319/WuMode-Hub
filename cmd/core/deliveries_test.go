@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/repository"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"github.com/zxy920319/WuMode-Hub/migrations"
@@ -32,7 +31,7 @@ func TestChangeExport(t *testing.T) {
 }
 
 func TestDeliveryPostgres(t *testing.T) {
-	url := compat.Getenv("WUMODE_TEST_POSTGRES")
+	url := os.Getenv("WUMODE_TEST_POSTGRES")
 	if url == "" {
 		t.Skip("requires disposable postgres")
 	}
@@ -76,7 +75,7 @@ func TestDeliveryPostgres(t *testing.T) {
 	pull := githubapp.Pull{Number: 72, URL: link, State: "closed", Merged: true, MergedAt: &now, Updated: now, SHA: strings.Repeat("a", 40), Title: "Example"}
 	pull.Base.Ref = "main"
 	pull.Base.Repo = githubapp.RepoInfo{ID: 1478474222, FullName: "zxy920319/WuMode-Hub"}
-	if path := compat.Getenv("WUMODE_PR72_FIXTURE"); path != "" {
+	if path := os.Getenv("WUMODE_PR72_FIXTURE"); path != "" {
 		raw, e := os.ReadFile(path)
 		must(e)
 		pull = githubapp.Pull{}
@@ -328,7 +327,7 @@ func TestDeliveryPostgres(t *testing.T) {
 	if len(o.Recent) != 1 || o.Recent[0].ID != rows[0].ID {
 		t.Fatal("overview mismatch")
 	}
-	if compat.Getenv("WUMODE_LIVE_PR74") == "yes" {
+	if os.Getenv("WUMODE_LIVE_PR74") == "yes" {
 		_, err = pool.Exec(ctx, "INSERT INTO delivery_sync(workspace_id,project_id,revision,cursor_at) VALUES($1,$2,1,'2026-12-14T10:19:00Z')", ws, p)
 		must(err)
 		must(server.syncProject(ctx, p))
@@ -409,7 +408,7 @@ func TestDeliveryPostgres(t *testing.T) {
 	if len(matrix) < 3 || hits[a] != 2 || hits[b] != 2 || out != get("md") || !strings.Contains(out, "runtime observed") || !strings.Contains(out, "revert B") {
 		t.Fatal("invalid contribution or evidence history")
 	}
-	if compat.Getenv("WUMODE_LIVE_PR74") != "yes" {
+	if os.Getenv("WUMODE_LIVE_PR74") != "yes" {
 		_, err = pool.Exec(ctx, `INSERT INTO delivery_inbox(workspace_id,delivery_id,github_id,pr,full_name,received_at,outcome)
  SELECT $1,gen_random_uuid(),$2,n,$3,now()-interval '1 hour'+n*interval '1 second','received' FROM generate_series(1,21)n`, ws, src.Remote.ID, src.Remote.FullName)
 		must(err)

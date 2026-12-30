@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const {password,access,ticket}=JSON.parse(readFileSync(0,'utf8'));
 const url = process.env.OWNER_TEST_ORIGIN + '/owner/';
 const browsers = [];
-const shots = (process.env.WUMODE_TEST_SETTINGS_SHOTS || process.env.WITCHUP_TEST_SETTINGS_SHOTS);
+const shots = process.env.WUMODE_TEST_SETTINGS_SHOTS;
 try {
   for (const width of [1440,390]) {
     const browser = await chromium.launch({channel:process.platform==='win32'?'msedge':'chrome',headless:true,args:['--ignore-certificate-errors-spki-list='+process.env.OWNER_TEST_SPKI]});
@@ -247,7 +247,7 @@ try {
   await b.locator('[aria-controls="browsers"]').click();
   await b.getByRole('button',{name:'退出登录'}).click();
   await b.getByLabel('所有者口令').waitFor();
-  if ((process.env.WUMODE_TEST_CALENDAR_BROWSER || process.env.WITCHUP_TEST_CALENDAR_BROWSER) === '1') {
+  if (process.env.WUMODE_TEST_CALENDAR_BROWSER === '1') {
     const {testApp} = await import('./pwa.browser.mjs');
     await testApp(browsers[0], process.env.OWNER_TEST_ORIGIN, password,access,ticket);
   }

@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1470,11 +1469,11 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		}
 		// Optional interoperability run with the Windows ledger test. Only disposable
 		// typed frames cross the fixture directory. Pairing keys remain in this process.
-		exchange := compat.Getenv("WUMODE_TEST_LEDGER") == "1"
+		exchange := os.Getenv("WUMODE_TEST_LEDGER") == "1"
 		sendFrame := func(name string, v any) {
 			buf, err := json.Marshal(v)
 			must(err)
-			path := "/tmp/witchup-exchange/" + name
+			path := "/tmp/wumode-exchange/" + name
 			f, err := os.OpenFile(path+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			must(err)
 			_, err = f.Write(buf)
@@ -1486,7 +1485,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			t.Helper()
 			deadline := time.Now().Add(45 * time.Second)
 			for {
-				b, err := os.ReadFile("/tmp/witchup-exchange/" + name)
+				b, err := os.ReadFile("/tmp/wumode-exchange/" + name)
 				if err == nil {
 					must(desktop.Decode(b, v))
 					return
@@ -1615,7 +1614,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			}
 		}
 
-		if compat.Getenv("WUMODE_TEST_LEASE_EXPIRY") == "1" {
+		if os.Getenv("WUMODE_TEST_LEASE_EXPIRY") == "1" {
 			pending := start(t, a, p)
 			v := begin(pending, "codex_text", false)
 			ack(v, 1, "intent", 200)

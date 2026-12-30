@@ -7,10 +7,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	a "github.com/zxy920319/WuMode-Hub/internal/core/automation"
 )
 
@@ -23,7 +23,7 @@ type noticeTarget struct {
 
 func configuredNotice() noticeTarget {
 	var target noticeTarget
-	if a.Strict([]byte(compat.Getenv("WUMODE_AUTOMATION_RECEIVER")), &target) != nil {
+	if a.Strict([]byte(os.Getenv("WUMODE_AUTOMATION_RECEIVER")), &target) != nil {
 		return noticeTarget{}
 	}
 	return target

@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	a "github.com/zxy920319/WuMode-Hub/internal/core/automation"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
@@ -50,7 +50,7 @@ func (s *ownerServer) callerAutomation(w http.ResponseWriter, r *http.Request, i
 	}
 	ctx, ws, pool := r.Context(), s.store.Workspace, s.store.Pool
 	lease := 30 * time.Minute
-	if configured := compat.Getenv("WUMODE_CALLER_LEASE"); configured != "" {
+	if configured := os.Getenv("WUMODE_CALLER_LEASE"); configured != "" {
 		var err error
 		lease, err = time.ParseDuration(configured)
 		if err != nil || lease <= 0 {

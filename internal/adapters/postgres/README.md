@@ -4,7 +4,7 @@ WU-017 and WU-018 provide isolated PostgreSQL repositories. The preview binary s
 
 ## Reproduce
 
-Use PostgreSQL 17.12 with UTF-8 and a disposable test database. Set `WITCHUP_TEST_POSTGRES` in the test process environment to a connection URL for an account allowed to create schemas. Never point it at an installed instance or production data. Run `go test -count=1 -v ./internal/adapters/postgres`. Without that variable the integration test skips. The Go Core PostgreSQL job supplies a temporary service for pull requests.
+Use PostgreSQL 17.12 with UTF-8 and a disposable test database. Set `WUMODE_TEST_POSTGRES` in the test process environment to a connection URL for an account allowed to create schemas. Never point it at an installed instance or production data. Run `go test -count=1 -v ./internal/adapters/postgres`. Without that variable the integration test skips. The Go Core PostgreSQL job supplies a temporary service for pull requests.
 
 The test sets a unique search path per pool, applies embedded Goose migrations, checks revision and isolation rules, rolls back the migration, reapplies it and drops only the test schema. Down removes all tables introduced by that migration. Use it only on disposable data.
 
@@ -120,7 +120,7 @@ Before upgrading, finish or end existing sessions to release their work. Older r
 
 ### Board updates
 
-Migration 00104 keeps the generic `witchup_live` notification for older clients. On `wumode_live`, a transaction-local marker from SetTicketDue identifies calendar-only changes to unassigned todo/backlog rows. Only the matching ticket and original version qualify. Other mutations keep the ordinary board invalidation. The marker expires with the transaction.
+Migration 00104 keeps the generic `wumode_live` notification for older clients. On `wumode_live`, a transaction-local marker from SetTicketDue identifies calendar-only changes to unassigned todo/backlog rows. Only the matching ticket and original version qualify. Other mutations keep the ordinary board invalidation. The marker expires with the transaction.
 
 An authorized owner socket can negotiate `wumode.due.v1` on `/app/board/stream`. Its frame is `due:<project UUID>:<ticket UUID>:<new row version>:<YYYY-MM-DD or empty>`. Apply it only to the same project and the preceding ticket version. Reconnect, missing tickets, conflicting versions, mixed notifications and paused editing reconcile through the full snapshot. Other views still treat the frame as a board invalidation. Without protocol negotiation, clients receive ordinary board updates. Rolling back 00104 restores generic notifications on both channels.
 

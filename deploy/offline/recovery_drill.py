@@ -36,7 +36,6 @@ def drill(args, report):
     env = os.environ.copy()
     require(os.name == "nt" and not env.get("DOCKER_HOST"))
     env.pop("DOCKER_DEFAULT_PLATFORM", None)
-    env.pop("WITCHUP_INSTALL_PORT", None)
     start = time.monotonic()
 
     def stage(name):

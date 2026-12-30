@@ -39,8 +39,8 @@ if (!$check) { throw 'Missing signature gate' }
         throw 'Unexpected signer accepted'
     }
     $publisher=$old; $actual=$original; $status='Valid'
-    Assert-WuModeSignature 'test' $previous $original
-    Assert-WuModeSignature 'test'
+    Deny $previous $original
+    Deny '' ''
     Deny $next $original
     $actual='b'*64
     Deny $previous $actual

@@ -10,29 +10,28 @@ import (
 	"os"
 	"time"
 
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core"
 )
 
 // Docker forwards host loopback publications to the container bridge IP.
 // Keep the default core.Address policy separate.
 func listenerAddress() (string, error) {
-	mode := compat.Getenv("WUMODE_DOCKER_LOCAL")
+	mode := os.Getenv("WUMODE_DOCKER_LOCAL")
 	if mode == "" {
-		return core.Address(compat.Getenv("WUMODE_CORE_ADDR"))
+		return core.Address(os.Getenv("WUMODE_CORE_ADDR"))
 	}
-	_, tail := compat.LookupEnv("WUMODE_OWNER_TAILSCALE_ID")
-	origin, err := url.Parse(compat.Getenv("WUMODE_OWNER_ORIGIN"))
+	_, tail := os.LookupEnv("WUMODE_OWNER_TAILSCALE_ID")
+	origin, err := url.Parse(os.Getenv("WUMODE_OWNER_ORIGIN"))
 	host := "127.0.0.1"
-	if private := compat.Getenv("WUMODE_DOCKER_PRIVATE"); private != "" {
+	if private := os.Getenv("WUMODE_DOCKER_PRIVATE"); private != "" {
 		ip, e := netip.ParseAddr(private)
 		if !kitStorage() || e != nil || !ip.Is4() || (!ip.IsPrivate() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)) {
 			return "", errors.New("invalid private kit address")
 		}
 		host = private
 	}
-	if mode != "1" || tail || compat.Getenv("WUMODE_CORE_ADDR") != "" || compat.Getenv("WUMODE_OWNER_PROXY") != "" ||
-		compat.Getenv("WUMODE_OWNER_DATABASE") == "" || compat.Getenv("WUMODE_OWNER_WORKSPACE") == "" ||
+	if mode != "1" || tail || os.Getenv("WUMODE_CORE_ADDR") != "" || os.Getenv("WUMODE_OWNER_PROXY") != "" ||
+		os.Getenv("WUMODE_OWNER_DATABASE") == "" || os.Getenv("WUMODE_OWNER_WORKSPACE") == "" ||
 		err != nil || origin.Scheme != "https" || origin.Hostname() != host || origin.Port() == "" || origin.String() != "https://"+origin.Host {
 		return "", errors.New("Docker local requires a dedicated HTTPS 127.0.0.1 origin with port, workspace and database, without a proxy or Tailscale")
 	}
@@ -82,7 +81,7 @@ func localCertificate(pair tls.Certificate, now time.Time) error {
 	if !now.Before(leaf.NotAfter) {
 		return errors.New("certificate expired: renew the local certificate and restart Core")
 	}
-	host := compat.Getenv("WUMODE_DOCKER_PRIVATE")
+	host := os.Getenv("WUMODE_DOCKER_PRIVATE")
 	if host == "" {
 		host = "127.0.0.1"
 	}

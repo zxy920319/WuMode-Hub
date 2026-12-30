@@ -19,7 +19,6 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
-/witchup.exe
 tmp/
 
 # Local agent caches and unrelated generated design output (preserved on disk).

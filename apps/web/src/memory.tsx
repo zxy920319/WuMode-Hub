@@ -137,7 +137,7 @@ export function Memory(props: Props) {
     }
     void read();
     const timer = setInterval(read, 60000);
-    const channel = new BroadcastChannel("witchup-memory-scope");
+    const channel = new BroadcastChannel("wumode-memory-scope");
     function clear() {
       generation.current++;
       set(undefined);
@@ -186,7 +186,7 @@ export function Memory(props: Props) {
     } finally {
       changeBusy(false);
       // Re-read in sibling views even when the response was lost.
-      const notify = new BroadcastChannel("witchup-memory-scope");
+      const notify = new BroadcastChannel("wumode-memory-scope");
       notify.postMessage(id);
       notify.close();
     }
@@ -416,7 +416,7 @@ function Browser({
       .catch((e) => {
         if (!ctrl.signal.aborted) {
           if (
-            (selected === "reference:wumode-collaboration" || selected === "reference:witchup-collaboration") &&
+            (selected === "reference:wumode-collaboration") &&
             e.message==="503"
           )
             mark(true);

@@ -62,7 +62,7 @@ func (s Owners) Bootstrap(ctx context.Context, password string) error {
 }
 
 func sessionDigest(raw string) []byte {
-	d := sha256.Sum256([]byte("witchup/owner/session/v1\x00" + raw))
+	d := sha256.Sum256([]byte("wumode/owner/session/v1\x00" + raw))
 	return d[:]
 }
 

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"strconv"
 	"strings"
@@ -83,13 +82,13 @@ func (s *ownerServer) integrationConfig() (map[string]string, error) {
 			report[key] = "configured"
 		}
 	}
-	app, err := configuredApp(compat.Getenv("WUMODE_GITHUB_APP_FILE"))
+	app, err := configuredApp(os.Getenv("WUMODE_GITHUB_APP_FILE"))
 	mark("github_app", app != nil, err)
 	s.github = app
 	source, err := s.configureLibrary()
 	mark("memory", source != nil, err)
 	s.memorySource = source
-	if path := compat.Getenv("WUMODE_GITHUB_WEBHOOK_SECRET_FILE"); path != "" {
+	if path := os.Getenv("WUMODE_GITHUB_WEBHOOK_SECRET_FILE"); path != "" {
 		raw, err := os.ReadFile(path)
 		s.hookKey = bytes.TrimSpace(raw)
 		if len(s.hookKey) < 32 {
@@ -97,7 +96,7 @@ func (s *ownerServer) integrationConfig() (map[string]string, error) {
 		}
 		mark("webhook", true, err)
 	}
-	if v := compat.Getenv("WUMODE_SYNC_PROJECT"); v != "" {
+	if v := os.Getenv("WUMODE_SYNC_PROJECT"); v != "" {
 		id, err := uuid.Parse(v)
 		if id == uuid.Nil {
 			err = githubapp.ErrInvalid

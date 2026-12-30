@@ -6,7 +6,7 @@ import "../../../cmd/core/dialog-dismiss.js";
 import "./dialog-lock";
 declare global {
   interface Window {
-    witchupDrafts: {
+    wumodeDrafts: {
       current(): string;
       expire(id: string): void;
       expired(): Promise<boolean>;
@@ -31,7 +31,7 @@ if (installed) document.documentElement.classList.add("hub-next", "app-installed
 
 async function clearShell() {
   try {
-    await Promise.all(["witchup-shell-v1","wumode-shell-v2"].map(name => caches.delete(name)));
+    await caches.delete("wumode-shell-v2");
   } catch { /* The browser may not expose cache storage. */ }
 }
 
@@ -537,8 +537,8 @@ function Calendar() {
         sessionStorage.setItem("wu-setup-seen:" + session.current, "1");
         location.replace("#projects");
       }
-      if (preferences.language && !localStorage.getItem("witchup-language"))
-        localStorage.setItem("witchup-language", preferences.language);
+      if (preferences.language && !localStorage.getItem("wumode-language"))
+        localStorage.setItem("wumode-language", preferences.language);
     }).catch(() => { /* Keep the browser defaults if optional settings are unavailable. */ });
     return () => ctrl.abort();
   }, [session, offline, catalog]);
@@ -672,7 +672,7 @@ function Calendar() {
     ? {}
     : { Authorization: "Bearer " + token };
   const unsynced = t("Unsynced draft", "未同步草稿");
-  const drafts = window.witchupDrafts;
+  const drafts = window.wumodeDrafts;
   const draftKey = drafts.calendar(session?.current || "");
   function discard() {
     try { localStorage.removeItem(draftKey); } catch {}
@@ -722,15 +722,7 @@ function Calendar() {
         identify(active);
         try {
           const key = drafts.calendar(active.current);
-          let saved = localStorage.getItem(key);
-          if (!saved) {
-            const old = localStorage.getItem("witchup-draft");
-            if (old && JSON.parse(old)?.session === active.current) {
-              localStorage.setItem(key, old);
-              localStorage.removeItem("witchup-draft");
-              saved = old;
-            }
-          }
+          const saved = localStorage.getItem(key);
           if (saved) {
             const pending: Draft = JSON.parse(saved);
             if (pending.session === active.current) keep(pending);
@@ -966,7 +958,7 @@ function Calendar() {
           : Action==="complete"?t("Completed. Personal tasks can be reopened in this list.","已完成。个人任务可在列表中重新打开。"):Action==="reopen"?t("Reopened","已重新打开"):t("Saved","已保存"));
       }
       else {
-        const [ID, version] = (res.headers.get("X-WuMode-Entry") || res.headers.get("X-Witchup-Entry") || "").split(":");
+        const [ID, version] = (res.headers.get("X-WuMode-Entry") || "").split(":");
         const Version = Number(version);
         if (adopt && (Action === "create" || Action === "edit")) {
           if (!ID || !Number.isSafeInteger(Version) || Version <= 0) {

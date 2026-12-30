@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -104,7 +104,7 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 	if !strings.Contains(string(encoded), "spec:demo") || strings.Contains(string(encoded), "spec:hidden") || strings.Contains(string(encoded), extra.ID) {
 		t.Fatal("graph visibility")
 	}
-	if compat.Getenv("WUMODE_TEST_MEMORY_SCALE") == "1" {
+	if os.Getenv("WUMODE_TEST_MEMORY_SCALE") == "1" {
 		who, e := (db.Grants{Owners: h.store, Keys: h.keys}).AuthorizeMemory(ctx, p, token)
 		if e != nil {
 			t.Fatal(e)
@@ -140,10 +140,10 @@ func testMemoryAPI(t *testing.T, h *ownerServer, p, member uuid.UUID, token stri
 		hits("secret", true, 0)
 		hits("sensor offline", true, 1)
 		hits("offline", false, 0)
-		post("ideas", search+`,"spaces":["witchup"]}`, 400)
-		run("UPDATE ideas SET data=data || '{\"tags\":[\"memory:space/witchup\"]}',version=2 WHERE workspace_id=$1 AND id=$2")
+		post("ideas", search+`,"spaces":["wumode"]}`, 400)
+		run("UPDATE ideas SET data=data || '{\"tags\":[\"memory:space/wumode\"]}',version=2 WHERE workspace_id=$1 AND id=$2")
 		hits("offline", true, 0)
-		spaceView := &db.MemoryView{Workspace: index.Workspace, Snapshot: id, Project: knowledge.Project{ID: p.String(), Spaces: []string{"witchup"}}}
+		spaceView := &db.MemoryView{Workspace: index.Workspace, Snapshot: id, Project: knowledge.Project{ID: p.String(), Spaces: []string{"wumode"}}}
 		cross, e := db.New(h.store.Pool).MemoryIdeas(ctx, spaceView, []string{"offline", "sensor"}, true, 5)
 		if e != nil || len(cross) != 1 || cross[0]["scope"] != "space/wumode" {
 			t.Fatal(cross, e)

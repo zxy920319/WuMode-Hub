@@ -11,7 +11,7 @@ type Project={id:string;name:string;project_key:string;archived?:boolean};
 function fresh():Draft{return {id:crypto.randomUUID(),name:"",key:"",description:"",stage:"edit"}}
 
 export function NoteProject({csrf,note,refresh}:{csrf:string;note:string;refresh:()=>void}){
-  const key="witchup-draft::"+useContext(NotebookSession)+":note-project:"+note;
+  const key="wumode-draft::"+useContext(NotebookSession)+":note-project:"+note;
   const [draft,set]=useState<Draft>(()=>{
     try{return JSON.parse(sessionStorage.getItem(key)||"null")||fresh()}catch{return fresh()}
   });

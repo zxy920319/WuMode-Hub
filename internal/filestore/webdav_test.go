@@ -13,7 +13,7 @@ import (
 )
 
 func TestWebDAV(t *testing.T) {
-	objects := map[string][]byte{"/files/.witchup-volume": []byte("vol")}
+	objects := map[string][]byte{"/files/.wumode-volume": []byte("vol")}
 	fail := 0
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u, p, _ := r.BasicAuth()
@@ -89,7 +89,7 @@ func TestWebDAV(t *testing.T) {
 	if _, err := s.Get(k, h); err != nil {
 		t.Fatal(err)
 	}
-	objects["/files/.witchup-volume"] = []byte("wrong")
+	objects["/files/.wumode-volume"] = []byte("wrong")
 	if s.Put(k, data, h) != Offline {
 		t.Fatal("wrong volume")
 	}

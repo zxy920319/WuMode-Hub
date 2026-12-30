@@ -32,7 +32,7 @@ PX-13 为隔离项目 P 中的中断样本。原执行者记录 A 的分隔符�
 
 ## 版本与回退
 
-Hub main #377 7d5441f、#378 7d68ccd。CLI main #40 aba3f7d 与试点 PR [#41](https://github.com/zxy920319/WuMode-Cli/pull/41) f13b77f。接口为 remote v1、context-facts/1、witchup.context-package/1。供 Deck WI-019 核对授权交接。两仓试点测试均以 main 为目标。实际合并号以 WuMode 原票证据为准。
+Hub main #377 7d5441f、#378 7d68ccd。CLI main #40 aba3f7d 与试点 PR [#41](https://github.com/zxy920319/WuMode-Cli/pull/41) f13b77f。接口为 remote v1、context-facts/1、wumode.context-package/1。供 Deck WI-019 核对授权交接。两仓试点测试均以 main 为目标。实际合并号以 WuMode 原票证据为准。
 
 | 范围 | 环境及结果 |
 |---|---|

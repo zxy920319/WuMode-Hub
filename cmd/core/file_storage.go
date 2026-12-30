@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/filestore"
 )
 
@@ -50,24 +50,24 @@ func configuredFiles(ctx context.Context, ws uuid.UUID) fileSettings {
 		if filepath.IsAbs(root) && (id == "existing" || filepath.Clean(root) == root && filepath.Dir(root) != root) {
 			display := root
 			if id == "nas" || id == "custom" {
-				if host := compat.Getenv("WUMODE_FILE_" + strings.ToUpper(id) + "_HOST"); host != "" && !strings.Contains(host, "://") {
+				if host := os.Getenv("WUMODE_FILE_" + strings.ToUpper(id) + "_HOST"); host != "" && !strings.Contains(host, "://") {
 					display = host
 				}
 			}
 			f.Locations = append(f.Locations, location{id, display, filestore.Store{Root: root, Volume: volume}})
 		}
 	}
-	add("local", compat.Getenv("WUMODE_FILE_LOCAL"), "local-"+ws.String())
-	if root, ok := compat.LookupEnv("WUMODE_FILE_ROOT"); ok || compat.Getenv("WUMODE_FILE_VOLUME") != "" {
+	add("local", os.Getenv("WUMODE_FILE_LOCAL"), "local-"+ws.String())
+	if root, ok := os.LookupEnv("WUMODE_FILE_ROOT"); ok || os.Getenv("WUMODE_FILE_VOLUME") != "" {
 		f.Active = "existing"
-		add("existing", root, compat.Getenv("WUMODE_FILE_VOLUME"))
+		add("existing", root, os.Getenv("WUMODE_FILE_VOLUME"))
 	}
-	if file, ok := compat.LookupEnv("WUMODE_FILE_WEBDAV"); ok {
+	if file, ok := os.LookupEnv("WUMODE_FILE_WEBDAV"); ok {
 		f.Active = "webdav"
 		f.Locations = append(f.Locations, location{ID: "webdav", disk: filestore.WebDAV(ctx, file)})
 	}
-	add("custom", compat.Getenv("WUMODE_FILE_CUSTOM"), compat.Getenv("WUMODE_FILE_CUSTOM_VOLUME"))
-	add("nas", compat.Getenv("WUMODE_FILE_NAS"), compat.Getenv("WUMODE_FILE_NAS_VOLUME"))
+	add("custom", os.Getenv("WUMODE_FILE_CUSTOM"), os.Getenv("WUMODE_FILE_CUSTOM_VOLUME"))
+	add("nas", os.Getenv("WUMODE_FILE_NAS"), os.Getenv("WUMODE_FILE_NAS_VOLUME"))
 	return f
 }
 func (f fileSettings) find(id string) filestore.Backend {

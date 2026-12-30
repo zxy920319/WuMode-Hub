@@ -118,7 +118,7 @@ func (s *ownerServer) memoryLibrary(ctx context.Context, v *db.MemoryView, hub b
 	}
 	docs, err := db.QueryRows(ctx, pool, pgx.RowToStructByPos[sourceDoc], `SELECT document_id,markdown,coalesce(metadata->>'updated_at',''),coalesce(metadata->>'revision',''),path,
  coalesce(metadata#>>'{source,ticket_id}',metadata#>>'{source,task_id}',''),coalesce(metadata#>>'{source,spec_id}',''),
- coalesce(metadata->>'category',''),case when metadata#>>'{source,system}'='witchup' then coalesce(metadata#>>'{source,ref}','') else '' end
+ coalesce(metadata->>'category',''),case when metadata#>>'{source,system}'='wumode' then coalesce(metadata#>>'{source,ref}','') else '' end
  FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$2 AND document_id=ANY($3) ORDER BY 3 DESC,1`, v.Workspace, v.Snapshot, ids)
 	if err != nil {
 		return l, err
@@ -300,7 +300,7 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 			memoryError(w, 400)
 			return
 		}
-		if in.Document == "reference:wumode-collaboration" || in.Document == "reference:witchup-collaboration" {
+		if in.Document == "reference:wumode-collaboration" {
 			if s.github == nil && s.localMemory == nil {
 				memoryError(w, 503)
 				return

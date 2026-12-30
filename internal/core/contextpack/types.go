@@ -1,7 +1,7 @@
 // Package contextpack compiles already authorized projections without I/O.
 package contextpack
 
-const Schema = "witchup.context-package/1"
+const Schema = "wumode.context-package/1"
 const EnvelopeLimit = 2 << 20
 
 type SourceRef struct {

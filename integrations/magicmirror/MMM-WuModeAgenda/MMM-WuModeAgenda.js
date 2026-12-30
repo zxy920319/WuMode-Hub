@@ -14,7 +14,7 @@ Module.register('MMM-WuModeAgenda', {
     this.timer = setInterval(this.poll, Math.max(60000, this.config.refreshMs));
   },
   socketNotificationReceived(name, payload) {
-    if (name !== 'WUMODE_ROWS' && name !== 'WITCHUP_ROWS') return;
+    if (name !== 'WUMODE_ROWS') return;
     this.events = payload.events || [];
     this.failed = payload.failed;
     this.updateDom(0);

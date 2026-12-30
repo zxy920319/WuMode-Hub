@@ -1,6 +1,6 @@
 import type { Card } from "./board-client";
 
-const prefix = "witchup-draft:";
+const prefix = "wumode-draft:";
 export function draftKey(
   session: string,
   project: string,
@@ -57,8 +57,7 @@ export function ticketFields(card: Card) {
 export type TicketFields = ReturnType<typeof ticketFields>;
 
 export function restoreTicket(initial: TicketFields, saved: Partial<TicketFields>) {
-  // Older drafts without resources or tools start with these two fields empty.
-  const draft = { ...initial, resources: "", tools: "" };
+  const draft = { ...initial };
   function restore<K extends keyof TicketFields>(key: K) {
     const value = saved[key];
     if (value != null) draft[key] = value;

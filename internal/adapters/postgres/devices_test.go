@@ -24,7 +24,7 @@ func deviceFixture(t *testing.T, ctx context.Context, q *Queries, w, p, actor, d
 func testDevices(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, owner uuid.UUID) {
 	q := New(pool)
 	profile := uuid.New()
-	paths := []string{`D:\我的 Projects\..\Witchup\`, "/Users/Test/../Work Tree/"}
+	paths := []string{`D:\我的 Projects\..\WuMode\`, "/Users/Test/../Work Tree/"}
 	var sessions []RegisterSessionParams
 	var keys []ResolveNativeSessionParams
 	miss := func(err error) {

@@ -122,8 +122,8 @@ export function useReviews(
   // One draft per existing report or new-report entry point. The shared
   // logout handler wipes this session prefix. Never persist execution evidence.
   function begin(report: Report, exact = false) {
-    const session = window.witchupDrafts.current();
-    const key = session ? "witchup-draft::" + session + ":review:" + report.project + ":" +
+    const session = window.wumodeDrafts.current();
+    const key = session ? "wumode-draft::" + session + ":review:" + report.project + ":" +
       (report.revision ? report.id : "new:" + (report.ticket || "project")) : "";
     setSlot(key);
     setConflict(false);
@@ -236,7 +236,7 @@ export function useReviews(
       forget();
       closeReview();
       reload((v) => v + 1);
-      const channel=new BroadcastChannel("witchup-memory-scope");channel.postMessage(draft.project);channel.close();
+      const channel=new BroadcastChannel("wumode-memory-scope");channel.postMessage(draft.project);channel.close();
     } catch {
       warn(
         t("Save failed. Your draft is still here.", "保存失败，草稿已保留。"),

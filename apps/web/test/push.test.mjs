@@ -36,7 +36,7 @@ test("push with no Hub window displays count only and click opens the inbox",asy
  opened=undefined;
  listeners.notificationclick({notification:{close(){}},waitUntil});
  await finished;
- assert.deepEqual(calls,["/app/#board","witchup-inbox"]);
+ assert.deepEqual(calls,["/app/#board","wumode-inbox"]);
  assert.equal(opened,undefined);
  self.clients.matchAll=async()=>[old];
  listeners.notificationclick({notification:{close(){}},waitUntil});

@@ -232,7 +232,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 					w.WriteHeader(503)
 					return
 				}
-				compat.SetHeader(w.Header(), compat.TicketKeyHeader, compat.LegacyTicketKey, key)
+				w.Header().Set(compat.TicketKeyHeader, key)
 			}
 			w.WriteHeader(204)
 		}
@@ -286,7 +286,7 @@ func (s *ownerServer) board(w http.ResponseWriter, r *http.Request, owner uuid.U
 			w.WriteHeader(409)
 		} else {
 			boardCommitted()
-			compat.SetHeader(w.Header(), compat.TicketKeyHeader, compat.LegacyTicketKey, ticketKey)
+			w.Header().Set(compat.TicketKeyHeader, ticketKey)
 			w.WriteHeader(204)
 		}
 		return

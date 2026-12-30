@@ -103,7 +103,7 @@ Use the matching [preview manifest](deploy/install/preview.json). Only use asset
 
 Run the bundle command above at each download-page build. It reads public GitHub releases including prereleases and streams the assets for verification. Keep the previous directory on failure. Only select a bundle with a complete manifest. Use its guide and scripts together. Never pass form data as a manifest.
 
-Release publishers can declare compatibility by including an exact line `WuMode-Install: preview-v1` in the prerelease body. This contract requires support for the matching scripts, Windows signer, CLI pairing and current Hub protocol. The previously checked CLI 2026.12.28 and Deck 0.1.68 are also recognized by pinned hashes. Each repository needs a flat `SHA256SUMS.txt` with two spaces before each filename. Hub publishes four ZIPs with a common 12-character commit prefix, one per Linux architecture and messaging choice. Drafts, incomplete sets, incompatible releases and digest mismatches cannot replace an older verified preview. Verify signature trust on the installation device.
+Release publishers can declare compatibility by including an exact line `WuMode-Install: preview-v1` in the prerelease body. This contract requires support for the matching scripts, Windows signer, CLI pairing and current Hub protocol. Each repository needs a flat `SHA256SUMS.txt` with two spaces before each filename. Hub publishes four ZIPs with a common 12-character commit prefix, one per Linux architecture and messaging choice. Drafts, incomplete sets, incompatible releases and digest mismatches cannot replace an older verified preview. Verify signature trust on the installation device.
 
 ### 扫描报告 · Scan reports
 

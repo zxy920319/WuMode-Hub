@@ -45,7 +45,7 @@ self.addEventListener("notificationclick", event => {
   event.waitUntil((async()=>{
     const tabs=await self.clients.matchAll({type:"window"});
     const tab=tabs.find(c=>new URL(c.url).pathname === "/app/");
-    if(tab){await tab.focus();tab.postMessage("witchup-inbox");return}
+    if(tab){await tab.focus();tab.postMessage("wumode-inbox");return}
     await self.clients.openWindow("/app/#notifications");
   })());
 });
@@ -54,7 +54,8 @@ self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(shell)));
 });
 self.addEventListener("activate", (event) =>
-  event.waitUntil(Promise.all([caches.delete("witchup-shell-v1"), self.clients.claim()])),
+  // Purge obsolete public pages before taking control. Never serve their contents.
+  event.waitUntil(caches.delete("witchup-shell-v1").then(() => self.clients.claim())),
 );
 registerRoute(
   ({ url, sameOrigin }) =>

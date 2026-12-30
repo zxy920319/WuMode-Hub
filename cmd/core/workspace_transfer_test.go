@@ -2,7 +2,6 @@ package main
 
 import (
 	"github.com/google/uuid"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"os/exec"
 	"strings"
@@ -15,7 +14,7 @@ func testWorkspaceDrill(t *testing.T, schema string) {
 	testRestoreTables(t, schema, []string{"projects", "ticket_numbers", "ticket_counters", "document_revisions", "execution_results", "owner_stops", "project_records", "run_events", "context_snapshots", "retrospectives", "personal_memory_versions", "memory_actions"})
 }
 func testRestoreTables(t *testing.T, schema string, tables []string) {
-	container := compat.Getenv("WUMODE_TEST_DRILL_CONTAINER")
+	container := os.Getenv("WUMODE_TEST_DRILL_CONTAINER")
 	if container == "" {
 		return
 	}

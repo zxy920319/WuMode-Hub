@@ -3,11 +3,11 @@ const fs = require('node:fs/promises');
 
 module.exports = NodeHelper.create({
   async socketNotificationReceived(name) {
-    if ((name !== 'WUMODE_READ' && name !== 'WITCHUP_READ') || this.loading) return;
+    if ((name !== 'WUMODE_READ') || this.loading) return;
     this.loading = true;
     try {
-      const url = process.env.WUMODE_AGENDA_URL || process.env.WITCHUP_AGENDA_URL;
-      const path = process.env.WUMODE_AGENDA_TOKEN_FILE || process.env.WITCHUP_AGENDA_TOKEN_FILE;
+      const url = process.env.WUMODE_AGENDA_URL;
+      const path = process.env.WUMODE_AGENDA_TOKEN_FILE;
       const endpoint = new URL(url);
       if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password ||
           endpoint.search || endpoint.hash || endpoint.pathname !== '/feeds/agenda') throw Error();
