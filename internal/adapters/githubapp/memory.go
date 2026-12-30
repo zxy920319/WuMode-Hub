@@ -128,7 +128,7 @@ func (a *App) openTree(ctx context.Context, id int64, commit string, memory bool
 		if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\\x00") {
 			return nil, ErrInvalid
 		}
-		if !memory && !strings.HasSuffix(strings.ToLower(name), ".md") {
+		if !memory && name != "cmd/core/hub.css" && !strings.HasSuffix(strings.ToLower(name), ".md") {
 			continue
 		}
 		if memory && name != "registry/projects.yaml" && name != "registry/spaces.yaml" && !(strings.HasPrefix(name, "data/") && strings.HasSuffix(name, ".md")) {

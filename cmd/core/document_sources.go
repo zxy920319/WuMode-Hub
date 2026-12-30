@@ -30,6 +30,7 @@ type sourceEntry struct {
 	Commit    string `json:"commit,omitempty"`
 }
 type sourceList struct {
+	Plan       *changePlan       `json:"plan,omitempty"`
 	Workspace  uuid.UUID         `json:"workspace"`
 	Project    uuid.UUID         `json:"project"`
 	Branch     string            `json:"branch,omitempty"`
@@ -40,6 +41,8 @@ type sourceList struct {
 	Entries    []sourceEntry     `json:"entries"`
 }
 type sourceQuery struct {
+	Intent   string    `json:"intent,omitempty"`
+	Ticket   uuid.UUID `json:"ticket,omitempty"`
 	Query    string    `json:"query"`
 	Document uuid.UUID `json:"document,omitempty"`
 	Revision int64     `json:"revision,omitempty"`
@@ -100,7 +103,18 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 		w.WriteHeader(400)
 		return
 	}
+	if query.Intent != "" && (strings.TrimSpace(query.Intent) == "" || query.Query != "" || query.Document != uuid.Nil) {
+		w.WriteHeader(400)
+		return
+	}
 	ctx := r.Context()
+	if query.Ticket != uuid.Nil {
+		var valid bool
+		if err := s.store.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3)", s.store.Workspace, in.Project, query.Ticket).Scan(&valid); err != nil || !valid {
+			w.WriteHeader(404)
+			return
+		}
+	}
 	mem, git, ok := guard()
 	if !ok {
 		w.WriteHeader(403)
@@ -168,6 +182,11 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 		}
 	}
 	out.selectEntries(query)
+	if query.Intent != "" {
+		plan := out.preview(query.Intent)
+		out.Plan = &plan
+		out.Entries = []sourceEntry{}
+	}
 	if m, g, allowed := guard(); !allowed || mem && !m || git && !g {
 		w.WriteHeader(403)
 		return
