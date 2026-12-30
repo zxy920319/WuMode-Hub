@@ -62,3 +62,50 @@ func TestRecordPreviewPostgres(t *testing.T) {
 		}
 	}
 }
+
+func TestNotebookReceiptsPostgres(t *testing.T) {
+	ctx := t.Context()
+	w := uuid.New()
+	s := ownerServer{store: db.Owners{Pool: migratedTestPool(t), Workspace: w}}
+	if err := s.store.Bootstrap(ctx, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	owner := workCaller{owner: true, actor: w}
+	run := func(in memoryCommand) []byte {
+		t.Helper()
+		raw, err := s.runMemory(ctx, in, owner)
+		if err != nil {
+			t.Fatal(in.Action, err)
+		}
+		return raw
+	}
+	for _, kind := range []string{"note", "habit", "preference", "goal"} {
+		save := memoryCommand{personalRequest: personalRequest{Action: "save", RequestID: uuid.New(), ID: uuid.New(), Category: kind, Title: "Saved", Body: "Original", Origin: "Owner source", Context: "Review"}}
+		initial := run(save)
+		receipt := memoryCommand{personalRequest: personalRequest{Action: "receipt"}, Receipt: save.RequestID}
+		if !bytes.Equal(initial, run(receipt)) || !bytes.Equal(initial, run(save)) {
+			t.Fatal("receipt differs")
+		}
+		save.RequestID = uuid.New()
+		save.Revision = 1
+		save.Disabled = true
+		save.Body = "Second"
+		run(save)
+		stale := save
+		stale.RequestID = uuid.New()
+		stale.Disabled = false
+		if _, err := s.runMemory(ctx, stale, owner); err == nil {
+			t.Fatal("accepted stale revision")
+		}
+		history := memoryCommand{personalRequest: personalRequest{Action: "history", ID: save.ID}}
+		var page struct{ Items []db.PersonalMemory }
+		if err := json.Unmarshal(run(history), &page); err != nil || len(page.Items) != 2 {
+			t.Fatal("duplicate or lost version", err)
+		}
+		for i, v := range page.Items {
+			if v.Revision != int64(2-i) || v.Disabled != (i == 0) || v.Origin != save.Origin || v.Context != save.Context || v.Category != kind {
+				t.Fatal("changed original metadata")
+			}
+		}
+	}
+}
