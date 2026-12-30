@@ -256,7 +256,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		memory("memory."+name, name, "", name == "pending" || name == "activity" || name == "preview" || name == "import", false)
 	}
 	if notebookMode() != "" {
-		for _, name := range strings.Fields("references link_record unlink_record set_day set_view notebook_list make_group rename_group move_group remove_group join_group leave_group") {
+		for _, name := range strings.Fields("references link_record unlink_record excerpt set_day set_view notebook_list make_group rename_group move_group remove_group join_group leave_group") {
 			if notebookMode() == "write" || readMemoryAction(name) {
 				entry := "manage memory_work"
 				if readMemoryAction(name) {

@@ -67,7 +67,8 @@ func (m *workSession) replayErasure() error {
 }
 func (m *workSession) purge(ids []uuid.UUID) error {
 	for _, sql := range []string{
-		"DELETE FROM notebook_days WHERE workspace_id=$1 AND note_id=ANY($2)",
+		"DELETE FROM notebook_sources WHERE workspace_id=$1 AND note_id=ANY($2)",
+ "DELETE FROM notebook_days WHERE workspace_id=$1 AND note_id=ANY($2)",
  "DELETE FROM notebook_members WHERE workspace_id=$1 AND note_id=ANY($2)",
  "DELETE FROM notebook_links WHERE workspace_id=$1 AND note_id=ANY($2)",
 		"DELETE FROM personal_memory_versions WHERE workspace_id=$1 AND id=ANY($2)",

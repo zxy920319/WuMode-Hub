@@ -1,3 +1,4 @@
+import {ClipSelection} from "./note-excerpt";
 import { NoteLinks } from "./note-links";
 import { boardRoute, overviewLink } from "./board-route";
 import { enabled } from "./ia-features";
@@ -116,6 +117,7 @@ export function IdeaDetail({
   open: (id: string) => void;
   close: () => void;
 }) {
+  const clipArea=useRef<HTMLPreElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [v, set] = useState<Full>(),
     [tab, show] = useState<number>(history.state?.ideaReturn?.id === id ? history.state.ideaReturn.tab : 0),
@@ -403,7 +405,8 @@ export function IdeaDetail({
             {t("View links","查看关联")}
           </button>}
           <strong>{t("Original","原话")}</strong>
-          <pre>{v.original}</pre>
+          <pre ref={clipArea}>{v.original}</pre>
+          {v.status!=="Archived"&&<ClipSelection area={clipArea} source={{Kind:"idea",Target:v.id,Revision:v.version}}/>}
           <NoteLinks key={id} idea={id} csrf={csrf}/>
           <TaskFrom csrf={csrf} label={t("Create task","转为任务")} disabled={busy||!!retry||!!fresh}
             title={v.title} project={scope} sourceVersion={v.version}

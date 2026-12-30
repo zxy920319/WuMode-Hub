@@ -1,3 +1,4 @@
+import {Provenance,type Source,type Clip} from "./note-excerpt";
 import {Fragment} from 'react';
 import {EventDay,NoteGroups,Membership,type Group} from "./note-groups";
 import {useNotebook} from "./notebook";
@@ -13,7 +14,7 @@ import "./personal-memory.css";
 import { MemoryTools, exportFile } from "./memory-tools";
 
 type Entry = {
-  Groups?:string[];Day?:string;ReadingDay?:string;
+  Source?:Source;Groups?:string[];Day?:string;ReadingDay?:string;
   ID: string;
   Revision: number;
   Title: string;
@@ -24,11 +25,11 @@ type Entry = {
   Origin?: string;
   SavedAt?: string;
 };
-function original({Groups,Day,ReadingDay,...item}:Entry){return item}
+function original({Source,Groups,Day,ReadingDay,...item}:Entry){return item}
 type Page = { Groups?:Group[]; Items: Entry[]; More: boolean };
-type Props = { zone?:string;initialID?:string; newNote?: boolean; csrf: string; close: () => void; logout: () => void };
+type Props = { clip?:Clip;zone?:string;initialID?:string; newNote?: boolean; csrf: string; close: () => void; logout: () => void };
 
-export function PersonalMemory({ zone,csrf, close, logout, newNote, initialID }: Props) {
+export function PersonalMemory({ clip,zone,csrf, close, logout, newNote, initialID }: Props) {
   const label = t("My memories", "我的记忆");
   const types = {
     preference: t("Preference", "偏好"), habit: t("Habit", "习惯"),
@@ -52,8 +53,10 @@ export function PersonalMemory({ zone,csrf, close, logout, newNote, initialID }:
     return {ID: crypto.randomUUID(), Revision: 0, Category: "note", Title: "", Body: "", Disabled: false};
   }
   const [base, select] = useState<Entry | undefined>(() => newNote ? blank() : undefined);
-  const [draft, edit] = useState<Entry | undefined>(base);
-  const quick = newNote && draft?.Revision===0 && enabled("quickNote");
+  const [draft, edit] = useState<Entry | undefined>(()=>clip&&base?{...base,Body:clip.text}:base);
+  const firstID=useRef(base?.ID);
+  const source=clip&&draft?.ID===base?.ID&&draft?.Revision===0&&draft?.ID===firstID.current?clip.source:undefined;
+  const quick = !!source||newNote && draft?.Revision===0 && enabled("quickNote");
   const content = useRef<HTMLTextAreaElement>(null);
   const title = draft && quick ? noteTitle(draft.Body,draft.Title) : draft?.Title || "";
   const limit = draft && noteLimit(title,draft.Body,draft.Origin);
@@ -131,7 +134,7 @@ export function PersonalMemory({ zone,csrf, close, logout, newNote, initialID }:
   }
   async function save(entry: Entry) {
     const { ID, Revision, Category, Title, Body, Disabled } = entry;
-    const input = { Action: "save", ID, Revision, Category, Title, Body, Disabled, Context:entry.Context, Origin:entry.Origin };
+    const input = { Action: source?"excerpt":"save", Notebook:source, ID, Revision, Category, Title, Body, Disabled, Context:entry.Context, Origin:entry.Origin };
     const payload = JSON.stringify(input);
     if (request.current.payload !== payload)
       request.current = { payload, key: crypto.randomUUID() };
@@ -141,6 +144,11 @@ export function PersonalMemory({ zone,csrf, close, logout, newNote, initialID }:
       let r = pending ? await post({Action:"receipt", Receipt:request.current.key}) : undefined;
       if (!r || r.status===404) r = await post({ ...input, RequestID: request.current.key });
       if (r.status === 401) return logout();
+      if(source&&[403,404].includes(r.status)){
+        verify(undefined);
+        warn(t("Source changed, unavailable or access denied. Your draft is here.","来源已变更、不可用或无权访问。草稿已保留。"));
+        return;
+      }
       if (r.status === 409) {
         const current = await post({ Action: "history", ID });
         if (current.status === 401) return logout();
@@ -185,6 +193,7 @@ export function PersonalMemory({ zone,csrf, close, logout, newNote, initialID }:
         <button disabled={busy} onClick={back}>{t("Back", "返回")}</button>
         {draft.Revision > 0 && <small>v{draft.Revision}</small>}
       </div>
+      {(source||draft.Source)&&<Provenance source={(source||draft.Source)!}/>}
       {pending && <button className="pm-primary" disabled={busy} onClick={()=>void save(pending)}>
         {t("Verify and retry","核对并重试")}</button>}
       <fieldset disabled={busy || !!pending}>
@@ -271,6 +280,7 @@ export function PersonalMemory({ zone,csrf, close, logout, newNote, initialID }:
           checked={chosen.some(x=>x.ID===entry.ID)} onChange={e=>choose(e.target.checked?[...chosen,entry]:chosen.filter(x=>x.ID!==entry.ID))}/>} {entry.Title}</h3>
         <small>{[entry.Context,entry.Origin].filter(Boolean).join(" · ")}</small>
         <pre>{entry.Body}</pre>
+        {entry.Source&&<Provenance source={entry.Source}/>}
         {!historyID&&page.Groups&&<EventDay csrf={csrf} id={entry.ID} day={entry.Day||""} reload={()=>reload(n=>n+1)}/>}
         {!historyID&&page.Groups&&<Membership groups={page.Groups} csrf={csrf} reload={()=>reload(n=>n+1)} id={entry.ID} ids={entry.Groups||[]}/>}
         {!historyID&&!entry.Disabled&&entry.Category==="note"&&<NoteLinks note={entry.ID} csrf={csrf}/>}
