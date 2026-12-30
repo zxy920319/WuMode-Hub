@@ -58,4 +58,14 @@
   border-radius:50%;
 }
 .history-group article {padding-block:6px; border-bottom:1px solid var(--border)}
-.history-group article strong {flex:1 1 240px;min-width:0}
+.history-group .history-subject {
+  flex:1 1 240px; min-width:0; text-align:left; font-weight:600;
+  white-space:normal; overflow-wrap:anywhere; justify-content:flex-start;
+}
+.history-search {display:flex; flex-wrap:wrap; gap:8px; margin-block:12px}
+.history-search input {min-width:0; flex:1 1 210px; padding:8px 12px; min-height:44px;
+  border:1px solid var(--border); border-radius:8px; background:var(--paper); color:var(--ink)}
+.history-detail {flex-basis:100%; min-width:0; padding:12px; background:var(--canvas); border-radius:8px}
+.history-detail strong {display:block; margin-top:12px}
+.history-detail pre {white-space:pre-wrap; overflow-wrap:anywhere; font:inherit}
+.history-detail button {white-space:normal; text-align:left}

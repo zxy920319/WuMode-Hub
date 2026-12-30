@@ -1,3 +1,7 @@
+import type { Card } from "./board-client";
+import type { Change } from "./delivery-facts";
+import { loadJSON } from "./get-json";
+import { changeSearch, readableChange } from "./history-pages";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownUp, X } from "lucide-react";
 import { getJSON } from "./get-json";
@@ -7,10 +11,12 @@ import type { Merge, Page } from "./change-timeline";
 import { appendMerges, groupMerges } from "./history-pages";
 import "./project-history.css";
 
-type Props = { project: string; close: () => void };
+type Tasks = { cards: Card[]; show: (card:Card)=>void };
+type Props = Tasks & { project: string; close: () => void };
 const london = (iso: string) => mergeDate(iso,zh);
 
-export function ProjectHistory({project,close}: Props) {
+export function ProjectHistory({project,close,cards,show}: Props) {
+  const [query,search] = useState("");
   const panel = useRef<HTMLElement>(null);
   const base = "/app/board/workspace/changes/"+encodeURIComponent(project);
   useLayoutEffect(()=>{
@@ -23,11 +29,44 @@ export function ProjectHistory({project,close}: Props) {
       <h2 id="history-heading">{t("Project history","项目历程")}</h2>
       <button onClick={close} aria-label={t("Close history","关闭历程")}><X aria-hidden size={18}/></button>
     </header>
-    <Merges base={base}/>
+    <form className="history-search" onSubmit={e=>{
+      e.preventDefault();
+      search(String(new FormData(e.currentTarget).get("q") || "").trim());
+    }}>
+      <input type="search" name="q" maxLength={256} aria-label={t("Search merge history","查找合并记录")}
+        placeholder={t("Summary, ticket or PR number","合并摘要、任务编号或 PR 编号")}/>
+      <button>{t("Search","查询")}</button>
+      {query && <button type="reset" onClick={()=>search("")}>{t("Clear","清除")}</button>}
+    </form>
+    <Merges key={query} {...{base,query,cards,show}}/>
   </section>;
 }
 
-function Merges({base}:{base:string}) {
+function Source({base,item}:{base:string;item:Merge}) {
+  const [record,set] = useState<Change>();
+  const [failed,fail] = useState(false);
+  const [attempt,retry] = useState(0);
+  useEffect(()=>{
+    fail(false);
+    return loadJSON<Change[]|null>(base+"?"+new URLSearchParams({view:"manage",id:item.id,offset:"0"}), rows=>{
+      const match = rows?.find(row=>row.ID===item.id);
+      if (match) set(match);
+      else fail(true);
+    },()=>fail(true));
+  },[base,item.id,attempt]);
+  return failed ? <p role="alert">{t("Source unavailable","来源暂不可用")}
+    <button onClick={()=>retry(x=>x+1)}>{t("Retry","重试")}</button></p> :
+    !record ? <p role="status">{t("Reading…","正在读取…")}</p> : <>
+      <strong>{record.Data.Title}</strong>
+      {record.Data.Body && <pre>{record.Data.Body}</pre>}
+      {record.Notes?.map((note,i)=><pre key={i}>{note.Body}</pre>)}
+    </>;
+}
+
+function Merges({base,query,cards,show}:Tasks & {base:string;query:string}) {
+  const [detail,inspect] = useState("");
+  const byKey = useMemo(()=>new Map(cards.map(c=>[c.Key,c])),[cards]);
+  const {field,term}=changeSearch(query);
   const [items,setItems] = useState<Merge[]>([]);
   const [next,setNext] = useState<number>();
   const [offset,load] = useState(0);
@@ -38,6 +77,7 @@ function Merges({base}:{base:string}) {
   useEffect(()=>{
     const controller = new AbortController();
     const args = new URLSearchParams({view:"merges",offset:String(offset)});
+    if (term) args.set(field,term);
     setState("reading");
     getJSON<Page>(base+"?"+args,controller.signal).then(data=>{
       if (controller.signal.aborted) return;
@@ -48,10 +88,11 @@ function Merges({base}:{base:string}) {
       setState("ready");
     }).catch(()=>{if (!controller.signal.aborted) setState("failed");});
     return ()=>controller.abort();
-  },[base,offset,attempt]);
+  },[base,offset,attempt,field,term]);
   const days = useMemo(()=>groupMerges(items,oldest,london),[items,oldest]);
   const range = days.length>1 ? [days[0][0],days[days.length-1][0]] : days.map(([date])=>date);
   return <>
+    {term && <p>{field==="ticket" ? t("Ticket","任务编号") : field==="pr" ? "PR" : t("Merge summary","合并摘要")} · {term}</p>}
     {items.length>0 && <>
       <div className="history-summary">
         <p role="status">{t("Loaded "+items.length+" merges","已载入 "+items.length+" 条合并记录")}
@@ -68,15 +109,30 @@ function Merges({base}:{base:string}) {
         <section className="history-group" key={date}>
           <h3>{date} · {rows.length}</h3>
           {rows.map(item=><article key={item.id}>
-            <strong>{item.merge.summary?.trim() || t("Change merged · see source","一项变更已合并 · 查看来源")}</strong>
+            <button type="button" className="history-subject" aria-expanded={detail===item.id}
+              onClick={()=>inspect(detail===item.id?"":item.id)}>
+              {readableChange(item.merge.summary,item.linked?.map(key=>byKey.get(key)?.Title).find(Boolean))
+                || t("Change merged · see source","一项变更已合并 · 查看来源")}
+            </button>
             <a href={item.merge.url} rel="noreferrer" target="_blank">PR #{item.merge.pr} ↗</a>
+            {detail===item.id && <div className="history-detail">
+              <small>{t("Merged into","已合并至")} {item.merge.target} · {item.merge.sha.slice(0,9)}</small>
+              <Source base={base} item={item}/>
+              {item.linked?.map(key=>{
+                const card = byKey.get(key);
+                return card && !card.Archived ? <button type="button" key={key} onClick={()=>show(card)}>
+                  {t("Open task","打开任务")} · {key} {card.Title}</button> :
+                  <p key={key}>{key} · {t("Task unavailable","任务暂不可用")}</p>;
+              })}
+              {!!item.mentioned?.length && <p>{t("Author mentions","作者提及")} · {item.mentioned.join("、")}</p>}
+            </div>}
           </article>)}
         </section>)}
     </>}
     {state==="reading" && <p role="status">{t("Reading changes…","正在读取变更…")}</p>}
     {state==="failed" && <p role="alert">{t("Could not read changes.","暂时没能读取变更。")}
       <button onClick={()=>retry(x=>x+1)}>{t("Retry","重新加载")}</button></p>}
-    {state==="ready" && !items.length && <p role="status">{t("No merge records","暂无合并记录")}</p>}
+    {state==="ready" && !items.length && <p role="status">{query ? t("No matching merges","没有匹配的合并记录") : t("No merge records","暂无合并记录")}</p>}
     {state==="ready" && next!==undefined && <button onClick={()=>load(next)}>{t("Load earlier","查看更早")}</button>}
   </>;
 }

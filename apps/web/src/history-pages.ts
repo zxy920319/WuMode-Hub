@@ -23,3 +23,15 @@ export function groupMerges(rows: Merge[], oldest: boolean, format: (iso: string
   }
   return [...days];
 }
+
+export function changeSearch(value: string) {
+  const filter = value.trim();
+  if (/^#?\d+$/.test(filter)) return {field:"pr",term:filter.replace(/^#/,"")};
+  if (/^[a-z][a-z0-9]+-\d+$/i.test(filter)) return {field:"ticket",term:filter.toUpperCase()};
+  return {field:"query",term:filter};
+}
+
+export function readableChange(summary: string, linkedTitle?: string) {
+  const text = summary?.trim();
+  return !text || /^(?:[0-9a-f]{7,64}|[\w]+(?:[._:/-][\w]+)+)$/i.test(text) ? linkedTitle : text;
+}
