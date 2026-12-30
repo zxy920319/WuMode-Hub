@@ -2,6 +2,19 @@ package knowledge
 
 import "testing"
 
+func TestGuideSharedOnly(t *testing.T) {
+	for state, want := range map[string]string{
+		"verified": "available", "unconfigured": "unconfigured",
+		"not_visible": "incomplete", "index_changed": "incomplete", "unavailable": "incomplete",
+	} {
+		f := Foundations{Shared: &SharedReference{Status: state}}
+		f.Resolve()
+		if f.Status != want || len(f.Sources) != 0 {
+			t.Fatalf("%s: %+v", state, f)
+		}
+	}
+}
+
 func TestGuideReview(t *testing.T) {
 	const block = "```wumode-foundations\r\n"
 	for _, s := range []string{

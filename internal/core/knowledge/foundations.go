@@ -24,16 +24,18 @@ type GuidanceRule struct {
 }
 
 type GuideSource struct {
-	OwnerPublished   bool   `json:"-"`
-	PendingObjective bool   `json:"pending_objective,omitempty"`
-	Kind             string `json:"kind"`
-	Project          string `json:"source_project"`
-	Document         string `json:"document_id"`
-	Revision         int64  `json:"revision"`
-	Adoption         int64  `json:"adoption,omitempty"`
-	Digest           string `json:"sha256"`
-	Format           string `json:"format"`
-	Guide            *Guide `json:"guide,omitempty"`
+	Spaces           []string `json:"spaces,omitempty"`
+	Fixed            bool     `json:"fixed,omitempty"`
+	OwnerPublished   bool     `json:"-"`
+	PendingObjective bool     `json:"pending_objective,omitempty"`
+	Kind             string   `json:"kind"`
+	Project          string   `json:"source_project"`
+	Document         string   `json:"document_id"`
+	Revision         int64    `json:"revision"`
+	Adoption         int64    `json:"adoption,omitempty"`
+	Digest           string   `json:"sha256"`
+	Format           string   `json:"format"`
+	Guide            *Guide   `json:"guide,omitempty"`
 }
 
 type GuideConflict struct {
@@ -43,6 +45,7 @@ type GuideConflict struct {
 }
 
 type Foundations struct {
+	Shared          *SharedReference `json:"shared_charter,omitempty"`
 	Ticket          *TicketObjective `json:"ticket,omitempty"`
 	Version         int              `json:"version"`
 	Project         string           `json:"project_id"`
@@ -52,6 +55,14 @@ type Foundations struct {
 	Sources         []GuideSource    `json:"sources"`
 	Conflicts       []GuideConflict  `json:"conflicts"`
 	Review          []int            `json:"review"`
+}
+
+// Memory authority is an immutable reference. It is not a Hub publication,
+// a personal preference, or an instruction to copy Markdown into a project.
+type SharedReference struct {
+	Status   string `json:"status"`
+	Document string `json:"document_id,omitempty"`
+	Commit   string `json:"commit,omitempty"`
 }
 
 func parseGuide(body string) (*Guide, string) {
@@ -140,6 +151,18 @@ func guideKey(key string) bool {
 }
 
 func (f *Foundations) Add(source GuideSource, body string) {
+	// A Spec may be explicitly requested, pinned and followed simultaneously.
+	// Preserve distinct revisions and their conflicts, never match by title.
+	if source.Document != "" {
+		for i := range f.Sources {
+			old := &f.Sources[i]
+			if old.Project == source.Project && old.Document == source.Document && old.Revision == source.Revision {
+				old.Spaces = append(old.Spaces, source.Spaces...)
+				old.Fixed = old.Fixed || source.Fixed
+				return
+			}
+		}
+	}
 	source.Guide, source.Format = parseGuide(body)
 	if source.Guide != nil && source.Guide.Objective != nil && (source.Kind != "instruction" || !source.OwnerPublished) {
 		source.Guide.Objective = nil
@@ -155,7 +178,12 @@ func (f *Foundations) Resolve() {
 	f.Review = []int{}
 	f.Status = "available"
 	if len(f.Sources) == 0 && strings.TrimSpace(f.Description) == "" {
-		f.Status = "unconfigured"
+		switch {
+		case f.Shared == nil || f.Shared.Status == "unconfigured":
+			f.Status = "unconfigured"
+		case f.Shared.Status != "verified":
+			f.Status = "incomplete"
+		}
 	}
 	type origin struct {
 		rule  GuidanceRule
