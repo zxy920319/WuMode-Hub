@@ -257,6 +257,7 @@ export function OwnerBoard({
   }, [title, busy, retry, project, loading]);
   const editor = useRef<{ canDismiss: () => boolean }>(null);
   const detail = useRef<HTMLDialogElement>(null);
+  const detailClosed = useRef(false);
   useEffect(() => {
     if (offline) return;
     const controller = new AbortController();
@@ -957,6 +958,7 @@ export function OwnerBoard({
       trigger.current = document.activeElement?.closest(".pop")
         ? document.querySelector<HTMLButtonElement>(".board-page button[aria-expanded].icon-button")
         : document.activeElement as HTMLElement;
+      detailClosed.current = false;
       detail.current?.showModal();
     }
     inspect(c.ID);
@@ -2482,7 +2484,9 @@ export function OwnerBoard({
         onDismiss={dismissDetail}
         onClose={() => {
           // A fast Back from a sub-board can reopen the reader before the old close event runs.
-          if (detail.current?.open) return;
+          // Two queued close events (sub-board, then Escape) must consume only one entry.
+          if (detail.current?.open || detailClosed.current) return;
+          detailClosed.current = true;
           if (window.history.state?.boardDetail) window.history.go(-(window.history.state.taskDepth || 1));
           setLaterEdit("");
           setEditing(false);

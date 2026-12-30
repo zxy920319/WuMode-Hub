@@ -1,14 +1,13 @@
 import type { Card } from "./board-client";
 import type { Change } from "./delivery-facts";
 import { loadJSON } from "./get-json";
-import { changeSearch, readableChange } from "./history-pages";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownUp, X } from "lucide-react";
 import { getJSON } from "./get-json";
 import { mergeDate } from "./merge-date";
 import { t, zh } from "./pwa-language";
 import { kinds, type Merge, type Page, type RecordRow } from "./change-timeline";
-import { appendMerges, groupMerges } from "./history-pages";
+import { appendMerges, changeSearch, groupMerges, readableChange } from "./history-pages";
 import "./project-history.css";
 
 type Tasks = { cards: Card[]; show: (card:Card)=>void };
@@ -35,7 +34,7 @@ export function ProjectHistory({project,close,cards,show,activity}: Props) {
       e.preventDefault();
       search(String(new FormData(e.currentTarget).get("q") || "").trim());
     }}>
-      <input type="search" name="q" maxLength={256} aria-label={t("Search merge history","查找合并记录")}
+      <input type="search" name="q" maxLength={80} aria-label={t("Search merge history","查找合并记录")}
         placeholder={t("Summary, ticket or PR number","合并摘要、任务编号或 PR 编号")}/>
       <button>{t("Search","查询")}</button>
       {query && <button type="reset" onClick={()=>search("")}>{t("Clear","清除")}</button>}
@@ -165,7 +164,7 @@ function Merges({base,query,cards,show}:Tasks & {base:string;query:string}) {
               <Source base={base} item={item}/>
               {item.linked?.map(key=>{
                 const card = byKey.get(key);
-                return card && !card.Archived ? <button type="button" key={key} onClick={()=>show(card)}>
+                return card && !card.Archived ? <button type="button" key={key} onClick={e=>{e.currentTarget.focus({preventScroll:true});show(card)}}>
                   {t("Open task","打开任务")} · {key} {card.Title}</button> :
                   <p key={key}>{key} · {t("Task unavailable","任务暂不可用")}</p>;
               })}
