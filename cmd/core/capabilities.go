@@ -98,14 +98,14 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		}
 	}
 	for _, kind := range []string{"waza", "combo"} {
-		for _, action := range []string{"list", "get", "choices", "save", "delete", "sync"} {
-			if kind == "combo" && (action == "choices" || action == "sync") {
+		for _, action := range []string{"list", "get", "choices", "save", "delete", "sync", "effect_list", "effect_get", "effect_stage", "effect_publish", "effect_delete", "effect_bind"} {
+			if kind == "combo" && (action == "choices" || action == "sync" || strings.HasPrefix(action, "effect_")) {
 				continue
 			}
 			op := businessOperation{Status: "available", Target: "workspace", Entry: "manage " + kind + " " + action}
 			if !a.business {
 				op.Status, op.Reason, op.Next = "denied", "business_access_required", "Ask the owner to check this device and Agent in workspace access."
-			} else if action == "save" || action == "delete" || action == "get" {
+			} else if action == "save" || action == "delete" || action == "get" || (strings.HasPrefix(action, "effect_") && action != "effect_list") {
 				op.Status, op.Reason, op.Next = "conditional", "check_target", "Check ID, current version and ordered references."
 			}
 			ops[kind+"."+action] = op

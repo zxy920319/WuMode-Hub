@@ -35,3 +35,20 @@ Hub 的 Waza 菜单和看板入口打开 `#waza`。工作区共用提示词，�
 - 新一轮从首页开始，可在各页 sync.known 传最多 1024 对已缓存的 ID 到 revision 字符串的映射。相同版本仅返回元数据，title、body 均为 null，复用该条本机内容。缺少缓存就去掉对应键重读。未提交的键照常返回完整正文。revision 是不透明字符串，不用于编辑。
 - 仅在 next 为 null 且所有页版本、工作区一致后原子替换。完整 ID 集之外的旧条目视为删除。401、403、撤权、切工作区均立即清除正文和候选。禁止将用户提交发回接口。仅允许内存缓存。
 - 无新迁移。升级后从空清单开始。回退到不提供 waza.sync 的服务时停用同步并清除缓存，原 list/get 和网页复制不受影响。
+
+## 特效库与单招式绑定
+
+沿用上述授权入口。网页使用 POST /app/board/waza，设备通过 manage 的 waza 任务发送同一请求。禁止 combo。每次写入带独立 request_id（设备放在 manage 顶层，网页放在请求顶层），断线重试使用原请求号和原内容。读取省略 request_id。所有 ID 为 UUID，版本从 1 开始。
+
+| kind | effect 字段 | 行为 |
+|---|---|---|
+| effect_list | {} | 列出可用版本、名称、sha256、字节数 size、最高发行号 latest 和引用招式 refs |
+| effect_stage | upload, part, data | 一个包一个 upload，从第 0 片开始，每片最多 256 KiB，data 是 Base64，暂存一小时 |
+| effect_publish | upload, id, version, sha256 | 新建传新 id 和 0，更新传原 id 和 latest。核对完整包的小写十六进制 SHA-256，生成下一不可变版本 |
+| effect_get | id, version, part | 从 0 开始每片 256 KiB，返回 data、size、sha256。拼接后先核对长度和摘要，再解码 |
+| effect_bind | id, version 或 {} | 外层 id 和 version 指明招式及预期版本，内层指定特效版本，空对象解绑。成功后招式版本递增 |
+| effect_delete | id, version | 仍被引用时拒绝。成功后清除包，保留发行号防止复用 |
+
+包遵循 Deck STORE 格式。清单最多 64 KiB，媒体共 32 MiB 以内，音频不超过 8 MiB。网页导入与预览均在本地解码。服务器核对目录、CRC、时间轴、素材类型及尺寸，客户端仍需核验媒体解码成功。损坏、超限或仍被引用返回 422，版本冲突返回 409，重新读取后再决定操作。过期上传用新 upload 和新请求号重新开始。
+
+sync 在命中已知正文时也返回当前 effect（id、version、sha256 或 null）。按工作区和这三个字段隔离缓存。绑定变化、解绑、删除或撤权时丢弃失效引用，下载失败不播放旧包。预览只在当前页面执行，复制始终使用原始正文。

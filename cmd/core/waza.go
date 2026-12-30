@@ -18,17 +18,18 @@ import (
 )
 
 type promptRequest struct {
-	Sync    *syncRequest `json:"sync,omitempty"`
-	Combo   bool         `json:"combo,omitempty"`
-	Steps   []uuid.UUID  `json:"steps,omitempty"`
-	Kind    string       `json:"kind"`
-	ID      uuid.UUID    `json:"id"`
-	Key     uuid.UUID    `json:"request_id"`
-	Version int64        `json:"version"`
-	Title   string       `json:"title"`
-	Body    string       `json:"body"`
-	Query   string       `json:"query"`
-	Offset  int          `json:"offset"`
+	Effect  *db.EffectRequest `json:"effect,omitempty"`
+	Sync    *syncRequest      `json:"sync,omitempty"`
+	Combo   bool              `json:"combo,omitempty"`
+	Steps   []uuid.UUID       `json:"steps,omitempty"`
+	Kind    string            `json:"kind"`
+	ID      uuid.UUID         `json:"id"`
+	Key     uuid.UUID         `json:"request_id"`
+	Version int64             `json:"version"`
+	Title   string            `json:"title"`
+	Body    string            `json:"body"`
+	Query   string            `json:"query"`
+	Offset  int               `json:"offset"`
 }
 
 func (s *ownerServer) waza(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
@@ -65,10 +66,17 @@ func (s *ownerServer) waza(w http.ResponseWriter, r *http.Request, owner uuid.UU
 }
 
 func (in promptRequest) readOnly() bool {
-	return in.Kind == "sync" || in.Kind == "choices" || in.Kind == "list" || in.Kind == "get"
+	return in.Kind == "effect_list" || in.Kind == "effect_get" || in.Kind == "sync" || in.Kind == "choices" || in.Kind == "list" || in.Kind == "get"
 }
 
 func (in *promptRequest) valid() bool {
+	if strings.HasPrefix(in.Kind, "effect_") {
+		return !in.Combo && in.Sync == nil && in.Effect != nil && in.Effect.Valid(in.Kind) && (in.readOnly() == (in.Key == uuid.Nil)) &&
+			(in.Kind != "effect_bind" || (in.ID != uuid.Nil && in.Version > 0))
+	}
+	if in.Effect != nil {
+		return false
+	}
 	if in.Kind == "sync" {
 		return !in.Combo && in.Sync != nil && in.Sync.valid() && in.Key == uuid.Nil &&
 			in.ID == uuid.Nil && in.Version == 0 && in.Offset == 0 && in.Title == "" && in.Body == "" && in.Query == "" && len(in.Steps) == 0
@@ -95,6 +103,8 @@ func (in promptRequest) read(ctx context.Context, pool db.DBTX, ws uuid.UUID, de
 	var data []byte
 	var err error
 	switch in.Kind {
+	case "effect_list", "effect_get":
+		return in.Effect.Read(ctx, pool, ws, in.Kind)
 	case "sync":
 		return in.Sync.page(ctx, pool, ws)
 	case "choices":
@@ -131,6 +141,9 @@ func (in promptRequest) read(ctx context.Context, pool db.DBTX, ws uuid.UUID, de
 }
 
 func (in promptRequest) change(ctx context.Context, q *db.Queries, ws uuid.UUID) (db.Reply, []db.Message, error) {
+	if in.Effect != nil {
+		return q.ChangeEffect(ctx, ws, in.Kind, in.ID, in.Version, *in.Effect)
+	}
 	if in.Combo {
 		return q.ChangeCombo(ctx, ws, in.ID, in.Version, in.Title, in.Steps, in.Kind == "delete")
 	}
@@ -146,6 +159,8 @@ func (in promptRequest) promptError(w http.ResponseWriter, err error) {
 		} else {
 			w.WriteHeader(422)
 		}
+	case errors.Is(err, db.ErrInvalidEffect), errors.Is(err, db.ErrBoundEffect):
+		w.WriteHeader(422)
 	case errors.Is(err, errSyncWorkspace):
 		w.WriteHeader(http.StatusForbidden)
 	case errors.Is(err, db.ErrKeyReused), errors.Is(err, db.ErrPromptChanged):

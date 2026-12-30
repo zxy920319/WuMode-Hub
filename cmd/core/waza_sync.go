@@ -46,7 +46,7 @@ func (s syncRequest) page(ctx context.Context, pool db.DBTX, ws uuid.UUID) ([]by
 	var snapshot string
 	err = pool.QueryRow(ctx, `
  WITH inventory AS MATERIALIZED (
-  SELECT id, version, version::text || '/' || extract(epoch from updated_at)::text AS revision
+  SELECT id, version, effect_id, effect_version, version::text || '/' || extract(epoch from updated_at)::text AS revision
   FROM waza_prompts WHERE workspace_id=$1
  ), stamp AS (
   SELECT encode(sha256(convert_to($1::uuid::text || coalesce(string_agg(id::text || ':' || revision, ',' ORDER BY id),''),'UTF8')),'hex') AS value
@@ -54,10 +54,12 @@ func (s syncRequest) page(ctx context.Context, pool db.DBTX, ws uuid.UUID) ([]by
  ), batch AS MATERIALIZED (
   SELECT * FROM inventory WHERE $2::uuid IS NULL OR id>$2 ORDER BY id LIMIT 26
  ), entries AS (
-  SELECT b.id, b.version, b.revision, p.title, p.body, NULL::json AS effect
+  SELECT b.id, b.version, b.revision, p.title, p.body,
+    CASE WHEN f.id IS NOT NULL THEN json_build_object('id',f.id,'version',f.version,'sha256',f.sha256) END AS effect
   FROM (SELECT * FROM batch ORDER BY id LIMIT 25) b
   LEFT JOIN waza_prompts p ON p.workspace_id=$1 AND p.id=b.id
      AND ($3::jsonb ->> b.id::text) IS DISTINCT FROM b.revision
+  LEFT JOIN waza_effects f ON f.workspace_id=$1 AND f.id=b.effect_id AND f.version=b.effect_version AND f.archive IS NOT NULL
  )
  SELECT value,json_build_object('schema',1,'workspace_id',$1,'snapshot',value,
     'items',coalesce((SELECT json_agg(e ORDER BY e.id) FROM entries e),'[]'::json),

@@ -1,3 +1,4 @@
+import { Effects } from "./waza-effects";
 import { postJSON } from "./post-json";
 import { CopyButton } from "./copy-button";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -37,6 +38,7 @@ function restore(key:string):Workspace|undefined{
 export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean;session:string }) {
   const key="witchup-draft::"+session+":waza";
   const [saved]=useState(()=>restore(key));
+  const [effects,setEffects]=useState(false);
   const [combo, setCombo] = useState(saved?.combo??false);
   const directory = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLElement>(null);
@@ -71,7 +73,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
   },[draft,pending,query,combo,offset,key]);
   useEffect(() => {
     setItems(undefined);
-    if (offline) return;
+    if (offline || effects) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       Promise.all([
@@ -103,7 +105,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
       clearTimeout(timer);
       controller.abort();
     };
-  }, [csrf, offline, query, offset, revision, combo]);
+  }, [csrf, offline, query, offset, revision, combo, effects]);
 
   async function change(input: Change) {
     setBusy(true);
@@ -157,10 +159,10 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
           {[false, true].map((value) => (
             <button
               key={String(value)}
-              aria-pressed={value === combo}
+              aria-pressed={!effects && value === combo}
               disabled={!!draft || !!pending}
               onClick={() => {
-                setCombo(value);
+                setEffects(false);setCombo(value);
                 setReading(false);
                 select("");
                 search("");
@@ -173,7 +175,9 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
               {value ? t("Combo", "组合技") : t("Waza", "招式")}
             </button>
           ))}
+          <button aria-pressed={effects} disabled={!!draft || !!pending || offline} onClick={()=>setEffects(true)}>{t("Effects","特效库")}</button>
         </nav>
+        {effects && !offline ? <Effects csrf={csrf} /> : <>
         <small className="waza-help">{combo?t("Combine saved prompts in order. A step may repeat.","组合技按顺序使用已保存的招式，同一步可以重复。"):t("Save a reusable prompt, for example “Summarize the meeting decisions”.","一条招式就是一条可复用的提示词。组合技把多条招式按顺序放在一起。")}</small>
         {offline ? (
           <p role="status">
@@ -390,6 +394,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
                       >
                         {t("Delete", "删除")}
                       </button>
+                      {!combo && <Effects key={item.id+"/"+item.version} csrf={csrf} prompt={item} changed={()=>refresh(v=>v+1)} />}
                       {!combo && <p className="waza-body">{item.body}</p>}
                       {combo && (
                         <ol
@@ -435,6 +440,7 @@ export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean
             )}
           </>
         )}
+        </>}
       </main>
     </div>
   );
