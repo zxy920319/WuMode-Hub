@@ -15,7 +15,7 @@ import { HubRail } from "./hub-rail";
 import { NoticeSummary,type NoticeStatus } from "./inbox";
 import "./home.css";
 import { ControlCenter } from "./control-center";
-import { PersonalMemory } from "./personal-memory";
+import { usePersonalMemory } from "./personal-access";
 
 import { needsAction } from "./pending-action";
 type Summary = Pick<Card,"ID"|"Key"|"Title"|"State"|"Due">;
@@ -77,7 +77,7 @@ export function Home({
 }) {
   const [presence, report]=useState<Row[]|null>(null);
   const drafts=useRef(new Map<string,string>());
-  const [personal, showPersonal] = useState(false);
+  const openMemory = usePersonalMemory();
   const [pendingNotices,attention]=useState<NoticeStatus>({});
   const [projects, list] = useState<Project[]>([]),
     [items, set] = useState<Item[]>([]),
@@ -482,7 +482,7 @@ export function Home({
                 )}
               </section>
               <section className="personal-entry">
-                <button disabled={offline} onClick={() => showPersonal(true)}>
+                <button disabled={offline} onClick={e => openMemory?.(e.currentTarget)}>
                   {t("My memories", "我的记忆")}<HubIcon name="ArrowUpRight" />
                 </button>
                 <small>{t("Preferences, habits, goals and notes", "偏好、习惯、目标与笔记")}</small>
@@ -502,7 +502,6 @@ export function Home({
           </nav>
         </div>
       </main>
-      {personal && !offline && <PersonalMemory csrf={csrf} close={() => showPersonal(false)} logout={logout} />}
     </div>
   );
 }

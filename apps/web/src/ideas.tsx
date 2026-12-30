@@ -104,7 +104,7 @@ export function Ideas({
     }
     setDestination(id);
   }
-  const [query, search]=useState<string>(prior?.query || ""),
+  const [query, search]=useState<string>(prior?.query ?? new URLSearchParams(location.hash.split("?")[1]).get("q") ?? ""),
     [status,filter]=useState<string>(prior?.status || ""),
     [tag,setTag]=useState<string>(prior?.tag || ""),
     [offset,page]=useState<number>(prior?.offset || 0);
