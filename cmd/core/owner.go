@@ -62,6 +62,7 @@ type ownerServer struct {
 	launches         launchStore
 	messengerRunning atomic.Bool
 	github           *githubapp.App
+	milestoneQuota   githubapp.MilestoneQuota
 	memorySource     *githubapp.MemorySource
 	localMemory      *localgit.Repo
 	hookKey          []byte
