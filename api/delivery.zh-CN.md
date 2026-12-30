@@ -20,7 +20,7 @@
 
 ## Agent 与 CLI
 
-继续使用当前项目和会话。把单个 JSON 传给 `witchup manage`。通过 `{"kind":"delivery_status"}` 读取当前项目的 Revision、Templates、Baseline、Plans、Releases 和 History，需要 read 权限。老服务返回 400 时先核对版本。任何交付写入均需要 execution:report，使用读取到的 Revision 作为 row_version。成功后回读，409 刷新对账，送达未知时使用原请求和原 request_id。
+继续使用当前项目和会话。把单个 JSON 传给 `wumode manage`。通过 `{"kind":"delivery_status"}` 读取当前项目的 Revision、Templates、Baseline、Plans、Releases 和 History，需要 read 权限。老服务返回 400 时先核对版本。任何交付写入均需要 execution:report，使用读取到的 Revision 作为 row_version。成功后回读，409 刷新对账，送达未知时使用原请求和原 request_id。
 
 示例中的 UUID、版本和目标都应替换为实际值。
 

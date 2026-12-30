@@ -3,19 +3,19 @@ package main
 import (
 	"context"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/localgit"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 )
 
 const kitDir = "/memory/library.git"
 
 func kitStorage() bool {
-	return compat.Getenv("WUMODE_MEMORY_KIT") == "1" && compat.Getenv("WUMODE_MEMORY_GIT_DIR") == kitDir && compat.Getenv("WUMODE_MEMORY_REPOSITORY_ID") == "" && compat.Getenv("WUMODE_MEMORY_BRANCH") == ""
+	return os.Getenv("WUMODE_MEMORY_KIT") == "1" && os.Getenv("WUMODE_MEMORY_GIT_DIR") == kitDir && os.Getenv("WUMODE_MEMORY_REPOSITORY_ID") == "" && os.Getenv("WUMODE_MEMORY_BRANCH") == ""
 }
 
 func checkKitLibrary(ctx context.Context, create bool) error {

@@ -26,7 +26,7 @@ func TestMonitorForDevice(t *testing.T) {
 	if grant == nil || monitorForDevice(ws, d, "other.example") != nil || monitorForDevice(ws, uuid.Nil, "hub.example") != nil {
 		t.Fatal("wrong device or host scope")
 	}
-	tok, err := jwt.Parse(grant.Password, func(*jwt.Token) (any, error) { return &key.PublicKey, nil }, jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer("witchup-monitor"), jwt.WithAudience("hub.example"), jwt.WithSubject(ws.String()+"."+d.String()), jwt.WithExpirationRequired())
+	tok, err := jwt.Parse(grant.Password, func(*jwt.Token) (any, error) { return &key.PublicKey, nil }, jwt.WithValidMethods([]string{"RS256"}), jwt.WithIssuer("wumode-monitor"), jwt.WithAudience("hub.example"), jwt.WithSubject(ws.String()+"."+d.String()), jwt.WithExpirationRequired())
 	if err != nil || !tok.Valid {
 		t.Fatal("invalid grant")
 	}

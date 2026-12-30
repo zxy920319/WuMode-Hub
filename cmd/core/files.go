@@ -7,17 +7,17 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/filestore"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"net/http"
+	"os"
 	"time"
 )
 
 func fileRead(kind string) bool { return kind == "list" || kind == "get" || kind == "artifacts" }
 func (s *ownerServer) files(w http.ResponseWriter, r *http.Request, in remote.Request, actor uuid.UUID, out remote.Response, check func(context.Context, *db.Queries) error) {
 	w.Header().Set("Content-Type", "application/json")
-	if _, ok := compat.LookupEnv("WUMODE_FILE_WEBDAV"); ok {
+	if _, ok := os.LookupEnv("WUMODE_FILE_WEBDAV"); ok {
 		// Only WebDAV transfers need a longer response window than ordinary RPCs.
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()

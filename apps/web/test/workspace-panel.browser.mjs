@@ -40,7 +40,7 @@ export async function checkPanel(page, projects, rows, mobile) {
   await page.addInitScript(() => {
     if (location.hostname !== "fixture.invalid") return;
     Object.defineProperty(navigator,"clipboard",{value:{writeText:async()=>{}}});
-    localStorage.setItem("witchup-language", location.search.includes("en") ? "en" : "zh");
+    localStorage.setItem("wumode-language", location.search.includes("en") ? "en" : "zh");
   });
   for (const width of mobile ? [320,390] : [768,1060,1440]) {
     {

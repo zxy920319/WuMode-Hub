@@ -1,25 +1,25 @@
 # WuMode 项目约定
 
-本项目名称为 **WuMode**，原名 Witchup / AI Collaboration Board。WuMode 是项目要求、任务归属、关键决定、进度与成果的事实来源（SSOT）；Agent 在用户授权范围内执行，不自主领取整个待办表或启动后台调度。
+本项目名称为 **WuMode**。WuMode 是项目要求、任务归属、关键决定、进度与成果的事实来源（SSOT）；Agent 在用户授权范围内执行，不自主领取整个待办表或启动后台调度。
 
 ## 产品方向与判断依据
 
 - 设计、开发或评审 Hub 网页与 PWA 交互前，必须阅读并遵循[统一交互规范](docs/interaction-standard.zh-CN.md)。按改动涉及的场景验证并在 PR 记录结果与未验证项。涉及具体任务的取舍同时核对 WuMode 最新决定。
 
-- 按「愿景 → 宪章 → 项目 Instructions → 按需采用的 Spec 与 Ticket」理解工作。在设计、实现、评审和判断阻碍时，读取 Witchup Hub《产品愿景与宪章》（Spec `d809c04a-42e7-4067-8016-a937ec3d4aa1` 最新发布版）。按该入口和 WuMode-Cli 中的 CLI 读取指引核对 Witchup Space 的共享正文。无法确认版本时暂停依赖该规则的判断。用它判断具体步骤是否帮助用户把想法落地，不新增审批清单。
+- 按「愿景 → 宪章 → 项目 Instructions → 按需采用的 Spec 与 Ticket」理解工作。在设计、实现、评审和判断阻碍时，读取 WuMode Hub《产品愿景与宪章》（Spec `d809c04a-42e7-4067-8016-a937ec3d4aa1` 最新发布版）。按该入口和 WuMode-Cli 中的 CLI 读取指引核对 WuMode Space 的共享正文。无法确认版本时暂停依赖该规则的判断。用它判断具体步骤是否帮助用户把想法落地，不新增审批清单。
 - 头脑风暴、写 Spec 和拆票可跳过、组合或中途采用。直接工作无需补造流程；已关联票据遵守下文执行协议。先在授权内解决问题，保留关键背景与证据。规则冲突时先找兼容方案，必要时指出具体冲突，不绕过权限或真实门禁。
 
 - 遇阻时按 Hub Instructions「从目标判断阻碍和交付」区分必要约束与方案限制，继续独立步骤。涉及部署时核对目标环境和交付计划，计划漏项不得缩减验收。
 
 ## 要求来源与适用范围
 
-- 遵守用户当前明确指令及系统、工具限制；开工时读取 Witchup 当前项目 Instructions、关联 Spec、本票完整验收、祖先约束和已接收的依赖成果。本文件保留仓库本地约束，不复制一份竞争的项目要求正文。
+- 遵守用户当前明确指令及系统、工具限制；开工时读取 WuMode 当前项目 Instructions、关联 Spec、本票完整验收、祖先约束和已接收的依赖成果。本文件保留仓库本地约束，不复制一份竞争的项目要求正文。
 - 仓库资料入口为 [文档地图](docs/README.md)。按最新明确决定判断适用范围；历史票、旧审计和未勾选记录不自动构成新工作授权。历史 DEV-01～32 的接收与豁免见 [收口记录](docs/implementation-records/2026-12-08-ticket-closeout.md)，不擅自重开已豁免工作，也不把豁免写成测试通过。
 - 本机安装版本可能与当前检出不同。执行前核对实际 API/CLI 能力、票据要求和代码，区分已实现功能、已确认待实施规格与设计草案；不能根据草案假定接口已经存在。
 
 ## 记录待办与确认范围
 
-- 在本机已安装的 Witchup 中记录待办，不写入本地 Markdown 待办文档。标题即可记录想法，执行前补齐目标、范围、交付与验收。
+- 在本机已安装的 WuMode 中记录待办，不写入本地 Markdown 待办文档。标题即可记录想法，执行前补齐目标、范围、交付与验收。
 - 用户指定位置时按指定位置归类。副项目、子项目和需要独立跟踪的大型工作默认在所属项目根层建立父卡，与“改进待办表”并列，相关 Ticket 放在该父卡下。
 - “改进待办表”用于按钮功能补充、页面微调等小改动。只有用户明确指定归入“改进待办表”时才放入该表；仅说“添加待办”不代表指定了位置。未指定归属的独立待办放在项目根层。
 - 优先使用软件已有 API 或 CLI，需要时使用软件界面；写入后回读确认对象、父子关系和实际保存内容。无法访问软件时说明阻塞，不用本地文档代替，不声称已保存。
@@ -35,7 +35,7 @@
 4. 已在“进行中”的任务，确认当前 execution、归属、上下文和工作区有效后继续，避免重复认领或启动。属于其他执行者时先解决协作或交接关系，不能因一段时间没有更新而抢占。
 5. 票据与会话多对多，见 Hub 架构决策 ADR-12。一个会话可参与多张票，一张票也可保留多个会话的执行和证据。P13 设备授权跨对话复用，已有执行保持原身份，当前写入权逐票校验。
 6. 用户明确要求继续或收尾时，先查 `context` 和历史。自己的受阻执行用 `resume`。同设备另一会话符合项目、代理身份、配置和工作区绑定，具有 `claim` 和 `execution:start` 且返回 `continuable_execution_id` 时，按[接续协议](docs/external-agent-login.zh-CN.md)显式 `start`，对用户指定的每张进行中票传 `kind=continue_active`，受阻票传 `kind=continue_blocked`、原执行编号、原因及正常开工字段。回读后仅用新执行编号写入。无需唤醒原对话或再次配对。
-7. 无法访问 Witchup、无法确定对应 ticket、认领/启动/回读失败时，先检查实际部署、CLI、权限和版本冲突。符合接续条件仍受阻时按缺陷复现，在授权范围内主动修复、回归并重试原任务。确需用户决定或授权时说明具体阻塞。尊重撤销、拒绝及本人确认要求，解决后再开工。此门槛针对开始执行；已正式开工后的暂时上报中断按下节处理。
+7. 无法访问 WuMode、无法确定对应 ticket、认领/启动/回读失败时，先检查实际部署、CLI、权限和版本冲突。符合接续条件仍受阻时按缺陷复现，在授权范围内主动修复、回归并重试原任务。确需用户决定或授权时说明具体阻塞。尊重撤销、拒绝及本人确认要求，解决后再开工。此门槛针对开始执行；已正式开工后的暂时上报中断按下节处理。
 
 ## 执行、阻塞与恢复
 
@@ -48,7 +48,7 @@
 ## 分支协作与成果汇合
 
 - 同时改代码的不同会话使用各自独立工作目录和任务分支；只读分析可共享目录。保护既有未提交修改，不覆盖或混入其他任务成果。按实际服务支持的参与者模型协作，不能绕过执行归属或工作区占用检查。
-- 代码成果遵循任务固定的分层目标和当前 Git 门禁；核实仓库、base/result commit、changed paths、目标与实际合并关系。同目标合并串行，默认 merge commit；不强推、不自动部署、不扩大凭据权限。详细策略见 [分层分支规格入口](docs/superpowers/specs/2026-12-08-branching-readiness.md)，具体要求以 Witchup 当前发布版本为准。
+- 代码成果遵循任务固定的分层目标和当前 Git 门禁；核实仓库、base/result commit、changed paths、目标与实际合并关系。同目标合并串行，默认 merge commit；不强推、不自动部署、不扩大凭据权限。详细策略见 [分层分支规格入口](docs/superpowers/specs/2026-12-08-branching-readiness.md)，具体要求以 WuMode 当前发布版本为准。
 - 按任务授权完成提交、PR、合并与必要远端同步，并主动回写真实 PR 状态和合并证据。分支名、权限字符串、AI 成功声明或另一会话的部分成果不能代替整票完成证据。
 
 ## 仓库变更的完成条件
@@ -77,11 +77,11 @@
 <!-- wumode:start -->
 ## WuMode 协作
 
-从 `.wumode/project.yaml` 核对项目；若只有旧文件，继续读取 `.witchup/project.yaml`。只有 slug 时通过项目登记表核对 UUID。旧 slug `witchup-hub` 与 `wumode-hub` 指向同一项目 UUID。先运行 `wumode projects --access`，旧版 CLI 仍可用 `witchup projects --access`。按 Hub 来源和项目 UUID 匹配授权。新任务优先使用权限匹配的统一设备，已有执行保持原身份。`use_device_flag` 为真时全程使用 `wumode --device <设备 UUID> --project <项目 UUID>`，否则使用 `wumode --project <项目 UUID>`。旧命令名 `witchup` 仍指向同一套授权。用 `status` 核对设备、范围和有效期。旧版 CLI 不支持此查询时先检查版本和已知设备。默认列表缺项或离线时请先排查连接，不要直接要求重新授权。
+从 `.wumode/project.yaml` 核对项目。只有 slug 时通过项目登记表核对 UUID。先运行 `wumode projects --access`。按 Hub 来源和项目 UUID 匹配授权。新任务优先使用权限匹配的统一设备，已有执行保持原身份。`use_device_flag` 为真时全程使用 `wumode --device <设备 UUID> --project <项目 UUID>`，否则使用 `wumode --project <项目 UUID>`。用 `status` 核对设备、范围和有效期。旧版 CLI 不支持此查询时先检查版本和已知设备。默认列表缺项或离线时请先排查连接，不要直接要求重新授权。
 
 用同一前缀向 `overview`、`history` 的标准输入传入 `{}`，核对已发布指令和任务。跨项目先查接口所属项目的权威文档与授权。使用 Memory 前运行 `memory status`。无法访问时说明验证缺口，不推断批准或发布状态。
 
-产品设计、评审和协作取舍按需查 WuMode Memory 的 data/spaces/wumode/space.md。旧路径 data/spaces/witchup/space.md 仍指向同一入口。Hub 确认来源切换前沿用当前发布版；切换后核对共享正文 reference:wumode-collaboration 与当前主分支提交。旧宪章 ID reference:witchup-collaboration 仍解析到同一正文。无权、离线或版本不一致时说明缺口，暂停相关判断。保留本仓库特有规则，不复制全文。
+产品设计、评审和协作取舍按需查 WuMode Memory 的 data/spaces/wumode/space.md。Hub 确认来源切换前沿用当前发布版；切换后核对共享正文 reference:wumode-collaboration 与当前主分支提交。无权、离线或版本不一致时说明缺口，暂停相关判断。保留本仓库特有规则，不复制全文。
 
-用户要求创建项目时，先查目标工作区 `project_create` 为真的连接，核对 `status` 中的 `workspace_scopes["project:create"]` 后按 WuMode 技能调用 `manage` 的 `create_project`。旧技能名 witchup 仍可读取。新项目访问权单独核对。目标不明确时先确认，拒绝后不得切换身份重试。
+用户要求创建项目时，先查目标工作区 `project_create` 为真的连接，核对 `status` 中的 `workspace_scopes["project:create"]` 后按 WuMode 技能调用 `manage` 的 `create_project`。新项目访问权单独核对。目标不明确时先确认，拒绝后不得切换身份重试。
 <!-- wumode:end -->

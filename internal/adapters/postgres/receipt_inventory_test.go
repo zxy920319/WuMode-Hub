@@ -91,7 +91,7 @@ func TestReceiptInventory(t *testing.T) {
 		tx, err := pool.Begin(ctx)
 		check(t, err)
 		defer tx.Rollback(ctx)
-		_, err = tx.Exec(ctx, "SELECT set_config('witchup.workspace',$1,true),set_config('witchup.project',$2,true)", w.String(), p.String())
+		_, err = tx.Exec(ctx, "SELECT set_config('wumode.workspace',$1,true),set_config('wumode.project',$2,true)", w.String(), p.String())
 		check(t, err)
 		var data string
 		check(t, tx.QueryRow(ctx, "SELECT json_agg(r)::text FROM ("+strings.TrimSuffix(strings.TrimSpace(string(report)), ";")+") r").Scan(&data))

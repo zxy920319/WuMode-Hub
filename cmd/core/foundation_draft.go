@@ -23,11 +23,13 @@ type foundationDraft struct {
 	Items   map[string]draftDecision `json:"items"`
 }
 
+var draftParts = []string{"mission", "audience", "outcome", "tradeoff", "boundary", "verification", "review"}
+
 func (d foundationDraft) valid() bool {
 	if d.Request == uuid.Nil || d.Version < 0 || len(d.Items) != 7 {
 		return false
 	}
-	for _, k := range []string{"mission", "audience", "outcome", "tradeoff", "boundary", "verification", "review"} {
+	for _, k := range draftParts {
 		v := d.Items[k]
 		switch v.State {
 		case "accept":
@@ -87,7 +89,8 @@ func (s *ownerServer) foundationDraft(w http.ResponseWriter, r *http.Request) {
    INSERT INTO foundation_drafts AS old(workspace_id,project_id,revision,request_id,draft)
    SELECT workspace_id,id,$3::bigint+1,$4,$5 FROM active
    WHERE $3=0 OR EXISTS(SELECT FROM foundation_drafts WHERE workspace_id=$1 AND project_id=$2)
-   ON CONFLICT(workspace_id,project_id) DO UPDATE SET revision=excluded.revision,request_id=excluded.request_id,draft=excluded.draft
+   ON CONFLICT(workspace_id,project_id) DO UPDATE SET revision=excluded.revision,request_id=excluded.request_id,draft=excluded.draft,
+    agent_keys=ARRAY(SELECT k FROM unnest(old.agent_keys) k WHERE old.draft->k=excluded.draft->k)
    WHERE old.revision=$3 AND old.request_id<>excluded.request_id
    RETURNING revision,draft,request_id
   ) SELECT * FROM written UNION ALL SELECT revision,draft,request_id FROM foundation_drafts

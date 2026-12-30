@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,7 +16,7 @@ import (
 
 func (m *workSession) replayErasure() error {
 	m.erased = map[uuid.UUID]bool{}
-	root := compat.Getenv("WUMODE_MEMORY_STATE")
+	root := os.Getenv("WUMODE_MEMORY_STATE")
 	var expected string
 	err := m.tx.QueryRow(m.ctx, "SELECT volume FROM memory_erasure_roots WHERE workspace_id=$1", m.ws).Scan(&expected)
 	if errors.Is(err, pgx.ErrNoRows) && root == "" {
@@ -68,9 +67,9 @@ func (m *workSession) replayErasure() error {
 func (m *workSession) purge(ids []uuid.UUID) error {
 	for _, sql := range []string{
 		"DELETE FROM notebook_sources WHERE workspace_id=$1 AND note_id=ANY($2)",
- "DELETE FROM notebook_days WHERE workspace_id=$1 AND note_id=ANY($2)",
- "DELETE FROM notebook_members WHERE workspace_id=$1 AND note_id=ANY($2)",
- "DELETE FROM notebook_links WHERE workspace_id=$1 AND note_id=ANY($2)",
+		"DELETE FROM notebook_days WHERE workspace_id=$1 AND note_id=ANY($2)",
+		"DELETE FROM notebook_members WHERE workspace_id=$1 AND note_id=ANY($2)",
+		"DELETE FROM notebook_links WHERE workspace_id=$1 AND note_id=ANY($2)",
 		"DELETE FROM personal_memory_versions WHERE workspace_id=$1 AND id=ANY($2)",
 		"DELETE FROM memory_proposals WHERE workspace_id=$1 AND scope_id=$1 AND (payload->>'ID')::uuid=ANY($2)",
 		"DELETE FROM memory_actions WHERE workspace_id=$1 AND scope_id=$1 AND item=ANY($2) AND result->>'Status' IS DISTINCT FROM 'forgotten'",
@@ -85,7 +84,7 @@ func (m *workSession) purge(ids []uuid.UUID) error {
 // A deletion marker is durable before the DB commit. A crash or an older
 // database restore therefore cannot resurrect an entry on its next read.
 func (m *workSession) forget(in memoryCommand) (any, error) {
-	root := compat.Getenv("WUMODE_MEMORY_STATE")
+	root := os.Getenv("WUMODE_MEMORY_STATE")
 	if root == "" {
 		return nil, db.ErrMemoryUnavailable
 	}

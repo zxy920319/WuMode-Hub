@@ -39,7 +39,7 @@ function restore(key:string):Workspace|undefined{
   try{return JSON.parse(sessionStorage.getItem(key)||"null")}catch{return undefined}
 }
 export function Waza({ csrf, offline,session }: { csrf: string; offline: boolean;session:string }) {
-  const key="witchup-draft::"+session+":waza";
+  const key="wumode-draft::"+session+":waza";
   const [saved]=useState(()=>restore(key));
   const [workspace,setWorkspace]=useState("");
   const local=useLocalDeck(workspace,offline);

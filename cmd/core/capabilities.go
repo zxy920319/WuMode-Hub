@@ -167,6 +167,9 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	for _, kind := range []string{"milestone_candidate", "milestone_delivery"} {
 		add("board."+kind, "manage", kind, "manage "+kind, true)
 	}
+	for _, kind := range []string{"foundation_draft", "foundation_patch"} {
+		add("projects."+kind, "manage", kind, "manage "+kind, true, authority.Read)
+	}
 	add("projects.foundations", "manage", "foundations", "manage foundations", false)
 	add("board.milestone_progress", "manage", "milestone_progress", "manage milestone_progress", true)
 	for _, kind := range []string{"milestone_review", "milestone_close", "milestone_child"} {

@@ -24,7 +24,7 @@ export function ResultReviews({
     [note, edit] = useState(""),
     [kind, choose] = useState("addition");
   type Submission = { Key:string; Kind:string; Note:string; Version:number };
-  const slot = "witchup-draft::" + window.witchupDrafts.current() + ":result:" + project + ":" + ticket;
+  const slot = "wumode-draft::" + window.wumodeDrafts.current() + ":result:" + project + ":" + ticket;
   const [pending, keep] = useState<Submission | undefined>(() => {
     try { return JSON.parse(sessionStorage.getItem(slot) || "null") || undefined; }
     catch { return undefined; }

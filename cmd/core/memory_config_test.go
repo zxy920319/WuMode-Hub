@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +25,7 @@ func TestMemorySourceDisabledByDefault(t *testing.T) {
 }
 
 func TestIntegrationConfig(t *testing.T) {
-	if compat.Getenv("WUMODE_TEST_CONFIG_CHILD") == "yes" {
+	if os.Getenv("WUMODE_TEST_CONFIG_CHILD") == "yes" {
 		os.Args = []string{"core", "integration-config"}
 		main()
 		os.Exit(0)

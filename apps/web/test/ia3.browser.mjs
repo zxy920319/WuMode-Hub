@@ -231,7 +231,7 @@ export async function checkNotebook(page,projects){
     }
     await page.evaluate(n=>localStorage.removeItem("wumode.ia."+n),name);
   }
-  await page.evaluate(()=>localStorage.setItem("witchup-language","en"));
+  await page.evaluate(()=>localStorage.setItem("wumode-language","en"));
   for(const [width,height,zoom] of [[1440,900,"200%"],[390,844,"100%"],[320,660,"100%"]]){
     await page.setViewportSize({width,height});
     await page.reload();

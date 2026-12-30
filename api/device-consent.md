@@ -8,7 +8,7 @@ link from a message or an unsolicited prompt.
 
 ## One consent from a native product
 
-On Windows run `witchup connect https://<hub-host> <branch>` in an actual
+On Windows run `wumode connect https://<hub-host> <branch>` in an actual
 Codex conversation and checkout. Native products may invoke the CLI and
 display its public fingerprint, or implement the following exchange in
 their protected local broker. Never put secrets in command arguments, a URL,
@@ -37,21 +37,21 @@ chat, logs, project data, or model context.
    Memory (project UUID to read-only product token), and Vault (device
    sync token or empty). The broker must protect and separate these immediately.
    Product clients use only their own credential. Do not return this object
-   through the Agent interface. Switch project via `witchup --project <id> status`.
+   through the Agent interface. Switch project via `wumode --project <id> status`.
    Inspect unified_device, memory_read, project_scopes and expires_at.
-   Use `witchup projects` for deduplicated live project IDs across profiles.
-   `witchup projects --access` lists origin, project_id, device_id,
+   Use `wumode projects` for deduplicated live project IDs across profiles.
+   `wumode projects --access` lists origin, project_id, device_id,
    use_device_flag, unified_device and project_create for each live route.
    Discovery never changes the default. Unreachable profiles are omitted.
    If use_device_flag
-   is true, prefix both commands with `witchup --device <device_id>` instead
-   of `witchup`. Existing project slots remain intact. The default thread
+   is true, prefix both commands with `wumode --device <device_id>` instead
+   of `wumode`. Existing project slots remain intact. The default thread
    and older single-project profiles are never rewritten.
 
 ## Local product integration
 
-The Windows CLI stores current-user DPAPI JSON under %APPDATA%/Witchup.
-With use_device_flag, use %APPDATA%/Witchup/devices/<device_id>/Witchup.
+The Windows CLI stores current-user DPAPI JSON under %APPDATA%/WuMode.
+With use_device_flag, use %APPDATA%/WuMode/devices/<device_id>/WuMode.
 Product files contain Origin, Native (device UUID in these product files),
 Project (Memory only, zero for Vault), Token and Roots. Validate the configured
 origin and expected device before use. The CLI must run under the same OS user.

@@ -35,7 +35,7 @@ func spaceFixture(t *testing.T, ctx context.Context, h *ownerServer, member uuid
 		must(err)
 		ids = append(ids, id)
 	}
-	join := func(id uuid.UUID) { exec("INSERT INTO memory_memberships VALUES($1,$2,$3,'witchup')", w, snap, id) }
+	join := func(id uuid.UUID) { exec("INSERT INTO memory_memberships VALUES($1,$2,$3,'wumode')", w, snap, id) }
 	for i, id := range ids {
 		exec("INSERT INTO memory_projects VALUES($1,$2,$3,$4,'{}')", w, snap, id, id.String())
 		if i < 5 {
@@ -49,7 +49,7 @@ func spaceFixture(t *testing.T, ctx context.Context, h *ownerServer, member uuid
 		must(err)
 	}
 	publish(1)
-	body, _ := json.Marshal(charterSource{Project: p, Doc: doc, Space: "witchup", Revision: 1})
+	body, _ := json.Marshal(charterSource{Project: p, Doc: doc, Space: "wumode", Revision: 1})
 	cmd := panelCommand{ID: uuid.New(), Project: p, Body: string(body), Note: "All members"}
 	must(h.adopt(ctx, owner, cmd))
 	must(h.adopt(ctx, owner, cmd))
@@ -118,7 +118,7 @@ func seedCharterSpace(t *testing.T, ctx context.Context, h *ownerServer) (uuid.U
 	exec("INSERT INTO memory_sources VALUES($1,$2,923,'main')", w, src)
 	exec(`INSERT INTO memory_snapshots(workspace_id,source_id,id,commit_sha,config_digest,config,completed_at) VALUES($1,$2,$3,repeat('a',40),repeat('b',64),'{}',now())`, w, src, snap)
 	exec(`INSERT INTO memory_source_state(workspace_id,source_id,active_snapshot,target_commit,target_config) VALUES($1,$2,$3,repeat('a',40),repeat('b',64))`, w, src, snap)
-	exec("INSERT INTO memory_spaces VALUES($1,$2,'witchup','Witchup','')", w, snap)
+	exec("INSERT INTO memory_spaces VALUES($1,$2,'wumode','WuMode','')", w, snap)
 	return src, snap
 }
 

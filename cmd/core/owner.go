@@ -12,7 +12,6 @@ import (
 	"errors"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/localgit"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io"
 	"log/slog"
 	"net/http"
@@ -33,7 +32,7 @@ import (
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
-const ownerCookie = "__Host-witchup-owner"
+const ownerCookie = "__Host-wumode-owner"
 
 //go:embed owner.html
 var ownerTemplate string
@@ -80,8 +79,8 @@ type ownerServer struct {
 }
 
 func ownerStore(ctx context.Context) (db.Owners, error) {
-	w, err := uuid.Parse(compat.Getenv("WUMODE_OWNER_WORKSPACE"))
-	dsn := compat.Getenv("WUMODE_OWNER_DATABASE")
+	w, err := uuid.Parse(os.Getenv("WUMODE_OWNER_WORKSPACE"))
+	dsn := os.Getenv("WUMODE_OWNER_DATABASE")
 	if err != nil || w == uuid.Nil || dsn == "" {
 		return db.Owners{}, errors.New("invalid owner workspace configuration")
 	}
@@ -98,7 +97,7 @@ func bootstrapOwner(ctx context.Context) error {
 		return err
 	}
 	defer store.Pool.Close()
-	if raw, ok := compat.LookupEnv("WUMODE_OWNER_TAILSCALE_ID"); ok {
+	if raw, ok := os.LookupEnv("WUMODE_OWNER_TAILSCALE_ID"); ok {
 		if _, err := newTailnetOwner(raw); err != nil {
 			return err
 		}
@@ -143,7 +142,7 @@ func ownerHandler(store db.Owners, origin, proxy string) (*ownerServer, error) {
 	}
 	var err error
 	s := &ownerServer{store: store, origin: origin, host: strings.TrimPrefix(origin, "https://")}
-	s.homeHealth = db.NewHomeReader(compat.Getenv("WUMODE_HA_ORIGIN"), compat.Getenv("WUMODE_HA_TOKEN_FILE"))
+	s.homeHealth = db.NewHomeReader(os.Getenv("WUMODE_HA_ORIGIN"), os.Getenv("WUMODE_HA_TOKEN_FILE"))
 	if proxy != "" {
 		s.proxy, err = netip.ParseAddr(proxy)
 		if err != nil || s.proxy.Zone() != "" || !s.proxy.IsLoopback() {
@@ -182,7 +181,7 @@ func (s *ownerServer) trusted(r *http.Request) bool {
 
 func csrf(token string) string {
 	h := hmac.New(sha256.New, []byte(token))
-	h.Write([]byte("witchup/owner/csrf/v1"))
+	h.Write([]byte("wumode/owner/csrf/v1"))
 	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
 }
 

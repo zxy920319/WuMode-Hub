@@ -40,24 +40,24 @@ With owner configuration unset, open [the local preview](http://127.0.0.1:8080).
 `npm run check` builds the PWA and Go packages, runs Go, web, migration and MagicMirror tests, then checks the historical specification.
 
 ### Optional integration tests
- Use a disposable PostgreSQL 17 database via `WUMODE_TEST_POSTGRES`. During upgrade, `WITCHUP_TEST_POSTGRES` is still accepted. See [CI](.github/workflows/go-core.yml) for browser, migration and restore flags.
+ Use a disposable PostgreSQL 17 database via `WUMODE_TEST_POSTGRES`. See [CI](.github/workflows/go-core.yml) for browser, migration and restore flags.
 
 The Windows remote CLI test lives in WuMode-Cli and runs with Docker Linux containers, `WUMODE_TEST_REMOTE=1` and `WUMODE_TEST_HUB_ROOT` pointing at this checkout.
 
-Memory archive acceptance with `MI_ACCEPTANCE` also requires `WUMODE_TEST_CLIENT_ROOT` as an absolute path to a WuMode-Cli checkout that contains `cmd/wumode`, or a legacy client checkout that contains `cmd/witchup`. During upgrade, `WITCHUP_TEST_CLIENT_ROOT` is still accepted.
+Memory archive acceptance with `MI_ACCEPTANCE` also requires `WUMODE_TEST_CLIENT_ROOT` as an absolute path to a WuMode-Cli checkout that contains `cmd/wumode`.
 
 ## Reference the former desktop product
 
-[witchup-legacy-final](https://github.com/zxy920319/WuMode-Hub/tree/witchup-legacy-final) preserves the complete tree at `9a44915`, including the Node API, Electron installer, CLI, design prototypes and historical tests. Inspect files without changing branches.
+[Archived source](https://github.com/zxy920319/WuMode-Hub/tree/9a44915d396a65cb0e0f7b1fd0bbadae5da4356f) preserves the complete tree at `9a44915`, including the Node API, Electron installer, CLI, design prototypes and historical tests. Inspect files without changing branches.
 
 ```sh
-git fetch origin tag witchup-legacy-final
-git show witchup-legacy-final:apps/api/src/local/store.ts
-git ls-tree -r --name-only witchup-legacy-final -- apps/desktop
-git grep -n "parent_ticket_id" witchup-legacy-final -- apps/api/src
+git fetch origin 9a44915d396a65cb0e0f7b1fd0bbadae5da4356f
+git show 9a44915d396a65cb0e0f7b1fd0bbadae5da4356f:apps/api/src/local/store.ts
+git ls-tree -r --name-only 9a44915d396a65cb0e0f7b1fd0bbadae5da4356f -- apps/desktop
+git grep -n "parent_ticket_id" 9a44915d396a65cb0e0f7b1fd0bbadae5da4356f -- apps/api/src
 ```
 
-Use current WuMode instructions for behavior. Keep the archived code available for design comparisons and migration investigation. The tag contains tracked files only. Installed databases, credentials and user files stay on their original machines.
+Use current WuMode instructions for behavior. Keep the archived code available for design comparisons and migration investigation. The snapshot contains tracked files only. Installed databases, credentials and user files stay on their original machines.
 
 ## License
 

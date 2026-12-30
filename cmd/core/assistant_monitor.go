@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/rsa"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/url"
 	"os"
 	"strings"
@@ -22,12 +21,12 @@ type monitorGrant struct {
 }
 
 func monitorForDevice(workspace, device uuid.UUID, host string) *monitorGrant {
-	keyPath := compat.Getenv("WUMODE_MONITOR_SIGNING_KEY")
+	keyPath := os.Getenv("WUMODE_MONITOR_SIGNING_KEY")
 	if keyPath == "" || device == uuid.Nil || workspace == uuid.Nil {
 		return nil
 	}
-	address := compat.Getenv("WUMODE_MONITOR_ADDRESS")
-	topic := compat.Getenv("WUMODE_MONITOR_TOPIC")
+	address := os.Getenv("WUMODE_MONITOR_ADDRESS")
+	topic := os.Getenv("WUMODE_MONITOR_TOPIC")
 	u, err := url.Parse(address)
 	origin, originErr := url.Parse("https://" + host)
 	if err != nil || originErr != nil || u.Scheme != "mqtts" || u.Hostname() == "" || !strings.EqualFold(u.Hostname(), origin.Hostname()) ||
@@ -51,7 +50,7 @@ func signMonitor(workspace, device uuid.UUID, address, topic, host string, key *
 	name := workspace.String() + "." + device.String()
 	// Stable during normal lease renewals. Rotate before expiry.
 	start := time.Now().UTC().Truncate(2 * time.Minute)
-	claims := jwt.MapClaims{"iss": "witchup-monitor", "aud": host, "sub": name, "username": name,
+	claims := jwt.MapClaims{"iss": "wumode-monitor", "aud": host, "sub": name, "username": name,
 		"iat": start.Unix(), "exp": start.Add(150 * time.Second).Unix(),
 		"acl": map[string][]string{"sub": {"eq " + topic}}}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)

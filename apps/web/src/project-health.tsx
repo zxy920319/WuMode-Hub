@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { HookDoctor } from "./hook-doctor";
 import { t } from "./pwa-language";
 
 type Device = {deviceId:string; computer:string};
@@ -75,7 +76,7 @@ export function ProjectHealth({project,csrf,inspect,dispatch,selected,hasTasks,o
    });
    return ()=>{ctrl.abort();clearTimeout(timer)};
  },[open,project,csrf,device,mode,refresh,inspect]);
- const current=data?.operation===mode&&(!device||mode==="repository"||data.device_id===device)?data:undefined;
+ const current=data?.project_id===project&&data?.operation===mode&&(!device||mode==="repository"||data.device_id===device)?data:undefined;
  return <details className="project-health" open={open} onToggle={e=>toggle(e.currentTarget.open)}>
    <summary>{t("Branch protection and computer health","仓库保护与电脑状态")}</summary>
    <div className="work-choice">
@@ -98,6 +99,8 @@ export function ProjectHealth({project,csrf,inspect,dispatch,selected,hasTasks,o
      {mode==="manual" && <><p>{t("No Hook required. Copy read-only instructions and bring evidence back to this task.","无需 Hook。复制只读核对要求，将结果和证据带回原任务。")}</p>
        {selected && <button onClick={onManual}>{t("Preview instructions","预览核对要求")}</button>}</>}
    </div>}
+   {mode==="hook"&&current?.device_id&&devices.some(d=>d.deviceId===current.device_id)&&
+    <HookDoctor key={project+current.device_id} project={project} csrf={csrf} device={current.device_id} inspect={inspect}/>}
    {current?.checks.map(c=><div key={c.code} className="check-result">
      <strong>{names[c.code]||t("Check","核对项")}</strong>
      <span>{messages[c.reason]||messages.unknown}{c.next_action!=="manual" && messages[c.next_action] && " · "+messages[c.next_action]}</span>

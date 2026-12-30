@@ -10,10 +10,7 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-// New writes use ~/.wumode/hub-builds. Existing ~/.witchup/hub-builds records
-// are still read so interrupted Witchup-tagged builds can be cleaned up.
 const dir = join(homedir(), ".wumode", "hub-builds");
-const legacyDir = join(homedir(), ".witchup", "hub-builds");
 const docker = (...args) =>
   execFileSync("docker", args, { encoding: "utf8" }).trim();
 const { IMAGE, REVISION, RUN_ID } = process.env;
@@ -22,10 +19,9 @@ if (!Number.isSafeInteger(pid) || pid <= 0) throw Error("Invalid build PID");
 process.kill(pid, 0);
 const tagName = (image) => {
   if (image.startsWith("wumode:")) return image.slice("wumode:".length);
-  if (image.startsWith("witchup:")) return image.slice("witchup:".length);
   throw Error("Invalid build identity");
 };
-const validImage = (image) => /^(wumode|witchup):[\w.-]+$/.test(image);
+const validImage = (image) => /^wumode:[\w.-]+$/.test(image);
 const fileIn = (root, image) => join(root, "tag-" + tagName(image) + ".json");
 const file = (image) => fileIn(dir, image);
 const valid = (run) => /^tmp\.[a-zA-Z0-9]+$/.test(run);
@@ -63,10 +59,10 @@ function finish(run, record, recordDir) {
   const { image, revision } = record;
   if (!validImage(image) || !/^[a-f0-9]{40}$/.test(revision))
     throw Error("Invalid build record");
-  for (const prefix of ["wumode", "witchup"]) {
-    const probes = labeled(run, "smoke", prefix);
+  {
+    const probes = labeled(run, "smoke", "wumode");
     for (const id of probes.split("\n").filter(Boolean)) docker("rm", "-fv", id);
-    const tags = labeled(run, "release", prefix);
+    const tags = labeled(run, "release", "wumode");
     if (tags.split("\n").includes(image)) {
       const id = docker("image", "inspect", "--format", "{{.Id}}", image);
       execFileSync("sh", ["deploy/pi/finish-image.sh"], {
@@ -112,7 +108,6 @@ function sweep(recordDir) {
 
 if (process.argv[2] === "begin") {
   sweep(dir);
-  sweep(legacyDir);
   if (docker("image", "ls", "--format", "{{.Repository}}:{{.Tag}}", IMAGE))
     throw Error("Tag in use");
   writeFileSync(

@@ -87,7 +87,7 @@ export async function checkControlCenter(page, projects, rows) {
 
   await checkActivity(page, center, projects, rows, currentID, pc);
   await page.setViewportSize({ width: 390, height: 820 });
-  await page.evaluate(() => localStorage.setItem("witchup-language", "en"));
+  await page.evaluate(() => localStorage.setItem("wumode-language", "en"));
   await page.reload();
   await center.locator('.cc-switch[aria-expanded="true"]').waitFor();
   await center.getByRole("button",{name:"Tickets",exact:true}).click();
@@ -104,7 +104,7 @@ export async function checkControlCenter(page, projects, rows) {
   await center.locator(".cc-switch").click();
   await center.getByText("No in-progress or blocked tickets.").waitFor();
   await page.unroute("**/app/board/home/**");
-  await page.evaluate(() => localStorage.removeItem("witchup-language"));
+  await page.evaluate(() => localStorage.removeItem("wumode-language"));
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.unroute("**" + path(0), detail);
   await page.unroute("**" + path(2));

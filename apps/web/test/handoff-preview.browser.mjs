@@ -17,7 +17,7 @@ export async function previewFixture(page,center,projects,rows,session){
   if(denied)return route.fulfill({status:403});
   const ticket=rows[i][0];
   const common={
-   schema:"witchup.context-package/1",
+   schema:"wumode.context-package/1",
    content_id:version,
    restrictions:["no_egress","requires_fresh_context","preview_only"],
    missing:[],omitted:[],

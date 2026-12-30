@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -106,6 +105,31 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		t.Helper()
 		return send(t, "status", d.Hub[project], remote.Request{Project: project, Native: thread}, 200)
 	}
+	t.Run("agent draft isolation", func(t *testing.T) {
+		manager := connect(authority.ProjectManage)
+		read := remote.Request{Native: native.String(), Project: p, Kind: "foundation_draft"}
+		write := remote.Request{Native: native.String(), Project: p, Kind: "foundation_patch", Key: uuid.New(),
+			Task: json.RawMessage(`{"confirmed":true,"items":{"boundary":{"source":"manual","state":"accept","text":"Laundry only"}}}`)}
+		send(t, "manage", a.Hub[p], read, 403)
+		send(t, "manage", a.Hub[p], write, 403)
+		send(t, "manage", manager.Hub[p], write, 200)
+		send(t, "manage", manager.Hub[p], write, 200)
+		other := connect(authority.ProjectManage)
+		reply := send(t, "manage", other.Hub[p], read, 200)
+		var draft agentDraft
+		must(json.Unmarshal(reply.Context, &draft))
+		if draft.Version != 1 || draft.Items["boundary"].Text != "Laundry only" {
+			t.Fatal("missing answer")
+		}
+		read.Project = q
+		if bytes.Contains(send(t, "manage", manager.Hub[q], read, 200).Context, []byte("Laundry")) {
+			t.Fatal("project leak")
+		}
+		ordinary := remote.Request{Native: native.String(), Project: p, Kind: "foundations"}
+		if bytes.Contains(send(t, "manage", other.Hub[p], ordinary, 200).Context, []byte("Laundry")) {
+			t.Fatal("unpublished answer")
+		}
+	})
 	startWithChecks := func(t *testing.T, device db.DeviceBundle, project uuid.UUID, specs []uuid.UUID, checks map[string]db.CheckTarget, goals ...string) remote.Request {
 		t.Helper()
 		id := uuid.New()
@@ -1488,11 +1512,11 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		}
 		// Optional interoperability run with the Windows ledger test. Only disposable
 		// typed frames cross the fixture directory. Pairing keys remain in this process.
-		exchange := compat.Getenv("WUMODE_TEST_LEDGER") == "1"
+		exchange := os.Getenv("WUMODE_TEST_LEDGER") == "1"
 		sendFrame := func(name string, v any) {
 			buf, err := json.Marshal(v)
 			must(err)
-			path := "/tmp/witchup-exchange/" + name
+			path := "/tmp/wumode-exchange/" + name
 			f, err := os.OpenFile(path+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			must(err)
 			_, err = f.Write(buf)
@@ -1504,7 +1528,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			t.Helper()
 			deadline := time.Now().Add(45 * time.Second)
 			for {
-				b, err := os.ReadFile("/tmp/witchup-exchange/" + name)
+				b, err := os.ReadFile("/tmp/wumode-exchange/" + name)
 				if err == nil {
 					must(desktop.Decode(b, v))
 					return
@@ -1633,7 +1657,7 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			}
 		}
 
-		if compat.Getenv("WUMODE_TEST_LEASE_EXPIRY") == "1" {
+		if os.Getenv("WUMODE_TEST_LEASE_EXPIRY") == "1" {
 			pending := start(t, a, p)
 			v := begin(pending, "codex_text", false)
 			ack(v, 1, "intent", 200)

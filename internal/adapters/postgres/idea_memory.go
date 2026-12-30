@@ -15,12 +15,12 @@ func (q *Queries) MemoryIdeas(ctx context.Context, v *MemoryView, terms []string
  SELECT m.*,CASE
  WHEN local_link THEN 'project'
  WHEN $5 AND tags ? 'memory:global' THEN 'global'
- WHEN $5 AND ('wumode'=ANY($6::text[]) OR 'witchup'=ANY($6::text[])) AND (tags ? 'memory:space/wumode' OR tags ? 'memory:space/witchup' OR products>1) THEN 'space/wumode'
- WHEN $5 AND n=0 AND NOT coalesce(tags ?| ARRAY['memory:global','memory:space/wumode','memory:space/witchup'],false) THEN 'inbox'
+ WHEN $5 AND ('wumode'=ANY($6::text[])) AND (tags ? 'memory:space/wumode' OR products>1) THEN 'space/wumode'
+ WHEN $5 AND n=0 AND NOT coalesce(tags ?| ARRAY['memory:global','memory:space/wumode'],false) THEN 'inbox'
  END AS scope
  FROM matches m CROSS JOIN LATERAL (
  SELECT count(*) n,bool_or(l.project_id=$3) local_link,count(distinct mm.project_id) products
- FROM idea_links l LEFT JOIN memory_memberships mm ON mm.workspace_id=l.workspace_id AND mm.snapshot_id=$2 AND mm.project_id=l.project_id AND mm.space_id IN ('wumode','witchup')
+ FROM idea_links l LEFT JOIN memory_memberships mm ON mm.workspace_id=l.workspace_id AND mm.snapshot_id=$2 AND mm.project_id=l.project_id AND mm.space_id='wumode'
  WHERE l.workspace_id=$1 AND l.src=m.id AND l.until_version IS NULL AND l.kind<>'idea'
  ) links
 ) SELECT id::text,title,version,term,scope FROM classified WHERE scope IS NOT NULL ORDER BY ord,updated_at DESC,id LIMIT $7`, v.Workspace, v.Snapshot, v.Project.ID, terms, shared, v.Project.Spaces, limit)

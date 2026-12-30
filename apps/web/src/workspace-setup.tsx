@@ -27,7 +27,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
   session: string; csrf: string; empty: boolean; changed: () => void;
 }) {
   const openMemory = usePersonalMemory();
-  const key = "witchup-draft::" + session + ":setup";
+  const key = "wumode-draft::" + session + ":setup";
   const [draft, setDraft] = useState<Draft>(() => restore(key));
   const [setup, setSetup] = useState<Setup>();
   const linked=location.hash==="#projects?settings=services";
@@ -116,7 +116,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
         update({ project });
         report(t("Settings saved.", "工作区设置已保存。"));
         try {
-          localStorage.setItem("witchup-language", prefs.language);
+          localStorage.setItem("wumode-language", prefs.language);
           switchLanguage((prefs.language === "zh") !== zh);
         } catch { report(t("Saved on the server. Browser language storage unavailable.", "服务器已保存，浏览器无法保存语言。")); }
       }

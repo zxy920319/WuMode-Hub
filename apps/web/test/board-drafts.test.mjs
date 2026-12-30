@@ -6,7 +6,7 @@ function sessionDrafts(storage) {
   const window = {};
   runInNewContext(readFileSync(new URL("../../../cmd/core/session-drafts.js", import.meta.url), "utf8"),
     { window, sessionStorage: storage });
-  return window.witchupDrafts;
+  return window.wumodeDrafts;
 }
 test("denied storage and missing channels do not prevent logout", async () => {
   const drafts = sessionDrafts(new Proxy({}, {
@@ -62,14 +62,12 @@ test("separate projects, edits and pending creates survive refresh and clear on 
     );
     assert.equal(readSession(draftKey("s", "p", "edit", "b"), "x"), null);
     const drafts = sessionDrafts(storage);
-    storage["witchup-editor"] = JSON.stringify({ sessionID: "s" });
-    storage["witchup-board-draft"] = JSON.stringify({ sessionID: "second" });
+    storage[draftKey("s", "p", "quick")] = JSON.stringify({ sessionID: "s" });
     storage[draftKey("second", "p", "quick")] = "keep";
     storage["wu-recent:s"] = "clear";
     drafts.clear("s");
     assert.equal(storage["wu-recent:s"], undefined);
-    assert.equal(storage["witchup-editor"], undefined);
-    assert.ok(storage["witchup-board-draft"]);
+    assert.equal(storage[draftKey("s", "p", "quick")], undefined);
     assert.equal(storage[draftKey("second", "p", "quick")], "keep");
     assert.equal(creations("s", "p").length, 0);
     assert.equal(storage.other, "saved");
@@ -85,15 +83,15 @@ test("suggestions skip used project keys", () => {
   assert.equal(suggestProject("WuMode Hub", []).key, "WH");
 });
 
-test("legacy ticket drafts preserve explicit clears and keep request metadata separate", () => {
+test("ticket drafts preserve explicit clears and keep request metadata separate", () => {
   const initial = ticketFields({
     Title: "title", Goal: "goal", WorkBranch: "work", Archived: true, Rank: 5,
     Tags: ["one", "two"], TaskScope: ["a", "b"], ResourceScopes: ["r"],
     Resources: "url", Tools: "tool", Prepared: true, Specs: ["s"],
   });
   const draft = restoreTicket(initial, {
-    sessionID: "s", project: "p", id: "x", version: 3, pending: "original",
-    title: "edit", goal: "", archived: false, rank: 0, prepared: false, refs: [],
+    ...initial, sessionID: "s", project: "p", id: "x", version: 3, pending: "original",
+    title: "edit", goal: "", archived: false, rank: 0, resources: "", tools: "", prepared: false, refs: [],
   });
   assert.deepEqual(draft, {
     ...initial, title: "edit", goal: "", branch: "work", archived: false, rank: 0,

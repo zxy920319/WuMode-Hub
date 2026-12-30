@@ -16,4 +16,4 @@ ROLLBACK;
 - idempotency 表示 ExecuteOnce 仍依赖该回执进行同键重放或冲突检测。未关联当前票据的回执也可能包含重开确认、原响应或移交前的审计依据。jobs 与 attempts 分别统计 outbox_jobs 和 calendar_delivery_attempts。
 - 本报告不提供删除候选。即使投递数为零、项目归档或多年未编辑，也保留回执及关联记录。报告省略正文、请求键与响应，按项目权限保管结果。
 
-在一次性 PostgreSQL 上设置 WUMODE_TEST_POSTGRES 后运行 `go test -count=1 -run TestReceiptInventory ./internal/adapters/postgres`。升级期间仍接受 WITCHUP_TEST_POSTGRES。查询在未设置 `wumode.workspace` / `wumode.project` 时仍读取 `witchup.workspace` / `witchup.project`。测试通过项目归档标志模拟归档和恢复，比较定义、排序、回执关联、同键响应与投递数量。它不验证冷存储介质恢复或外部提供方实际投递。
+在一次性 PostgreSQL 上设置 WUMODE_TEST_POSTGRES 后运行 `go test -count=1 -run TestReceiptInventory ./internal/adapters/postgres`。查询前需在当前事务设置 `wumode.workspace` 和 `wumode.project`。测试通过项目归档标志模拟归档和恢复，比较定义、排序、回执关联、同键响应与投递数量。它不验证冷存储介质恢复或外部提供方实际投递。

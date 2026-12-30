@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"io"
 	"net"
 	"net/http"
@@ -36,7 +35,7 @@ import (
 // TestRemoteFixture serves only a disposable Linux container. The parent test
 // exchanges ephemeral credentials over private pipes, never a command line.
 func TestRemoteFixture(t *testing.T) {
-	origin := compat.Getenv("WUMODE_TEST_REMOTE_ORIGIN")
+	origin := os.Getenv("WUMODE_TEST_REMOTE_ORIGIN")
 	if !strings.HasPrefix(origin, "https://127.0.0.1:") {
 		t.Skip("requires disposable CLI container")
 	}

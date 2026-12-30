@@ -69,7 +69,7 @@ export function Home({
     [agendaFailed, failAgenda]=useState(false),
     [failed, fail] = useState(false),
     [revision, reload] = useState(0);
-  const storageKey = "witchup-draft::" + session + ":home";
+  const storageKey = "wumode-draft::" + session + ":home";
   const [saved] = useState(() => {
     const row = readSession(storageKey, session);
     return row && typeof row.title === "string" && typeof row.project === "string" &&
@@ -87,7 +87,7 @@ export function Home({
   function persist(project: string, title: string, pending: string) {
     try {
       if (!title) sessionStorage.removeItem(storageKey);
-      else if (sessionStorage.getItem("witchup-active-session") !== session) return;
+      else if (sessionStorage.getItem("wumode-active-session") !== session) return;
       else sessionStorage.setItem(storageKey, JSON.stringify({sessionID: session, project, title, pending}));
     } catch { /* Keep the editable in-memory copy if storage is disabled. */ }
   }

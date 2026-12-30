@@ -63,7 +63,7 @@ const denied=t("Access lost. Sign in again to check access.","已失去访问权
 const unavailable=t("Preview unavailable. Check the current ticket manually.","无法预览，请手动核对当前票面。");
 const unsupported=t("Preview unavailable on this Hub. Manual notes only use the ticket and linked session.","此 Hub 暂无预览或工单不可用。手动交接说明仅依据票面与关联会话。");
 const revoked="wumode:preview-denied";
-const schema="witchup.context-package/1";
+const schema="wumode.context-package/1";
 const names:Record<string,string>={
   merge:t("merge","合并"),delivery:t("delivery","交付"),deployment:t("deployment","部署"),
   acceptance:t("acceptance","验收"),checks:t("checks","检查"),runtime:t("runtime","运行状态"),

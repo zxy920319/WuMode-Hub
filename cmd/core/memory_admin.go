@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"time"
 
@@ -23,7 +22,7 @@ func memoryAdmin(parent context.Context, action string) error {
 		return err
 	}
 	defer store.Pool.Close()
-	app, err := configuredApp(compat.Getenv("WUMODE_GITHUB_APP_FILE"))
+	app, err := configuredApp(os.Getenv("WUMODE_GITHUB_APP_FILE"))
 	if err != nil {
 		return err
 	}
@@ -97,7 +96,7 @@ func (s *ownerServer) localProgress(ctx context.Context) (localProgress, error) 
 func memoryBudget(parent context.Context, commit string) error {
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
-	app, err := configuredApp(compat.Getenv("WUMODE_GITHUB_APP_FILE"))
+	app, err := configuredApp(os.Getenv("WUMODE_GITHUB_APP_FILE"))
 	if err != nil {
 		return err
 	}

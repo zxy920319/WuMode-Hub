@@ -69,8 +69,8 @@ export function TaskFrom({
   const [retry, reload] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<{ canDismiss: () => boolean }>(null);
-  const session = window.witchupDrafts.current();
-  const receipt=session&&origin?"witchup-draft::"+session+":created:"+origin:"";
+  const session = window.wumodeDrafts.current();
+  const receipt=session&&origin?"wumode-draft::"+session+":created:"+origin:"";
   useEffect(()=>{
     if(!receipt)return;
     try{
@@ -112,7 +112,7 @@ export function TaskFrom({
         ),
         description(),
       ]);
-      if (window.witchupDrafts.current() !== session) return;
+      if (window.wumodeDrafts.current() !== session) return;
       edit({
         cards,
         draft: {

@@ -30,12 +30,8 @@ def fetch(config, root):
         finally:
             conn.close()
 
-    try:
-        marker = get(".wumode-volume")
-        marker_name = ".wumode-volume"
-    except RuntimeError:
-        marker = get(".witchup-volume")
-        marker_name = ".witchup-volume"
+    marker_name = ".wumode-volume"
+    marker = get(marker_name)
     if not cfg["Volume"] or marker.decode().strip() != cfg["Volume"]:
         raise RuntimeError("wrong WebDAV volume")
     root.mkdir(mode=0o700)

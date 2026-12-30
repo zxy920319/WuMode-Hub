@@ -76,7 +76,7 @@ Project Board 是整个 Hub 的视觉基准。2026-12-14 用户确认保留现�
 ## 功能图标 · Lucide
 
 - Hub 使用 Lucide 线性图标。首页 House、看板 Columns3、日历 CalendarDays、账户 CircleUserRound、待处理 Inbox、拖动 GripVertical。相同操作跨页面复用同一图标。
-- React 页面从 [HubIcon](apps/web/src/hub-icon.tsx) 按名称取用。新增图标在该组件按需导入并注册。默认 18 × 18 px、1.75 描边、圆端圆角、无填充、继承文字颜色。保留 Witchup 品牌标志和项目头像。
+- React 页面从 [HubIcon](apps/web/src/hub-icon.tsx) 按名称取用。新增图标在该组件按需导入并注册。默认 18 × 18 px、1.75 描边、圆端圆角、无填充、继承文字颜色。保留 WuMode 品牌标志和项目头像。
 - 图标配文字时隐藏图标的辅助技术语义。纯图标按钮提供中英文可访问名称、可见键盘焦点，点击区域至少 44 × 44 px。窄屏导航保留文字，空间不足时隐藏装饰图标。
 - 禁用字符占位、Emoji、CSS 拼图和手绘功能 SVG。快捷键说明、正文标点及分支关系可以保留文字箭头。
 - Go 账户页使用同源静态 SVG。更改导航映射或升级 Lucide 后执行 `node apps/web/scripts/account-icons.mjs --write`，一并提交生成的模板。检查四页桌面与窄屏导航。

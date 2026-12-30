@@ -11,13 +11,23 @@
       ],
       "rejected": [],
       "selected": {
-        "tag": "cli-2026.12.28",
+        "tag": "cli-2026.12.30-5",
         "files": [
           {
             "name": "wumode.exe",
-            "url": "https://github.com/zxy920319/WuMode-Cli/releases/download/cli-2026.12.28/wumode.exe",
-            "sha256": "aee8da8a93b93b6257ef07d7bbdfada8a23bab2bd44877f3bd8d66adaa6102f9",
-            "size": 13137504,
+            "url": "https://github.com/zxy920319/WuMode-Cli/releases/download/cli-2026.12.30-5/wumode.exe",
+            "sha256": "2c4058257b9411192f73b88853856ac376df34651ddb8a3d79fbc79e76923e1e",
+            "size": 14649432,
+            "scan": {
+              "file": "wumode.exe",
+              "tag": "cli-2026.12.30-5",
+              "sha256": "2c4058257b9411192f73b88853856ac376df34651ddb8a3d79fbc79e76923e1e",
+              "engine": "Microsoft Defender Antivirus",
+              "version": "1.1.26110.12",
+              "utc": "2026-12-30T21:50:24Z",
+              "result": "no-detection",
+              "reportHash": "dc59f372498f224de085ca2161664b1b9b2df84a4e9cfcb0c83403201444f38b"
+            },
             "platform": "windows",
             "arch": "x64"
           }
@@ -34,13 +44,23 @@
       ],
       "rejected": [],
       "selected": {
-        "tag": "v0.1.68",
+        "tag": "v0.1.77",
         "files": [
           {
-            "name": "WuMode-0.1.68-x64.msi",
-            "url": "https://github.com/zxy920319/WuMode-Deck/releases/download/v0.1.68/WuMode-0.1.68-x64.msi",
-            "sha256": "3d1f9947f7fe5db60e9d74fb0f8d28845d83e385c4963f85cace8d9e70bf4fa2",
-            "size": 19079168,
+            "name": "WuMode-0.1.77-x64.msi",
+            "url": "https://github.com/zxy920319/WuMode-Deck/releases/download/v0.1.77/WuMode-0.1.77-x64.msi",
+            "sha256": "0eeb2ee7e3feee3a38d647bb7cb36645e58231b7c3d1b125db06f0100cc01116",
+            "size": 21110784,
+            "scan": {
+              "file": "WuMode-0.1.77-x64.msi",
+              "tag": "v0.1.77",
+              "sha256": "0eeb2ee7e3feee3a38d647bb7cb36645e58231b7c3d1b125db06f0100cc01116",
+              "engine": "Microsoft Defender Antivirus",
+              "version": "1.1.26110.12",
+              "utc": "2026-12-30T21:55:16Z",
+              "result": "no-detection",
+              "reportHash": "f996205cfcfb8407531ac2e2a09da8e967813c8e88e6dee6a95334bb1f5ae2ef"
+            },
             "platform": "windows",
             "arch": "x64"
           }

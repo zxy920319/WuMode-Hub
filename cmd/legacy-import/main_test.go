@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -112,23 +111,23 @@ func fixture(t *testing.T) []byte {
 }
 
 func TestExport(t *testing.T) {
-	if compat.Getenv("WUMODE_TEST_EXPORT") == "" {
+	if os.Getenv("WUMODE_TEST_EXPORT") == "" {
 		t.Skip("requires locked Node dependencies")
 	}
 	fixture(t)
 }
 
 func TestImport(t *testing.T) {
-	url := compat.Getenv("WUMODE_TEST_POSTGRES")
+	url := os.Getenv("WUMODE_TEST_POSTGRES")
 	if url == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
 	var data []byte
-	if path := compat.Getenv("WUMODE_TEST_BUNDLE"); path != "" {
+	if path := os.Getenv("WUMODE_TEST_BUNDLE"); path != "" {
 		raw, err := os.ReadFile(path)
 		must(t, err)
 		data = raw
-	} else if compat.Getenv("WUMODE_TEST_EXPORT") != "" {
+	} else if os.Getenv("WUMODE_TEST_EXPORT") != "" {
 		data = fixture(t)
 	} else {
 		t.Skip("requires export fixture")

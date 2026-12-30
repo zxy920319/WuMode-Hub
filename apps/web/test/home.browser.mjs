@@ -685,7 +685,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await browser.close();
     process.exit(0);
   }
-  if ((process.env.WUMODE_BOARD_LOADING_TEST || process.env.WITCHUP_BOARD_LOADING_TEST) === "1") {
+  if (process.env.WUMODE_BOARD_LOADING_TEST === "1") {
     const done = Array.from({length:25}, (_,i)=>({
       ...rows[0][0], ID:crypto.randomUUID(), Key:"FIN-"+(101+i), Title:"Finish "+i,
       CompletedAt:new Date(2026,0,i+1).toISOString(), State:"done",
@@ -747,7 +747,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
     console.log("Board pagination, search and restore passed");
     await browser.close();
     process.exit(0);
-  } else if ((process.env.WUMODE_WAZA_TEST || process.env.WITCHUP_WAZA_TEST) === "1") {
+  } else if (process.env.WUMODE_WAZA_TEST === "1") {
     let rows = [], combos = [];
     const {workspace}=await import("./waza-receiver.mjs");
     const {exercisePairing}=await import("./waza-local.browser.mjs");
@@ -863,7 +863,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
     await browser.close();
     process.exit(0);
   }
-  if((process.env.WUMODE_IDEA_TEST || process.env.WITCHUP_IDEA_TEST)==="1"){
+  if(process.env.WUMODE_IDEA_TEST==="1"){
    for(const width of [1280,390]){
     await page.setViewportSize({width,height:820});
     let failure=403;
@@ -1006,7 +1006,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   }
   await checkControlCenter(page, projects, rows);
   await page.clock.install({time:new Date("2026-03-11T15:59:00Z")});
-  if ((process.env.WUMODE_TEST_HOME_SCALE || process.env.WITCHUP_TEST_HOME_SCALE) === "1") {
+  if (process.env.WUMODE_TEST_HOME_SCALE === "1") {
     page.setDefaultTimeout(30000);
     for (const count of [1,10,100]) {
       for (const n of [1000,10000]) {
@@ -1185,7 +1185,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
   const pendingID = rows[1][1].ID;
   assert.ok(pendingID);
   const draft = () => page.evaluate(() =>
-    JSON.parse(sessionStorage.getItem("witchup-draft::fixture:home")));
+    JSON.parse(sessionStorage.getItem("wumode-draft::fixture:home")));
   assert.equal((await draft()).project, projects[1].ID);
   assert.equal((await draft()).pending, pendingID);
   visibleProjects = projects.slice(0,1);

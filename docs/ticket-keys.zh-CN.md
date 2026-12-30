@@ -10,7 +10,7 @@
 
 ## 查询和兼容
 
-- 看板搜索完整编号可跨当前筛选定位。复制链接生成 `#board?project=<项目 UUID>&ticket=HUB-001`。详情 `GET /app/board/<项目 UUID>/HUB-001` 也接受 UUID。快速创建及完整创建沿用 HTTP 204，响应头 `WuMode-Ticket-Key` 返回编号；升级期间也写旧的 `Witchup-Ticket-Key`。
+- 看板搜索完整编号可跨当前筛选定位。复制链接生成 `#board?project=<项目 UUID>&ticket=HUB-001`。详情 `GET /app/board/<项目 UUID>/HUB-001` 也接受 UUID。快速创建及完整创建沿用 HTTP 204，响应头 `WuMode-Ticket-Key` 返回编号；升级期间也写旧的 `WuMode-Ticket-Key`。
 - 已绑定设备在原项目使用新版 CLI，沿用相同设备及项目参数。给 `history`、`context` 或 `evidence` 传入 `{"ticket_key":"HUB-001"}`。查询忽略大小写，禁止同时传入 UUID。未找到返回 404。未准备执行的任务先查 history，context 仍遵守原有准备条件。
 - `manage` 的 task 成功和重放返回 `ticket_id` 与 `ticket_key`。写操作和关联字段继续使用 UUID。history 的 tasks 增加 key、parent_key 和 dependency_keys，overview 增加 ProjectKey 和 TicketKeys。context 的 ticket_key 和 related_ticket_keys 在快照外，保留原始摘要、版本及证据。旧 CLI 可继续使用 UUID，可能忽略新增字段。
 - `ticket_work` 插入成功后在同一事务内对项目计数行执行原子 upsert，再写入不可变的 `ticket_numbers`。重复插入未命中不会发号。项目和编号有组合唯一约束。转移时保留原编号与来源占用，在目标项目登记该编号，冲突时整个事务失败。查询只解析当前项目中的实际票据。取消、归档及清理记录都不回收编号。
@@ -37,7 +37,7 @@ node scripts/ticket-key-preview.mjs | psql -X -v ON_ERROR_STOP=1
    ```
 
    按 [恢复手册](../deploy/pi/RECOVERY.md) 保留对应版本、配置和文件。
-2. 先用 import 将可信备份还原到隔离的 wumode_review 数据库（升级期间仍接受 witchup_review），验证历史表行数与摘要。只在已授权的目标环境中执行 `docker compose run --rm --no-deps core migrate`。迁移事务锁定 ticket_work，现有执行、评论、依赖、父子关系和历史快照均不改写。
+2. 先用 import 将可信备份还原到隔离的 wumode_review 数据库，验证历史表行数与摘要。只在已授权的目标环境中执行 `docker compose run --rm --no-deps core migrate`。迁移事务锁定 ticket_work，现有执行、评论、依赖、父子关系和历史快照均不改写。
 3. 下列查询应无结果。将实际编号与预览样例比对，复核原表摘要，再验证按 UUID 与编号查询返回同一任务。后续备份必须包含 ticket_numbers 和 ticket_counters。
 
 ```sql

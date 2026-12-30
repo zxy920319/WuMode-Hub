@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../.."
 : "${IMAGE:?supply a unique local image tag}"
 revision=$(git rev-parse HEAD)
 test -z "$(git status --porcelain --untracked-files=normal)" || { echo "Use a clean release checkout" >&2; exit 1; }
-case "$IMAGE" in wumode:*|witchup:*) ;; *) echo "Use a wumode: tag" >&2; exit 2 ;; esac
+case "$IMAGE" in wumode:*) ;; *) echo "Use a wumode: tag" >&2; exit 2 ;; esac
 test -z "${DOCKER_HOST:-}" || exit 2
 case "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" in npipe:*|unix:*) ;; *) exit 2 ;; esac
 docker info >/dev/null
@@ -35,11 +35,7 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags timetzdata -trimpath -o "$s
 cp -R apps/web/calendar-dist "$stage/calendar-dist"
 builder=wumode-hub-builds
 if ! docker buildx inspect "$builder" >/dev/null 2>&1; then
-  if docker buildx inspect witchup-hub-builds >/dev/null 2>&1; then
-    builder=witchup-hub-builds
-  else
     docker buildx create --name "$builder" --driver docker-container --buildkitd-config deploy/pi/buildkitd.toml >/dev/null
-  fi
 fi
 docker buildx build --builder "$builder" --load --label wumode.product=hub --label wumode.purpose=release --label wumode.temporary=true --label "wumode.run=$RUN_ID" --label "org.opencontainers.image.revision=$revision" --platform linux/arm64 -t "$IMAGE" -f deploy/pi/Dockerfile "$stage"
 

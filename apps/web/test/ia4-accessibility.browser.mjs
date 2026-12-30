@@ -48,7 +48,7 @@ export async function check(page,projects,rows){
   await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="菜单");
   for(const english of [false,true]){
     if(english){
-      await page.evaluate(()=>localStorage.setItem("witchup-language","en"));
+      await page.evaluate(()=>localStorage.setItem("wumode-language","en"));
       await page.reload();
       // Equivalent CSS viewport of 1440 × 900 at 200% page zoom.
       const cdp=await page.context().newCDPSession(page);
