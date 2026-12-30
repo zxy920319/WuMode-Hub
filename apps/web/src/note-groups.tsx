@@ -2,12 +2,12 @@ import {useState} from "react";
 import {useNotebook,useNotebookWrite} from "./notebook";
 import {t} from "./pwa-language";
 
-export type Group={ID:string;Name:string;Revision:number};
+export type Group={ID:string;Name:string;Revision:number;View?:string};
 type Props={csrf:string;groups:Group[];reload:()=>void};
 function label(g:Group,all:Group[]){
   return all.filter(x=>x.Name===g.Name).length>1 ? g.Name+" · "+g.ID.slice(0,8) : g.Name;
 }
-export function NoteGroups({groups,csrf,reload,group,pick}:Props&{group:string;pick:(id:string)=>void}){
+export function NoteGroups({groups,csrf,reload,group,pick,view,change}:Props&{view:string;change:(view:string)=>void;group:string;pick:(id:string)=>void}){
   const [name,set]=useState("");
   const {busy,send,feedback}=useNotebookWrite(csrf,()=>{set("");reload()});
   const write=useNotebook()==="write";
@@ -18,6 +18,11 @@ export function NoteGroups({groups,csrf,reload,group,pick}:Props&{group:string;p
       <select aria-label={t("Group","分组")} value={group} onChange={e=>pick(e.target.value)}>
         <option value="">{t("All records","全部记录")}</option>
         {groups.map(x=><option key={x.ID} value={x.ID}>{label(x,groups)}</option>)}
+      </select>
+      <select aria-label={t("Reading view","阅读视图")} disabled={busy||!!g&&!write} value={view} onChange={e=>g?send({Action:"set_view",Notebook:{Group:group,Revision:g.Revision,View:e.target.value}}):change(e.target.value)}>
+        <option value="list">{t("List","列表")}</option>
+        <option value="cards">{t("Cards","卡片")}</option>
+        <option value="date">{t("By date","按日期")}</option>
       </select>
       {group&&<button onClick={()=>pick("")}>{t("Show all","查看全部")}</button>}
     </div>
@@ -47,6 +52,22 @@ export function Membership({groups,csrf,reload,id,ids}:Props&{id:string;ids:stri
         onChange={e=>send({Action:e.target.checked?"join_group":"leave_group",ID:id,Notebook:{Group:g.ID,Revision:g.Revision}})}/>
       {label(g,groups)}
     </label>)}
+    {feedback}
+  </details>;
+}
+
+export function EventDay({csrf,reload,id,day}:Omit<Props,"groups">&{id:string;day:string}){
+  const [value,set]=useState(day);
+  const {busy,send,feedback}=useNotebookWrite(csrf,reload);
+  const label=t("Event day","发生日");
+  if(useNotebook()!=="write")return day?<small>{label} · {day}</small>:null;
+  return <details>
+    <summary>{label} · {day||t("Optional","选填")}</summary>
+    <small>{t("For sorting only. No calendar event or reminder.","仅用于整理，不创建日历事件或提醒。")}</small>
+    <div className="pm-row">
+      <input type="date" aria-label={label} value={value} onChange={e=>set(e.target.value)}/>
+      <button disabled={busy||value===day} onClick={()=>send({Action:"set_day",ID:id,Notebook:{Day:value,Previous:day}})}>{value?t("Save day","保存日期"):t("Remove day","清除日期")}</button>
+    </div>
     {feedback}
   </details>;
 }

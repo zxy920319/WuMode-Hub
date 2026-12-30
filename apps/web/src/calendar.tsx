@@ -1039,7 +1039,7 @@ function Calendar() {
       setRoute(location.hash);
     }
   }
-  return <PersonalAccess session={session?.current||""} notebook={session?.notebook} key={session?.current} csrf={session?.csrf} offline={offline} logout={endSession}>
+  return <PersonalAccess zone={defaultZone} session={session?.current||""} notebook={session?.notebook} key={session?.current} csrf={session?.csrf} offline={offline} logout={endSession}>
     {renderPage()}
   </PersonalAccess>;
 

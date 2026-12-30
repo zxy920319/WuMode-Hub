@@ -164,3 +164,40 @@ func TestNotebookGroups(t *testing.T) {
 		t.Fatal(list)
 	}
 }
+
+func TestNotebookViews(t *testing.T) {
+	f := notebookFixture(t)
+	a, b := f.twoGroups()
+	a.View, b.View = "date", "cards"
+	for _, g := range []notebookRequest{a, b} {
+		f.run(book("set_view", uuid.Nil, g))
+	}
+	a.Name = "Dates"
+	a.Revision = 2
+	f.run(book("rename_group", uuid.Nil, a))
+	f.exec(`UPDATE personal_memory_versions SET saved_at='2026-01-02T00:01Z' WHERE workspace_id=$1 AND id=$2`, f.w, f.n)
+	a.Zone = "America/New_York"
+	var page struct {
+		Groups []struct{ View string }
+		Items  []struct {
+			SavedAt, ReadingDay string
+			Revision            int
+		}
+	}
+	read := func() { f.must(json.Unmarshal(f.run(book("notebook_list", uuid.Nil, a)), &page)) }
+	read()
+	if page.Items[0].ReadingDay != "2026-01-01" || page.Groups[0].View != "date" || page.Groups[1].View != "cards" {
+		t.Fatal(page)
+	}
+	before := page.Items[0]
+	f.run(book("set_day", f.n, notebookRequest{Day: "2025-03-03"}))
+	read()
+	if page.Items[0].ReadingDay != "2025-03-03" || page.Items[0].SavedAt != before.SavedAt || page.Items[0].Revision != before.Revision {
+		t.Fatal(page)
+	}
+	f.run(book("set_day", f.n, notebookRequest{Previous: "2025-03-03"}))
+	read()
+	if page.Items[0] != before {
+		t.Fatal(page)
+	}
+}

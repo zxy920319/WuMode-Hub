@@ -16,6 +16,11 @@ export async function checkNotebook(page,projects){
   await page.route("**/owner/personal-memory",r=>{
     const x=r.request().postDataJSON(),n=x.Notebook;
     if(x.Action==="notebook_list")return r.fulfill({json:{Groups:groups,Items:!n.Group||members.has(n.Group)?[{...note,Groups:[...members]}]:[]}});
+    if(x.Action==="set_view"||x.Action==="set_day"){
+      if(x.Action==="set_view")groups.find(g=>g.ID===n.Group).View=n.View;
+      else note.Day=note.ReadingDay=n.Day;
+      return r.fulfill({json:{Status:x.Action}});
+    }
     if(x.Action.endsWith("_group")){
       if(x.Action==="make_group")groups.push({ID:n.Group,Name:n.Name,Revision:1});
       if(x.Action==="join_group")members.add(n.Group);
@@ -120,7 +125,32 @@ export async function checkNotebook(page,projects){
   }
   assert.notEqual(...(await select.locator("option").allTextContents()).slice(1));
   assert.equal(members.size,2);
+  const view=modal.getByLabel("阅读视图");
   await select.selectOption(groups[0].ID);
+  await view.selectOption("cards");
+  await modal.locator(".nb-cards article").waitFor();
+  await select.selectOption(groups[1].ID);
+  await view.selectOption("date");
+  await modal.locator(".nb-date article").waitFor();
+  await modal.getByText("发生日 · 选填").click();
+  await modal.getByLabel("发生日",{exact:true}).fill("2024-12-01");
+  await button(modal,"保存日期").click();
+  await modal.getByText("2024-12-01",{exact:true}).waitFor();
+  await page.reload();
+  await page.locator(".personal-entry button").click();
+  await select.selectOption(groups[1].ID);
+  await modal.locator(".nb-date article").waitFor();
+  await select.selectOption(groups[0].ID);
+  await modal.locator(".nb-cards article").waitFor();
+  await page.setViewportSize({width:320,height:680});
+  await modal.getByRole("searchbox").fill("方法");
+  await page.waitForTimeout(300);
+  await button(modal,"编辑").click();
+  await button(modal,"返回").click();
+  await modal.locator(".nb-cards article").waitFor();
+  assert.equal(await modal.getByRole("searchbox").inputValue(),"方法");
+  assert.ok(await modal.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+  await page.setViewportSize({width:1366,height:768});
   await modal.getByText("管理分组").click();
   page.once("dialog",d=>d.dismiss());
   await button(modal,"移除分组").click();
