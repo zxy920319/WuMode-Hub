@@ -16,6 +16,7 @@ import (
 )
 
 type memoryCommand struct {
+	Notebook *notebookRequest `json:",omitempty"`
 	personalRequest
 	Project, Proposal, Receipt                                           uuid.UUID
 	Mode, Event, Evidence, Outcome, Note, Commit, Scope, Space, Decision string
@@ -95,7 +96,7 @@ func readMemoryAction(action string) bool {
 	switch action {
 	case "space_list", "space_preview":
 		return true
-	case "note_titles", "open_note", "reviews", "capabilities", "list", "history", "preferences", "pending", "receipt", "events", "lessons", "activity", "preview", "organize", "export", "changes", "diff":
+	case "references", "note_titles", "open_note", "reviews", "capabilities", "list", "history", "preferences", "pending", "receipt", "events", "lessons", "activity", "preview", "organize", "export", "changes", "diff":
 		return true
 	}
 	return false
@@ -175,11 +176,18 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 		if e != nil && !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
+		if notebookAction(in.Action) {
+			if err := m.notebookAccess(in, personal); err != nil {
+				return err
+			}
+		} else if in.Notebook != nil {
+			return badMemory
+		}
 		if personal {
 			direct := in.Action == "save" && m.settings.Mode == "auto" && in.Decision == "explicit" && in.Category == "preference" && in.Revision == 0 && !in.Disabled
 			// Explicit maintenance is independent of automatic capture. A legacy
 			// grant retains only the original preference and proposal paths.
-			manual := m.business && (readMemoryAction(in.Action) || in.Action == "save" && in.Decision == "explicit")
+			manual := m.business && (notebookAction(in.Action) || readMemoryAction(in.Action) || in.Action == "save" && in.Decision == "explicit")
 			if !c.owner && !manual && !direct && in.Action != "preferences" && in.Action != "propose" && in.Action != "capabilities" {
 				return deniedMemory
 			}
@@ -260,6 +268,9 @@ func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 		return m.reviewExcerpt(in)
 	case "capabilities":
 		info := map[string]any{"Settings": m.settings, "Owner": m.owner, "BusinessAccess": m.business, "Write": m.owner || m.mayWrite, "LocalGit": m.localMemory != nil, "Personal": personal}
+		if personal && (m.owner || m.business) {
+			info["Notebook"] = notebookMode()
+		}
 		if !personal && m.localMemory != nil {
 			tip, err := m.localMemory.Head(ctx)
 			if err != nil {

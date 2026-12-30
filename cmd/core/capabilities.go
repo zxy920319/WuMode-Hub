@@ -229,6 +229,9 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			entry = "manage " + kind + " " + name
 		}
 		var extra []authority.Scope
+		if notebookAction(name) && !readMemoryAction(name) {
+			extra = []authority.Scope{authority.PlanWrite}
+		}
 		if spaceAction(name) {
 			extra = []authority.Scope{authority.ProjectManage, authority.PlanWrite}
 		}
@@ -251,6 +254,17 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	}
 	for _, name := range strings.Fields("capabilities receipt lessons history changes diff export propose feedback save events reviews review pending activity preview import") {
 		memory("memory."+name, name, "", name == "pending" || name == "activity" || name == "preview" || name == "import", false)
+	}
+	if notebookMode() != "" {
+		for _, name := range strings.Fields("references link_record unlink_record") {
+			if notebookMode() == "write" || readMemoryAction(name) {
+				entry := "manage memory_work"
+				if readMemoryAction(name) {
+					entry = "manage memory_read"
+				}
+				memory("memory.personal."+name, name, entry, true, true)
+			}
+		}
 	}
 	for _, name := range strings.Fields("capabilities list history diff export propose preferences save receipt pending activity preview organize") {
 		memory("memory.personal."+name, name, "memory work personal "+name, name != "capabilities" && name != "preferences" && name != "propose" && name != "save", true)

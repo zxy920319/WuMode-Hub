@@ -1,0 +1,115 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
+	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+type shelfFixture struct {
+	*testing.T
+	s             *ownerServer
+	owner         workCaller
+	w, a, b, i, n uuid.UUID
+}
+
+func notebookFixture(t *testing.T) *shelfFixture {
+	f := &shelfFixture{T: t, w: uuid.New(), a: uuid.New(), b: uuid.New(), i: uuid.New(), n: uuid.New()}
+	f.s = &ownerServer{store: db.Owners{Pool: migratedTestPool(t), Workspace: f.w}}
+	f.owner = workCaller{owner: true, actor: f.w}
+	f.must(f.s.store.Bootstrap(t.Context(), uuid.NewString()))
+	dir := t.TempDir()
+	t.Setenv("WUMODE_MEMORY_STATE", dir)
+	f.must(os.WriteFile(filepath.Join(dir, ".wumode-memory"), []byte(f.w.String()), 0600))
+	for id, key := range map[uuid.UUID]string{f.a: "AA", f.b: "BB"} {
+		_, err := db.New(f.s.store.Pool).CreateProject(t.Context(), db.CreateProjectParams{WorkspaceID: f.w, ID: id, ProjectKey: key, Name: "Same", DefaultTicketType: "general"})
+		f.must(err)
+	}
+	f.exec(`INSERT INTO ideas(workspace_id,id,version,data) VALUES($1,$2,1,'{"title":"I","status":"Inbox","original":"Alpha. Beta. Gamma."}')`, f.w, f.i)
+	f.save(0, false)
+	return f
+}
+func (f *shelfFixture) must(err error) {
+	f.Helper()
+	if err != nil {
+		f.Fatal(err)
+	}
+}
+func (f *shelfFixture) exec(sql string, args ...any) {
+	f.Helper()
+	_, err := f.s.store.Pool.Exec(f.Context(), sql, args...)
+	f.must(err)
+}
+func (f *shelfFixture) run(in memoryCommand) []byte {
+	f.Helper()
+	res, err := f.s.runMemory(f.Context(), in, f.owner)
+	f.must(err)
+	return res
+}
+func (f *shelfFixture) save(rev int64, disabled bool) {
+	f.run(memoryCommand{personalRequest: personalRequest{Action: "save", ID: f.n, RequestID: uuid.New(), Revision: rev, Category: "note", Title: "Method", Body: "Private body", Disabled: disabled}})
+}
+func book(action string, id uuid.UUID, n notebookRequest) memoryCommand {
+	in := memoryCommand{personalRequest: personalRequest{Action: action, ID: id}, Notebook: &n, Decision: "explicit"}
+	if !readMemoryAction(action) {
+		in.RequestID = uuid.New()
+	}
+	return in
+}
+func (f *shelfFixture) links() {
+	for _, ref := range []notebookRequest{{Kind: "project", Target: f.a}, {Kind: "project", Target: f.b}, {Kind: "idea", Target: f.i}} {
+		cmd := book("link_record", f.n, ref)
+		if !bytes.Equal(f.run(cmd), f.run(cmd)) {
+			f.Fatal("replay")
+		}
+		cmd.RequestID = uuid.New()
+		f.run(cmd)
+	}
+}
+func TestNotebookLinks(t *testing.T) {
+	f := notebookFixture(t)
+	f.links()
+	f.save(1, false)
+	for _, ref := range []notebookRequest{{Kind: "project", Target: f.a}, {Kind: "project", Target: f.b}, {Kind: "idea", Target: f.i}} {
+		raw := f.run(book("references", uuid.Nil, ref))
+		var rows []struct {
+			ID       uuid.UUID
+			Linked   bool
+			Revision int
+		}
+		f.must(json.Unmarshal(raw, &rows))
+		if len(rows) != 1 || !rows[0].Linked || rows[0].ID != f.n || rows[0].Revision != 2 || bytes.Contains(raw, []byte("Private body")) {
+			t.Fatal(string(raw))
+		}
+	}
+	f.run(book("unlink_record", f.n, notebookRequest{Kind: "project", Target: f.a}))
+	if raw := f.run(book("references", f.n, notebookRequest{Kind: "project"})); bytes.Count(raw, []byte(`"linked":true`)) != 1 || !bytes.Contains(raw, []byte(f.b.String())) {
+		t.Fatal(string(raw))
+	}
+	bad := book("link_record", f.n, notebookRequest{Kind: "project", Target: uuid.New()})
+	if _, err := f.s.runMemory(t.Context(), bad, f.owner); err == nil {
+		t.Fatal("missing or foreign target")
+	}
+	if _, err := f.s.runMemory(t.Context(), bad, workCaller{actor: uuid.New(), mayWrite: true}); !errors.Is(err, deniedMemory) {
+		t.Fatal(err)
+	}
+	f.exec("UPDATE projects SET archived=true WHERE workspace_id=$1 AND id=$2", f.w, f.b)
+	if raw := f.run(book("references", f.n, notebookRequest{Kind: "project"})); bytes.Contains(raw, []byte(f.b.String())) {
+		t.Fatal("archive")
+	}
+	f.save(2, true)
+	if string(f.run(book("references", uuid.Nil, notebookRequest{Kind: "idea", Target: f.i}))) != "[]" {
+		t.Fatal("disabled")
+	}
+	f.run(memoryCommand{personalRequest: personalRequest{ID: f.n, Action: "forget", Revision: 3, RequestID: uuid.New()}, Confirm: true})
+	var count int
+	f.must(f.s.store.Pool.QueryRow(t.Context(), "SELECT count(*) FROM notebook_links WHERE workspace_id=$1", f.w).Scan(&count))
+	if count != 0 {
+		t.Fatal("forgotten links")
+	}
+}
