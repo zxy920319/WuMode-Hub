@@ -22,6 +22,16 @@ func (q *Queries) FoundationsForTicket(ctx context.Context, w, p, spec, ticket u
 }
 
 func (q *Queries) ProjectFoundations(ctx context.Context, w, p, spec, ticket, source uuid.UUID, shared *knowledge.SharedReference) (json.RawMessage, error) {
+	return q.rules(ctx, w, p, spec, ticket, source, shared, nil, false)
+}
+
+// RuleBasis projects the same authorized publications onto an existing
+// context. Only an agent ticket read receives the body of a fixed charter.
+func (q *Queries) RuleBasis(ctx context.Context, w, p, source uuid.UUID, formal json.RawMessage, bodies bool) (json.RawMessage, error) {
+	return q.rules(ctx, w, p, uuid.Nil, uuid.Nil, source, nil, formal, bodies)
+}
+
+func (q *Queries) rules(ctx context.Context, w, p, spec, ticket, source uuid.UUID, shared *knowledge.SharedReference, formal json.RawMessage, bodies bool) (json.RawMessage, error) {
 	var selected []uuid.UUID
 	var goal knowledge.TicketObjective
 	f := knowledge.Foundations{Version: 1, Project: p.String(), Sources: []knowledge.GuideSource{}, Shared: shared, WorkspaceDefaults: "unconfigured", Repository: "not_checked"}
@@ -30,6 +40,18 @@ func (q *Queries) ProjectFoundations(ctx context.Context, w, p, spec, ticket, so
 		goal, err = q.readTicketObjective(ctx, RemoteContextParams{WorkspaceID: w, ProjectID: p, ID: ticket}, &f, &selected)
 		if err != nil {
 			return nil, err
+		}
+	}
+	// Older brief readers accept only instructions and charters unless a
+	// single Spec was explicitly requested. Keep their source indices stable.
+	selected = nil
+	if formal != nil {
+		if len(formal) > 0 {
+			var err error
+			goal, err = projectTicketObjective(formal, &f, &selected, uuid.Nil)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	rows, err := q.db.Query(ctx, `WITH adopted AS (
@@ -77,6 +99,9 @@ func (q *Queries) ProjectFoundations(ctx context.Context, w, p, spec, ticket, so
 			s.Spaces = []string{space}
 		} else if s.Adoption > 0 {
 			s.Fixed = true
+			if bodies {
+				s.Body = body
+			}
 		}
 		f.Add(s, body)
 	}
@@ -90,6 +115,12 @@ func (q *Queries) ProjectFoundations(ctx context.Context, w, p, spec, ticket, so
 	if ticket != uuid.Nil {
 		f.CompareTicket(goal)
 	}
+	if formal != nil {
+		f.Description = ""
+		for i := range f.Sources {
+			f.Sources[i].Guide = nil
+		}
+	}
 	return json.Marshal(f)
 }
 
@@ -100,8 +131,14 @@ func (q *Queries) readTicketObjective(ctx context.Context, a RemoteContextParams
 	if err != nil && !(errors.Is(err, pgx.ErrNoRows) && row.CanonicalJson != "") {
 		return out, err
 	}
+	return projectTicketObjective([]byte(row.CanonicalJson), f, selected, a.ID)
+}
+
+func projectTicketObjective(raw []byte, f *knowledge.Foundations, selected *[]uuid.UUID, id uuid.UUID) (knowledge.TicketObjective, error) {
+	var out knowledge.TicketObjective
 	type goal struct {
-		Version    int64 `json:"task_version"`
+		ID         uuid.UUID `json:"id"`
+		Version    int64     `json:"task_version"`
 		Definition struct {
 			Goal       string
 			Acceptance []struct{ ID string }
@@ -120,7 +157,7 @@ func (q *Queries) readTicketObjective(ctx context.Context, a RemoteContextParams
 			Applicable bool
 		} `json:"goal_reference"`
 	}
-	if err = json.Unmarshal([]byte(row.CanonicalJson), &c); err != nil {
+	if err := json.Unmarshal(raw, &c); err != nil {
 		return out, err
 	}
 	f.Repository = "unbound"
@@ -138,8 +175,11 @@ func (q *Queries) readTicketObjective(ctx context.Context, a RemoteContextParams
 	for _, parent := range c.Ancestors {
 		add(parent.ID, parent.goal)
 	}
-	add(a.ID.String(), c.Ticket)
-	out.Ticket = a.ID.String()
+	if id == uuid.Nil {
+		id = c.Ticket.ID
+	}
+	add(id.String(), c.Ticket)
+	out.Ticket = id.String()
 	out.Source = out.Ticket
 	out.Revision, out.Goal = c.Ticket.Version, c.Ticket.Definition.Goal
 	if c.Ref != nil {

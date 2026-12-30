@@ -615,6 +615,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(404)
 			return
 		}
+		if checkScopes(ctx, q, authority.Read) != nil {
+			w.WriteHeader(403)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
 		out.Context, e = json.Marshal(o)
 		replyRead(e)
 		return
@@ -755,7 +760,17 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out.State, out.Version, out.Snapshot = current.State, current.RowVersion, &current.SnapshotID
+		w.Header().Set("Cache-Control", "private, no-store")
 		out.Context, err = s.withSpaceReview(ctx, in.Project, out.Execution, current.CanonicalJson)
+		if err == nil {
+			var envelope map[string]json.RawMessage
+			if err = json.Unmarshal(out.Context, &envelope); err == nil {
+				envelope["rule_basis"], err = q.RuleBasis(ctx, workspace, in.Project, s.charterSourceID(), out.Context, true)
+				if err == nil {
+					out.Context, err = json.Marshal(envelope)
+				}
+			}
+		}
 		if err == nil {
 			out.Context, err = q.WithTicketIdeas(ctx, workspace, in.Project, target.ID, in.Offset, out.Context)
 		}
@@ -767,6 +782,10 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(409)
 				return
 			}
+		}
+		if checkScopes(ctx, q, authority.Read) != nil {
+			w.WriteHeader(403)
+			return
 		}
 		replyRead(err)
 		return

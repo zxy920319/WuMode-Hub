@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	cp "github.com/zxy920319/WuMode-Hub/internal/core/contextpack"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
 type previewRequest struct {
@@ -111,6 +112,25 @@ func (s *ownerServer) readPreview(ctx context.Context, in previewRequest) (owner
 		input, e := previewInput(in, key, formal, f)
 		if e != nil {
 			return e
+		}
+		// Owner preview is references only and never retrieves Memory.
+		raw, e := db.New(tx).RuleBasis(ctx, w, in.Project, s.charterSourceID(), formal, false)
+		if e != nil {
+			return e
+		}
+		var basis knowledge.Foundations
+		if e = json.Unmarshal(raw, &basis); e != nil {
+			return e
+		}
+		for _, ref := range basis.Sources {
+			if !ref.Fixed && len(ref.Spaces) == 0 {
+				continue
+			}
+			id := fmt.Sprintf("adopted/%s/%s/%d", ref.Project, ref.Document, ref.Revision)
+			input.Blocks = append(input.Blocks, cp.Block{ID: id, Kind: "reference", Authority: "policy", Required: true, Text: fmt.Sprintf("已采用的宪章 · 第 %d 版", ref.Revision), Refs: []cp.SourceRef{{Source: "hub", ObjectID: ref.Document, Version: fmt.Sprint(ref.Revision), Locator: id}}})
+		}
+		if len(basis.Conflicts) > 0 {
+			input.Conflicts = append(input.Conflicts, cp.Gap{Kind: "requirements", Reason: "review_required"})
 		}
 		options := cp.Options{Purpose: in.Purpose, Mode: "preview", Format: "json", Budget: in.BudgetUnits}
 		if out.Preview, e = cp.Compile(input, options); e != nil {
