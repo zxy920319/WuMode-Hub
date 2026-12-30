@@ -553,7 +553,17 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "history" {
-		if in.HistoryPage == "" && in.BeforeRevision == 0 && in.ExactRevision == 0 && in.AfterSession == nil {
+		if in.HistoryPage == "events" {
+			if !uniqueBusinessJSON(in.Task) {
+				w.WriteHeader(400)
+				return
+			}
+			out.Context, err = q.HistoryEvents(ctx, workspace, sid, in)
+			if errors.Is(err, db.ErrHistoryPage) {
+				w.WriteHeader(400)
+				return
+			}
+		} else if in.HistoryPage == "" && in.BeforeRevision == 0 && in.ExactRevision == 0 && in.AfterSession == nil {
 			out.Context, err = q.ProjectHistory(ctx, workspace, in.Project, sid, in.Object)
 		} else {
 			out.Context, err = q.HistoryPage(ctx, workspace, in)

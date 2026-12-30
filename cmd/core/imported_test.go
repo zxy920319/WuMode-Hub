@@ -1189,6 +1189,14 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 				if lookup.Ticket == nil || *lookup.Ticket != id || !strings.Contains(string(lookup.Context), result.TicketKey) {
 					t.Fatal("wrong key lookup")
 				}
+				page := send("history", reader, remote.Request{TicketKey: result.TicketKey, HistoryPage: "events", Task: json.RawMessage(`{"limit":3}`)}, 200)
+				var filtered struct {
+					Project uuid.UUID
+					Events  []json.RawMessage
+				}
+				if json.Unmarshal(page.Context, &filtered) != nil || filtered.Project != p || filtered.Events == nil || len(filtered.Events) > 3 {
+					t.Fatal("bad history page")
+				}
 				send("history", token, remote.Request{TicketKey: result.TicketKey, Object: id}, 400)
 				send("context", token, remote.Request{TicketKey: "UNKNOWN-999999"}, 404)
 			}
