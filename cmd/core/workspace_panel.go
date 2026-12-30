@@ -37,6 +37,10 @@ func (c panelCommand) invalidText() bool {
 
 func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
+	if r.URL.Path == boardPath+"/workspace/wishes" {
+		s.wishes(w, r, owner)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, foundationPath) {
 		s.foundationDraft(w, r)
 		return

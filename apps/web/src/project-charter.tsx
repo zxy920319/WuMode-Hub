@@ -24,6 +24,7 @@ type Doc = {
   revisions: { revision: number; body: string }[];
 };
 type Overview = {
+  wish_goals?: {revision:number;summary:string}[];
   Principles: Charter[];
   Spaces?: { id: string; version: number }[];
   Repository: {
@@ -68,6 +69,7 @@ export function ProjectCharter({
   const diff = publicationDiff(current?.body || "", body);
   useEffect(() => {
     let alive = true;
+    set(undefined);
     getJSON<Overview>(base + "/overview/" + project)
       .then((v) => {
         if (alive) set(v);
@@ -147,6 +149,7 @@ export function ProjectCharter({
       {failed && (
         <p role="alert">{t("Refresh before retrying", "请刷新核对后重试")}</p>
       )}
+      {overview?.wish_goals?.map((goal,i)=><p key={i}><strong>Wish · v{goal.revision}</strong> {goal.summary}</p>)}
       {overview?.Repository.name && (
         <p>
           {overview.Repository.name} · {overview.Repository.branch} ·{" "}
