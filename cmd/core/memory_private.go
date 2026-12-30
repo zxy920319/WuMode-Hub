@@ -67,6 +67,10 @@ func (m *workSession) replayErasure() error {
 }
 func (m *workSession) purge(ids []uuid.UUID) error {
 	for _, sql := range []string{
+		"DELETE FROM notebook_sources WHERE workspace_id=$1 AND note_id=ANY($2)",
+ "DELETE FROM notebook_days WHERE workspace_id=$1 AND note_id=ANY($2)",
+ "DELETE FROM notebook_members WHERE workspace_id=$1 AND note_id=ANY($2)",
+ "DELETE FROM notebook_links WHERE workspace_id=$1 AND note_id=ANY($2)",
 		"DELETE FROM personal_memory_versions WHERE workspace_id=$1 AND id=ANY($2)",
 		"DELETE FROM memory_proposals WHERE workspace_id=$1 AND scope_id=$1 AND (payload->>'ID')::uuid=ANY($2)",
 		"DELETE FROM memory_actions WHERE workspace_id=$1 AND scope_id=$1 AND item=ANY($2) AND result->>'Status' IS DISTINCT FROM 'forgotten'",
@@ -131,6 +135,9 @@ func (m *workSession) personal(in memoryCommand) (any, error) {
 	}
 	if m.erased[in.ID] {
 		return nil, pgx.ErrNoRows
+	}
+	if notebookAction(in.Action) {
+		return m.notebook(in)
 	}
 	switch in.Action {
 	case "note_titles":

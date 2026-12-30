@@ -1,3 +1,4 @@
+import {ClipSelection} from "./note-excerpt";
 import { postJSON } from "./post-json";
 import { useEffect, useId, useRef, useState } from "react";
 import { useDraftGuard } from "./use-draft-guard";
@@ -49,6 +50,7 @@ export function useReviews(
   openTicket: (c: Card) => void,
 ) {
   const headingId = useId();
+  const clipArea=useRef<HTMLTextAreaElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [global, setGlobal] = useState(() =>
     new URLSearchParams(location.hash.split("?")[1]).has("reviews"),
@@ -449,13 +451,14 @@ export function useReviews(
             </label>
             <label>
               {t("Findings", "复盘内容")}
-              <textarea
+              <textarea ref={clipArea}
                 rows={8}
                 readOnly={old}
                 value={draft.body}
                 onChange={(e) => update({ ...draft, body: e.target.value })}
               />
             </label>
+            {active&&draft.revision>0&&!changed&&!conflict&&<ClipSelection key={draft.id+draft.revision} area={clipArea} source={{Kind:"review",Target:draft.id,Project:draft.project,Revision:draft.revision}}/>}
             {draft.runs?.map((run) => (
               <details key={run.execution}>
                 <summary>

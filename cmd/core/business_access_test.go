@@ -270,6 +270,13 @@ func TestBusinessAccess(t *testing.T) {
 		t.Fatal("new project summary not bound to the workspace device")
 	}
 	call(manage, fresh.Hub[p1], summaryRequest, nil, 404)
+	revokedNotebook := notebookDevice(t, p1, native, func(in remote.Request, out *remote.Response, status int) {
+		if out == nil {
+			call(manage, fresh.Hub[p1], in, nil, status)
+		} else {
+			call(manage, fresh.Hub[p1], in, out, status)
+		}
+	})
 	revokedBusiness := testWorkspaceBusiness(t, h, call, fresh, legacy, p1, native)
 	revokedPrompts := testAgentPrompts(t, h, call, fresh, legacy, p1, p2, native)
 	enable := edit(legacy.Device, oldSession, true)
@@ -325,6 +332,7 @@ func TestBusinessAccess(t *testing.T) {
 	}
 	revoked()
 	revokedPrompts()
+	revokedNotebook()
 	status(peer, p1, native, false)
 	replacement, _ := enroll(true)
 	status(replacement, p1, native, true)
