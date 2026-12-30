@@ -5,6 +5,9 @@ export async function checkNotebook(page,projects){
   const note={ID:crypto.randomUUID(),Title:"访谈方法",Body:"原文",Revision:1,Category:"note",SavedAt:new Date().toISOString()};
   const idea={id:crypto.randomUUID(),title:"林间声音",original:"第一句。第二句。第三句。",tags:[],status:"Inbox",projects:[],updated_at:note.SavedAt,version:1,context:[]};
   const groups=[],members=new Set();
+  const excerpts=[],report={project:a.ID,id:crypto.randomUUID(),title:"复盘测试",revision:1,body:idea.original,at:note.SavedAt};
+  await page.route("**/retrospectives",r=>r.fulfill({json:[report]}));
+  let receipt;
   const pairs=new Set(),writes=[];
   let mode="write",lost=true;
   const catalog=projects.map((p,i)=>({id:p.ID,title:"同名项目",label:"P"+i}));
@@ -15,7 +18,13 @@ export async function checkNotebook(page,projects){
   });
   await page.route("**/owner/personal-memory",r=>{
     const x=r.request().postDataJSON(),n=x.Notebook;
-    if(x.Action==="notebook_list")return r.fulfill({json:{Groups:groups,Items:!n.Group||members.has(n.Group)?[{...note,Groups:[...members]}]:[]}});
+    if(x.Action==="excerpt"){
+      excerpts.push({...x,Source:{...n,Available:true},Revision:1,SavedAt:note.SavedAt});
+      receipt={Revision:1,ID:x.ID,RequestID:x.RequestID};
+      return excerpts.length===1?r.abort():r.fulfill({json:receipt});
+    }
+    if(x.Action==="receipt"){assert.equal(x.Receipt,receipt.RequestID);return r.fulfill({json:receipt})}
+    if(x.Action==="notebook_list")return r.fulfill({json:{Groups:groups,Items:!n.Group||members.has(n.Group)?[{...note,Groups:[...members]},...excerpts]:[]}});
     if(x.Action==="set_view"||x.Action==="set_day"){
       if(x.Action==="set_view")groups.find(g=>g.ID===n.Group).View=n.View;
       else note.Day=note.ReadingDay=n.Day;
@@ -161,6 +170,38 @@ export async function checkNotebook(page,projects){
   assert.equal(groups.length,1);
   assert.ok(pairs.has(created.id));
   await close();
+  await page.goto(url+"#ideas?id="+idea.id);
+  const clip=button(page,"摘成新笔记");
+  async function pick(){
+    await page.locator("dialog.idea-detail pre").filter({hasText:idea.original}).evaluate(el=>{
+      const r=document.createRange();r.setStart(el.firstChild,0);r.setEnd(el.firstChild,8);
+      window.getSelection().removeAllRanges();window.getSelection().addRange(r);
+    });
+    await clip.click();
+    assert.equal(await modal.locator("textarea").inputValue(),idea.original.slice(0,8));
+  }
+  await pick();
+  page.once("dialog",d=>d.accept());
+  await close();
+  assert.equal(excerpts.length,0);
+  await pick();
+  await modal.locator("textarea").fill("自己的话");
+  await button(modal,"保存笔记").click();
+  await button(modal,"核对并重试").click();
+  await modal.locator("a[href*='ideas?id=']").waitFor();
+  assert.equal(excerpts.length,1);
+  assert.equal(excerpts[0].Body,"自己的话");
+  await close();
+  await page.goto(url+"#board?project="+a.ID+"&reviews=1&review="+report.id+"&revision=1");
+  await page.reload();
+  await page.locator(".review-dialog textarea[rows='8']").evaluate(e=>{e.focus();e.setSelectionRange(0,8)});
+  await clip.click();
+  assert.equal(await modal.locator("textarea").inputValue(),idea.original.slice(0,8));
+  await button(modal,"保存笔记").click();
+  await modal.locator("a[href*='review=']").waitFor();
+  assert.equal(excerpts[1].Notebook.Target,report.id);
+  await close();
+  console.log("Idea & review excerpt preview, cancellation, recovery, provenance passed");
   console.log("Groups and membership passed");
   console.log("Project creation verified by original ID, recovered link only");
   console.log("Note pairs, retries, same-name targets, three paths to current revision, cancel and unlink passed");

@@ -201,3 +201,55 @@ func TestNotebookViews(t *testing.T) {
 		t.Fatal(page)
 	}
 }
+
+func (f *shelfFixture) clip(n notebookRequest) uuid.UUID {
+	x := book("excerpt", uuid.New(), n)
+	x.Title, x.Category, x.Body = "Clip", "note", "Edited selection"
+	if !bytes.Equal(f.run(x), f.run(x)) {
+		f.Fatal("duplicate excerpt")
+	}
+	return x.ID
+}
+func TestNotebookExcerpts(t *testing.T) {
+	f := notebookFixture(t)
+	i := f.clip(notebookRequest{Kind: "idea", Target: f.i, Revision: 1})
+	r := uuid.New()
+	for rev := 1; rev <= 2; rev++ {
+		f.exec(`INSERT INTO retrospectives(workspace_id,project_id,id,revision,actor_id,report) SELECT $1,$2,$3,$4,id,'{"body":"Two lines"}' FROM actors WHERE workspace_id=$1 AND role='owner'`, f.w, f.a, r, rev)
+	}
+	f.clip(notebookRequest{Kind: "review", Project: f.a, Target: r, Revision: 1})
+	f.exec(`UPDATE ideas SET version=2,data='{"original":"Different","status":"Inbox"}' WHERE workspace_id=$1 AND id=$2`, f.w, f.i)
+	read := func() []byte { return f.run(book("notebook_list", uuid.Nil, notebookRequest{})) }
+	if bytes.Count(read(), []byte("Edited selection")) != 2 {
+		t.Fatal("source edit changed clip")
+	}
+	f.run(memoryCommand{personalRequest: personalRequest{Action: "save", ID: i, RequestID: uuid.New(), Revision: 1, Category: "note", Title: "Revised", Body: "Independent"}})
+	f.exec(`UPDATE projects SET archived=true WHERE workspace_id=$1 AND id=$2`, f.w, f.a)
+	var p struct {
+		Items []struct {
+			Source *struct {
+				Target    uuid.UUID
+				Revision  int
+				Available bool
+			}
+		}
+	}
+	f.must(json.Unmarshal(read(), &p))
+	var count int
+	for _, item := range p.Items {
+		if s := item.Source; s != nil {
+			count++
+			if s.Revision != 1 || s.Available != (s.Target == f.i) {
+				t.Fatal(s)
+			}
+		}
+	}
+	if count != 2 {
+		t.Fatal(count)
+	}
+	var original string
+	f.must(f.s.store.Pool.QueryRow(t.Context(), `SELECT data->>'original' FROM ideas WHERE workspace_id=$1 AND id=$2`, f.w, f.i).Scan(&original))
+	if original != "Different" {
+		t.Fatal("overwrote source")
+	}
+}

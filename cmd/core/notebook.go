@@ -8,6 +8,7 @@ import (
 )
 
 type notebookRequest struct {
+	Project                   uuid.UUID
 	View, Day, Previous, Zone string
 	Kind                      string
 	Target                    uuid.UUID
@@ -31,7 +32,7 @@ func notebookMode() string {
 
 func notebookAction(action string) bool {
 	switch action {
-	case "set_day", "set_view", "notebook_list", "make_group", "rename_group", "move_group", "remove_group", "join_group", "leave_group", "references", "link_record", "unlink_record":
+	case "excerpt", "set_day", "set_view", "notebook_list", "make_group", "rename_group", "move_group", "remove_group", "join_group", "leave_group", "references", "link_record", "unlink_record":
 		return true
 	}
 	return false
@@ -75,6 +76,9 @@ const liveNotebook = `WITH latest AS (
 
 func (m *workSession) notebook(in memoryCommand) (any, error) {
 	n := in.Notebook
+	if in.Action == "excerpt" {
+		return m.excerpt(in)
+	}
 	if in.Action != "references" && in.Action != "link_record" && in.Action != "unlink_record" {
 		return m.groups(in)
 	}
