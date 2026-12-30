@@ -55,3 +55,5 @@ dialog.hub-modal.personal-memory { width: min(94vw, 710px); }
 .personal-memory .pm-picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .personal-memory summary { cursor: pointer; }
 .personal-memory .pm-tools article { margin: 0; }
+
+.personal-memory :is(pre,small,h3) { overflow-wrap:anywhere; }

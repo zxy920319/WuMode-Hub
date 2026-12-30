@@ -47,6 +47,7 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
   const [busy, wait] = useState(false);
   const [chosen, choose] = useState<Entry[]>([]);
   const [error, warn] = useState("");
+  const [pending, verify] = useState<Entry>();
   const [latest, compare] = useState<Entry>();
   const request = useRef({ payload: "", key: "" });
   const dirty = draft && (draft.Title !== base?.Title || draft.Body !== base.Body ||
@@ -81,11 +82,11 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
     warn(""); compare(undefined); select(entry); edit(entry);
   }
   function discard() {
-    return !busy && (!dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？")));
+    return !busy && (pending ? confirm(t("Save not confirmed. Discard the draft and receipt information?", "保存结果未知，放弃草稿及核对信息？")) : !dirty || confirm(t("Discard unsaved changes?", "放弃未保存的修改？")));
   }
   function back() {
     if (!discard()) return;
-    edit(undefined); compare(undefined); history(""); move(0); warn("");
+    verify(undefined); edit(undefined); compare(undefined); history(""); move(0); warn("");
   }
   async function save(entry: Entry) {
     const { ID, Revision, Category, Title, Body, Disabled } = entry;
@@ -95,13 +96,17 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
       request.current = { payload, key: crypto.randomUUID() };
     wait(true); warn("");
     try {
-      const r = await post({ ...input, RequestID: request.current.key });
+      // An unknown write must keep its exact ID, payload and revision until reconciled.
+      let r = pending ? await post({Action:"receipt", Receipt:request.current.key}) : undefined;
+      if (!r || r.status===404) r = await post({ ...input, RequestID: request.current.key });
       if (r.status === 401) return logout();
       if (r.status === 409) {
         const current = await post({ Action: "history", ID });
         if (current.status === 401) return logout();
         if (!current.ok) throw Error();
         const data: Page = await current.json();
+        if (data.Items?.[0]?.ID !== ID) throw Error();
+        verify(undefined);
         compare(data.Items[0]);
         warn(t("Another session changed this memory. Your draft is still here.", "其他会话已修改这条记忆。你的草稿已保留。"));
         return;
@@ -109,9 +114,12 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
       if (!r.ok) throw Error();
       const receipt: Entry = await r.json();
       if (receipt.ID !== ID || receipt.Revision !== Revision + 1) throw Error();
+      verify(undefined); compare(undefined);
       choose([]); filter(Disabled); search(""); move(0); edit(undefined); history(""); select(undefined);
     } catch {
-      warn(t("Save not confirmed. Retry without changing the draft.", "未确认保存。可原样重试。"));
+      verify(entry);
+      warn(t("Save unconfirmed. Your draft is here. Check the receipt before replaying the same request.",
+        "保存结果未知，草稿已保留。先查回执，查不到时按原请求重试。"));
     } finally { wait(false); }
   }
   async function forget(entry: Entry) {
@@ -136,7 +144,9 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
         <button disabled={busy} onClick={back}>{t("Back", "返回")}</button>
         {draft.Revision > 0 && <small>v{draft.Revision}</small>}
       </div>
-      <fieldset disabled={busy}>
+      {pending && <button className="pm-primary" disabled={busy} onClick={()=>void save(pending)}>
+        {t("Verify and retry","核对并重试")}</button>}
+      <fieldset disabled={busy || !!pending}>
         {quick ? <>
           <label>{t("Content","内容")}
             <textarea ref={content} rows={7} placeholder={t("Write a note…","写下想记住的事…")}
@@ -161,6 +171,7 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
         <label>{t("Content", "内容")}
           <textarea aria-label={t("Content", "内容")} rows={7} value={draft.Body} onChange={e => edit({...draft, Body: e.target.value})} />
         </label>
+        {draft.Origin && <small>{t("Source","来源")} · {draft.Origin}</small>}
         <label>{t("Applies to (leave blank for all tasks)", "适用情境（留空表示所有任务）")}
           <input value={draft.Context||""} maxLength={256} onChange={e=>edit({...draft,Context:e.target.value})}/>
         </label>
@@ -176,8 +187,10 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
           <strong>{t("Current version", "当前版本")} v{latest.Revision} · {latest.Title}</strong>
           <p>{types[latest.Category]} · {latest.Disabled ? t("Disabled","已停用") : t("Active","使用中")}</p>
           <pre>{latest.Body}</pre>
+          <small>{[latest.Context,latest.Origin].filter(Boolean).join(" · ")}</small>
           <button onClick={() => { if (discard()) begin(latest); }}>{t("Load current version", "载入当前版本")}</button>
-          <button onClick={() => { select(latest); edit({...draft, Revision: latest.Revision}); compare(undefined); warn(""); }}>
+          <button onClick={() => { select(latest); edit({...draft, Title:title, Revision: latest.Revision,
+              Disabled:latest.Disabled || draft.Disabled}); compare(undefined); warn(""); }}>
             {t("Keep draft and review against this version", "保留草稿，基于此版本继续编辑")}
           </button>
         </article>}
@@ -205,7 +218,7 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
       {!page && !error && <p role="status">{t("Loading…", "读取中…")}</p>}
       {page?.Items.length === 0 && <p>{query || disabled || offset ? t("No matches", "没有匹配的记忆") :
         t("Add a preference, habit, goal or note. No project needed.", "记下偏好、习惯、目标或笔记，无需选择项目。")}</p>}
-      {page?.Items.map(entry => <article key={entry.ID + entry.Revision}>
+      {page?.Items?.map(entry => <article key={entry.ID + entry.Revision}>
         <small>{types[entry.Category]} · v{entry.Revision} · {new Date(entry.SavedAt!).toLocaleString()}
           {entry.Disabled && t(" · Disabled"," · 已停用")}</small>
         <h3>{!historyID&&<input type="checkbox" aria-label={t("Select ","选择 ")+entry.Title}
@@ -218,7 +231,7 @@ export function PersonalMemory({ csrf, close, logout, newNote }: Props) {
             <button onClick={() => begin(entry)}>{t("Edit", "编辑")}</button>
             <button onClick={() => { select(entry); history(entry.ID); move(0); }}>{t("History", "历史")}</button>
           </> : base && entry.Revision < base.Revision &&
-            <button onClick={() => { edit({...entry, Revision: base.Revision}); }}>{t("Review restore", "预览恢复")}</button>}
+            <button onClick={() => { edit({...entry, Revision: base.Revision, Disabled:base.Disabled || entry.Disabled}); }}>{t("Review restore", "预览恢复")}</button>}
           <button onClick={() => exportFile("memory-" + entry.ID + "-v" + entry.Revision + ".json",
             {format:"wumode-personal-v1",entries:[entry]})}>{t("Export JSON", "导出 JSON")}</button>
         </div>
