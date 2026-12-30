@@ -22,8 +22,9 @@ const sharedWishGoals = `SELECT coalesce(json_agg(json_build_object(
  ORDER BY owner_id,wish_id,seq DESC) g WHERE kind='share'`
 
 type wishGoal struct {
-	Beneficiary, Pain, Vision, Boundaries, Signs, AI string
-	Idea                                             *uuid.UUID
+	Beneficiary, Pain, Vision, Boundaries, AI string
+	Signs                                     []wishSign
+	Idea                                      *uuid.UUID
 }
 
 type wishContribution struct {
@@ -35,6 +36,8 @@ func (c wishContribution) valid() bool {
 }
 
 type wishCommand struct {
+	Evidence                                              *wishEvidence
+	Decision                                              string
 	ID, Request                                           uuid.UUID
 	Expected                                              int64
 	Action, Original, Source, Reason, Affected, Effective string
@@ -124,7 +127,17 @@ func appendWish(ctx context.Context, tx pgx.Tx, ws, owner uuid.UUID, c wishComma
 	if c.Action != "create" && (c.Original != "" || c.Source != "") {
 		return errWishInput
 	}
+	if (c.Action == "observe") != (c.Evidence != nil) || (c.Action == "decide") != (c.Decision != "") {
+		return errWishInput
+	}
 	switch c.Action {
+	case "observe", "decide":
+		if c.Goal != nil || c.Project != nil || c.wishContribution != (wishContribution{}) {
+			return errWishInput
+		}
+		if err = checkWishOutcome(ctx, tx, ws, owner, c, rev); err != nil {
+			return err
+		}
 	case "create", "revise":
 		if c.Project != nil || c.wishContribution != (wishContribution{}) {
 			return errWishInput
@@ -148,6 +161,9 @@ func appendWish(ctx context.Context, tx pgx.Tx, ws, owner uuid.UUID, c wishComma
 			if !ok {
 				return errWishInput
 			}
+		}
+		if c.Goal != nil && !validSigns(c.Goal.Signs) {
+			return errWishInput
 		}
 		rev++
 	case "prepare", "share", "revoke":

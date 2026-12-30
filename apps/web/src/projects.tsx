@@ -264,7 +264,7 @@ export function Projects({
           <div>
             <h1>{title}</h1>
           </div>
-          {!offline&&!expired&&rows&&<Wishes key={session} projects={all} csrf={csrf}/>}
+          {!expired&&<Wishes key={session} projects={all} csrf={csrf} offline={offline||!rows}/>}
           <button
             className="new-project"
             disabled={offline || !rows}

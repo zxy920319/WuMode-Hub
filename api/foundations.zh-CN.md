@@ -110,3 +110,11 @@
 - share 明示 Project、Summary、Contribution 和 Verification，向该项目全部有读取权的成员与设备公开该版本的摘要、预期贡献和验证方式。项目 overview 的 wish_goals 只按当前授权投影。目标改版不会扩展授权。revoke 指明 Project，停止后续读取，已取得的副本无法追回。原文、AI 整理、历史、私人身份和 Idea 引用不通过此入口分享。
 
 从愿望建项可在本人建项请求中选填 SetupWish，包含 ID、Expected、Summary、Contribution、Verification。它与 SetupSpace 互不依赖。项目 UUID 同时作为建项意向的请求号，同一事务记录私有 prepare。项目列表仅向本人返回待确认的 wish 和独立的 setup。核对项目和三项内容后，以 wish.Expected 为准调用 share 或用 revoke 取消意向。关联失败只重试该步骤，丢回执核对原请求，冲突重新核对目标版本。解除一对关联保留项目和历史，其余授权不变。项目概览按每对的最新授权输出 revision、summary、contribution、verification。
+
+### 成果复核
+
+Goal.Signs 是可选的成功标志数组。每项填 Change、Target、Window、Source，可补 Baseline 与 Guard。改变目标或条件用 revise，不改原话。基线留空表示未知。按完整标志内容对照历史，同名但条件不同的记录不作新条件的依据。
+
+- observe 提交 Evidence。Sign 必须匹配本版的完整标志。Reference、Version、Observation、Sample、Gaps 分别记录出处、成果版本、观察、样本和未测部分。Kind 取 task、delivery 或 experience。前两种的 Assessment 固定为 unknown。体验记录可转录有 AIReference 出处和依据的 partial、met 或 unmet 判断。服务不自动调用模型，不验证外部来源真伪。
+- 接手可记录 Handoff 的 Purpose、Decision、Verified、Next 和 Repeats。次数未测填 null，有重复时在 Repeated 写明内容。只在实际偏离时填写 Drift 的 Change、Cost、Simpler，与原话和本次证据一起展示。
+- decide 由本人提交 Decision（continue、adjust、realized 或 release）及 Reason。决定只属于此版，不能通过 observe 写入。未交付所有项目也能复核，决定不影响任务状态和项目授权。
