@@ -69,6 +69,37 @@ export async function checkIA(page,projects,rows) {
   await page.getByRole("option",{name:"项目知识库"}).click();
   await page.locator(".memory-dialog .mem").waitFor();
   await page.keyboard.press("Escape");
+  const idea = {id:crypto.randomUUID(),title:"散步灵感",original:"给路线录一段声音",tags:[],status:"Inbox",
+    projects:projects.slice(0,2).map(p=>p.ID),updated_at:new Date().toISOString(),version:1,context:[]};
+  const link = (kind,target,label="")=>({kind,target,label,src:idea.id});
+  const writes = [];
+  await page.route("**/app/board/ideas",r=>{
+    const {kind} = r.request().postDataJSON();
+    if (kind==="idea_write") writes.push(kind);
+    return r.fulfill({json:kind==="idea_get"?idea:kind==="idea_search"?{total:1,items:[idea]}:
+      kind==="idea_links"?[...idea.projects.map(id=>link("project",id)),link("project",crypto.randomUUID()),
+        link("ticket",rows[0][0].ID,"可用任务"),link("ticket",crypto.randomUUID(),"失效任务")]:[]});
+  });
+  await resources.locator("a").click();
+  await page.locator(".idea-title").click();
+  const detail = page.locator(".idea-detail");
+  await detail.getByText("给路线录一段声音").waitFor();
+  await detail.getByText(/查看关联/).click();
+  await detail.getByText("打开概况",{exact:true}).first().waitFor();
+  await detail.getByText(/项目暂不可用/).waitFor();
+  assert.equal(await detail.getByText("打开概况",{exact:true}).count(),2);
+  await detail.getByText("打开概况",{exact:true}).first().click();
+  await resources.waitFor();
+  assert.equal(page.url(),overview);
+  await page.goBack();
+  await detail.getByText("打开概况",{exact:true}).first().waitFor();
+  await detail.getByText("来源",{exact:true}).click();
+  await detail.getByText("打开任务",{exact:true}).last().click();
+  await detail.getByText(/无法确认任务/).waitFor();
+  await detail.getByText("打开任务",{exact:true}).first().click();
+  await page.waitForURL("**/*ticket="+rows[0][0].ID);
+  assert.deepEqual(writes,[]);
+  await page.goto("about:blank");
   await page.route("**/owner/setup", r=>r.fulfill({json:{preferences:{version:0},authentication:"local",has_projects:false}}));
   await page.route("**/app/board/workspace/catalog",r=>r.fulfill({json:[]}));
   await page.goto(url+"#projects");

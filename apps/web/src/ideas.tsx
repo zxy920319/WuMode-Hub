@@ -108,6 +108,7 @@ export function Ideas({
     [status,filter]=useState<string>(prior?.status || ""),
     [tag,setTag]=useState<string>(prior?.tag || ""),
     [offset,page]=useState<number>(prior?.offset || 0);
+  const [catalogReady, ready] = useState(false);
   const [created,track]=useState("");
   const [data, setData] = useState<Result>(),
     [revision, reload] = useState(0),
@@ -151,7 +152,10 @@ export function Ideas({
           cache: "no-store",
         });
         if (!r.ok) throw Error(String(r.status));
-        setProjects(await r.json());
+        const catalog = await r.json();
+        if (ctrl.signal.aborted) return;
+        setProjects(catalog);
+        ready(true);
         const result = await ideasApi<Result>(
           csrf,
           {
@@ -443,7 +447,7 @@ export function Ideas({
             </>
           ))}
         {selected && (
-          <IdeaDetail
+          <IdeaDetail catalogReady={catalogReady || !!error}
             key={selected}
             id={selected}
             csrf={csrf}
