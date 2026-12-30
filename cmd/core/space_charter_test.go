@@ -84,10 +84,13 @@ func spaceFixture(t *testing.T, ctx context.Context, h *ownerServer, member uuid
 		for _, id := range ids {
 			check(id, "M6 unaffected work continues")
 		}
-		raw, err := h.withSpaceReview(ctx, member, &run, `{"ticket":{}}`)
+		raw, err := h.withSpaceReview(ctx, member, &run, `{"ticket":{"definition":{"acceptance":[{"id":"AC-1"}]}}}`)
 		must(err)
 		if !strings.Contains(string(raw), `"charter_changed_since_start":true`) || !strings.Contains(string(raw), "preserve explicit human acceptance") {
 			t.Fatal("review advice missing")
+		}
+		if !strings.Contains(string(raw), `"start_revision":1`) || !strings.Contains(string(raw), `"charter_review_candidates":["AC-1"]`) {
+			t.Fatal("missing comparison", string(raw))
 		}
 		must(pool.QueryRow(ctx, "SELECT revision FROM execution_charters WHERE execution_id=$1", run).Scan(&n))
 		if n != 1 {
