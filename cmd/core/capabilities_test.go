@@ -77,9 +77,10 @@ func TestCapabilitiesCoverage(t *testing.T) {
 		return false
 	})
 	handlers := map[string]string{
-		"/context-preview": "board.context-preview",
-		"/find":            "board.find",
-		"/memory":          "memory.capabilities", "/files": "files.list", "/properties": "board.properties", "/ideas": "ideas.idea_search",
+		"/document-sources": "board.document_sources",
+		"/context-preview":  "board.context-preview",
+		"/find":             "board.find",
+		"/memory":           "memory.capabilities", "/files": "files.list", "/properties": "board.properties", "/ideas": "ideas.idea_search",
 		"/automation": "automation.catalog", "/waza": "waza.list", "/launch": "board.launch", "/delivery": "board.delivery",
 		"/edit": "board.task", "/workspace": "projects.edit_project", "/vault": "vault.vault_status", "/vault/dispatch": "vault.vault_dispatch",
 		"/vault/control": "vault.vault_control", "/activity": "board.activity_snapshot", "/stream": "board.stream",

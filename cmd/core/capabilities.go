@@ -189,7 +189,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		"access":   "capabilities request_access",
 		"board":    "activity_observe activity_snapshot force_close_preview force_close continue_work_preview continue_work labels set_labels change_log delivery delivery_status delivery_gaps requirement_view requirement_link requirement_withdraw requirement_retire requirement_restore task discussion_task reference message receipt offer_tickets accept_tickets",
 		"projects": "create_project edit_project archive_project restore_project",
-		"spec":     "spec publish_spec instruction publish_instruction",
+		"spec":     "spec publish_spec instruction publish_instruction document_relation",
 		"ideas":    "idea_portable idea_evidence idea_sources idea_export idea_search idea_get idea_version idea_links idea_history idea_brief idea_excerpt idea_trace idea_untrace idea_write",
 		"vault":    "vault_status vault_pair vault_dispatch vault_control",
 		"calendar": "calendar occurrences move_occurrence complete_occurrence skip_occurrence create_entry edit_entry cancel_entry create_reminder edit_reminder cancel_reminder",
@@ -208,6 +208,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 			add(area+"."+kind, "manage", kind, entry, kind != "capabilities" && kind != "labels" && kind != "calendar" && kind != "vault_status", extra...)
 		}
 	}
+	add("board.document_sources", "manage", "document_sources", "manage document_sources", false)
 	add("board.milestone_baseline", "manage", "milestone_baseline", "manage milestone_baseline", true)
 	add("board.milestone_baseline_read", "manage", "milestone_baseline_read", "manage milestone_baseline_read", false)
 	add("vault.history", "manage", "vault_history", "manage vault_history", true)
@@ -251,7 +252,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		}
 		ops[key] = op
 	}
-	for _, name := range []string{"space_list", "space_preview", "space_apply"} {
+	for _, name := range []string{"space_list", "space_preview", "space_apply", "architecture_update"} {
 		memory("memory."+name, name, "memory work", true, false)
 	}
 	for _, name := range strings.Fields("capabilities receipt lessons history changes diff export propose feedback save events reviews review pending activity preview import") {

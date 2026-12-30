@@ -82,8 +82,10 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 	var audit json.RawMessage
 	advance := int64(1)
 	switch in.Kind {
+	case "document_relation":
+		return q.changeDocumentRelation(ctx, c, in)
 	case "milestone_baseline":
-		return q.setMilestoneBaseline(ctx,c,in)
+		return q.setMilestoneBaseline(ctx, c, in)
 	case "requirement_link", "requirement_withdraw", "requirement_retire", "requirement_restore":
 		return q.changeRequirement(ctx, c, in)
 	case "create_project":

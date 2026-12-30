@@ -1,3 +1,5 @@
+import { SpecArchive } from "./spec-archive";
+import { DocumentPreview } from "./document-preview";
 import { FoundationEditor } from "./foundation-editor";
 import {useDraftGuard} from "./use-draft-guard";
 import { Image } from "lucide-react";
@@ -1107,6 +1109,20 @@ export function WorkspacePanel({
                     disabled={p.archived || dirty}
                   />
                   <h3 data-area="docs">Instructions · Specs</h3>
+                  <DocumentPreview key={"document-preview:"+p.id} project={p.id} csrf={csrf}
+                    disabled={dirty||busy||p.archived} onDraft={async(id,version)=>{
+                      if(busy||dirty||p.archived)return;
+                      wait(true);
+                      try {
+                        const [detail]=await read<Doc[]>("/"+p.id+"/"+id);
+                        if(!detail||detail.id!==id||detail.archived||detail.row_version!==version) {
+                          warn(t("The source changed. Preview again.","原件已变化，请重新预览。"));
+                          return;
+                        }
+                        choose(detail);
+                      } catch { warn(t("Could not load document","文档读取失败")); }
+                      finally { wait(false); }
+                    }}/>
                   <p>{t("Instructions are ongoing project rules, such as running regression tests before a merge. Tasks use the published instructions.","项目指令（Instructions）写长期规则，例如「合并前运行回归测试」。任务按项目已发布的指令执行。")}</p>
                   <p>{t("A Spec describes one requirement, such as file upload limits. Publish it, then link it to relevant tasks.","需求规格（Spec）写本次目标和验收条件，例如「一次可上传 10 个附件」。发布后，由相关任务引用。")}</p>
                   <p>{t("Saving a draft does not publish it or replace the published version.","保存草稿不会发布，也不会替换已发布版本。")}</p>
@@ -1258,14 +1274,9 @@ export function WorkspacePanel({
               )}
               {d.kind === "spec" && !!d.row_version && p && <FileLibrary project={p.id} csrf={csrf} target={d.id} kind="spec" />}
               {d.kind === "spec" && !!d.row_version && (
-                <button
-                  disabled={dirty || p.archived}
-                  onClick={() => save(false, true)}
-                >
-                  {d.archived
-                    ? t("Restore spec", "恢复规格")
-                    : t("Archive spec", "归档规格")}
-                </button>
+                <SpecArchive key={p.id + "/" + d.id + "/" + d.row_version}
+                  project={p.id} csrf={csrf} doc={d} disabled={dirty || p.archived}
+                  save={() => void save(false, true)} />
               )}
               {old && diff && (
                 <>
