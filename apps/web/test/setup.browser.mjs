@@ -70,12 +70,22 @@ export async function checkSetup(page,fixture,mobile){
     projects.push({id:p.Project,name:p.Name,description:p.Description,project_key:p.Key,repository:p.Repository,row_version:1});
     return r.fulfill({status:204});
   });
-  let machines=[];
+  let machines=[], doctor={run_id:"",state:""};
   await page.route("**/owner/assistant",r=>{
     const input=r.request().postDataJSON();
     actions.push(input.action);
     if(input.action==="list")return r.fulfill({json:machines});
     if(input.action==="presence")return r.fulfill({json:[]});
+    if(input.action==="doctorStatus")return r.fulfill({json:doctor});
+    if(input.action==="doctorRepair"){
+      assert.equal(input.deviceId,machines[0].deviceId);
+      doctor={state:"awaiting_event",action:input.action,run_id:input.requestId,observed_at:Math.floor(Date.now()/1000),rollback:"none"};
+      return r.abort();
+    }
+    if(input.action==="doctorResume"){
+      assert.equal(input.requestId,doctor.run_id);
+      doctor.state="verified";return r.fulfill({json:doctor});
+    }
     if(input.action==="projectHealth"){
       const observed_at=Math.floor(Date.now()/1000);
       const checks=(input.operation==="repository"?
@@ -83,7 +93,7 @@ export async function checkSetup(page,fixture,mobile){
         [["DEVICE_LEASE","no_device","manual"]]).map(([code,reason,next_action])=>({
           code,reason,next_action,source:"Hub",scope:"main",revision:1,observed_at
         }));
-      return r.fulfill({json:{project_id:input.projectId,operation:input.operation,checks,expires_at:observed_at+30}});
+      return r.fulfill({json:{project_id:input.projectId,device_id:input.deviceId,operation:input.operation,checks,expires_at:observed_at+30}});
     }
     if(input.action==="project-summary")return r.fulfill({json:{project_id:input.projectId,repository:null,policy:null}});
     return r.fulfill({status:403});
@@ -324,7 +334,20 @@ export async function checkSetup(page,fixture,mobile){
   await next.getByText(/暂无可用电脑/).waitFor();
   assert.equal(await next.getByRole("link",{name:"连接电脑"}).getAttribute("href"),"/owner/#access");
   assert.equal(await next.getByText(/DEVICE_LEASE/).isVisible(),false);
+  machines=[{computer:"Studio",deviceId:crypto.randomUUID(),online:true}];
   await next.getByLabel("核对内容").selectOption("hook");
+  const doctorPanel=next.locator(".hook-doctor");
+  await doctorPanel.getByText("仅检查注册").waitFor();
+  assert.ok(!actions.includes("doctorRepair"));
+  await doctorPanel.getByText("修复会话注册").click();
+  await doctorPanel.getByText(/请先刷新记录/).waitFor();
+  await doctorPanel.getByText("刷新修复记录").click();
+  await doctorPanel.getByText(/请在 Cursor/).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await doctorPanel.getByText("继续复验",{exact:true}).click();
+  await doctorPanel.getByText(/通过新会话复验/).waitFor();
+  assert.equal(actions.filter(a=>a==="doctorRepair").length,1);
+  machines=[];
   await next.getByText(/CLI Hook 上报/).waitFor();
   await next.getByLabel("核对内容").selectOption("manual");
   await button("预览核对要求").click();
@@ -334,7 +357,7 @@ export async function checkSetup(page,fixture,mobile){
   await next.getByText(/目标分支未保护/).waitFor();
   await next.getByText(/未知.*核对规则读取权限/).waitFor();
   assert.equal(writes.length,1);
-  assert.ok(actions.every(a=>["presence","project-summary","list","projectHealth"].includes(a)),JSON.stringify(actions));
+  assert.ok(actions.every(a=>["presence","project-summary","list","projectHealth","doctorStatus","doctorRepair","doctorResume"].includes(a)),JSON.stringify(actions));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.route("**/owner/setup",r=>r.fulfill({json:{preferences:{version:0},authentication:"tailnet",has_projects:true}}));
   await page.route("**/app/board/home-health",r=>r.fulfill({json:{service:"disabled"}}));

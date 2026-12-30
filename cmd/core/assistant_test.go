@@ -173,6 +173,47 @@ func TestAssistant(t *testing.T) {
 	if !strings.Contains(call("owner:list", 200), "\"available\":true") {
 		t.Fatal("ready")
 	}
+	t.Run("Doctor lease and receipt", func(t *testing.T) {
+		saved := input
+		defer func() { input = saved; input.RequestID = uuid.New(); call("renew", 200); input = saved }()
+		input.RequestID = uuid.New()
+		call("owner:doctorStatus", 403)
+		if _, e := pool.Exec(ctx, "UPDATE assistant_devices SET summary_read=true WHERE device_id=$1", d); e != nil {
+			t.Fatal(e)
+		}
+		input.DoctorVersion = 1
+		input.RequestID = uuid.New()
+		call("renew", 200)
+		input.RequestID = uuid.New()
+		input.Dispatch = uuid.New()
+		run, command := input.RequestID, input.Dispatch
+		first := call("owner:doctorRepair", 200)
+		if !strings.Contains(first, "pending") || call("owner:doctorRepair", 200) != first {
+			t.Fatal("duplicate")
+		}
+		input.RequestID = uuid.New()
+		if !strings.Contains(call("renew", 200), run.String()) {
+			t.Fatal("missing offer")
+		}
+		input.Doctor = &doctorSummary{Run: run, Command: command, State: "awaiting_event", Reason: "event", Rollback: "none", At: time.Now().Unix()}
+		input.LeaseID = uuid.New()
+		call("doctor", 403)
+		input.LeaseID = saved.LeaseID
+		call("doctor", 200)
+		call("doctor", 200)
+		input.Doctor = nil
+		if !strings.Contains(call("owner:doctorStatus", 200), "awaiting_event") {
+			t.Fatal("receipt")
+		}
+		input.RequestID = uuid.New()
+		if strings.Contains(call("renew", 200), run.String()) {
+			t.Fatal("replayed")
+		}
+		if _, e := pool.Exec(ctx, "UPDATE assistant_devices SET summary_read=false WHERE device_id=$1", d); e != nil {
+			t.Fatal(e)
+		}
+		call("owner:doctorStatus", 403)
+	})
 	t.Run("context modes", func(t *testing.T) {
 		old := input
 		defer func() { input = old; input.RequestID = uuid.New(); call("renew", 200); input = old }()
