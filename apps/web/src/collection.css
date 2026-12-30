@@ -414,3 +414,26 @@
 @media(prefers-reduced-motion: reduce){
   .hub-next .library .project-grid article {transition:none}
 }
+
+.hub-next .waza-effects {
+  width:100%; min-width:0; display:grid; gap:12px;
+  overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr);
+}
+.hub-next article .waza-effects {margin-top:14px; padding-top:16px; border-top:1px solid var(--line)}
+.hub-next .waza-effects :is(.effect-line, .effect-version) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+}
+.hub-next .waza-effects .effect-version {
+  padding:16px 0; border-top:1px solid var(--line); justify-content:space-between;
+}
+.hub-next .waza-effects .effect-version small {display:block; margin-top:6px}
+.hub-next .waza-effects .effect-line strong {margin-right:auto}
+.hub-next .waza-effects :is(button,select) {
+  min-height:40px; padding:6px 12px; color:var(--accent-dark); border:1px solid var(--line);
+}
+.hub-next .waza-effects select {flex:1 1 165px; min-width:0; max-width:100%}
+.hub-next .waza-effects canvas {width:100%; max-width:640px; display:block; background:var(--accent-pale)}
+@media (max-width:720px) {
+  .hub-next .waza-effects :is(button,select) {min-height:44px}
+  .hub-next .waza-effects select {flex-basis:100%}
+}

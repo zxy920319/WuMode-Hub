@@ -429,7 +429,7 @@ export async function checkPriority(page, projects, rows, mobile){
   assert.equal(await waza.getByLabel("标题",{exact:true}).inputValue(),"保留标题");
   page.once("dialog", d=>d.accept());
   await click(waza.getByText("取消",{exact:true}));
-  await click(waza.locator("nav button").last());
+  await click(waza.locator("nav").getByText("组合技",{exact:true}));
   await click(waza.locator(".primary"));
   await waza.locator("form input").fill("组合测试");
   for(const id of ["A","B","A"]) await waza.locator("select").selectOption(id);

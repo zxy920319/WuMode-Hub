@@ -749,9 +749,19 @@ if (process.env.WUMODE_DRAFT_TEST) {
     process.exit(0);
   } else if ((process.env.WUMODE_WAZA_TEST || process.env.WITCHUP_WAZA_TEST) === "1") {
     let rows = [], combos = [];
+    const effect={id:"e",name:"Flash",version:1,latest:1,size:400,sha256:"a".repeat(64),refs:[]};
     await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copied=text}}}));
     await page.route("**/app/board/waza", route => {
       const input = route.request().postDataJSON();
+      if(input.kind==="effect_list")return route.fulfill({json:[effect]});
+      if(input.kind==="effect_bind"){
+        assert.equal(input.id,rows[0].id);
+        assert.equal(input.version,rows[0].version);
+        assert.ok(input.request_id);
+        rows[0].version++;
+        effect.refs=input.effect.id?[{id:input.id,title:rows[0].title}]:[];
+        return route.fulfill({json:{ok:true}});
+      }
       if(input.kind==="choices")return route.fulfill({json:rows});
       if(input.kind==="get")return route.fulfill({json:rows.find(p=>p.id===input.id).body});
       if(input.combo){
@@ -776,6 +786,20 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await main.locator("article").getByText("Check 中文").waitFor();
       await page.reload();
       await main.locator("article").getByText("Check 中文").waitFor();
+      const fx=main.locator(".waza-effects");
+      await fx.locator("select").selectOption("e/1");
+      await fx.getByRole("button",{name:"绑定",exact:true}).click();
+      await fx.getByText("解除绑定").waitFor();
+      await main.locator(".waza-copy").click();
+      await page.waitForFunction(()=>window.copied==="Check 中文");
+      await main.locator("nav").getByText("特效库").click();
+      await fx.getByText(/引用招式.*Review/).waitFor();
+      assert(await fx.getByText("删除版本").isDisabled());
+      assert(await fx.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await main.locator("nav").getByText("招式",{exact:true}).click();
+      await fx.getByText("解除绑定").click();
+      await fx.getByText("未绑定").waitFor();
+      assert.deepEqual(effect.refs,[]);
       await main.getByRole("button",{name:"用于任务",exact:true}).click();
       const composer=page.locator("dialog.next-compose[open]");
       await composer.locator("select").selectOption(projects[0].ID);
@@ -787,16 +811,16 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await main.locator("textarea").fill("Updated");
       await main.locator(".primary").click();
       await main.locator("article").getByText("Updated").waitFor();
-      await main.locator("input").fill("missing");
+      await main.locator("input[type=search]").fill("missing");
       await main.locator("article").waitFor({state:"detached"});
-      await main.locator("input").fill("Updated");
+      await main.locator("input[type=search]").fill("Updated");
       await main.locator("article").getByText("Updated").waitFor();
       page.once("dialog", dialog => dialog.accept());
       await main.locator("article > button").last().click();
       await main.locator("article").waitFor({state:"detached"});
       assert.deepEqual(rows,[]);
       rows=[{id:"1",title:"Audit",body:"Review UI"},{id:"2",title:"Redesign",body:"Design UI"}];
-      await main.locator("nav button").last().click();
+      await main.locator("nav").getByText("组合技",{exact:true}).click();
       await main.locator(".primary").click();
       await main.locator("form input").fill("Design");
       await main.locator("select").selectOption("2");
@@ -820,7 +844,7 @@ if (process.env.WUMODE_DRAFT_TEST) {
       await main.locator("summary").first().waitFor();
       assert.deepEqual(combos[0].steps,["1","2"]);
       await page.reload();
-      await main.locator("nav button").last().click();
+      await main.locator("nav").getByText("组合技",{exact:true}).click();
       await main.locator("summary").first().click();
       await main.getByText("Review UI").waitFor();
       await main.locator("li button").last().click();

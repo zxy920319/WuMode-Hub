@@ -134,6 +134,9 @@ func testAgentPrompts(t *testing.T, h *ownerServer, call func(string, string, an
 	if detail.ID != combo.ID || detail.Version != 2 || len(detail.Steps) != 2 || detail.Steps[0].Body != b.Body || detail.Steps[1].ID != a.ID {
 		t.Fatal("stale/wrong combo")
 	}
+	call(route, legacy.Hub[p1], req(p1, "waza", promptRequest{Kind: "effect_list", Effect: &db.EffectRequest{}}), nil, 403)
+	call(route, legacy.Hub[p1], req(p1, "waza", promptRequest{Kind: "effect_delete", Key: uuid.New(), Effect: &db.EffectRequest{ID: uuid.New(), Version: 1}}), nil, 403)
+	testEffectAPI(t, h.store.Workspace, func(r promptRequest, code int) json.RawMessage { return invoke(p1, "waza", r, code) })
 	var audit bool
 	must(h.store.Pool.QueryRow(t.Context(), "SELECT EXISTS(SELECT FROM command_receipts WHERE workspace_id=$1 AND project_id=$2 AND actor_id=$3 AND session_id=$4 AND request_key=$5)", h.store.Workspace, p1, c.Actor, status.Session, saved.Key).Scan(&audit))
 	if !audit {
