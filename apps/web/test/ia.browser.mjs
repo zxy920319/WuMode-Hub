@@ -70,6 +70,8 @@ export async function checkIA(page,projects,rows) {
     const params=new URL(r.request().url()).searchParams;
     log.push(params);
     assert.equal(r.request().method(),"GET");
+    if (params.get("view")==="manage")
+      return r.fulfill({json:[{ID:params.get("id"),Data:{Title:"变更说明",Body:"原文证据"},Notes:[]}]});
     return r.fulfill({json:params.get("offset")==="20"?{items:changes.slice(19)}:{items:changes.slice(0,20),next_offset:20}});
   });
   await page.goto(overview);
@@ -92,6 +94,24 @@ export async function checkIA(page,projects,rows) {
   await page.setViewportSize({width:320,height:680});
   assert.ok(await past.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await page.setViewportSize({width:1366,height:768});
+  for (const [q,field] of [["#101","pr"],[rows[0][0].Key,"ticket"],["想法","query"]]) {
+    const input=past.getByLabel("查找合并记录");
+    await input.fill(q);
+    await input.press("Enter");
+    await past.getByText(/已载入 20 条/).waitFor();
+    assert.equal(log.at(-1).get(field),q.replace("#",""));
+  }
+  await past.getByText("查看更早").click();
+  await past.getByText(/已载入 22 条/).waitFor();
+  await past.getByText("想法变化 0",{exact:true}).click();
+  await past.getByText("原文证据").waitFor();
+  assert.equal(await past.locator(".history-detail button").count(),1);
+  await past.getByRole("button",{name:/打开任务/}).click();
+  await page.waitForURL("**/*ticket="+rows[0][0].ID);
+  await page.goBack();
+  await past.getByText("原文证据").waitFor();
+  assert.equal(await past.getByLabel("查找合并记录").inputValue(),"想法");
+  assert.equal(await past.locator("article").count(),22);
   await past.getByRole("button",{name:"关闭历程"}).click();
   await resources.getByText("项目知识库").click();
   await page.locator(".memory-dialog .mem").waitFor();

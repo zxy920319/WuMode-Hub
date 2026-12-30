@@ -1,3 +1,4 @@
+import { changeSearch } from "./history-pages";
 import { loadJSON } from "./get-json";
 import { useEffect, useState } from "react";
 import { t } from "./pwa-language";
@@ -191,15 +192,10 @@ export function Timeline({
     view: ledger ? "evidence" : "merges",
     offset: String(offset),
   });
-  if (!ledger && filter)
-    args.set(
-      /^#?\d+$/.test(filter)
-        ? "pr"
-        : /^[a-z][a-z0-9]+-\d+$/i.test(filter)
-          ? "ticket"
-          : "query",
-      filter.replace(/^#(?=\d+$)/, ""),
-    );
+  if (!ledger && filter) {
+    const {field,term} = changeSearch(filter);
+    args.set(field,term);
+  }
   const { data, status } = useSource<Page>(url + "?" + args);
   const more = !!data?.more || data?.next_offset !== undefined;
   return (

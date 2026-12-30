@@ -84,7 +84,7 @@ export function ProjectOverview({
           aria-expanded={historyOpen} aria-controls={historyOpen ? "project-history" : undefined}
           onClick={()=>setHistory(!historyOpen)}>{t("Project history","项目历程")} <ArrowRight size={16} /></button>}
       </div>
-      {historyOpen && <ProjectHistory project={project} close={()=>{
+      {historyOpen && <ProjectHistory project={project} cards={cards} show={show} close={()=>{
         setHistory(false);
         historyButton.current?.focus();
       }}/>}
