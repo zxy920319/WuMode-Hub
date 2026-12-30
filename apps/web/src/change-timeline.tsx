@@ -4,7 +4,7 @@ import { t } from "./pwa-language";
 import { mergeDate } from "./merge-date";
 import { zh } from "./pwa-language";
 
-type Merge = {
+export type Merge = {
   id: string;
   merge: {
     summary: string;
@@ -37,7 +37,7 @@ type RecordRow = {
   Evidence: string;
   Release: string;
 };
-type Page = {
+export type Page = {
   items?: Merge[];
   next_offset?: number;
   records?: RecordRow[];
