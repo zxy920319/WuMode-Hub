@@ -270,7 +270,13 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		memoryUnavailable(w, readiness)
 		return
 	}
-	v, err := index.View(ctx, db.MemoryIdentity{Project: in.Project}, true)
+	var v *db.MemoryView
+	var err error
+	if in.Action == "charter" {
+		v, err = charterView(ctx, index, db.MemoryIdentity{Project: in.Project})
+	} else {
+		v, err = index.View(ctx, db.MemoryIdentity{Project: in.Project}, true)
+	}
 	if err != nil {
 		memoryError(w, 503)
 		return

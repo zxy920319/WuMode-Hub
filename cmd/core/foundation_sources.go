@@ -37,7 +37,7 @@ func (s *ownerServer) foundationSources(ctx context.Context, who db.MemoryIdenti
 		}
 		return uuid.Nil, state("unavailable")
 	}
-	v, err := idx.View(ctx, who, true)
+	v, err := charterView(ctx, idx, who)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return idx.Source, state("not_visible")
 	}
@@ -45,6 +45,31 @@ func (s *ownerServer) foundationSources(ctx context.Context, who db.MemoryIdenti
 		return uuid.Nil, state("unavailable")
 	}
 	return idx.Source, sharedCharter(v)
+}
+
+// A standalone Hub project need not have a Memory file. Only a charter
+// lookup can treat this as an empty result, and only on a healthy index.
+func charterView(ctx context.Context, idx db.MemoryIndex, who db.MemoryIdentity) (*db.MemoryView, error) {
+	v, err := idx.View(ctx, who, true)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return v, err
+	}
+	active, e := idx.Active(ctx)
+	if e != nil {
+		return nil, e
+	}
+	var independent bool
+	e = idx.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived)
+ AND NOT EXISTS(SELECT FROM memory_writes WHERE workspace_id=$1 AND project_id=$2 AND state='pending')
+ AND NOT EXISTS(SELECT FROM project_space_setup WHERE workspace_id=$1 AND project_id=$2)
+ AND NOT EXISTS(SELECT FROM memory_projects WHERE workspace_id=$1 AND project_id=$2 AND snapshot_id=$3)`, idx.Workspace, who.Project, active.ID).Scan(&independent)
+	if e != nil {
+		return nil, e
+	}
+	if !independent {
+		return nil, err
+	}
+	return &db.MemoryView{Workspace: idx.Workspace, Snapshot: active.ID, Commit: active.CommitSha}, nil
 }
 
 func sharedCharter(v *db.MemoryView) *knowledge.SharedReference {

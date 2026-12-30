@@ -8,7 +8,7 @@ import { getJSON } from "./get-json";
 import { postJSON } from "./post-json";
 import { AgentCheckouts, RepositoryTools, ImportedFiles } from "./workspace-activity";
 import {Memory} from "./memory";
-import { MemorySpaces } from "./memory-spaces";
+import { MemorySpaces, SpacePicker, type SpaceSetup } from "./memory-spaces";
 import { Modal } from "./modal";
 import { FileLibrary } from "./file-library";
 import {useLive} from "./live";
@@ -22,6 +22,8 @@ import { publicationDiff } from "./document-model.js";
 import { t } from "./pwa-language";
 const base = "/app/board/workspace";
 type Project = {
+  setup?:SpaceSetup;
+  targetSpace?:string;
   category?: string;
   background?: string;
   dimming?: number;
@@ -394,11 +396,25 @@ export function WorkspacePanel({
     warn("");
   }
   async function afterCreation(id:string) {
+    if(p?.targetSpace && !p.row_version) {
+      setStartedHere(id);
+      mark(false);
+      selectArea("settings");
+      try {await refresh(id)}
+      catch {
+        checkProject(id);
+        warn(t("Project saved. Reopen this ID to finish space setup.","项目已保存，请核对原项目编号继续加入空间。"));
+      }
+      return;
+    }
     if(!assist) {
       if(created) finishProject(id);
       else await load(id);
       return;
     }
+    await openDraft(id);
+  }
+  async function openDraft(id:string) {
     // Project creation already succeeded. Never resubmit the project when
     // opening the optional planning step fails.
     setStartedHere(id);
@@ -430,7 +446,8 @@ export function WorkspacePanel({
         return;
       }
       mark(false);
-      await afterCreation(id);
+      if(p?.row_version)await openDraft(id);
+      else await afterCreation(id);
     } catch {
       checkProject(id);
       warn(t("Creation unconfirmed. Verify this ID before saving again.","创建结果未知，再次保存前请核对原项目编号。")+" "+id);
@@ -452,6 +469,8 @@ export function WorkspacePanel({
         }
       : {
           Action: "project",
+          SetupSpace: !p.row_version ? p.targetSpace : undefined,
+          ReviewDraft: !p.row_version && assist,
           Category: p.category || "",
           Background: p.background || "",
           Dimming: p.dimming || 0,
@@ -596,7 +615,13 @@ export function WorkspacePanel({
           (!d ? (
             <>
               {!p.row_version && (
-                <><label className="project-idea">
+                <>
+                {projects.filter(x=>x.setup&&!x.archived).map(x=>
+                  <button type="button" key={x.id} onClick={()=>{
+                    if(!discard())return;
+                    selectArea("settings");setStartedHere(x.id);void load(x.id);
+                  }}>{t("Resume space setup","继续加入空间")} · {x.name}</button>)}
+                <label className="project-idea">
                   <span id="project-idea-label">{t("Describe this project in one sentence", "用一句话介绍这个项目")}</span>
                   <textarea
                     rows={2}
@@ -624,6 +649,9 @@ export function WorkspacePanel({
                   />
                   <small id="project-idea-hint">{t("We’ll suggest a name and key. You can also enter them below.", "自动生成项目名称和编号，也可以直接在下方填写。")}</small>
                 </label>
+                <SpacePicker key={p.id} projects={projects} csrf={csrf}
+                  selected={p.targetSpace??""} choose={targetSpace=>{select({...p,targetSpace});mark(true)}}
+                  template={seed?.name|| (p.default_ticket_type==="code"?t("Code","代码项目"):t("General","通用项目"))}/>
                 <label className="foundation-opt-in">
                   <input type="checkbox" checked={assist} onChange={event=>setAssist(event.target.checked)}/>
                   {t("Review a collaboration draft after creation","创建后整理协作草稿")}
@@ -781,7 +809,11 @@ export function WorkspacePanel({
                   </label>
                 )}
                 <div className="project-options full-field" key={p.id+":"+creating}>
-                  {!!p.row_version && !p.archived && <MemorySpaces project={p.id} csrf={csrf} />}
+                  {!!p.row_version && !p.archived && <MemorySpaces project={p.id} csrf={csrf} setup={p.setup} draft={async()=>{
+                    if(!discard())return;
+                    wait(true);
+                    try{await openDraft(p.id)}finally{wait(false)}
+                  }} />}
                   <details open={!creating} className="project-appearance-options">
                     <summary><Image size={18} aria-hidden />{t("Appearance","外观")}
                       <small>{p.background?.startsWith("data:") ? t("Photo","照片") :

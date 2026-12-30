@@ -76,6 +76,15 @@ func (m *workSession) membership(in memoryCommand) (any, error) {
 			return nil, err
 		}
 		result["History"] = history
+		if m.owner {
+			var target string
+			if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT space_id FROM project_space_setup WHERE workspace_id=$1 AND project_id=$2),'')`, w, p).Scan(&target); err != nil {
+				return nil, err
+			}
+			if target != "" {
+				result["SetupSpace"] = target
+			}
+		}
 		return result, nil
 	}
 	if !writable || active.CommitSha != in.Commit {

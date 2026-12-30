@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FoundationSources } from "./foundation-sources";
 import { Layers } from "lucide-react";
 import { HubIcon } from "./hub-icon";
 import { postJSON } from "./post-json";
@@ -8,6 +9,7 @@ type Option = { ID: string; Name: string; Member: boolean; Documents: number; Ch
 type Selection = { Origin: string; Space: string };
 type Change = Selection & { Commit: string; Time: string; State: string };
 type Catalog = {
+  SetupSpace?: string;
   Commit: string;
   Spaces: Option[];
   Before: string[];
@@ -17,11 +19,78 @@ type Catalog = {
 type Preview = Selection & { Preview: string; Commit: string; After: string[] };
 type Write = Preview & { RequestID: string };
 
-export function MemorySpaces({ project, csrf }: { project: string; csrf: string }) {
+export function SpacePicker({projects,csrf,choose,selected,template}:{
+  projects:{id:string;name:string;archived:boolean}[];csrf:string;
+  choose:(id:string)=>void; selected:string;template:string;
+}) {
+  const available=projects.filter(p=>!p.archived);
+  const [source,selectSource]=useState(available[0]?.id??"");
+  const [catalog,set]=useState<Catalog>();
+  const [message,warn]=useState("");
+  const [busy,wait]=useState(false);
+  const [locked,requestAccess]=useState(false);
+  async function load(enable=false){
+    wait(true);
+    warn("");
+    try {
+      if(enable){
+        const access=await postJSON("/app/board/memory",csrf,{Project:source,Action:"enable"});
+        if(!access.ok)throw access.status;
+      }
+      const res=await postJSON("/owner/personal-memory",csrf,{Project:source,Action:"space_list"});
+      if(!res.ok)throw res.status;
+      const data:Catalog=await res.json();
+      if(selected&&!data.Spaces.some(s=>s.ID===selected))choose("");
+      set(data);
+      requestAccess(false);
+    }catch(status){
+      set(undefined);
+      if(selected)choose("");
+      requestAccess(status===403);
+      warn(status===403?t("Choose a project with Memory access in this session.","请选择本次会话已允许读取记忆的项目。"):
+        t("Cannot check spaces. Retry or start independently.","暂时无法核对空间，可重试或独立建项。"));
+    }finally{wait(false)}
+  }
+  if(!available.length)return null;
+  const target=catalog?.Spaces.find(s=>s.ID===selected);
+  return <details className="full-field">
+    <summary>{t("Start from a space","从空间建项")} · {target?.Name||t("Optional","选填")}</summary>
+    <div className="project-option-fields">
+      <label>{t("Read the space list through","通过已有项目读取空间列表")}
+        <select value={source} disabled={busy} onChange={e=>{
+          selectSource(e.target.value);set(undefined);if(selected)choose("");warn("");requestAccess(false);
+        }}>{available.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+      </label>
+      <button type="button" disabled={busy} onClick={()=>load(locked)}>{locked?t("Allow reading this project for this session","允许本次会话读取所选项目记忆"):t("Check spaces","查看空间")}</button>
+      {message&&<p role="alert">{message}</p>}
+      {catalog&&<label>{t("New project membership","新项目归属")}
+        <select value={selected} onChange={e=>choose(e.target.value)}>
+          <option value="">{t("Independent","独立项目")}</option>
+          {catalog.Spaces.map(s=><option key={s.ID} value={s.ID}>{s.Name} · {s.ID}</option>)}
+        </select>
+      </label>}
+      {target&&<div role="status" className="full-field">
+        <p>{t("Template","预选模板")} · {template} · {t("No documents or permissions copied.","不复制文档和权限。")}</p>
+        <p>{t("Only the new project joins after confirmation.","建项后另行确认，仅新项目加入。")}
+          {target.Documents} {t("shared documents become accessible. Only adopted charters apply. Add project differences as needed.","份共享文档将可读，只有已采用的宪章会生效。按需补充项目差异。")}</p>
+        {!catalog?.Writable&&<p>{t("Read only. You can finish joining later.","当前只读，可在建项后继续加入。")}</p>}
+      </div>}
+    </div>
+  </details>;
+}
+
+export type SpaceSetup={review:boolean;pending?:string};
+export function MemorySpaces({ project, csrf, setup: initial, draft }: {
+  project:string;csrf:string;setup?:SpaceSetup;draft?:()=>void;
+}) {
+  // A live refresh may clear the server's pending flag as soon as the
+  // index advances. Keep this project's confirmation visible until exit.
+  const [setup]=useState(initial);
   const [catalog, setCatalog] = useState<Catalog>();
   const [origin, leave] = useState("");
   const [space, join] = useState("");
   const [preview, show] = useState<Preview>();
+  const [receipt,check]=useState(setup?.pending);
   const [pending, keep] = useState<Write>();
   const [busy, wait] = useState(false);
   const [disabled, locked] = useState(false);
@@ -31,6 +100,8 @@ export function MemorySpaces({ project, csrf }: { project: string; csrf: string 
   const label = (id: string) => options.find(s => s.ID === id)?.Name || id;
   const names = (ids: string[]) => ids.map(label).join(" · ") || t("None", "无");
   const latest = catalog?.History[0];
+  const target=setup&&catalog?.SetupSpace;
+  const joined=target&&catalog?.Before.includes(target);
   const undo = latest && latest.State === "indexed" && latest.Commit === catalog?.Commit &&
     !options.some(s => s.ID === latest.Space && s.CharterSource);
 
@@ -56,6 +127,15 @@ export function MemorySpaces({ project, csrf }: { project: string; csrf: string 
     try {
       if (task === "enable") {
         await send("enable");
+        notify();
+      }
+      if(receipt){
+        const result=await send("receipt",{Receipt:receipt});
+        if(result.Status!=="searchable"){
+          say(t("Saved. Check again when indexing finishes.","已保存，等待索引生效。请核对原请求。"));
+          return;
+        }
+        check(undefined);
         notify();
       }
       if (task === "preview" && catalog) {
@@ -87,6 +167,7 @@ export function MemorySpaces({ project, csrf }: { project: string; csrf: string 
       join("");
       const data: Catalog = await send("space_list");
       setCatalog(data);
+      if(setup&&data.SetupSpace&&data.Spaces.some(s=>s.ID===data.SetupSpace&&!s.Member))join(data.SetupSpace);
       locked(false);
     } catch (status) {
       show(undefined);
@@ -108,13 +189,20 @@ export function MemorySpaces({ project, csrf }: { project: string; csrf: string 
     }
   }
 
-  return <details className="memory-spaces" onToggle={e => {
+  return <details className="memory-spaces" open={!!setup} onToggle={e => {
     if (e.currentTarget.open && !pending && !busy) void run("load");
   }}>
     <summary><Layers size={18} aria-hidden />{t("Memory spaces", "记忆空间")}
       <small>{catalog ? names(catalog.Before) : "Memory"}</small><HubIcon name="ChevronDown" />
     </summary>
     <div className="project-option-fields" aria-busy={busy}>
+      {setup&&<div className="full-field">
+        {t("Project saved","项目已保存")} · <code>{project}</code>
+        {joined?<><p role="status">{t("Membership verified","已核实成员归属")} · {target} · {catalog?.Commit.slice(0,10)}</p>
+          <FoundationSources key={catalog?.Commit} project={project} csrf={csrf}/></>:
+          <p>{t("Space setup incomplete. Check membership before relying on shared rules.","空间加入尚未核实，请先核对归属再采用共享规则。")} {target}</p>}
+        {draft&&<button type="button" disabled={busy} onClick={draft}>{setup.review?t("Continue to collaboration draft","继续整理协作草稿"):t("Add project differences","补充项目差异")}</button>}
+      </div>}
       {message && <div className="full-field" role={failed ? "alert" : "status"}>{message}</div>}
       {busy && <div className="full-field" role="status">{t("Checking…", "正在核对…")}</div>}
       {catalog && <div className="full-field">{t("Current spaces", "当前归属")} · {names(catalog.Before)}</div>}
@@ -143,6 +231,7 @@ export function MemorySpaces({ project, csrf }: { project: string; csrf: string 
       {latest && <div className="full-field space-last">{t("Last change", "最近变更")} · {new Date(latest.Time).toLocaleString()} · {label(latest.Origin) || "—"} → {label(latest.Space) || "—"} · {latest.Commit.slice(0, 8)}{latest.State === "pending" && t(" (pending)", "（待生效）")}</div>}
       <div className="full-field space-actions">
         {disabled ? <button type="button" disabled={busy} onClick={() => run("enable")}>{t("Allow reading for this session", "允许本次会话读取")}</button> :
+          receipt ? <button type="button" disabled={busy} onClick={()=>run("load")}>{t("Check saved request","核对已保存的请求")}</button> :
           pending ? <button type="button" disabled={busy} onClick={() => run("apply")}>{t("Check original request", "核对原请求")}</button> :
           preview ? <>
             <button type="button" disabled={busy} onClick={() => show(undefined)}>{t("Cancel", "取消")}</button>
