@@ -26,6 +26,7 @@ type GuidanceRule struct {
 }
 
 type GuideSource struct {
+	Body             string   `json:"body,omitempty"`
 	Spaces           []string `json:"spaces,omitempty"`
 	Fixed            bool     `json:"fixed,omitempty"`
 	OwnerPublished   bool     `json:"-"`

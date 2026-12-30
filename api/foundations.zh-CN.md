@@ -30,7 +30,7 @@
 
 普通规则默认不可覆盖。共享规则可显式声明 `overridable: true`。本项目已发布的 Instructions 使用同一 decision、相同或更窄的 scope，并用 `override_reason` 说明例外。两份发布均须来自项目所有者。项目级规则也可在同一份 Instructions 中明确允许组件例外。来源下标、范围和理由见 overrides。两个 Space 仍是平级声明，互斥时并列。只暂停依赖 conflicts 中相应决策与范围的操作。任何例外都不能改变权限、发布或任务门禁。
 
-按票读取时包含本票与祖先约束的工单 ID、版本和验收项 ID（constraints），以及采用的已发布 Spec。正文从同版本 context 读取。未配置工作区发布源时 workspace_defaults 标为 unconfigured，个人偏好不充当默认规则。repository_rules 为 verify_local_agents 时应在当前仓库核对 AGENTS.md 与目录补充，不能假定已读取本地文件。无仓库或未核对时分别显示 unbound 或 not_checked。
+按票读取时包含本票与祖先约束的工单 ID、版本和验收项 ID（constraints）。工单 context 的 rule_basis 同时列出所采用的已发布 Spec。为兼容旧版简报，manage foundations 仍只加入 object_id 选定的 Spec。正文从同版本 context 读取。未配置工作区发布源时 workspace_defaults 标为 unconfigured，个人偏好不充当默认规则。repository_rules 为 verify_local_agents 时应在当前仓库核对 AGENTS.md 与目录补充，不能假定已读取本地文件。无仓库或未核对时分别显示 unbound 或 not_checked。
 
 已开始执行的 space_principles 给出仍有权读取的同一原件的 start_revision 和 comparison。变更后 charter_review_candidates 列出需判断影响的验收项，实际影响由条款比对确定，保留原执行证据。移除成员关系后不回显原空间正文或标题。
 

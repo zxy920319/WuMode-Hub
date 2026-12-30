@@ -10,6 +10,13 @@ import (
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
+func (s *ownerServer) charterSourceID() uuid.UUID {
+	if s.memorySource == nil {
+		return uuid.Nil
+	}
+	return s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch).Source
+}
+
 // Project access covers adopted Hub publications. Memory has an independent
 // grant. Only expose its reference; opening the document requires a fresh read.
 func (s *ownerServer) foundationSources(ctx context.Context, who db.MemoryIdentity, permitted func() bool) (uuid.UUID, *knowledge.SharedReference) {
