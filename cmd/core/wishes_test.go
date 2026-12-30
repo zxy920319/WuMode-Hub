@@ -92,7 +92,7 @@ func TestWishPrivacy(t *testing.T) {
 	if result, err := pool.Exec(ctx, `UPDATE ideas SET version=2,data='{"status":"Archived"}' WHERE workspace_id=$1 AND id=$2 AND version=1 AND data='{"title":"shared idea"}' RETURNING id`, ws, idea); err != nil || result.RowsAffected() != 1 {
 		t.Fatal(err)
 	}
-	share := wishCommand{ID: c.ID, Action: "share", Expected: 1, Request: uuid.New(), Project: &f.p, Summary: "walk daily"}
+	share := wishCommand{ID: c.ID, Action: "share", Expected: 1, Request: uuid.New(), Project: &f.p, wishContribution: wishContribution{Summary: "walk daily", Contribution: "record steps", Verification: "diary"}}
 	f.call(t, &share, 409)
 	share.Expected = 2
 	f.call(t, &share, 204)

@@ -224,7 +224,7 @@ func TestMemorySpaces(t *testing.T) {
 	}
 	check(false)
 	run(owner, prepare("other", ""), nil)
-	for _, key := range []string{"SOLO", "SOLOGIT", "SPACE", "SPACEGIT"} {
+	for _, key := range []string{"SOLO", "SOLOGIT", "SPACE", "SPACEGIT", "WISH", "WISHGIT", "SPACEWISH", "SPACEWISHGIT"} {
 		t.Run("first session "+key, func(t *testing.T) { checkProjectSetup(t, s, key, bare) })
 	}
 	if root := os.Getenv("WUMODE_RELOCATION_CLI"); root != "" {
