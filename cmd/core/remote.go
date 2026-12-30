@@ -871,6 +871,15 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return nil
 			})
 		}
+		if action == "complete" && in.Kind == "milestone_child" {
+			if err = q.CompleteMilestoneChild(ctx, target, requirements, in); err != nil {
+				return db.Reply{}, nil, err
+			}
+			out.Version++
+			out.State = "done"
+			body, err := json.Marshal(out)
+			return db.Reply{Status: 200, Body: body}, nil, err
+		}
 		if action == "complete" && in.Kind == "milestone_result" {
 			result, err := q.SubmitMilestoneResult(ctx, target, current, sid, in, requirements)
 			if err != nil {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -49,6 +50,7 @@ type MilestoneResult struct {
 }
 
 type MilestoneResultView struct {
+	Completed   bool              `json:"completed,omitempty"`
 	Integration *IntegrationCheck `json:"integration,omitempty"`
 	Current     *MilestoneResult  `json:"current"`
 	History     []MilestoneResult `json:"history"`
@@ -161,18 +163,30 @@ func (q *Queries) MilestoneResults(ctx context.Context, a RemoteContextParams) (
 	if err != nil && !(errors.Is(err, pgx.ErrNoRows) && live.CanonicalJson != "") {
 		return view, err
 	}
-	rows, err := q.db.Query(ctx, `SELECT id,milestone_id,execution_id,snapshot_id,version,recorded_at,payload
- FROM milestone_results WHERE workspace_id=$1 AND project_id=$2 AND ticket_id=$3 ORDER BY version DESC`, a.WorkspaceID, a.ProjectID, a.ID)
+	rows, err := q.db.Query(ctx, `SELECT m.id,m.milestone_id,m.execution_id,m.snapshot_id,m.version,m.recorded_at,m.payload,
+ CASE WHEN m.version+1=$4 AND m.snapshot_id<>$5 THEN s.canonical_json ELSE '' END,
+ EXISTS (SELECT FROM execution_results er WHERE (er.workspace_id,er.project_id,er.execution_id)=($1,$2,m.execution_id)
+ AND er.payload->>'milestone_child'='true' AND er.payload->>'implementation_id'=m.id::text)
+ FROM milestone_results m JOIN context_snapshots s
+ ON (s.workspace_id,s.project_id,s.ticket_id,s.id)=(m.workspace_id,m.project_id,m.ticket_id,m.snapshot_id)
+ WHERE m.workspace_id=$1 AND m.project_id=$2 AND m.ticket_id=$3 ORDER BY m.version DESC`, a.WorkspaceID, a.ProjectID, a.ID, live.RowVersion, live.SnapshotID)
 	if err != nil {
 		return view, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		result := MilestoneResult{Ticket: a.ID}
-		if err = rows.Scan(&result.ID, &result.Milestone, &result.Execution, &result.Snapshot, &result.Version, &result.RecordedAt, &result.MilestoneEvidence); err != nil {
+		var previous string
+		var completed bool
+		if err = rows.Scan(&result.ID, &result.Milestone, &result.Execution, &result.Snapshot, &result.Version, &result.RecordedAt, &result.MilestoneEvidence, &previous, &completed); err != nil {
 			return view, err
 		}
-		if live.State == "in_progress" && live.RowVersion == result.Version && live.SnapshotID == result.Snapshot {
+		// Closing the containing board changes readiness, not the accepted
+		// contribution. An open handoff still requires the exact snapshot.
+		closed := live.State == "done" && completed && live.RowVersion == result.Version+1
+		view.Completed = view.Completed || closed
+		open := live.State == "in_progress" && live.RowVersion == result.Version && live.SnapshotID == result.Snapshot
+		if open || closed && (live.SnapshotID == result.Snapshot || sameCompletedInputs(previous, live.CanonicalJson)) {
 			view.Current = &result
 			view.Status = "pending_integration"
 		}
@@ -209,4 +223,33 @@ func (q *Queries) MilestoneResults(ctx context.Context, a RemoteContextParams) (
 		}
 	}
 	return view, nil
+}
+
+// A consumer may already have completed against a handoff when its
+// producer closes. Match that exact immutable ID and commit; never excuse
+// a replaced dependency, changed gate or different requirements.
+func sameCompletedInputs(previous, current string) bool {
+	decode := func(raw string) map[string]any {
+		var fields map[string]any
+		dec := json.NewDecoder(strings.NewReader(raw))
+		dec.UseNumber()
+		if dec.Decode(&fields) != nil {
+			return nil
+		}
+		delete(fields, "ready")
+		deps, _ := fields["dependencies"].([]any)
+		for _, d := range deps {
+			dep, _ := d.(map[string]any)
+			if dep["state"] != "in_progress" || dep["implementation_id"] == nil || dep["completion_id"] != nil || dep["requires"] != nil {
+				continue
+			}
+			dep["state"], dep["completion_id"] = "done", dep["implementation_id"]
+			for _, k := range []string{"implementation_id", "availability", "source_commit", "target_branch"} {
+				delete(dep, k)
+			}
+		}
+		return fields
+	}
+	before := decode(previous)
+	return before != nil && reflect.DeepEqual(before, decode(current))
 }

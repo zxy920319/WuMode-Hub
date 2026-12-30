@@ -166,6 +166,7 @@ func (r Requirements) Check(summary string, evidence map[string]string) bool {
 }
 
 type VerifiedDelivery struct {
+	MilestoneResult string `json:",omitempty"`
 	Branch          string `json:",omitempty"`
 	BindingRevision uint64 `json:",omitempty"`
 	Snapshot        string `json:",omitempty"`

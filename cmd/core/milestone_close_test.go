@@ -15,6 +15,9 @@ func (j progressJourney) closeVerified() {
 	p := j.read()
 	steps := []string{"A upload", "B download", "equal content"}
 	v := db.GoalReview{Manifest: p.Manifest, Goal: p.Goal, Entry: "fixture", Scenarios: []db.GoalScenario{{Criterion: "AC-1", Environment: "isolated", Version: strings.Repeat("1", 40), Expected: steps, Observed: []string{"A upload", "A download", "equal content"}, Passed: true, Evidence: "fixture comparison"}}}
+	if pub, ok := p.Deliveries[42]; ok {
+		v.Scenarios[0].Version = pub.Result
+	}
 	request := func() remote.Request {
 		raw, _ := json.Marshal(v)
 		return remote.Request{Ticket: j.id, Key: uuid.New(), Snapshot: *current.Snapshot, Version: current.Version, Kind: "milestone_close", Task: raw, Summary: "verified", Evidence: map[string]string{"AC-1": "verified", "goal.status": "achieved", "goal.result": "observed", "goal.evidence": "scenario", "goal.gaps": "none"}}
@@ -29,7 +32,7 @@ func (j progressJourney) closeVerified() {
 	j.call("complete", in, 200)
 	j.call("complete", request(), 409)
 	view := j.read()
-	if view.Review == nil || view.Review.Status != "achieved" || view.State != "done" || len(view.Deliveries) != 2 {
+	if view.Review == nil || view.Review.Status != "achieved" || view.State != "done" || len(view.Deliveries) != len(p.Deliveries) {
 		j.t.Fatal(view.Review, view.State, view.DeliveryGaps)
 	}
 	for _, x := range p.Items {
@@ -37,7 +40,7 @@ func (j progressJourney) closeVerified() {
 			j.t.Fatal(x.Key, got.State)
 		}
 	}
-	j.t.Log("verified and reread 23 children and milestone")
+	j.t.Log("verified and reread children and milestone", p.Total)
 }
 
 func (j progressJourney) nestedValidation() {
