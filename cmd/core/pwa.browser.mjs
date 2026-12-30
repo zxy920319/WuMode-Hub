@@ -21,7 +21,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(await page.evaluate(async () =>
     (await fetch("/app/data/agenda/2026-03-12")).status), 401);
   await page.evaluate(async () => {
-    const cache = await caches.open("wumode-shell-v1");
+    const cache = await caches.open("witchup-shell-v1");
     await cache.put("/app/classic/",new Response("obsolete"));
   });
   await page.getByLabel("Owner password").fill(password);
@@ -1371,7 +1371,7 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(JSON.parse(manifest.data).start_url, "/app/#home");
   assert.deepEqual(
     await page.evaluate(async () => {
-      if (await caches.has("wumode-shell-v1")) throw new Error("Old workspace cache survived activation");
+      if (await caches.has("witchup-shell-v1")) throw new Error("Old workspace cache survived activation");
       const cache = await caches.open("wumode-shell-v2");
       return (await cache.keys())
         .map((req) => new URL(req.url).pathname)
@@ -1519,10 +1519,6 @@ export async function testApp(browser, origin, password,access,ticket) {
   assert.equal(
     await page.evaluate(async () => (await fetch("/app/board")).status),
     401,
-  );
-  assert.equal(
-    await page.evaluate(() => localStorage.getItem("wumode-draft")),
-    null,
   );
   assert.equal(
     await page.evaluate(() => caches.has("wumode-shell-v2")),

@@ -9,13 +9,7 @@ if (typeof window !== "undefined") window.wumodeDrafts = (() => {
     let found = false;
     try {
       for (const key of Object.keys(sessionStorage)) {
-        const legacy = key === "wumode-editor" || key === "wumode-board-draft";
-        if (legacy) {
-          try {
-            const item = JSON.parse(sessionStorage.getItem(key));
-            if ((item?.sessionID || item?.session) !== id) continue;
-          } catch { continue; }
-        } else if (!key.startsWith("wumode-draft::" + id + ":")) continue;
+        if (!key.startsWith("wumode-draft::" + id + ":")) continue;
         found = true;
         if (remove) sessionStorage.removeItem(key);
       }
@@ -27,11 +21,6 @@ if (typeof window !== "undefined") window.wumodeDrafts = (() => {
       if (localStorage.getItem(calendar(id)) !== null) {
         found = true;
         if (remove) localStorage.removeItem(calendar(id));
-      }
-      const old = JSON.parse(localStorage.getItem("wumode-draft"));
-      if (old?.session === id) {
-        found = true;
-        if (remove) localStorage.removeItem("wumode-draft");
       }
     } catch {}
     return found;

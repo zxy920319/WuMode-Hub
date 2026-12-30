@@ -161,8 +161,7 @@ export function OwnerBoard({
   const hydrated = useRef("");
   const quick = draftKey(sessionID, project, "quick");
   const last = useRef(
-    readSession(draftKey(sessionID, requested, "quick"), sessionID) ??
-      readSession("wumode-board-draft", sessionID),
+    readSession(draftKey(sessionID, requested, "quick"), sessionID),
   );
   const [state, setState] = useState(
     Object.hasOwn(labels, initial.current.get("state") || "")

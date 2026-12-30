@@ -54,7 +54,8 @@ self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(shell)));
 });
 self.addEventListener("activate", (event) =>
-  event.waitUntil(self.clients.claim()),
+  // Purge obsolete public pages before taking control. Never serve their contents.
+  event.waitUntil(caches.delete("witchup-shell-v1").then(() => self.clients.claim())),
 );
 registerRoute(
   ({ url, sameOrigin }) =>

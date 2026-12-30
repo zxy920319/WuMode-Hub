@@ -76,7 +76,7 @@ function failure(status) {
 const drafts = window.wumodeDrafts;
 async function clearAppCache() {
   if ('caches' in window) {
-    try { await Promise.all(['wumode-shell-v1', 'wumode-shell-v2'].map(key => caches.delete(key))); } catch {}
+    try { await caches.delete('wumode-shell-v2'); } catch {}
   }
 }
 async function expired() {
