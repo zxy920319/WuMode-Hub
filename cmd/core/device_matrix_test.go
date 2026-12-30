@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -84,6 +85,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		rr := request(action, key, in)
 		if rr.Code != want {
 			t.Fatalf("%s got %d want %d", action, rr.Code, want)
+		}
+		if want == 429 && in.Kind == "milestone_candidate" {
+			var problem struct {
+				Code                     string `json:"machine_code"`
+				Retry                    int    `json:"retry_after"`
+				State, Next, Stage, Auth string
+			}
+			if json.Unmarshal(rr.Body.Bytes(), &problem) != nil || problem.Code != "GITHUB_RATE_LIMITED" || problem.Retry < 1 || rr.Header().Get("Retry-After") != strconv.Itoa(problem.Retry) || problem.Stage != in.Kind || problem.Auth != "public_no_app" || problem.State != "pending_verification" || problem.Next != "retry_same_request" || bytes.Contains(rr.Body.Bytes(), []byte("private")) {
+				t.Fatal("missing or unsafe recovery response")
+			}
 		}
 		var out remote.Response
 		if want == 200 && json.Unmarshal(rr.Body.Bytes(), &out) != nil {

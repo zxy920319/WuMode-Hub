@@ -737,6 +737,14 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		cmd.Operation += "/" + in.Kind + "/" + in.Object.String()
 	}
 	var check deliveryCheck
+	milestonePreflight := func(ctx context.Context, q *db.Queries) error {
+		binding, err := q.CurrentBinding(ctx, workspace, in.Project)
+		if err != nil {
+			return err
+		}
+		check.binding = binding
+		return errVerifyDelivery
+	}
 	apply := func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
 		if action != "manage" {
 			if err := q.LockTicketProject(ctx, workspace, in.Project, action == "complete"); err != nil {
@@ -760,7 +768,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return q.PublishMilestone(ctx, cmd, in, func(pub db.Publication) error {
 					if check.publication == nil {
 						check.publication = &pub
-						return errVerifyDelivery
+						return milestonePreflight(ctx, q)
 					}
 					if !check.verified || !check.publication.Matches(pub) {
 						return pgx.ErrNoRows
@@ -772,7 +780,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return q.IntegrateMilestone(ctx, cmd, in, func(i db.IntegrationCheck) error {
 					if check.integration == nil {
 						check.integration = &i
-						return errVerifyDelivery
+						return milestonePreflight(ctx, q)
 					}
 					if *check.integration != i || !check.verified {
 						return pgx.ErrNoRows
@@ -855,7 +863,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				if check.publication == nil {
 					check.publication = &pub
 					check.runtime = runtime
-					return errVerifyDelivery
+					return milestonePreflight(ctx, q)
 				}
 				if !check.verified || !check.publication.Matches(pub) || check.runtime != runtime {
 					return pgx.ErrNoRows
@@ -1002,6 +1010,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, errVerifyDelivery) {
 		err = s.verifyDelivery(ctx, &check, in.Merges)
+		if check.provider != nil {
+			if milestoneDiagnostics(w, check.provider, in.Kind, err) {
+				return
+			}
+		}
 		if errors.Is(err, githubapp.ErrLimited) {
 			var limit githubapp.RateLimit
 			if errors.As(err, &limit) {

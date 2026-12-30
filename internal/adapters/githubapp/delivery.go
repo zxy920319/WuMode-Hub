@@ -112,19 +112,16 @@ func (a *App) Lookup(ctx context.Context, id int64) (RepoInfo, error) {
 	return info, nil
 }
 func (a *App) ReadPull(ctx context.Context, s PRSource) (Pull, error) {
+	return (repoReader{ctx: ctx, app: a, remote: s.Remote}).pull(s.Number)
+}
+
+func (r repoReader) pull(number int64) (Pull, error) {
 	var p Pull
-	if !s.Remote.Valid() || s.Number < 1 {
+	if number < 1 {
 		return p, ErrInvalid
 	}
-	path := fmt.Sprintf("repos/%s/pulls/%d", s.Remote.FullName, s.Number)
-	var err error
-	if !a.Selected(s.Remote.ID) {
-		err = public(ctx, path, &p)
-	} else {
-		err = a.get(ctx, s.Remote.ID, path, &p)
-	}
-	if err != nil {
+	if err := r.get("pull", fmt.Sprintf("/pulls/%d", number), &p); err != nil {
 		return Pull{}, err
 	}
-	return p, p.Validate(s)
+	return p, p.Validate(PRSource{Remote: r.remote, Number: number})
 }
