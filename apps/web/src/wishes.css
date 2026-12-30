@@ -39,7 +39,7 @@ dialog.wishes {
   width: auto;
   justify-self: start;
 }
-.wishes label:has(input[type="checkbox"]) {
+.wishes .wish-toggle {
   display: flex;
   align-items: center;
 }

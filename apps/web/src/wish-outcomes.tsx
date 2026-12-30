@@ -424,7 +424,7 @@ export function Outcomes({
                         <input required name="AIReference" />
                       </label>
                     )}
-                    <label>
+                    <label className="wish-toggle">
                       <input
                         type="checkbox"
                         name="Handoff"
@@ -451,7 +451,7 @@ export function Outcomes({
                     )}
                   </>
                 )}
-                <label>
+                <label className="wish-toggle">
                   <input
                     type="checkbox"
                     name="Drift"
