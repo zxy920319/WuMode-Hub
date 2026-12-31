@@ -79,6 +79,14 @@ func TestWishPrivacy(t *testing.T) {
 	retry.Original = "different"
 	f.call(t, &retry, 409)
 	f.projects(t)
+	query, _ := json.Marshal(map[string]string{"query": c.Original})
+	req := httptest.NewRequest("POST", boardPath+"/find", bytes.NewReader(query))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	f.s.board(rec, req, f.owner)
+	if rec.Code != 200 || strings.Contains(rec.Body.String(), c.ID.String()) || strings.Contains(rec.Body.String(), c.Original) {
+		t.Fatal("wish in shared search", rec.Code)
+	}
 	if strings.Contains(f.overview(t, f.p), c.Original) {
 		t.Fatal("original leaked")
 	}
