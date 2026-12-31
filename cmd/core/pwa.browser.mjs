@@ -976,6 +976,7 @@ export async function testApp(browser, origin, password,access,ticket) {
       const response = await original(input,init);
       if (!/^\/app\/board\/[\da-f-]+\/[\da-f-]+$/.test(input)) return response;
       const rows = await response.json();
+      window.ticketPointer=input.split("/")[3]+" · "+rows[0].Key+" · handoff · 请按自身权限读取当前 context。";
       rows[0].Sessions=sessions;
       rows[0].Activity=["decision recorded","password=test-placeholder"];
       return Response.json(rows);
@@ -993,12 +994,19 @@ export async function testApp(browser, origin, password,access,ticket) {
     await commands.nth(i).click();
     assert.ok((await page.evaluate(()=>window.note)).endsWith("/"+linked[i].ID+"/"+linked[i].Native));
   }
+  // The sessions injected into the UI are absent from the actual Hub.
+  const beforeHandoff=await page.evaluate(()=>window.note);
   await page.getByText("Manual handoff",{exact:true}).last().click();
+  const rejected=page.waitForResponse(r=>r.url().endsWith("/context-preview"));
   await page.getByRole("button",{name:"Copy Handoff Note"}).click();
-  // The legacy copy now checks the current ticket and selected session first.
-  await page.waitForFunction(id => window.note?.includes(id), linked[2].ID);
-  const note=await page.evaluate(()=>window.note);
-  assert.ok(note.includes(linked[2].ID)&&note.includes("Child item")&&note.includes("decision recorded")&&!note.includes("test-placeholder"));
+  assert.equal((await rejected).status(),404);
+  await page.getByText("Ticket or session unavailable. Nothing was copied.").waitFor();
+  assert.equal(await page.evaluate(()=>window.note),beforeHandoff);
+  // A real ticket, independently of any session, exports only its pointer.
+  await page.getByRole("button",{name:"Handoff preview",exact:true}).first().click();
+  await page.getByRole("button",{name:"Copy ticket pointer only"}).click();
+  await page.waitForFunction(()=>window.note===window.ticketPointer);
+  await page.getByRole("button",{name:"Close preview",exact:true}).click();
   await page.evaluate(()=>window.restoreSessionTest());
   await page.getByText(/Linked sessions · 3/).click();
   await page.locator("#tab-overview").click();
