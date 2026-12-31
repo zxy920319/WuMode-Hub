@@ -87,7 +87,8 @@ func (s *ownerServer) importCollections(ctx context.Context) error {
 		if !expiry.After(time.Now()) {
 			continue
 		}
-		id := uuid.NewSHA1(owner, []byte("wumode/waste-watch/"+date.Day))
+		// The UUID namespace is persistent: changing it creates a second reminder.
+		id := uuid.NewSHA1(owner, []byte("witchup/waste-watch/"+date.Day))
 		title := "垃圾收集 · " + date.Label
 		item, err := q.GetCalendarItem(ctx, db.GetCalendarItemParams{WorkspaceID: w, OwnerID: owner, ID: id})
 		if errors.Is(err, pgx.ErrNoRows) {

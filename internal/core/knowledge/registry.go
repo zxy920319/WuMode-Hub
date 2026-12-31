@@ -19,13 +19,11 @@ var slugRE = regexp.MustCompile("^[a-z0-9]+(-[a-z0-9]+)*$")
 
 type Space struct {
 	ID, Name, Description string
-	Aliases               []string
 }
 type Project struct {
 	ID               string `yaml:"project_id"`
 	Key              string `yaml:"project_key"`
 	Slug, Name       string
-	Aliases          []string
 	Status           string `yaml:"source_status"`
 	Spaces, Includes []string
 	Repositories     []Repository
@@ -66,10 +64,6 @@ type Registry struct {
 	Projects map[string]Project
 	Slugs    map[string]string
 	Spaces   map[string]Space
-	// SpaceAliases maps legacy Space IDs to their current ID. Project and Space
-	// aliases are kept from Memory's registry so an upgrade can still resolve
-	// an old reference without rewriting identity-bearing values.
-	SpaceAliases map[string]string
 }
 
 // Reject aliases, non-string keys, duplicate keys and additional documents
@@ -135,7 +129,7 @@ func ReadRegistry(projects, spaces []byte, knownProject func(string) bool) (*Reg
 	}
 	r := &Registry{
 		Projects: map[string]Project{}, Slugs: map[string]string{},
-		Spaces: map[string]Space{}, SpaceAliases: map[string]string{},
+		Spaces: map[string]Space{},
 	}
 	for _, v := range s.Spaces {
 		if !slugRE.MatchString(v.ID) || r.Spaces[v.ID].ID != "" || strings.TrimSpace(v.Name) == "" {
@@ -143,18 +137,6 @@ func ReadRegistry(projects, spaces []byte, knownProject func(string) bool) (*Reg
 		}
 		r.Spaces[v.ID] = v
 	}
-	for _, v := range s.Spaces {
-		if !unique(v.Aliases) {
-			return nil, ErrRegistry
-		}
-		for _, alias := range v.Aliases {
-			if !slugRE.MatchString(alias) || alias == v.ID || r.Spaces[alias].ID != "" || r.SpaceAliases[alias] != "" {
-				return nil, ErrRegistry
-			}
-			r.SpaceAliases[alias] = v.ID
-		}
-	}
-	valid := make([]Project, 0, len(p.Projects))
 	for _, v := range p.Projects {
 		id, err := uuid.Parse(v.ID)
 		if err != nil || id == uuid.Nil || id.String() != v.ID || !knownProject(v.ID) || !slugRE.MatchString(v.Slug) || r.Slugs[v.Slug] != "" || r.Projects[v.ID].ID != "" || !unique(v.Spaces) || !unique(v.Includes) {
@@ -175,18 +157,6 @@ func ReadRegistry(projects, spaces []byte, knownProject func(string) bool) (*Reg
 		}
 		r.Projects[v.ID] = v
 		r.Slugs[v.Slug] = v.ID
-		valid = append(valid, v)
-	}
-	for _, v := range valid {
-		if !unique(v.Aliases) {
-			return nil, ErrRegistry
-		}
-		for _, alias := range v.Aliases {
-			if !slugRE.MatchString(alias) || alias == v.Slug || r.Slugs[alias] != "" {
-				return nil, ErrRegistry
-			}
-			r.Slugs[alias] = v.ID
-		}
 	}
 	return r, nil
 }

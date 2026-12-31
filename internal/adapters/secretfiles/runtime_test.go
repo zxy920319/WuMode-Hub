@@ -2,7 +2,9 @@ package secretfiles
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -21,7 +23,15 @@ func (a *audit) Record(_ context.Context, e authority.AuditEvent) error { a.even
 func TestMigrationAndRotation(t *testing.T) {
 	r := &Runtime{fresh(), fresh()}
 	token := "wu2_" + hex.EncodeToString(make([]byte, 32))
-	stored, err := r.Digest(token)
+	// Model the persistent credential index independently of the reader.
+	index := hmac.New(sha256.New, r.verifier[:])
+	index.Write([]byte("witchup/device/v2\x00"))
+	index.Write(make([]byte, 32))
+	stored := [32]byte(index.Sum(nil))
+	got, err := r.Digest(token)
+	if got != stored {
+		t.Fatal("device lookup key changed")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

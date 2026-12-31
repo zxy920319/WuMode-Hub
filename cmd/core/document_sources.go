@@ -66,7 +66,7 @@ func (s *sourceList) addMemory(v *db.MemoryView) {
 	s.Index = v.Commit
 	for i, e := range s.Entries {
 		if e.Kind == "project" && v.Project.ID == e.ID {
-			s.Entries[i].Path = strings.Join(append([]string{v.Project.Slug}, v.Project.Aliases...), " ")
+			s.Entries[i].Path = v.Project.Slug
 		}
 	}
 	for _, d := range v.Documents {

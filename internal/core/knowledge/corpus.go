@@ -66,36 +66,6 @@ func corpusMarkdown(name string) bool {
 	return strings.HasPrefix(name, "data/") && strings.HasSuffix(name, ".md") && path.Base(name) != "index.md"
 }
 
-func legacyAliasDirectory(r *Registry, name string) bool {
-	parts := strings.Split(name, "/")
-	if len(parts) < 4 || parts[0] != "data" {
-		return false
-	}
-	switch parts[1] {
-	case "spaces":
-		for _, space := range r.Spaces {
-			if space.ID != parts[2] {
-				for _, alias := range space.Aliases {
-					if alias == parts[2] {
-						return true
-					}
-				}
-			}
-		}
-	case "projects":
-		for _, project := range r.Projects {
-			if project.Slug != parts[2] {
-				for _, alias := range project.Aliases {
-					if alias == parts[2] {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
-}
-
 // LoadCorpus returns no candidate unless the entire manifest validates.
 // A shared byte budget bounds raw input; the caller sets it for its host.
 func LoadCorpus(ctx context.Context, tree Manifest, known func(string) bool, budget int64) (*Corpus, error) {
@@ -128,7 +98,7 @@ func LoadCorpus(ctx context.Context, tree Manifest, known func(string) bool, bud
 	c := &Corpus{tree.Commit(), r, map[string]Document{}, map[string]string{}}
 	standard := map[string]bool{}
 	for _, name := range tree.Paths() {
-		if !corpusMarkdown(name) || legacyAliasDirectory(r, name) {
+		if !corpusMarkdown(name) {
 			continue
 		}
 		raw, err := read(name)
