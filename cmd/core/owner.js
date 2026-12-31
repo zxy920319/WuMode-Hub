@@ -794,9 +794,12 @@ function renderAgents(data, csrf, projects) {
           element(
             'small',
             t(
-              'Automatic on the next projects --access within 24 hours. To sync now, run',
-              '24 小时内下次查询项目授权时自动领取。也可在受信任设备上立即同步',
-            ),
+              'Automatically collected on the next access check. ',
+              '设备下次查询项目授权时自动领取。',
+            ) + (pending.Expires.startsWith('9999')
+              ? t('Valid until revoked.', '有效期至撤销。')
+              : t('Expires ', '到期时间 ') + stamp(pending.Expires)) +
+              t(' To sync now on the trusted device, run', ' 在受信任设备上立即同步可运行'),
           ),
         );
         row.append(element('code', 'wumode projects --access'));
