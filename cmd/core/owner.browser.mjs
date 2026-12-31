@@ -182,7 +182,7 @@ try {
   const oldNonce=randomBytes(32);
   const oldChallenge=createHash('sha256').update(oldNonce).digest('hex');
   const approval=await a.request.post(url+'consent',{headers,data:{
-    Challenge:oldChallenge,Label:'Legacy test registration',Projects:[project],Scopes:['read'],
+    Challenge:oldChallenge,Label:'Project test registration',Projects:[project],Scopes:['read'],
   }});
   assert.equal(approval.status(),204);
   const cli=await request.newContext({ignoreHTTPSErrors:true});
@@ -201,35 +201,35 @@ try {
       headers:{Origin:ownerOrigin,Authorization:'Bearer '+old.Hub[project]},data:decision,
     });
     assert.equal(denied.status(),401);
-    const legacy = page => page.locator('#devices > .device').filter({hasText:'Legacy test registration'});
+    const scoped = page => page.locator('#devices > .device').filter({hasText:'Project test registration'});
     await a.reload();
-    const remove = legacy(a).getByRole('button',{name:'Revoke project access'});
+    const remove = scoped(a).getByRole('button',{name:'Revoke project access'});
     await remove.click();
-    assert.match(await a.locator('#settings-modal').innerText(),/Legacy test registration.*Registration/);
+    assert.match(await a.locator('#settings-modal').innerText(),/Project test registration.*Registration/);
     await a.keyboard.press('Escape');
-    await legacy(a).locator('.device-more > summary').click();
-    await legacy(a).getByText('Project permissions',{exact:true}).click();
-    assert.match(await legacy(a).innerText(),/Read project/);
-    await legacy(a).getByRole('switch').press('Space');
+    await scoped(a).locator('.device-more > summary').click();
+    await scoped(a).getByText('Project permissions',{exact:true}).click();
+    assert.match(await scoped(a).innerText(),/Read project/);
+    await scoped(a).getByRole('switch').press('Space');
     assert.match(await a.locator('#settings-modal').innerText(),/previous project limits and expiry/);
     await a.keyboard.press('Escape');
-    assert.equal(await legacy(a).getByRole('switch').evaluate(el=>document.activeElement===el),true);
-    assert.equal(await legacy(a).getByRole('switch').getAttribute('aria-checked'),'false');
-    await legacy(a).getByRole('switch').press('Space');
+    assert.equal(await scoped(a).getByRole('switch').evaluate(el=>document.activeElement===el),true);
+    assert.equal(await scoped(a).getByRole('switch').getAttribute('aria-checked'),'false');
+    await scoped(a).getByRole('switch').press('Space');
     await a.locator('#confirm').press('Enter');
-    await legacy(a).getByText('Authorized',{exact:true}).waitFor();
+    await scoped(a).getByText('Authorized',{exact:true}).waitFor();
     assert.equal((await a.request.post(url+'agent-access',{headers,data:decision})).status(),400);
     await remoteStatus(200,old.Hub[project]);
     await b.reload();
-    await legacy(b).getByText('已授权',{exact:true}).waitFor();
-    await legacy(b).getByRole('switch').tap();
+    await scoped(b).getByText('已授权',{exact:true}).waitFor();
+    await scoped(b).getByRole('switch').tap();
     await b.locator('#confirm').tap();
-    await legacy(b).getByText('已撤销',{exact:true}).waitFor();
+    await scoped(b).getByText('已撤销',{exact:true}).waitFor();
     await remoteStatus(401,old.Hub[project]);
-    await legacy(b).locator('.device-more > summary').tap();
-    await legacy(b).getByRole('button',{name:'撤销设备'}).tap();
+    await scoped(b).locator('.device-more > summary').tap();
+    await scoped(b).getByRole('button',{name:'撤销设备'}).tap();
     await b.locator('#confirm').tap();
-    await legacy(b).waitFor({state:'hidden'});
+    await scoped(b).waitFor({state:'hidden'});
   } finally {await cli.dispose()}
   await b.locator('[aria-controls="browsers"]').click();
   assert.ok(await b.locator('#other-sessions').evaluate(el => el.open));

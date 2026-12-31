@@ -97,7 +97,7 @@ listener. It drops responses after commit and checks recovery and revocation.
 ## Owner management and interrupted requests
 
 Use the same authenticated owner session for management through the web
-or the HTTP interface. GET `/owner/devices` returns `business_supported`,
+or the HTTP interface. GET `/owner/devices` returns
 `revision` and one device record per session. Group by `id` and `actor_id`.
 Use a live shared `unified_device` grant and its matching `session_id`
 for the decision. An optional `previous_access` of `expired` or `revoked`
