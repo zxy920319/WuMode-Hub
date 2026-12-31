@@ -59,7 +59,7 @@ export function Effects({csrf,prompt,changed}:Props) {
       if(controller.current.signal.aborted)return;
       const code=e instanceof Error?e.message:"";
       if(code==="401"||code==="403"){
-        setRows(undefined);setError(t("Access expired. Reconnect to the workspace.","授权已失效，请重新连接工作区。"));
+        setRows(undefined);setError(code==="403"?t("Missing permission to manage Waza effects.","当前账号无权管理招式效果。"):t("Check your workspace sign-in.","请检查工作区登录状态。"));
       }else if(code==="409"||code==="404"||code==="422"){
         setError(t("The version changed, is in use, or the package was rejected. Refresh to check.","版本已变化、仍被引用或包校验失败。请刷新核对。"));
       }else if(code==="invalid"){

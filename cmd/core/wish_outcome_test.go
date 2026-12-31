@@ -82,7 +82,7 @@ func TestWishNewSession(t *testing.T) {
 	f.projects(t)
 	share := wishCommand{Action: "share", ID: w.ID, Request: uuid.New(), Expected: 2, Project: &f.p, wishContribution: wishContribution{Summary: "handoff goal", Contribution: "recover decisions", Verification: "readback"}}
 	request(first, &share, true, 204)
-	if _, err = store.Pool.Exec(ctx, `UPDATE owner_sessions SET created_at=created_at-interval '2 days',expires_at=expires_at-interval '2 days' WHERE workspace_id=$1 AND id=$2`, store.Workspace, uuid.MustParse(identity.SessionID)); err != nil {
+	if _, err = store.Pool.Exec(ctx, `UPDATE owner_sessions SET created_at=created_at-interval '2 days',expires_at=now()-interval '1 day' WHERE workspace_id=$1 AND id=$2`, store.Workspace, uuid.MustParse(identity.SessionID)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = store.Pool.Exec(ctx, `UPDATE wish_events SET recorded_at=recorded_at-interval '2 days' WHERE workspace_id=$1`, store.Workspace); err != nil {

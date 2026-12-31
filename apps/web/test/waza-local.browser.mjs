@@ -48,6 +48,8 @@ export async function exercisePairing(page, item) {
   assert.equal(event.id, item.id);
   assert.equal(event.version, item.version);
   assert.equal(event.kind, "copy");
+  await page.reload();
+  await ui.getByText("断开本机 Deck").waitFor();
   replay = true;
   await page.evaluate(() => (window.copied = null));
   await button.click();

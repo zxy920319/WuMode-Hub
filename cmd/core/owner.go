@@ -186,9 +186,10 @@ func csrf(token string) string {
 }
 
 func setOwnerCookie(w http.ResponseWriter, token string) {
-	c := &http.Cookie{Name: ownerCookie, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
+	c := &http.Cookie{Name: ownerCookie, MaxAge: 365 * 86400, Value: token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
 	if token == "" {
-		c.MaxAge = -1
+		// Remember sign-out even on a trusted network. Explicit login replaces this marker.
+		c.Value = "signed-out"
 	}
 	http.SetCookie(w, c)
 }
@@ -318,6 +319,21 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(dialogDismissJS)
 		_, _ = w.Write(ownerJS)
 		return
+	case "POST /owner/resume":
+		// The verified tailnet identity may explicitly start a new session
+		// after sign-out. No background query can replace a revoked cookie.
+		if s.tailnet == nil || !single(r, "Sec-Fetch-Site", "same-origin") || !single(r, "Origin", s.origin) || len(r.Header.Values("Authorization")) != 0 || !readBody(w, r, &struct{}{}) {
+			w.WriteHeader(403)
+			return
+		}
+		token, err := s.store.OpenBrowserSession(r.Context())
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		setOwnerCookie(w, token)
+		w.WriteHeader(204)
+		return
 	case "POST /owner/login":
 		if s.tailnet != nil {
 			w.WriteHeader(404)
@@ -352,7 +368,7 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(503)
 		return
 	}
-	if auto && event.Decision != authority.Allowed {
+	if auto && len(cookies) == 0 && event.Decision != authority.Allowed {
 		token, err = s.store.OpenBrowserSession(ctx)
 		if err != nil {
 			w.WriteHeader(503)
@@ -363,11 +379,13 @@ func (s *ownerServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
-		setOwnerCookie(w, token)
 	}
 	if event.Decision != authority.Allowed {
 		w.WriteHeader(401)
 		return
+	}
+	if route == "GET /owner/sessions" {
+		setOwnerCookie(w, token)
 	}
 	if r.Method == "GET" {
 		if r.URL.Path == "/owner/maintenance" {

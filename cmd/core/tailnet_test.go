@@ -75,8 +75,13 @@ func testTailnetSession(t *testing.T, server *ownerServer) {
 	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode {
 		t.Fatal("cookie security")
 	}
-	if next := tailRequest(s, "/owner/sessions", "GET", cookie); next.Code != 200 || len(next.Result().Cookies()) != 0 {
+	if next := tailRequest(s, "/owner/sessions", "GET", cookie); next.Code != 200 || len(next.Result().Cookies()) != 1 || next.Result().Cookies()[0].Value != cookie.Value || cookie.MaxAge <= 0 {
 		t.Fatal("session not reused")
+	}
+	ended := *cookie
+	ended.Value = "signed-out"
+	if tailRequest(s, "/owner/sessions", "GET", &ended).Code != 401 {
+		t.Fatal("silently signed in after logout")
 	}
 	if tailRequest(s, "/owner/revoke", "POST", cookie).Code != 403 {
 		t.Fatal("CSRF")

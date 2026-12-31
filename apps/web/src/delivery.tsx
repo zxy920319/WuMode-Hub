@@ -222,7 +222,7 @@ export function useDelivery(project: string, revision: number, csrf: string) {
         headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body}).catch(()=>null);
       if(response && response.status>=400 && response.status<500){
         pending.current.delete(project);
-        warn(response.status===403 || response.status===401 ? t("Check owner access and sign in again.","请核对本人权限并重新登录。") :
+        warn(response.status===403 ? t("Owner permission required.","需要所有者权限。") : response.status===401 ? t("Check your sign-in.","请检查登录状态。") :
           t("Settings changed or invalid. Review the current values and retry.","版本冲突或配置无效，请核对最新配置后重试。"));
         if(response.status===409)refresh(x=>x+1);
         return;

@@ -115,7 +115,20 @@ function signedOut() {
   if (login) message.textContent = (location.hash.startsWith('#move=') || location.hash==='#move-start') ?
     t('Check the new address before signing in. Your previous login stays on the old site.','请先核对新地址，再重新登录。原站登录状态不会迁移。') :
     location.hash.startsWith('#connect=') ? t('Sign in to check the device fingerprint.', '登录后核对设备指纹。') : '';
-  if (!login) message.textContent = t('Session ended. Reload to reconnect through Tailscale.', '会话已结束，刷新即可通过 Tailscale 重新连接。');
+  if (!login) {
+    const resume = document.createElement('button');
+    resume.textContent = t('Sign in through Tailscale','通过 Tailscale 登录');
+    resume.onclick = async () => {
+      resume.disabled = true;
+      try {
+        const response = await request('resume', {});
+        if(response.ok) return await load(true);
+        message.replaceChildren(failure(response.status), resume);
+      } catch { message.replaceChildren(failure(503), resume); }
+      finally { resume.disabled = false; }
+    };
+    message.replaceChildren(t('Session ended. ', '会话已结束。'), resume);
+  }
 }
 
 async function request(action, body, csrf) {
@@ -174,7 +187,8 @@ async function load(afterLogin=false) {
     const label = (current ? t('Current session · ','本次会话 · ') : t('Session · ','会话 · ')) + session.id.slice(0,8);
     const info = element('div', label);
     const time = element('small', t('Started ', '建立于 ') + stamp(session.created));
-    if (session.expires) time.textContent += t(' · Expires ', ' · 到期于 ') + stamp(session.expires);
+    if (session.expires?.startsWith('9999')) time.textContent += t(' · Until revoked', ' · 直到撤销');
+    else if (session.expires) time.textContent += t(' · Expires ', ' · 到期于 ') + stamp(session.expires);
     const button = element('button', current
       ? login ? t('Sign out','退出登录') : t('End session','结束会话')
       : t('Revoke','撤销'), current ? '' : 'danger');

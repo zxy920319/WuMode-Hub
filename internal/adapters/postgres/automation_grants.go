@@ -12,15 +12,18 @@ import (
 	"time"
 )
 
+var continuousUntil = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+
 type AutomationGrant struct {
-	Device   uuid.UUID `json:"device_id"`
-	Provider string    `json:"provider"`
-	Model    string    `json:"model"`
-	Fields   []string  `json:"fields"`
-	Actions  []string  `json:"actions"`
-	Until    time.Time `json:"until"`
-	Enabled  *bool     `json:"enabled"`
-	Transfer bool      `json:"transfer"`
+	Device     uuid.UUID `json:"device_id"`
+	Provider   string    `json:"provider"`
+	Model      string    `json:"model"`
+	Fields     []string  `json:"fields"`
+	Actions    []string  `json:"actions"`
+	Continuous bool      `json:"continuous"`
+	Until      time.Time `json:"until"`
+	Enabled    *bool     `json:"enabled"`
+	Transfer   bool      `json:"transfer"`
 }
 
 func (g AutomationGrant) permits(plan a.Snapshot) bool {
@@ -92,6 +95,12 @@ func (q *Queries) SetGrant(ctx context.Context, cmd Command, in DefinitionReques
 		}
 		_, err = q.db.Exec(ctx, "UPDATE automation_grants SET version=version+1,enabled=false WHERE workspace_id=$1 AND project_id=$2 AND definition_id=$3 AND revision_id=$4", w, p, in.ID, in.Revision)
 	} else {
+		if g.Continuous {
+			if !g.Until.IsZero() && !g.Until.Equal(continuousUntil) {
+				return Reply{}, nil, ErrInvalidCommand
+			}
+			g.Until = continuousUntil
+		}
 		if plan.Projects[p.String()].OnLabel == "" || !g.permits(plan) || g.Device == uuid.Nil || old != uuid.Nil && old != g.Device && !g.Transfer {
 			return Reply{}, nil, ErrInvalidCommand
 		}

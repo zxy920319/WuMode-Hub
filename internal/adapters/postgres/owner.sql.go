@@ -94,7 +94,7 @@ func (q *Queries) currentOwnerSession(ctx context.Context, arg currentOwnerSessi
 
 const openOwnerSession = `-- name: openOwnerSession :one
 INSERT INTO owner_sessions(workspace_id,id,verifier,expires_at)
-VALUES ($1,$2,$3,statement_timestamp()+interval '12 hours')
+VALUES ($1,$2,$3,'9999-12-31 00:00:00+00'::timestamptz)
 RETURNING id,created_at,expires_at
 `
 
