@@ -139,6 +139,8 @@ func (s *ownerServer) projectBusiness(r *http.Request, tx pgx.Tx, cmd db.Command
 		return raw, nil
 	}
 	switch t.Operation {
+	case "deck.receiver":
+		return resumeDeck(ctx, tx, ws, p, device, t.Input)
 	case "home.health":
 		return s.homeHealth(ctx), nil
 	case "board.properties", "board.save_properties":

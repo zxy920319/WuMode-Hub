@@ -550,7 +550,9 @@ func TestOwnerSessions(t *testing.T) {
 			if verified != 2 {
 				t.Fatal("expected revoked first and converted registrations", verified)
 			}
-			_, err = pool.Exec(ctx, "TRUNCATE business_pickup,business_access,agent_access_pending,consent_projects,device_consents")
+			// Remove only the browser fixtures. Keep the receiver FK active so
+			// this fails if a dependent registration was unexpectedly created.
+			_, err = pool.Exec(ctx, "DELETE FROM business_pickup; DELETE FROM business_access; DELETE FROM agent_access_pending; DELETE FROM consent_projects; DELETE FROM device_consents")
 			must(err)
 			if handler.app != nil {
 				updated, err := db.New(pool).LiveContext(ctx, db.RemoteContextParams{WorkspaceID: store.Workspace, ProjectID: projectID, ID: editable})

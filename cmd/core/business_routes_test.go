@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"github.com/google/uuid"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
@@ -184,6 +186,67 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	if !bytes.Contains(read("workspace.records"), []byte("approved")) {
 		t.Fatal("missing decision")
 	}
+	secret := strings.Repeat("a", 64)
+	digest := sha256.Sum256([]byte(secret))
+	bind := map[string]any{"registration": fresh.Device, "workspace": ws, "fingerprint": hex.EncodeToString(digest[:])}
+	key = uuid.New()
+	first := run(key, "deck.receiver", bind, 200)
+	if !bytes.Equal(first, run(key, "deck.receiver", bind, 200)) || !bytes.Contains(first, []byte(fresh.Device.String())) {
+		t.Fatal("lost receiver receipt")
+	}
+	bind["registration"] = legacy.Device
+	run(uuid.New(), "deck.receiver", bind, 403)
+	in := assistantInput{ProjectID: p, DeviceID: fresh.Device, InstanceID: uuid.New(), Provider: "local", Version: 1, Ready: true, Model: "test", Capabilities: []string{"ticket.review"}}
+	receive := func(op string, want int) {
+		t.Helper()
+		in.RequestID = uuid.New()
+		var reply struct {
+			LeaseID    uuid.UUID
+			Generation int64
+		}
+		if want != 200 {
+			call("/assistant/v1/"+op, secret, in, nil, want)
+			return
+		}
+		call("/assistant/v1/"+op, secret, in, &reply, want)
+		in.LeaseID, in.Generation = reply.LeaseID, reply.Generation
+	}
+	receive("reconcile", 200)
+	receive("register", 200)
+	receive("renew", 200)
+	if !bytes.Contains(read("assistant.list"), []byte(fresh.Device.String())) {
+		t.Fatal("online receiver missing")
+	}
+	var projects []uuid.UUID
+	in.RequestID = uuid.New()
+	call("/assistant/v1/projects", secret, in, &projects, 200)
+	if len(projects) < 2 {
+		t.Fatal("missing other authorized projects")
+	}
+	bind["registration"] = fresh.Device
+	other := sha256.Sum256([]byte(strings.Repeat("b", 64)))
+	bind["fingerprint"] = hex.EncodeToString(other[:])
+	run(uuid.New(), "deck.receiver", bind, 409)
+	if _, err := h.store.Pool.Exec(ctx, "UPDATE assistant_devices SET expires_at=now()-interval '1 day' WHERE device_id=$1", fresh.Device); err != nil {
+		t.Fatal(err)
+	}
+	in.InstanceID = uuid.New()
+	receive("renew", 409)
+	run(uuid.New(), "deck.receiver", bind, 200)
+	receive("reconcile", 403)
+	secret = strings.Repeat("b", 64)
+	receive("reconcile", 200)
+	receive("register", 200)
+	for _, child := range projects {
+		if child == p {
+			continue
+		}
+		root := in
+		in.ProjectID = child
+		receive("reconcile", 200)
+		receive("register", 200)
+		in = root
+	}
 	req := remote.Request{Kind: "business", Project: p, Native: native, Task: json.RawMessage(`{"operation":"workspace.records"}`)}
 	for name, rule := range businessRules {
 		task, _ := json.Marshal(businessTask{Operation: name})
@@ -195,6 +258,7 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 		call(route, legacy.Hub[p], req, nil, 403)
 	}
 	return func(_ db.DeviceBundle) {
+		receive("renew", 403)
 		for name, rule := range businessRules {
 			req.Task, _ = json.Marshal(businessTask{Operation: name})
 			req.Key = uuid.Nil
