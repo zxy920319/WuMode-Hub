@@ -7,12 +7,16 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 	"strings"
 	"time"
 )
+
+var ErrEmptyWorkspace = errors.New("no active projects")
+var ErrPickupClosed = errors.New("connection closed")
 
 type Consent struct {
 	Business       bool
@@ -41,6 +45,9 @@ func (g Grants) ApproveDevice(ctx context.Context, owner uuid.UUID, c Consent) e
 		c.Projects, err = QueryRows(ctx, g.Pool, pgx.RowTo[uuid.UUID], "SELECT id FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY id", g.Workspace)
 		if err != nil {
 			return err
+		}
+		if len(c.Projects) == 0 {
+			return ErrEmptyWorkspace
 		}
 		c.Scopes = businessScopes()
 		c.MemoryRead = true
@@ -106,7 +113,7 @@ func productSecret() (string, []byte) {
 }
 
 // The browser sees only a public SHA-256 challenge. The initiating application
-// must prove possession of its random verifier within five minutes.
+// keeps its verifier protected until local installation is acknowledged.
 func (g Grants) Connect(ctx context.Context, verifier string, native uuid.UUID, path, branch string) (DeviceBundle, error) {
 	raw, err := hex.DecodeString(verifier)
 	if err != nil || len(raw) != 32 || native == uuid.Nil || g.Keys == nil || strings.TrimSpace(path) == "" || strings.TrimSpace(branch) == "" || len(path) > 2048 || len(branch) > 512 || strings.ContainsAny(path+branch, "\r\n\x00") {
@@ -116,20 +123,27 @@ func (g Grants) Connect(ctx context.Context, verifier string, native uuid.UUID, 
 	challenge := hex.EncodeToString(hash[:])
 	w := g.Workspace
 	var owner uuid.UUID
-	err = g.Pool.QueryRow(ctx, `SELECT approved_by FROM device_consents WHERE workspace_id=$1 AND challenge=$2 AND device IS NULL AND approved_at>clock_timestamp()-interval '5 minutes'`, w, challenge).Scan(&owner)
+	err = g.Pool.QueryRow(ctx, `SELECT approved_by FROM device_consents WHERE workspace_id=$1 AND challenge=$2`, w, challenge).Scan(&owner)
 	if err != nil {
 		return DeviceBundle{}, err
 	}
 	d, actor, profile := uuid.New(), uuid.New(), uuid.New()
 	out := DeviceBundle{Device: d, Hub: map[uuid.UUID]string{}, Memory: map[uuid.UUID]string{}}
 	err = g.ownerChange(ctx, owner, func(tx pgx.Tx) error {
-		var c Consent
-		err := tx.QueryRow(ctx, `SELECT selection FROM device_consents WHERE workspace_id=$1 AND challenge=$2 AND approved_by=$3 AND device IS NULL AND approved_at>clock_timestamp()-interval '5 minutes' FOR UPDATE`, w, challenge, owner).Scan(&c)
+		var c struct {
+			Consent
+			Pickup *connectionPickup
+		}
+		var existing *uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT selection,device FROM device_consents WHERE workspace_id=$1 AND challenge=$2 AND approved_by=$3 FOR UPDATE`, w, challenge, owner).Scan(&c, &existing)
 		if err != nil {
 			return err
 		}
 		if !c.Expires.After(time.Now()) {
-			return ErrGrant
+			return ErrPickupClosed
+		}
+		if existing != nil {
+			return g.resumeConnection(ctx, tx, verifier, *existing, native, c.Pickup, &out)
 		}
 		q := New(tx)
 		if _, err = q.CreateActor(ctx, CreateActorParams{WorkspaceID: w, ID: actor, Role: "agent"}); err != nil {
@@ -161,6 +175,9 @@ func (g Grants) Connect(ctx context.Context, verifier string, native uuid.UUID, 
 		for _, p := range c.Projects {
 			var locked uuid.UUID
 			if err = tx.QueryRow(ctx, "SELECT id FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived FOR SHARE", w, p).Scan(&locked); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return ErrPickupClosed
+				}
 				return err
 			}
 			binding, sid, gid := uuid.New(), uuid.New(), uuid.New()
@@ -198,7 +215,22 @@ func (g Grants) Connect(ctx context.Context, verifier string, native uuid.UUID, 
 			out.Vault, vh = productSecret()
 			_, err = tx.Exec(ctx, `INSERT INTO vault_pairs(workspace_id,owner_id,device,token_hash,expires)
  SELECT workspace_id,id,$2,$3,$4 FROM actors WHERE workspace_id=$1 AND role='owner' AND NOT disabled`, w, d, vh, c.Expires)
+			if err != nil {
+				return err
+			}
 		}
+		out.Receipt = uuid.New()
+		aead, e := pickupCipher("connection:" + verifier)
+		if e != nil {
+			return e
+		}
+		payload, e := json.Marshal(out)
+		if e != nil {
+			return e
+		}
+		defer clear(payload)
+		pickup := connectionPickup{Native: native, Receipt: out.Receipt, Sealed: aead.Seal(nil, nil, payload, pickupBinding(w, d, native, out.Receipt))}
+		_, err = tx.Exec(ctx, `UPDATE device_consents SET selection=jsonb_set(selection,'{Pickup}',$3::jsonb) WHERE workspace_id=$1 AND challenge=$2`, w, challenge, pickup)
 		return err
 	})
 	if err != nil {
@@ -286,4 +318,60 @@ func (g Grants) AuthorizeMemory(ctx context.Context, p uuid.UUID, token string) 
 		return MemoryIdentity{}, err
 	}
 	return result, nil
+}
+
+type connectionPickup struct {
+	Native, Receipt uuid.UUID
+	Sealed          []byte
+}
+
+func (g Grants) resumeConnection(ctx context.Context, tx pgx.Tx, verifier string, device, native uuid.UUID, pickup *connectionPickup, out *DeviceBundle) error {
+	if pickup == nil || pickup.Native != native || len(pickup.Sealed) == 0 {
+		return ErrPickupClosed
+	}
+	aead, err := pickupCipher("connection:" + verifier)
+	if err != nil {
+		return err
+	}
+	raw, err := aead.Open(nil, nil, pickup.Sealed, pickupBinding(g.Workspace, device, native, pickup.Receipt))
+	if err != nil {
+		return ErrPickupClosed
+	}
+	defer clear(raw)
+	if json.Unmarshal(raw, out) != nil || out.Device != device || out.Receipt != pickup.Receipt {
+		return ErrPickupClosed
+	}
+	// Never reconstruct a credential or deliver a replaced or revoked grant.
+	for p, token := range out.Hub {
+		digest, e := g.Keys.Digest(token)
+		if e != nil {
+			return e
+		}
+		var ok bool
+		e = tx.QueryRow(ctx, "SELECT true"+liveConsent+" AND g.verifier=$4 FOR SHARE", g.Workspace, device, p, digest[:]).Scan(&ok)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return ErrPickupClosed
+		}
+		if e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// Repeated acknowledgements only confirm deletion, never return credentials.
+func (g Grants) ConfirmConnection(ctx context.Context, verifier string, native, receipt uuid.UUID) error {
+	raw, err := hex.DecodeString(verifier)
+	if err != nil || len(raw) != 32 || native == uuid.Nil || receipt == uuid.Nil {
+		return ErrGrant
+	}
+	hash := sha256.Sum256(raw)
+	tag, err := g.Pool.Exec(ctx, `UPDATE device_consents SET selection=selection #- '{Pickup,Sealed}' WHERE workspace_id=$1 AND challenge=$2 AND selection#>>'{Pickup,Native}'=$3 AND selection#>>'{Pickup,Receipt}'=$4`, g.Workspace, hex.EncodeToString(hash[:]), native.String(), receipt.String())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrPickupClosed
+	}
+	return nil
 }

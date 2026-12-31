@@ -963,8 +963,13 @@ function showConsent(challenge,csrf,data){
     label.disabled = true;
     feedback.textContent = t('Saving…','正在保存…');
     const decision = {Challenge:challenge,Label};
-    const result = await request('consent',{...decision,Business:true},csrf).catch(() => null);
+    const result = await request('consent',{...decision,Scope:'workspace'},csrf).catch(() => null);
     if (result?.status === 401) return expired();
+    if (result?.status === 422) {
+      feedback.textContent = t('Create or restore a project in this workspace, then retry here.','工作区没有活跃项目。请先创建或恢复一个项目，再在这里重试。');
+      label.disabled = false;
+      return;
+    }
     if (result && !result.ok && result.status < 500) {
       feedback.textContent = result.status === 400
         ? t('This link may already be used. Check the initiating app before reconnecting.', '此链接可能已使用。请先返回发起应用核对连接，再决定是否重新连接。')

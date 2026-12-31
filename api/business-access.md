@@ -1,15 +1,15 @@
 # Headless v2 · Agent business access
 
-This opt-in extension uses the challenge and credential transport in [P13](device-consent.md).
-Existing P13 clients retain the v1 grant ceiling until an owner explicitly converts the registration.
+This opt-in extension uses the challenge and credential transport in [device consent](device-consent.md).
+Existing project registrations retain their grant ceiling until an owner explicitly converts the registration.
 
 ## Workspace business access (migration 93)
 
-An owner may submit `Business: true` with the device challenge and label,
-omitting legacy scope, project, product and expiry fields. A fresh registration
+An owner may submit `Scope: "workspace"` with the device challenge and label,
+omitting explicit scope, project, product and expiry fields. A fresh registration
 receives access to all active projects in the workspace, project creation,
 Memory and Vault integration. Existing registrations remain unchanged on
-upgrade. For a live P13 registration, POST `/owner/agent-access` with
+upgrade. For a live project registration, POST `/owner/agent-access` with
 `{Device, Session, Revision, Business: true}` using the owner session and
 CSRF protection. Use the actual device and its consent session, never a
 management alias. The revision is the current device settings revision.

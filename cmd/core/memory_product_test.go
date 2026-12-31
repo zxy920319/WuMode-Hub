@@ -85,7 +85,7 @@ func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID
 	var raw [32]byte
 	rand.Read(raw[:])
 	sum := sha256.Sum256(raw[:])
-	owner("consent", db.Consent{Business: true, Label: "memory-test", Challenge: hex.EncodeToString(sum[:])}, 204)
+	owner("consent", map[string]any{"Scope": "workspace", "Label": "memory-test", "Challenge": hex.EncodeToString(sum[:])}, 204)
 	grants := db.Grants{Owners: s.store, Keys: s.keys}
 	first, second := uuid.New(), uuid.New()
 	b, err := grants.Connect(ctx, hex.EncodeToString(raw[:]), first, dir, "main")

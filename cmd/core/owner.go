@@ -556,12 +556,26 @@ func (s *ownerServer) changeGrant(w http.ResponseWriter, r *http.Request, owner 
 		}
 		err = g.EditAccess(r.Context(), owner, input)
 	} else if r.URL.Path == "/owner/consent" {
-		var input db.Consent
+		var input struct {
+			Scope, Challenge, Label    string
+			Projects                   []uuid.UUID
+			Scopes                     []authority.Scope
+			MemoryRead, CreateProjects bool
+			Expires                    time.Time
+		}
 		if !readBody(w, r, &input) {
 			w.WriteHeader(400)
 			return
 		}
-		err = g.ApproveDevice(r.Context(), owner, input)
+		if input.Scope != "projects" && input.Scope != "workspace" {
+			w.WriteHeader(400)
+			return
+		}
+		err = g.ApproveDevice(r.Context(), owner, db.Consent{Business: input.Scope == "workspace", Challenge: input.Challenge, Label: input.Label, Projects: input.Projects, Scopes: input.Scopes, MemoryRead: input.MemoryRead, CreateProjects: input.CreateProjects, Expires: input.Expires})
+		if errors.Is(err, db.ErrEmptyWorkspace) {
+			w.WriteHeader(422)
+			return
+		}
 	} else if r.URL.Path == "/owner/access" {
 		var input struct {
 			ID       uuid.UUID
