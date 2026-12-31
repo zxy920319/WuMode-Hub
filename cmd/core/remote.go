@@ -103,17 +103,11 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if action == "sync-access" {
-			var b db.DeviceBundle
-			var err error
-			switch {
-			case input.ReceiptVersion == 1 && input.Native != uuid.Nil:
-				b, err = g.PickupBusinessAccess(r.Context(), token, input.Device, input.Project, input.Native, input.Acknowledge)
-			case input.ReceiptVersion == 0 && input.Acknowledge == uuid.Nil:
-				b, err = g.SyncAccess(r.Context(), token, input.Device, input.Project)
-			default:
+			if input.ReceiptVersion != 1 || input.Native == uuid.Nil {
 				w.WriteHeader(400)
 				return
 			}
+			b, err := g.PickupBusinessAccess(r.Context(), token, input.Device, input.Project, input.Native, input.Acknowledge)
 			if err != nil {
 				if errors.Is(err, db.ErrGrant) || errors.Is(err, pgx.ErrNoRows) {
 					w.WriteHeader(403)
@@ -638,7 +632,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		var unified, memory, pending bool
 		var manager uuid.UUID
-		err = s.store.Pool.QueryRow(ctx, `SELECT c.grant_id IS NOT NULL,c.memory_hash IS NOT NULL,coalesce(d.managed_by,d.id),EXISTS(SELECT FROM agent_access_pending a WHERE a.workspace_id=$1 AND a.anchor=$3 AND a.expires>now()) FROM execution_devices d LEFT JOIN consent_projects c ON c.workspace_id=d.workspace_id AND c.device=d.id AND c.project_id=$2 AND c.grant_id=$3 WHERE d.workspace_id=$1 AND d.id=$4`, workspace, in.Project, id.Grant, out.Device).Scan(&unified, &memory, &manager, &pending)
+		err = s.store.Pool.QueryRow(ctx, `SELECT c.grant_id IS NOT NULL,c.memory_hash IS NOT NULL,coalesce(d.managed_by,d.id),(EXISTS(SELECT FROM agent_access_pending a WHERE a.workspace_id=$1 AND a.anchor=$3 AND a.expires>now()) OR EXISTS(SELECT FROM business_pickup r WHERE r.workspace_id=$1 AND r.device=$4 AND r.anchor=$3)) FROM execution_devices d LEFT JOIN consent_projects c ON c.workspace_id=d.workspace_id AND c.device=d.id AND c.project_id=$2 AND c.grant_id=$3 WHERE d.workspace_id=$1 AND d.id=$4`, workspace, in.Project, id.Grant, out.Device).Scan(&unified, &memory, &manager, &pending)
 		if err != nil {
 			w.WriteHeader(503)
 			return

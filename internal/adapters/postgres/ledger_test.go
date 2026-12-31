@@ -64,7 +64,7 @@ func testLedger(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p, tic
 	expectState(t, err, "23514")
 	_, err = pool.Exec(ctx, "INSERT INTO legacy_imports VALUES ($1,now(),$2,'{}')", w, digest)
 	check(t, err)
-	_, err = pool.Exec(ctx, `INSERT INTO legacy_records SELECT $1,'results',0,'old',raw::json,encode(sha256(convert_to(raw,'UTF8')),'hex') FROM (VALUES ('{"source":"provider_verified"}')) AS v(raw)`, w)
+	_, err = pool.Exec(ctx, `INSERT INTO workspace_evidence SELECT $1,'results',0,'old',raw::json,encode(sha256(convert_to(raw,'UTF8')),'hex') FROM (VALUES ('{"source":"provider_verified"}')) AS v(raw)`, w)
 	check(t, err)
 	old, err := q.LegacyEvidence(ctx, w, "results", 0)
 	check(t, err)

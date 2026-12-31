@@ -50,16 +50,16 @@ func testImportedFlow(t *testing.T, ctx context.Context, h *ownerServer, owner u
 		}
 		raw, err := json.Marshal(map[string]any{"id": id, "project_id": p, "type": "general", "state": state, "archived": false, "row_version": 1, "assignment_epoch": 0, "active_execution_id": uuid.New(), "completion_gate": "work_completed", "definition": map[string]any{"depends_on_ids": deps, "acceptance": criteria}})
 		must(err)
-		exec(`INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, w, 100+i, id.String(), string(raw))
+		exec(`INSERT INTO workspace_evidence VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, w, 100+i, id.String(), string(raw))
 		exec(`INSERT INTO ticket_work(workspace_id,project_id,id,state) VALUES($1,$2,$3,$4)`, w, p, id, live)
 	}
 	child := ticket
 	groups := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
 	for i, parent := range groups {
 		raw, _ := json.Marshal(map[string]any{"id": parent, "project_id": p, "type": "general", "completion_gate": "work_completed", "definition": map[string]any{}, "manual_acceptance": i == 2})
-		exec(`INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, w, 300+i, parent.String(), string(raw))
+		exec(`INSERT INTO workspace_evidence VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, w, 300+i, parent.String(), string(raw))
 		exec("INSERT INTO ticket_work(workspace_id,project_id,id) VALUES($1,$2,$3)", w, p, parent)
-		exec("INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, child, parent)
+		exec("INSERT INTO board_parent_edges VALUES($1,$2,$3,$4)", w, p, child, parent)
 		child = parent
 	}
 	exerciseImported(t, ctx, h, owner, p, ticket, next, groups)
@@ -1458,9 +1458,9 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			// this result was absent from the caller's reviewed snapshot.
 			child := uuid.New()
 			raw, _ := json.Marshal(map[string]any{"id": child, "project_id": p, "state": "cancelled", "type": "general"})
-			exec(`INSERT INTO legacy_records VALUES($1,'tickets',399,$2,$3::text::json,encode(sha256(convert_to($3,'UTF8')),'hex'))`, w, child.String(), string(raw))
+			exec(`INSERT INTO workspace_evidence VALUES($1,'tickets',399,$2,$3::text::json,encode(sha256(convert_to($3,'UTF8')),'hex'))`, w, child.String(), string(raw))
 			exec("INSERT INTO ticket_work(workspace_id,project_id,id,state) VALUES($1,$2,$3,'cancelled')", w, p, child)
-			exec("INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, child, groups[0])
+			exec("INSERT INTO board_parent_edges VALUES($1,$2,$3,$4)", w, p, child, groups[0])
 		} else {
 			exec("UPDATE ticket_work SET row_version=row_version+1 WHERE id=$1", changed)
 		}
@@ -1494,7 +1494,7 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		must(tx.QueryRow(ctx, "SELECT row_version FROM ticket_work WHERE id=$1", target).Scan(&e.Version))
 		must(tx.QueryRow(ctx, db.BoardView+`SELECT ARRAY(SELECT w.id FROM ticket_work w
  LEFT JOIN edits ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)`+db.PositionJoin+`
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND `+db.BoardLane+`='in_progress' ORDER BY `+db.PositionOrder+`)`, h.store.Workspace, p).Scan(&place.Expected))
 		move := func() error {

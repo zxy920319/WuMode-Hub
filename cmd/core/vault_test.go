@@ -119,8 +119,10 @@ func TestVaultPostgres(t *testing.T) {
 	order.File = "../secret"
 	call("dispatch", "", order, 400)
 	execID := request["id"].(string)
+	var sequence int64
 	post := func(state string) vaultEvent {
-		return vaultEvent{uuid.New(), uuid.MustParse(execID), task, p, state, 1700000000, 0}
+		sequence++
+		return vaultEvent{uuid.New(), uuid.MustParse(execID), task, p, state, 1700000000, sequence}
 	}
 	batch := []vaultEvent{post("requested"), post("once"), post("starting"), post("running")}
 	sync["events"] = batch
@@ -156,11 +158,12 @@ func TestVaultPostgres(t *testing.T) {
 		t.Fatal(want, runs)
 	}
 	late := post("running")
-	late.At--
+	late.Sequence = 1
 	sync["events"] = []vaultEvent{late}
 	call(vaultPath+"sync", token, sync, 200)
 	verify("paused", false)
 	same := post("running")
+	same.Sequence = 5
 	sync["events"] = []vaultEvent{same, late}
 	for range 2 {
 		call(vaultPath+"sync", token, sync, 200)

@@ -188,7 +188,7 @@ var scopeRows = strings.Replace(BoardView, "WITH edits", "WITH RECURSIVE edits",
  LEFT JOIN edits ed ON ed.ticket_id=w.id
  LEFT JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN owner_captures cap ON (cap.workspace_id,cap.project_id,cap.id)=(w.workspace_id,w.project_id,w.id)
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=$2::uuid::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=$2::uuid::text
  WHERE w.workspace_id=$1 AND w.project_id=$2
 ), tree AS (
  SELECT n.*,1 depth FROM nodes n WHERE parent_ticket_id=$3

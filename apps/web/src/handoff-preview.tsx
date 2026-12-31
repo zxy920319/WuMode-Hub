@@ -1,6 +1,6 @@
 import { postJSON } from "./post-json";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { type Card, readBoard, url } from "./board-client";
+import { url } from "./board-client";
 import { t } from "./pwa-language";
 import "./handoff-preview.css";
 
@@ -11,7 +11,6 @@ type Target = {
   csrf: string;
   version: number;
   session?: string;
-  manual?: (card:Card) => string | undefined;
 };
 type Block = {
   id:string;
@@ -61,7 +60,7 @@ const state:Record<string,string> = {
 const changed=t("The ticket or session changed. Refresh the preview.","工单或会话已变化，请刷新预览。");
 const denied=t("Access lost. Sign in again to check access.","已失去访问权限，请重新登录并核对权限。");
 const unavailable=t("Preview unavailable. Check the current ticket manually.","无法预览，请手动核对当前票面。");
-const unsupported=t("Preview unavailable on this Hub. Manual notes only use the ticket and linked session.","此 Hub 暂无预览或工单不可用。手动交接说明仅依据票面与关联会话。");
+const unsupported=t("Ticket or session unavailable. Nothing was copied.","工单或会话不可用，未复制任何内容。");
 const revoked="wumode:preview-denied";
 const schema="wumode.context-package/1";
 const names:Record<string,string>={
@@ -146,22 +145,12 @@ function Reader(target:Target) {
     wait(true);
     if(action==="open")show(true);
     try{
-      let text:string|undefined;
-      if(action==="manual"){
-        // Explicit legacy path. Never fall back to a cached card or session.
-        const [card]:Card[]=await readBoard("/"+target.project+"/"+target.ticket,op.signal,()=>{});
-        if(!valid())return;
-        if(card?.ID!==target.ticket || card.Key!==target.ticketKey || card.Version!==target.version) throw Error(changed);
-        text=target.manual?.(card);
-        if(!text)throw Error(changed);
-      }else{
-        const next=await read(target,op.signal);
-        if(!valid())return;
-        if(action==="open"){display(next);return}
-        if(!view || view.data.preview.content_id!==next.data.preview.content_id ||
-           view.data.session_availability!==next.data.session_availability || next.text!==view.text) throw Error(changed);
-        text=next.text;
-      }
+      const next=await read(target,op.signal);
+      if(!valid())return;
+      if(action==="open"){display(next);return}
+      if(action==="pointer" && (!view || view.data.preview.content_id!==next.data.preview.content_id ||
+           view.data.session_availability!==next.data.session_availability || next.text!==view.text)) throw Error(changed);
+      const text=next.text;
       try{
         await navigator.clipboard.writeText(text);
         if(valid())set(t("Copied to clipboard.","已复制到剪贴板。"));
@@ -183,9 +172,9 @@ function Reader(target:Target) {
   }}>
     <button ref={button} type="button" aria-expanded={open} aria-controls={open?id:undefined} disabled={blocked}
       onClick={()=>open?clear():run("open")}>{open?t("Close preview","关闭预览"):t("Handoff preview","交接预览")}</button>
-    {!open && target.manual && !blocked && <details>
+    {!open && target.session && !blocked && <details>
       <summary>{t("Manual handoff","手动交接")}</summary>
-      <small>{t("Uses the ticket and session only. May include local paths.","仅依据票面与关联会话，可能包含本机路径。")}</small>
+      <small>{t("Copies the current ticket pointer. The recipient uses their own access.","只复制当前票号指引，接收者按自己的权限读取。")}</small>
       <button type="button" disabled={busy} onClick={()=>run("manual")}>{t("Copy Handoff Note","复制交接说明")}</button>
     </details>}
     {open && <div id={id} className="handoff-content" aria-busy={busy}>

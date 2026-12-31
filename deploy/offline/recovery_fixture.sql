@@ -17,7 +17,7 @@ DECLARE
 BEGIN
  INSERT INTO documents(workspace_id,project_id,id,kind,title,body) VALUES(w,p,gen_random_uuid(),'spec','Drill','Restore this document');
  INSERT INTO legacy_imports VALUES(w,now(),repeat('a',64),'{}');
- INSERT INTO legacy_attachments VALUES(w,p,gen_random_uuid(),now(),'text/plain',payload,length(payload),encode(sha256(payload),'hex'));
+ INSERT INTO project_attachment_blobs VALUES(w,p,gen_random_uuid(),now(),'text/plain',payload,length(payload),encode(sha256(payload),'hex'));
  INSERT INTO actors(id,workspace_id,role) VALUES(a,w,'agent');
  INSERT INTO execution_devices(workspace_id,id,label,public_id) VALUES(w,d,'Drill',gen_random_uuid());
  INSERT INTO agent_instances(workspace_id,device_id,id,actor_id,provider,profile_label) VALUES(w,d,profile,a,'drill','test');

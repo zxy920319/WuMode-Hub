@@ -13,7 +13,7 @@ const recordList = `SELECT json_build_object(
  'items',(SELECT coalesce(json_agg(r ORDER BY created_at DESC),'[]') FROM project_records r WHERE workspace_id=$1 AND project_id=$2 AND recipient IS NULL),
  'tasks',(SELECT coalesce(json_agg(json_build_object('id',t.id,'title',coalesce(e.ticket->>'title',l.record->>'title',c.title,t.id::text),'state',t.state)),'[]')
  FROM ticket_work t LEFT JOIN edits e ON e.ticket_id=t.id LEFT JOIN owner_captures c USING(workspace_id,project_id,id)
- LEFT JOIN legacy_records l ON l.workspace_id=$1 AND l.collection='tickets' AND l.source_id=t.id::text
+ LEFT JOIN workspace_evidence l ON l.workspace_id=$1 AND l.collection='tickets' AND l.source_id=t.id::text
  WHERE t.workspace_id=$1 AND t.project_id=$2))`
 
 func writeRecord(ctx context.Context, tx pgx.Tx, w, actor uuid.UUID, c panelCommand) error {

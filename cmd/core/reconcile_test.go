@@ -62,7 +62,7 @@ func TestReconcileParents(t *testing.T) {
 		raw, err := json.Marshal(value)
 		must(err)
 		ordinal++
-		exec(`INSERT INTO legacy_records VALUES($1,$2,$3,$4,$5::text::json,encode(sha256(convert_to($5,'UTF8')),'hex'))`, w, kind, ordinal, id.String(), string(raw))
+		exec(`INSERT INTO workspace_evidence VALUES($1,$2,$3,$4,$5::text::json,encode(sha256(convert_to($5,'UTF8')),'hex'))`, w, kind, ordinal, id.String(), string(raw))
 	}
 	makeDecision := func() db.ParentDecision {
 		parent, child, result := uuid.New(), uuid.New(), uuid.New()
@@ -70,7 +70,7 @@ func TestReconcileParents(t *testing.T) {
 		record("tickets", parent, map[string]any{"project_id": p, "id": parent, "type": "general", "archived": false, "completion_gate": "work_completed", "definition": map[string]any{"acceptance": []any{map[string]any{"id": "AC-1", "required": true}}}})
 		record("tickets", child, map[string]any{"project_id": p, "id": child, "task_version": 1, "current_completion_id": result, "attention": map[string]string{"kind": "none"}})
 		record("completions", result, map[string]any{"ticket_id": child, "task_version": 1})
-		exec("INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, child, parent)
+		exec("INSERT INTO board_parent_edges VALUES($1,$2,$3,$4)", w, p, child, parent)
 		c, err := q.LiveContext(ctx, db.RemoteContextParams{WorkspaceID: w, ProjectID: p, ID: parent})
 		must(err)
 		return db.ParentDecision{ID: uuid.New(), Ticket: parent, Version: 1, Snapshot: c.SnapshotID, Source: "operator test", Evidence: map[string]string{"AC-1": "confirmed"}, Children: map[string]string{child.String(): result.String()}}
@@ -103,7 +103,7 @@ func TestReconcileParents(t *testing.T) {
 	stale = b
 	stale.Source = ""
 	bad(stale)
-	exec("UPDATE ticket_work SET state='blocked' WHERE id IN (SELECT ticket_id FROM legacy_ticket_links WHERE parent_ticket_id=$1)", b.Ticket)
+	exec("UPDATE ticket_work SET state='blocked' WHERE id IN (SELECT ticket_id FROM board_parent_edges WHERE parent_ticket_id=$1)", b.Ticket)
 	bad(b)
 	exec("UPDATE ticket_work SET state='done' WHERE state='blocked'")
 	for range 2 {
@@ -119,12 +119,12 @@ func TestReconcileParents(t *testing.T) {
 		t.Fatal("wrong version")
 	}
 	root := makeDecision()
-	exec("INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, a.Ticket, root.Ticket)
+	exec("INSERT INTO board_parent_edges VALUES($1,$2,$3,$4)", w, p, a.Ticket, root.Ticket)
 	root.Children[a.Ticket.String()] = a.ID.String()
 	cancelled := uuid.New()
 	exec("INSERT INTO ticket_work(workspace_id,project_id,id,state) VALUES($1,$2,$3,'cancelled')", w, p, cancelled)
 	record("tickets", cancelled, map[string]any{"project_id": p, "id": cancelled, "state": "cancelled"})
-	exec("INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, cancelled, root.Ticket)
+	exec("INSERT INTO board_parent_edges VALUES($1,$2,$3,$4)", w, p, cancelled, root.Ticket)
 	root.Children[cancelled.String()] = "cancelled"
 	fresh, err := q.LiveContext(ctx, db.RemoteContextParams{WorkspaceID: w, ProjectID: p, ID: root.Ticket})
 	must(err)

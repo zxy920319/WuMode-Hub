@@ -8,7 +8,7 @@ WITH RECURSIVE edits AS (/*board_edits*/), board_links AS (/*board_links*/), lin
  WHERE l.workspace_id=$1 AND l.project_id=$2 AND NOT l.parent_ticket_id=ANY(path)
 ), cards AS (
  SELECT a.depth,coalesce(e.ticket,r.record,json_build_object('id',a.id,'title',cap.title,'type',cap.task_type,'completion_gate','work_completed')) t,e.ticket edited,
- r.record original,cap.id IS NOT NULL native FROM lineage a LEFT JOIN legacy_records r
+ r.record original,cap.id IS NOT NULL native FROM lineage a LEFT JOIN workspace_evidence r
  ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=a.id::text AND r.record->>'project_id'=$2::uuid::text
  LEFT JOIN owner_captures cap ON cap.workspace_id=$1 AND cap.project_id=$2 AND cap.id=a.id
  LEFT JOIN edits e ON e.ticket_id=a.id
@@ -44,8 +44,8 @@ SELECT w.state,w.row_version,
  'instruction',(SELECT row_to_json(i) FROM published i WHERE kind='instruction'),
  'specs',coalesce((SELECT json_agg(s ORDER BY s.id) FROM published s JOIN specs USING(id) WHERE s.kind='spec'),'[]'::json),
  'dependencies',coalesce((SELECT json_agg(d ORDER BY d.ticket_id) FROM deps d),'[]'::json),
- 'repository',(SELECT CASE WHEN e.version>0 THEN json_build_object('canonical_url',e.canonical_url,'integration_branch',e.integration_branch,'version',e.version,'aliases',COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),'merge_method',COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge')) ELSE l.record->'repository' END FROM effective_repositories e LEFT JOIN legacy_records l ON l.workspace_id=e.workspace_id AND l.collection='projects' AND l.source_id=e.project_id::text WHERE e.workspace_id=$1 AND e.project_id=$2),
- 'tool_manifest',(SELECT record FROM legacy_records WHERE workspace_id=$1 AND collection='tool_manifests' AND record->>'project_id'=$2::uuid::text),
+ 'repository',(SELECT CASE WHEN e.version>0 THEN json_build_object('canonical_url',e.canonical_url,'integration_branch',e.integration_branch,'version',e.version,'aliases',COALESCE((SELECT aliases FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),''),'merge_method',COALESCE((SELECT strategy FROM project_repository_settings m WHERE (m.workspace_id,m.project_id,m.version)=(e.workspace_id,e.project_id,e.version)),(SELECT merge_method FROM repository_bindings b WHERE (b.workspace_id,b.project_id,b.revision)=(e.workspace_id,e.project_id,e.binding_revision)),'merge')) ELSE l.record->'repository' END FROM effective_repositories e LEFT JOIN workspace_evidence l ON l.workspace_id=e.workspace_id AND l.collection='projects' AND l.source_id=e.project_id::text WHERE e.workspace_id=$1 AND e.project_id=$2),
+ 'tool_manifest',(SELECT record FROM workspace_evidence WHERE workspace_id=$1 AND collection='tool_manifests' AND record->>'project_id'=$2::uuid::text),
  'leaf',NOT EXISTS(SELECT FROM board_links l WHERE l.workspace_id=$1 AND l.project_id=$2 AND l.parent_ticket_id=w.id),
  'ready',a.t->>'type' IS DISTINCT FROM 'milestone'
  AND NOT EXISTS(SELECT FROM cards ca WHERE ca.edited->>'board_archive'='true') AND NOT coalesce((a.original->>'archived')::boolean,false)

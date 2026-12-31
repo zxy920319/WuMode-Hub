@@ -667,14 +667,14 @@ function renderAgents(data, csrf, projects) {
     const card = element('article', null, 'device');
     const head = element('header');
     const who = element('div');
-    const old = !enabled && !revoked && grants.length > 0;
-    const retired = revoked || (!enabled && !old && threads.some(d => d.previous_access === 'revoked'));
+    const projectOnly = !enabled && !revoked && grants.length > 0;
+    const retired = revoked || (!enabled && !projectOnly && threads.some(d => d.previous_access === 'revoked'));
     const isExpired = threads.some(d => d.previous_access === 'expired');
     const inactive = retired
       ? t('Revoked','已撤销') : isExpired ? t('Expired','已过期') : t('Off','未授权');
-    const state = enabled ? t('Authorized','已授权') : old ? t('Legacy access','旧版授权') : inactive;
+    const state = enabled ? t('Authorized','已授权') : projectOnly ? t('Project access','项目授权') : inactive;
     const name = element('div', null, 'device-name');
-    const tone = enabled ? 'active' : old ? 'legacy' : retired ? 'revoked' : '';
+    const tone = enabled ? 'active' : projectOnly ? 'scoped' : retired ? 'revoked' : '';
     card.dataset.state = tone || (isExpired ? 'expired' : 'off');
     name.append(element('strong', agent),element('span',state,'access-state ' + tone));
     who.append(name,element('small', identifier));
@@ -683,7 +683,7 @@ function renderAgents(data, csrf, projects) {
       const detail = enabled
         ? t('This agent will lose access across all projects and chats. Linked credentials stop working. Previous access will not be restored. Completed work remains and your browser stays signed in. Check local processes and external actions separately. ',
           '此 Agent 将失去所有项目和对话的访问权，关联凭据失效，旧授权不会恢复。已完成的操作保留，浏览器仍保持登录。本机进程和外部操作的运行状态需单独核实。') + pairAgain
-        : (old ? t('This replaces the previous project limits and expiry. ', '将替换之前的项目范围和有效期。') : '') + businessScope;
+        : (projectOnly ? t('This replaces the previous project limits and expiry. ', '将替换之前的项目范围和有效期。') : '') + businessScope;
       accessPanel(action, identity, action, csrf, content => {
         content.append(element('p', detail));
         return () => ({Device:root.id, Session:anchor.session_id, Revision:data.revision, Business:!enabled});
@@ -698,7 +698,7 @@ function renderAgents(data, csrf, projects) {
     if (!retired) head.append(toggle);
     card.append(head);
     if (enabled) card.append(element('p',t('All active projects, including future ones, project creation and shared resources. Applies across chats until revoked.', '可创建项目，访问现有和未来的活跃项目，读写共享内容。跨对话有效，直到撤销。'),'access-summary'));
-    if (old) card.append(element('p',t('Only the original project limits and expiry apply. Enabling workspace access replaces them.', '仅原有项目范围和期限有效。开启工作区授权将替换旧版授权。'),'access-summary'));
+    if (projectOnly) card.append(element('p',t('Only the original project limits and expiry apply. Enabling workspace access replaces them.', '仅原有项目范围和期限有效。开启工作区授权将改变范围。'),'access-summary'));
     if (!capable) card.append(element('p',t('Update Hub and refresh to manage workspace access.', '请更新 Hub 后刷新，再管理工作区授权。')));
     else if (retired) card.append(element('p',t('This registration cannot be reactivated. ', '此登记已失效，无法重新开启。') + pairAgain,'access-summary'));
     else if (toggle.disabled) card.append(element('p',!data.can_issue || enabled
@@ -710,8 +710,8 @@ function renderAgents(data, csrf, projects) {
       accessPanel(label, help, label, csrf, () => () => ({ ...base, Device:root.manager || root.id, ...patch }),true);
     const revokeButton = (label, warning, patch) =>
       accessButton(label, () => confirmChange(label, identity + ' · ' + warning, patch), true);
-    if (old && !threads.some(d => d.business_revoked))
-      card.append(revokeButton(t('Revoke legacy access', '撤销旧版授权'),
+    if (projectOnly && !threads.some(d => d.business_revoked))
+      card.append(revokeButton(t('Revoke project access', '撤销项目授权'),
         t('All project grants will stop working.', '将立即停用全部项目授权。'), {
           Changes: grants.map(g => ({ Grant: g.id, Device: root.id, Project: g.project, Remove: true })),
         }));
@@ -788,16 +788,16 @@ function renderAgents(data, csrf, projects) {
       if (enabled) details.append(element('p', t('Deck can read project settings through this registration. Running code locally requires separate permission.', 'Deck 可通过此登记读取项目名称、仓库和协作设置。本机执行代码需单独授权。')));
       for (const d of threads)
         details.append(element('small', [d.label, d.id, projects.get(d.project_id), d.native_id, d.local_path, d.branch].join(' · ')));
-      if (old) {
-        const legacy = element('details');
-        legacy.append(element('summary',t('Previous permissions','旧版授权详情')));
-        for (const grant of grants) legacy.append(element('small', [
+      if (projectOnly) {
+        const scoped = element('details');
+        scoped.append(element('summary',t('Project permissions','项目权限详情')));
+        for (const grant of grants) scoped.append(element('small', [
           projects.get(grant.project) || grant.project,
           ...grant.scopes.map(scope => scopeLabels[scope] || scope),
           grant.memory_read && 'Memory',
           grant.expires_at.startsWith('9999') ? t('Until revoked','直到撤销') : stamp(grant.expires_at),
         ].filter(Boolean).join(' · ')));
-        more.append(legacy);
+        more.append(scoped);
       }
       const actions = element('div',null,'device-actions');
       if (root.id === root.manager) {
@@ -840,7 +840,7 @@ function renderAgents(data, csrf, projects) {
                     const box = element('input');
                     box.type = 'checkbox';
                     box.value = d.id;
-                    const kind = d.unified ? t('Unified', '统一设备') : t('Legacy', '旧版');
+                    const kind = d.unified ? t('Unified', '统一设备') : t('Project', '项目');
                     row.append(box, element('span', [d.label, kind, d.id.slice(0, 8)].join(' · ')));
                     parent.append(row);
                   }

@@ -409,7 +409,7 @@ func TestOwnerSessions(t *testing.T) {
 	must(err)
 	// Release only disposable fixture grants before older downgrade tests.
 	_, err = pool.Exec(ctx, `UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE id IN (SELECT grant_id FROM consent_projects) AND revoked_at IS NULL;
-	TRUNCATE agent_access_pending,consent_projects,device_consents`)
+	TRUNCATE business_pickup,agent_access_pending,consent_projects,device_consents`)
 	must(err)
 	call("sessions", b, "", "", "Bearer fixture", 401)
 	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)
@@ -467,12 +467,12 @@ func TestOwnerSessions(t *testing.T) {
 			must(err)
 			for n, id := range []uuid.UUID{ticketID, child, editable} {
 				meta := `{"project_id":"` + projectID.String() + `","title":"` + []string{"Parent item", "Child item", "Edit original"}[n] + `","tags":["Design","UI"],"definition":{"description":"Imported details","acceptance":[{"id":"AC-1","text":"Show detail"}]}}`
-				_, err = pool.Exec(ctx, `INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, store.Workspace, n, id.String(), meta)
+				_, err = pool.Exec(ctx, `INSERT INTO workspace_evidence VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, store.Workspace, n, id.String(), meta)
 				if err != nil {
 					t.Fatal(err)
 				}
 			}
-			_, err = pool.Exec(ctx, "INSERT INTO legacy_ticket_links VALUES ($1,$2,$3,$4)", store.Workspace, projectID, child, ticketID)
+			_, err = pool.Exec(ctx, "INSERT INTO board_parent_edges VALUES ($1,$2,$3,$4)", store.Workspace, projectID, child, ticketID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -562,7 +562,7 @@ func TestOwnerSessions(t *testing.T) {
 					t.Fatal("owner edit and CLI context differ")
 				}
 				var original string
-				must(pool.QueryRow(ctx, "SELECT record->>'title' FROM legacy_records WHERE workspace_id=$1 AND collection='tickets' AND source_id=$2", store.Workspace, editable.String()).Scan(&original))
+				must(pool.QueryRow(ctx, "SELECT record->>'title' FROM workspace_evidence WHERE workspace_id=$1 AND collection='tickets' AND source_id=$2", store.Workspace, editable.String()).Scan(&original))
 				if original != "Edit original" {
 					t.Fatal("changed imported original")
 				}

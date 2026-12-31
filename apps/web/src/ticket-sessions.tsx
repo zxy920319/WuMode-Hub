@@ -1,7 +1,6 @@
 import { postJSON } from "./post-json";
 import { useState } from "react";
 import { type Card, url } from "./board-client";
-import { boardRoute } from "./board-route";
 import { t } from "./pwa-language";
 import { HandoffPreview } from "./handoff-preview";
 
@@ -17,58 +16,6 @@ export type Session = {
   Live: boolean;
   Busy: boolean;
 };
-
-export function handoff(card: Card, session: Session, project: string) {
-  const link =
-    location.origin +
-    location.pathname +
-    boardRoute(project, { ticket: card.ID });
-  const fields = [
-    ["Ticket", [card.Key, card.ID, card.Title].filter(Boolean).join(" · ")],
-    ["Session", [session.Provider, session.ID, session.Device].join(" · ")],
-    ["目标与要求", card.Description],
-    ["范围", card.TaskScope?.join("\n")],
-    ["范围外", card.OutOfScope?.join("\n")],
-    ["验收清单", card.Criteria?.join("\n")],
-    ["关键决定与历史", card.Activity?.join("\n")],
-    ["状态", card.State],
-    ["进度", card.Progress],
-    ["已完成与成果", card.Summary],
-    ["证据", card.Evidence?.join("\n")],
-    ["阻塞或说明", card.Reason],
-    ["目录", session.Directory],
-    ["分支", session.Branch || card.WorkBranch],
-    ["提交", card.Commit],
-    [
-      "待办与下一步",
-      card.State === "done"
-        ? "已完成，复核成果"
-        : card.State === "cancelled"
-          ? "已取消，未经授权不重开"
-          : "逐项对照验收清单和进度，核实未完成项、归属与阻塞后继续。",
-    ],
-  ];
-  return (
-    link +
-    "\n" +
-    fields
-      .map(([label, value]) => label + "\n" + (value || "未记录"))
-      .join("\n\n")
-      .replace(
-        /-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,
-        "[已隐藏]",
-      )
-      .split("\n")
-      .map((line) =>
-        /(?:bearer\s|authorization|cookie|password|passwd|secret|token|api[-_ ]?key|private[-_ ]?key|凭据|密钥|密码|口令|github_pat_|gh[pousr]_|sk-|AKIA[A-Z0-9]{16}|:\/\/\S+@|[?&]\w+=)/i.test(
-          line,
-        )
-          ? "[已隐藏敏感行]"
-          : line,
-      )
-      .join("\n")
-  );
-}
 
 export function TicketSession({
   observation,
@@ -174,10 +121,7 @@ export function TicketSession({
         )}
       </div>
       <HandoffPreview project={project} ticket={card.ID} ticketKey={card.Key} version={card.Version}
-        csrf={csrf} session={s.ID} manual={fresh=>{
-          const current=fresh.Sessions?.find(x=>x.ID===s.ID && x.Device===s.Device && x.Provider===s.Provider);
-          return current && handoff(fresh,current,project);
-        }}/>
+        csrf={csrf} session={s.ID}/>
       {!reason && requested && (
         <details>
           <summary>{t("Terminal didn’t open?", "终端没打开？")}</summary>

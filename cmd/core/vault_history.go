@@ -15,39 +15,21 @@ type vaultEvent struct {
 	Event, Execution, Task, Project uuid.UUID
 	State                           string
 	At                              int64
-	Sequence                        int64 `json:"sequence,omitempty"`
+	Sequence                        int64 `json:"sequence"`
 }
 
-// Legacy devices report whole seconds. A pending control can distinguish
-// same-second pause/resume acknowledgements from unsolicited reversals.
-func vaultDisposition(state, control string, at, sequence int64, e vaultEvent) string {
+// A current event has a strictly positive device sequence. Wall clocks
+// are retained as evidence only, never used to order acknowledgements.
+func vaultDisposition(state string, sequence int64, e vaultEvent) string {
 	switch state {
 	case "finished", "stopped", "denied", "failed", "expired":
 		return "terminal"
 	}
-	if sequence > 0 {
-		if e.Sequence < sequence {
-			return "late"
-		}
-		if e.Sequence == sequence {
-			return "ambiguous"
-		}
-		return "applied"
-	}
-	if e.Sequence > 0 {
-		return "applied"
-	}
-	if e.At < at {
+	if e.Sequence < sequence {
 		return "late"
 	}
-	if e.At == at && state != e.State {
-		if state == "paused" && e.State == "running" && control != "resume" || state == "running" && e.State == "paused" && control != "pause" {
-			return "ambiguous"
-		}
-		rank := map[string]int{"requested": 1, "once": 2, "timed": 2, "starting": 3, "running": 4, "paused": 4, "residual": 5}
-		if rank[e.State] > 0 && rank[e.State] < rank[state] {
-			return "late"
-		}
+	if e.Sequence == sequence {
+		return "ambiguous"
 	}
 	return "applied"
 }
@@ -55,20 +37,20 @@ func vaultDisposition(state, control string, at, sequence int64, e vaultEvent) s
 func vaultReceive(ctx context.Context, tx pgx.Tx, ws, device uuid.UUID, batch []vaultEvent, reply map[string]any) error {
 	ack := []uuid.UUID{}
 	for _, e := range batch {
-		if e.Sequence < 0 || e.Event == uuid.Nil || e.At < 1 || e.At > time.Now().Unix()+300 || !strings.Contains("|requested|denied|once|timed|expired|revoked|starting|running|paused|control_failed|residual|finished|failed|stopped|", "|"+e.State+"|") || strings.Contains(e.State, "|") {
+		if e.Sequence <= 0 || e.Event == uuid.Nil || e.At < 1 || e.At > time.Now().Unix()+300 || !strings.Contains("|requested|denied|once|timed|expired|revoked|starting|running|paused|control_failed|residual|finished|failed|stopped|", "|"+e.State+"|") || strings.Contains(e.State, "|") {
 			return pgx.ErrNoRows
 		}
-		var state, control string
-		var at, sequence int64
-		err := tx.QueryRow(ctx, `SELECT r.state,coalesce(r.control,''),coalesce(last_event.at,0),coalesce(last_event.device_sequence,0)
+		var state string
+		var sequence int64
+		err := tx.QueryRow(ctx, `SELECT r.state,coalesce(last_event.device_sequence,0)
  FROM vault_runs r LEFT JOIN LATERAL (
- SELECT at,device_sequence FROM vault_events WHERE workspace_id=r.workspace_id AND execution=r.id AND disposition IN ('applied','legacy')
+ SELECT device_sequence FROM vault_events WHERE workspace_id=r.workspace_id AND execution=r.id AND disposition IN ('applied','legacy')
  ORDER BY seq DESC LIMIT 1) last_event ON true
- WHERE r.workspace_id=$1 AND r.device=$2 AND r.id=$3 AND r.task=$4 AND r.project_id=$5 FOR UPDATE OF r`, ws, device, e.Execution, e.Task, e.Project).Scan(&state, &control, &at, &sequence)
+ WHERE r.workspace_id=$1 AND r.device=$2 AND r.id=$3 AND r.task=$4 AND r.project_id=$5 FOR UPDATE OF r`, ws, device, e.Execution, e.Task, e.Project).Scan(&state, &sequence)
 		if err != nil {
 			return err
 		}
-		disposition := vaultDisposition(state, control, at, sequence, e)
+		disposition := vaultDisposition(state, sequence, e)
 		tag, err := tx.Exec(ctx, `INSERT INTO vault_events(workspace_id,event,execution,state,at,device_sequence,disposition)
  VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, ws, e.Event, e.Execution, e.State, e.At, e.Sequence, disposition)
 		if err != nil {

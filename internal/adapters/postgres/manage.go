@@ -61,7 +61,7 @@ func (q *Queries) ProjectHistory(ctx context.Context, w, p, s, id uuid.UUID) (js
  'rank',`+EffectiveRank+`) ORDER BY `+PositionOrder+`),'[]')
  FROM ticket_work w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id) LEFT JOIN edits ed ON ed.ticket_id=w.id LEFT JOIN board_links l ON l.ticket_id=w.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
  `+PositionJoin+` WHERE w.workspace_id=$1 AND w.project_id=$2 AND ($4='00000000-0000-0000-0000-000000000000'::uuid OR w.id=$4)),
  'sessions',(SELECT coalesce(json_agg(json_build_object('id',id,'ended_at',ended_at)),'[]') FROM collaboration_sessions WHERE workspace_id=$1 AND project_id=$2))`, w, p, s, id).Scan(&raw)
 	return raw, err

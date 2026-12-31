@@ -420,14 +420,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		must(e)
 		delta := db.AccessChange{Device: primary.Device, Project: third, Anchor: anchor, Memory: true, Scopes: []authority.Scope{authority.Read}, Expires: time.Now().UTC().Truncate(time.Second).Add(time.Hour)}
 		must(grants.EditAccess(ctx, owner, db.AccessEdit{Device: primary.Device, Revision: settings.Revision, Changes: []db.AccessChange{delta}}))
-		if _, e := grants.SyncAccess(ctx, old.Hub[p], primary.Device, p); e == nil {
+		if _, e := grants.PickupBusinessAccess(ctx, old.Hub[p], primary.Device, p, native, uuid.Nil); e == nil {
 			t.Fatal("alias crossed device")
 		}
-		added, e := grants.SyncAccess(ctx, primary.Hub[p], primary.Device, p)
+		added, e := grants.PickupBusinessAccess(ctx, primary.Hub[p], primary.Device, p, native, uuid.Nil)
 		must(e)
-		if added.Device != primary.Device || len(added.Hub) != 1 {
+		if added.Device != primary.Device || len(added.Hub) != 1 || added.Receipt == uuid.Nil {
 			t.Fatal("sync")
 		}
+		_, e = grants.PickupBusinessAccess(ctx, primary.Hub[p], primary.Device, p, native, added.Receipt)
+		must(e)
 		status(t, added, third, native.String())
 		must(grants.CheckMemory(ctx, primary.Device, third, added.Memory[third]))
 		settings, e = grants.Settings(ctx)

@@ -66,7 +66,7 @@ func (q *Queries) Trace(ctx context.Context, w, p, t uuid.UUID) (Trace, error) {
 		return Trace{}, err
 	}
 	// Project only hashes and references, never raw imported records.
-	rows, err := q.db.Query(ctx, `SELECT collection,ordinal,coalesce(source_id,''),sha256 FROM legacy_records
+	rows, err := q.db.Query(ctx, `SELECT collection,ordinal,coalesce(source_id,''),sha256 FROM workspace_evidence
  WHERE workspace_id=$1 AND record->>'project_id'=$2 AND record->>'ticket_id'=$3
  ORDER BY collection,ordinal`, w, p.String(), t.String())
 	if err != nil {

@@ -81,6 +81,6 @@ func (q *Queries) Evidence(ctx context.Context, w, p, t uuid.UUID) ([]evidence.E
 // raw JSON, which may contain unsupported or untrusted verification claims.
 func (q *Queries) LegacyEvidence(ctx context.Context, w uuid.UUID, collection string, ordinal int) (evidence.Legacy, error) {
 	var l evidence.Legacy
-	err := q.db.QueryRow(ctx, `SELECT collection,ordinal,coalesce(source_id,''),sha256 FROM legacy_records WHERE workspace_id=$1 AND collection=$2 AND ordinal=$3`, w, collection, ordinal).Scan(&l.Collection, &l.Ordinal, &l.SourceID, &l.Digest)
+	err := q.db.QueryRow(ctx, `SELECT collection,ordinal,coalesce(source_id,''),sha256 FROM workspace_evidence WHERE workspace_id=$1 AND collection=$2 AND ordinal=$3`, w, collection, ordinal).Scan(&l.Collection, &l.Ordinal, &l.SourceID, &l.Digest)
 	return l, err
 }

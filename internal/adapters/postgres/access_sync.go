@@ -13,22 +13,12 @@ import (
 	"github.com/zxy920319/WuMode-Hub/internal/core/authority"
 )
 
-// SyncAccess redeems only deltas explicitly addressed to this live grant.
-// No device alias participates in authentication.
-func (g Grants) SyncAccess(ctx context.Context, token string, d, p uuid.UUID) (DeviceBundle, error) {
-	return g.syncAccess(ctx, token, d, p, uuid.Nil, uuid.Nil)
-}
-
-// PickupBusinessAccess binds both recovery and acknowledgment to a live
-// conversation on the exact business registration. Legacy clients keep P13.
+// PickupBusinessAccess always binds delivery and acknowledgement to the
+// live device and conversation. Only businessDeltas may add workspace scope.
 func (g Grants) PickupBusinessAccess(ctx context.Context, token string, d, p, native, ack uuid.UUID) (DeviceBundle, error) {
 	if native == uuid.Nil {
 		return DeviceBundle{}, ErrGrant
 	}
-	return g.syncAccess(ctx, token, d, p, native, ack)
-}
-
-func (g Grants) syncAccess(ctx context.Context, token string, d, p, native, ack uuid.UUID) (DeviceBundle, error) {
 	w := g.Workspace
 	out := DeviceBundle{Device: d, Hub: map[uuid.UUID]string{}, Memory: map[uuid.UUID]string{}}
 	if g.Keys == nil || d == uuid.Nil || p == uuid.Nil {
@@ -48,17 +38,13 @@ func (g Grants) syncAccess(ctx context.Context, token string, d, p, native, ack 
 			" AND g.id=$4 AND g.codex_device FOR SHARE", w, d, p, anchor).Scan(&actor, &profile, &path, &branch); err != nil {
 			return err
 		}
-		if native != uuid.Nil {
+		{
 			sid, shared, err := g.resolveThread(ctx, tx, anchor, native.String())
 			if err != nil {
 				return err
 			}
 			if !shared {
 				return ErrGrant
-			}
-			var owner uuid.UUID
-			if err := tx.QueryRow(ctx, "SELECT owner_session FROM business_access WHERE workspace_id=$1 AND device=$2 AND actor=$3 AND profile=$4 AND revoked_at IS NULL FOR SHARE", w, d, actor, profile).Scan(&owner); err != nil {
-				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO agent_grant_audit(workspace_id,grant_id,action,scope,decision,resolved_session_id)
  VALUES($1,$2,'authorize',$3,$4,$5)`, w, anchor, authority.Read, authority.Allowed, sid); err != nil {
@@ -80,7 +66,7 @@ func (g Grants) syncAccess(ctx context.Context, token string, d, p, native, ack 
 		if err != nil {
 			return err
 		}
-		legacyCount := len(items)
+		scopedCount := len(items)
 		items = append(items, deltas...)
 		q := New(tx)
 		for i, it := range items {
@@ -150,7 +136,7 @@ func (g Grants) syncAccess(ctx context.Context, token string, d, p, native, ack 
 				}
 				// A disconnected local Vault stays disconnected. It does not
 				// disable project pickup for a business registration.
-				if tag.RowsAffected() != 1 && i < legacyCount {
+				if tag.RowsAffected() != 1 && i < scopedCount {
 					return ErrGrant
 				}
 				var created bool
@@ -168,7 +154,7 @@ func (g Grants) syncAccess(ctx context.Context, token string, d, p, native, ack 
 				return err
 			}
 		}
-		if native != uuid.Nil && (len(out.Hub) > 0 || len(out.Memory) > 0 || out.Vault != "") {
+		if len(out.Hub) > 0 || len(out.Memory) > 0 || out.Vault != "" {
 			return g.sealPickup(ctx, tx, token, anchor, &out)
 		}
 		return nil

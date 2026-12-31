@@ -28,6 +28,8 @@ func testParentBackfill(t *testing.T, ctx context.Context, h *ownerServer, cooki
 	_, err := db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: "SECOND", Name: "Second", DefaultTicketType: "general"})
 	must(err)
 	exec("INSERT INTO legacy_imports VALUES ($1,now(),repeat('0',64),'{}') ON CONFLICT DO NOTHING", w)
+	file := uuid.New()
+	exec(`INSERT INTO legacy_attachments VALUES($1,$2,$3,now(),'text/plain','proof',5,encode(sha256('proof'),'hex'))`, w, p, file)
 	ordinal := 8000
 	card := func(title, state string, parent uuid.UUID, archived bool) uuid.UUID {
 		id := uuid.New()
@@ -59,29 +61,24 @@ func testParentBackfill(t *testing.T, ctx context.Context, h *ownerServer, cooki
 
 	h.app = &installedCalendar{project: p}
 	defer func() { h.app = nil }()
-	// Exercise receipted edits on the old schema, including the version
-	// indirection needed to recognize a manual return after a rename.
-	edit := func(e db.BoardEdit) {
-		t.Helper()
-		e.Project, e.Request, e.Version = p, uuid.New(), 1
-		data, err := json.Marshal(e)
-		must(err)
-		req := httptest.NewRequest("POST", boardPath+"/edit", strings.NewReader(string(data)))
-		req.Host = "core.test"
-		req.TLS = &tls.ConnectionState{}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Origin", "https://core.test")
-		req.Header.Set("X-CSRF-Token", csrf(cookie.Value))
-		req.AddCookie(cookie)
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, req)
-		if rr.Code != 204 {
-			t.Fatalf("fixture edit: %d", rr.Code)
+	// Seed historical receipts directly. The current server never operates
+	// on a pre-migration schema.
+	edit := func(id uuid.UUID, parent *uuid.UUID) {
+		snapshot := uuid.New()
+		data := map[string]any{"id": id, "project_id": p, "board_row_version": 2, "board_state_version": 1, "task_version": 2, "definition": map[string]any{}}
+		if parent != nil {
+			data["board_parent"] = *parent
 		}
+		raw, err := json.Marshal(map[string]any{"ticket": data})
+		must(err)
+		exec("UPDATE ticket_work SET row_version=2 WHERE workspace_id=$1 AND project_id=$2 AND id=$3", w, p, id)
+		exec("INSERT INTO context_snapshots(workspace_id,project_id,ticket_id,id,canonical_json,digest) VALUES($1,$2,$3,$4,$5,encode(sha256(convert_to($5,'UTF8')),'hex'))", w, p, id, snapshot, string(raw))
+		exec(`INSERT INTO command_receipts(id,workspace_id,project_id,actor_id,operation,request_key,request_hash,status_code,response,etag)
+         SELECT gen_random_uuid(),$1,$2,id,'POST /app/board/edit/'||$3::text,gen_random_uuid(),sha256('fixture'),204,''::bytea,$4 FROM actors WHERE workspace_id=$1 AND role='owner'`, w, p, id.String(), snapshot.String())
 	}
-	edit(db.BoardEdit{ID: owner, Title: "Owner override", Description: "edited after return", Tags: []string{}})
+	edit(owner, nil)
 	moved := card("Moved work", "in_progress", pending, false)
-	edit(db.BoardEdit{ID: moved, Move: true, Parent: &middle})
+	edit(moved, &middle)
 	get := func(path string, dest any) {
 		t.Helper()
 		req := httptest.NewRequest("GET", boardPath+path, nil)
@@ -107,6 +104,11 @@ func testParentBackfill(t *testing.T, ctx context.Context, h *ownerServer, cooki
 	}
 	_, err = provider.Up(ctx)
 	must(err)
+	var preserved bool
+	must(pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM project_attachment_blobs WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND content='proof' AND sha256=encode(sha256(content),'hex')) AND EXISTS (SELECT FROM ticket_sources WHERE workspace_id=$1 AND project_ref=$2::uuid::text AND source_id=$4) AND to_regclass('legacy_records') IS NULL`, w, p, file, leaf.String()).Scan(&preserved))
+	if !preserved {
+		t.Fatal("missing migrated attachment or ticket source")
+	}
 	var cards []boardCard
 	get("/"+p.String(), &cards)
 	after := map[uuid.UUID]boardCard{}

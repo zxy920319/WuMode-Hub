@@ -144,13 +144,13 @@ var parentResultRows = `SELECT t.id::text AS child_id,CASE
  WHEN r.record->'attention'->>'kind'='none' THEN coalesce(c.source_id,'')
  ELSE '' END AS outcome
  FROM board_links l JOIN ticket_work t ON (t.workspace_id,t.project_id,t.id)=(l.workspace_id,l.project_id,l.ticket_id)
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text AND r.record->>'project_id'=$2::uuid::text
- LEFT JOIN legacy_records c ON c.workspace_id=$1 AND c.collection='completions' AND c.source_id=r.record->>'current_completion_id'
- AND c.record->>'ticket_id'=t.id::text AND c.record->>'task_version'=r.record->>'task_version'
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text AND r.project_ref=$2::uuid::text
+ LEFT JOIN workspace_evidence c ON c.workspace_id=$1 AND c.collection='completions' AND c.source_id=r.record->>'current_completion_id'
+ AND c.ticket_ref=t.id::text AND c.record->>'task_version'=r.record->>'task_version'
  LEFT JOIN group_decisions g ON g.workspace_id=$1 AND g.project_id=$2 AND g.ticket_id=t.id AND g.version=` + childResultVersion + `
  LEFT JOIN imported_parent_acceptances a ON a.workspace_id=$1 AND a.project_id=$2 AND a.ticket_id=t.id AND a.previous_version=` + childResultVersion + `-1
- LEFT JOIN legacy_records b ON b.workspace_id=$1 AND b.collection='closures' AND b.source_id=r.record->>'current_closure_id'
- AND b.record->>'ticket_id'=t.id::text AND b.record->>'valid'='true' AND r.record->>'closure_valid'='true'
+ LEFT JOIN workspace_evidence b ON b.workspace_id=$1 AND b.collection='closures' AND b.source_id=r.record->>'current_closure_id'
+ AND b.ticket_ref=t.id::text AND b.record->>'valid'='true' AND r.record->>'closure_valid'='true'
  LEFT JOIN LATERAL (SELECT res.id FROM executions e JOIN execution_results res
  ON (res.workspace_id,res.project_id,res.execution_id)=(e.workspace_id,e.project_id,e.id)
  WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=t.id AND e.state='completed' AND e.assignment_epoch=t.assignment_epoch

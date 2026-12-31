@@ -160,7 +160,7 @@ func (s *ownerServer) memoryLibrary(ctx context.Context, v *db.MemoryView, hub b
  ARRAY(SELECT json_array_elements_text(nullif((coalesce(ed.ticket,r.record)->'definition'->'spec_ids')::text,'null')::json))
  FROM ticket_work w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN edits ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON c.workspace_id=w.workspace_id AND c.project_id=w.project_id AND c.id=w.id
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND coalesce(ed.ticket->>'board_archive','false')!='true' ORDER BY num.ticket_key`, v.Workspace, v.Project.ID)
 		if err != nil {

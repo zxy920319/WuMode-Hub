@@ -104,7 +104,7 @@ func (x *runner) parentAllowed() error {
  AND EXISTS(SELECT FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived)
  AND NOT EXISTS(WITH RECURSIVE line(id) AS (SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links l JOIN line a ON a.id=l.ticket_id)
  SELECT FROM line LEFT JOIN ticket_work t ON t.id=line.id AND t.workspace_id=$1 AND t.project_id=$2
- LEFT JOIN legacy_records lr ON lr.workspace_id=$1 AND lr.collection='tickets' AND lr.source_id=line.id::text
+ LEFT JOIN workspace_evidence lr ON lr.workspace_id=$1 AND lr.collection='tickets' AND lr.source_id=line.id::text
  WHERE t.id IS NULL OR EXISTS(SELECT FROM edits WHERE ticket_id=t.id AND ticket->>'board_archive'='true') OR t.state IN ('done','cancelled') OR coalesce((lr.record->>'archived')::boolean,false)))`, x.Workspace, x.Project, x.run.Ticket).Scan(&ok)
 	if err != nil {
 		return err
@@ -144,7 +144,7 @@ func (x *runner) related(title string, children bool) ([]a.Candidate, error) {
  EXISTS(SELECT FROM board_links l WHERE l.ticket_id=w.id AND l.parent_ticket_id=$3) child
  FROM ticket_work w LEFT JOIN edits e ON e.ticket_id=w.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id<>$3
  AND coalesce((e.ticket->>'board_archive')::boolean,false)=false AND NOT coalesce((r.record->>'archived')::boolean,false)
  ), ranked AS (SELECT *, (SELECT count(*) FROM unnest($4::text[]) term WHERE strpos(lower(title),term)>0) score FROM visible WHERE title IS NOT NULL AND child=$5)

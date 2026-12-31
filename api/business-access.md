@@ -71,7 +71,7 @@ and verifies the installed target again. TestBusinessSessionCLI covers both
 lost replies, counts committed projects and restarts Hub before retrying an
 interrupted pickup with the same registration.
 
-When live status reports pending access and both `business_access: true` and
+For either project or workspace access, when live status reports pending access and
 `access_receipt_version: 1`, POST to `/remote/v1/sync-access` on the same
 credential with `Device`, `Project`, `Native` (canonical session UUID) and
 `ReceiptVersion: 1`. A nonempty delivery includes a `Receipt` UUID. Persist
@@ -86,7 +86,7 @@ Its key is derived in memory from the presented random credential with HKDF.
 Workspace, device, grant and receipt bind the AES-GCM envelope. Replays
 recheck current access, including disconnected products. Owner revocation
 invalidates sessions and clears outstanding deliveries. Finish pickup or
-revoke before downgrading. Older clients keep the one-shot P13 exchange.
+revoke before downgrading. The server rejects requests without receipt version 1. Scoped decisions retain their original project, actions and deadline.
 
 For a disposable integration run set `WUMODE_TEST_POSTGRES` to the test
 database and `WUMODE_TEST_BUSINESS_EXE` to an absolute path to the built

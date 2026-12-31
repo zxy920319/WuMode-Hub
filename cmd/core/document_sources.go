@@ -229,7 +229,7 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 			u.Adoptions, err = db.QueryRows(ctx, s.store.Pool, pgx.RowTo[string], db.BoardView+`
  SELECT w.id::text FROM ticket_work w
  LEFT JOIN edits e ON e.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=$2::uuid::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=$2::uuid::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND (coalesce(e.ticket::jsonb,r.record::jsonb)->'definition'->'spec_ids') ? $3::uuid::text ORDER BY w.id`, ws, p, query.Document)
 		}
 		if err != nil {

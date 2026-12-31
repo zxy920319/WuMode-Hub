@@ -88,14 +88,14 @@ func apply(ctx context.Context, pool *pgxpool.Pool, raw []byte) error {
 		if _, err := tx.Exec(ctx, "INSERT INTO legacy_imports(workspace_id,exported_at,bundle_sha256,manifest) VALUES ($1,$2,$3,$4)", current.ID, b.ExportedAt, hash(raw), b.Manifest); err != nil {
 			return err
 		}
-		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"legacy_records"}, []string{"workspace_id", "collection", "ordinal", "source_id", "record", "sha256"}, pgx.CopyFromRows(rows)); err != nil {
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"workspace_evidence"}, []string{"workspace_id", "collection", "ordinal", "source_id", "record", "sha256"}, pgx.CopyFromRows(rows)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, projection); err != nil {
 			return err
 		}
 		var files, revisions int
-		if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM legacy_attachments),(SELECT count(*) FROM document_revisions)").Scan(&files, &revisions); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM project_attachment_blobs),(SELECT count(*) FROM document_revisions)").Scan(&files, &revisions); err != nil {
 			return err
 		}
 		if files != len(b.Payload["attachments"]) || files != len(b.Payload["attachment_blobs"]) || revisions != len(b.Payload["instruction_revisions"])+len(b.Payload["spec_revisions"]) {

@@ -1,7 +1,7 @@
 // In-memory WI-278 interoperability fixture. No socket, files, prompt or playback.
 import { randomBytes, randomUUID, webcrypto } from "node:crypto";
 
-export const endpoint = "http://127.0.0.1:49371/v1/waza/copy";
+export const endpoint = "http://127.0.0.1:27431/v1/waza/copy";
 export const workspace = "aaaa1111-1111-4111-8111-111111111111";
 export const origin = "https://fixture.invalid";
 export async function receiver(now = Date.now) {
