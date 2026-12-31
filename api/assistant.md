@@ -46,8 +46,8 @@ Reconcile advertises `context_protocol: 1`. A compatible Deck echoes it on
 register, renew, reserve, take, progress and result. Registration and renewal
 replace `context_modes` with a map of `purpose.tool.mode` to adapter version.
 An expired lease advertises no modes. Owner and business list and history
-use the same projection. An omitted `context_mode` preserves the legacy path.
-Explicit empty, null and unknown values fail. Never retry by changing mode.
+use the same projection. Review and development require an explicit `context_mode`.
+Missing, empty, null and unknown values fail. Never retry by changing mode.
 
 | Request | Supported keys | Model input |
 | --- | --- | --- |
@@ -57,13 +57,13 @@ Explicit empty, null and unknown values fail. Never retry by changing mode.
 | develop | develop.codex.normal | Compile a fresh snapshot projection including task, parent requirements, dependency results, instruction and specs. |
 | develop | develop.codex.native | Goal and read locators. The coordinator can supply selected snapshot fields on request. |
 
-Use `context_mode` on review or develop. Only clean review accepts
+Use `snapshot` for a direct ticket snapshot subject to provider field limits, including transferable development. It does not request compiled material or a mode receipt. Only clean review accepts
 `clean_brief`. Existing provider confirmations, grants and task prerequisites
 still apply. Mode does not authorize GUI access, code changes or publication.
 A 409 `context_unavailable` means the capability or required material could
 not be verified. Recheck before making a new attempt.
 
-Requests bind `context_binding` (key, version, mode, category, compiled,
+Adapter modes bind `context_binding` (key, version, mode, category, compiled,
 SHA-256 digest of UTF-8 material) to the lease, ticket snapshot and request ID.
 Deck verifies the material and echoes the binding as `context_receipt` only
 after a model turn. `context_reads` names the fields supplied on demand.

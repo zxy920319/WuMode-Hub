@@ -83,7 +83,7 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 	}
 	run(fresh, uuid.Nil, "projectHealth.manual", assistantInput{DeviceID: uuid.New()}, 403)
 	run(fresh, uuid.Nil, "summaryAccess", assistantInput{DeviceID: device}, 400)
-	develop := assistantInput{DeviceID: device, LeaseID: lease, TicketID: ticket, SnapshotID: snap, TicketVersion: 1, Agent: "codex"}
+	develop := assistantInput{ContextMode: "snapshot", DeviceID: device, LeaseID: lease, TicketID: ticket, SnapshotID: snap, TicketVersion: 1, Agent: "codex"}
 	send := func(op string, input assistantInput, want int) uuid.UUID {
 		t.Helper()
 		key := uuid.New()
@@ -101,7 +101,7 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 	stale := develop
 	stale.LeaseID = uuid.New()
 	send("develop", stale, 409)
-	send("review", assistantInput{DeviceID: device, LeaseID: lease, TicketID: ticket, SnapshotID: snap}, 200)
+	send("review", assistantInput{ContextMode: "snapshot", DeviceID: device, LeaseID: lease, TicketID: ticket, SnapshotID: snap}, 200)
 	web := func(op string, v assistantInput, want int) {
 		t.Helper()
 		v.Action, v.ProjectID = op, p
@@ -140,7 +140,7 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 		return response
 	}
 	if !bytes.Contains(nativeCall("reserve", assistantInput{}), []byte("idle")) {
-		t.Fatal("legacy Deck took bound task")
+		t.Fatal("device took task without required context protocol")
 	}
 	var receipt *contextBinding
 	reserve := func() {

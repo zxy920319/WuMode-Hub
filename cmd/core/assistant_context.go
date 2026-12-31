@@ -20,7 +20,7 @@ type contextMode string
 
 func (m *contextMode) UnmarshalJSON(b []byte) error {
 	var s string
-	if json.Unmarshal(b, &s) != nil || !slices.Contains([]string{"clean", "normal", "native"}, s) {
+	if json.Unmarshal(b, &s) != nil || !slices.Contains([]string{"snapshot", "clean", "normal", "native"}, s) {
 		return fmt.Errorf("invalid context mode")
 	}
 	*m = contextMode(s)
@@ -35,7 +35,7 @@ func validAssistantContextFields(in assistantInput, native bool) bool {
 		return false
 	}
 	if in.ContextMode == "" {
-		return in.CleanBrief == ""
+		return in.Action != "review" && in.Action != "develop" && in.CleanBrief == ""
 	}
 	if in.ContextMode == "clean" {
 		return in.Action == "review" && strings.TrimSpace(in.CleanBrief) != "" && len(in.CleanBrief) <= 6000 && !db.SensitiveFact(in.CleanBrief)
@@ -104,7 +104,7 @@ type reviewFields struct {
 }
 
 func buildContext(mode contextMode, purpose, tool, brief string, modes map[string]string, project, ticket uuid.UUID, current db.RemoteContextRow) (*contextBinding, string, error) {
-	if mode == "" {
+	if mode == "snapshot" {
 		return nil, "", nil
 	}
 	snapshot, raw := current.SnapshotID, current.CanonicalJson

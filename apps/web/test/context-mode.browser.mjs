@@ -40,6 +40,7 @@ try{
  await page.getByLabel("已配对设备").selectOption("computer");
  const review=page.getByLabel("评审上下文模式");
  const send=page.getByRole("button",{name:"仅评审工单"});
+ assert.equal(await review.inputValue(),"snapshot");
  await review.focus();
  await page.keyboard.press("ArrowDown");
  assert.equal(await review.inputValue(),"clean");
