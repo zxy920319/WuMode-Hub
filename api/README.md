@@ -310,7 +310,10 @@ remain separate. Device grants and remote CLI belong to later M4 tickets.
 
 Responses use no-store. Only same-origin requests are supported. Mutations
 require an exact Origin and application/json. Authorization headers cannot
-substitute for cookies. A browser session lasts up to 12 hours. The opaque
+substitute for cookies. Browser access continues until revocation. A session
+check renews the browser cookie for 365 days. Migration 126 removes the
+automatic 12-hour cutoff only from still-active sessions created with that
+exact default. Other deadlines remain in force. The opaque
 cookie is host-only, Secure, HttpOnly and SameSite=Strict with path /.
 Only its SHA-256 digest is persisted. Each access checks current owner role,
 expiry and revocation. The process allows six failed login attempts in a
@@ -319,8 +322,9 @@ one-minute window and limits concurrent password work to one.
 | Method and path | Request | Success |
 | --- | --- | --- |
 | POST /owner/login | JSON password | 204 with a fresh session cookie |
+| POST /owner/resume | Explicit same-origin request with verified Tailscale identity | 204 with a fresh session cookie after sign-out |
 | GET /owner/sessions | Session cookie | 200 with current session ID, active sessions (id, created, expires) and a session-bound csrf value |
-| POST /owner/revoke | Session cookie, X-CSRF-Token and JSON id | 204, invalidating the selected session and clearing the cookie on self-revocation |
+| POST /owner/revoke | Session cookie, X-CSRF-Token and JSON id | 204, invalidating the selected session and marking this browser signed out on self-revocation |
 
 Invalid or expired credentials return 401. Origin, proxy or CSRF failures
 return 403. An unavailable revocation target returns 404. Login throttling
@@ -577,12 +581,13 @@ for work in progress. Never infer identity from a machine label.
   created projects are opt-in. The device-wide revoke in the drawer covers
   all grouped registrations. The original single-ID revoke API remains scoped
   to its named registration.
-- New secrets are delivered once, within 24 hours, only to the selected
-  credential via POST /remote/v1/sync-access. The Windows CLI checks pending
+- Use POST /remote/v1/sync-access with ReceiptVersion 1 from the selected
+  credential. Verify and save the granted routes before acknowledging the
+  receipt. An interrupted pickup resumes on the same anchor while the grant
+  is valid. The Windows CLI checks pending
   approvals on projects --access and stores deltas under DPAPI. The matching
-  --project prefix with sync-access can also trigger pickup. After an interrupted
-  exchange, compare the activity ledger and local project discovery before
-  reissuing any missing grant. Never re-pair the whole device for a missing slot.
+  --project prefix with sync-access can also trigger pickup. See
+  [receipt handling](business-access.md) for retry and revocation behavior.
 - Upgrading retains existing registrations. The down migration refuses to lose
   events or pending grants. Roll the binary back with the additive schema in
   place, preserving the audit trail.
