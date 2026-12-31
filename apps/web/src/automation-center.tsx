@@ -69,7 +69,7 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
  async function options(id?:string,rev?:string){
     const value=await api<Options>({kind:"options",id,revision_id:rev||undefined});
     setOpts(value);setDevice("");
-    setPolicy(value.grant?pretty(value.grant.policy):"");
+    setPolicy(value.grant?pretty({...value.grant.policy,...(value.grant.until.startsWith("9999")?{until:null}:{} )}):"");
  }
  useEffect(()=>{if(!offline)void act(async()=>{await options();await list(false,0)})},[offline]);
  const canLeave=()=>!dirty||window.confirm(t("Discard unsaved changes?","放弃未保存的改动？"));
@@ -194,15 +194,15 @@ export function AutomationCenter({csrf,project,offline}:{csrf:string;project:str
          <summary>{t("Unattended Assistant · policy and transfer","无人值守 Assistant · 策略与转交")}</summary>
          <p>{t("Interactive access never starts background work. Only a delegated device can run label triggers.","交互授权不会启动后台任务。只有单独委托的设备才能执行标签触发的任务。")}</p>
          <small>{t("Revision","修订")} · {rev}</small>
-         {opts.grant?.enabled&&<p>{t("Delegated device","已委托设备")} · {opts.grant.device_id} · {t("Until","到期时间")} {new Date(opts.grant.until).toLocaleString()}</p>}
+         {opts.grant?.enabled&&<p>{t("Delegated device","已委托设备")} · {opts.grant.device_id} · {opts.grant.until.startsWith("9999") ? t("Until revoked","直到撤销") : t("Until ","到期时间 ")+new Date(opts.grant.until).toLocaleString()}</p>}
         <select value={device} aria-label={t("Device","设备")} onChange={e=>{
            const id=e.target.value;setDevice(id);
            const model=opts.devices.find(d=>d.device_id===id)?.model;
-           setPolicy(pretty({provider:"local",model,fields:["title","prompt"],actions:["load","analyze","label"],until:"",...opts.grant?.policy,device_id:id,...(model?{model}:{})}))
+           setPolicy(pretty({provider:"local",model,fields:["title","prompt"],actions:["load","analyze","label"],until:null,continuous:true,...opts.grant?.policy,...(opts.grant?{continuous:opts.grant.until.startsWith("9999")} :{}),device_id:id,...(model?{model}:{})}))
         }}><option value="">{t("Choose a device","选择设备")}</option>
          {opts.devices.map(d=><option value={d.device_id} key={d.device_id}>{d.model} · {d.device_id}</option>)}
         </select>
-        <label>{t("Local model, fields, actions and expiry (ISO 8601)","本地模型、字段、操作与到期时间（ISO 8601）")}<textarea rows={9} value={policy} onChange={e=>setPolicy(e.target.value)}/></label>
+        <label>{t("Local model, fields and actions. For a deadline set continuous=false and until to an ISO 8601 timestamp.","本地模型、字段与操作。持续使用直到撤销。如需限期，设 continuous 为 false 并填写 until（ISO 8601）。")}<textarea rows={9} value={policy} onChange={e=>setPolicy(e.target.value)}/></label>
         {!opts.grant?.enabled&&<button disabled={!device} onClick={()=>act(()=>permit())}>{t("Grant access for new runs","授权设备执行新运行")}</button>}
         <button disabled={!device} onClick={()=>act(()=>permit(true,true))}>{t("Grant and transfer unfinished work","授权并转交未完成工作")}</button>
         {opts.grant?.enabled&&<button onClick={()=>act(()=>permit(false))}>{t("Revoke device","撤销设备授权")}</button>}

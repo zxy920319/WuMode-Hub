@@ -1,5 +1,5 @@
 // The page never receives a window handle or playback capability.
-// A one-time secret is issued on this PC. Keep the imported key in memory.
+// A one-time secret is issued on this PC. Only the non-extractable CryptoKey is stored, scoped by origin and workspace.
 export const endpoint = "http://127.0.0.1:49371/v1/waza/copy";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const encoder = new TextEncoder();
@@ -9,7 +9,55 @@ export type Copy =
 type Action = Copy | { kind: "pair" };
 export class LocalDeck {
   private sequence = 0;
-  private expires = 0;
+  private persisted = false;
+
+  // Serialize sequence reservations across tabs before sending. A dropped
+  // request leaves a gap, never a repeated sequence number.
+  private static async record(workspace: string, operation: "read"|"save"|"forget"|"next", deck?: LocalDeck) {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("wumode-waza", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("pair");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise<LocalDeck | undefined>((resolve, reject) => {
+        const tx = db.transaction("pair", "readwrite");
+        const store = tx.objectStore("pair");
+        const get = store.get(workspace);
+        let result: LocalDeck | undefined;
+        tx.oncomplete = () => resolve(result);
+        tx.onabort = () => reject(Error("pair"));
+        get.onsuccess = () => {
+          const data = get.result;
+          if (operation === "save" && deck && !deck.controller.signal.aborted) {
+            store.put({pair: deck.pair, key: deck.key, seq: deck.sequence}, workspace);
+          } else if (operation === "forget") {
+            if (data?.pair === deck?.pair) store.delete(workspace);
+          } else if (operation === "next") {
+            if (!deck || data?.pair !== deck.pair) return tx.abort();
+            store.put({...data, seq: ++data.seq}, workspace);
+            result = new LocalDeck(data.pair, data.key, workspace);
+            result.sequence = data.seq;
+          } else if (data) {
+            result = new LocalDeck(data.pair, data.key, workspace);
+            result.persisted = true;
+          }
+        };
+      });
+    } finally { db.close(); }
+  }
+  static restore(workspace: string) {
+    return LocalDeck.record(workspace, "read");
+  }
+  async remember() {
+    await LocalDeck.record(this.workspace, "save", this);
+    this.persisted = true;
+  }
+  async forget() {
+    this.close();
+    await LocalDeck.record(this.workspace, "forget", this);
+  }
   private readonly controller = new AbortController();
   private readonly pair: string;
   private readonly key: CryptoKey;
@@ -56,14 +104,13 @@ export class LocalDeck {
     const pairing = item.kind === "pair";
     if (
       this.controller.signal.aborted ||
-      (!pairing && at >= this.expires) ||
       (item.kind === "copy" &&
         (!uuid.test(item.id) ||
           !Number.isSafeInteger(item.version) ||
           item.version < 1))
     )
       throw Error("inactive");
-    const seq = ++this.sequence,
+    const seq = this.persisted ? (await LocalDeck.record(this.workspace, "next", this))!.sequence : ++this.sequence,
       nonce = crypto.randomUUID();
     const origin = location.origin,
       workspace_id = this.workspace;
@@ -131,12 +178,8 @@ export class LocalDeck {
       ack.workspace_id !== workspace_id ||
       ack.seq !== seq ||
       ack.nonce !== nonce ||
-      !Number.isSafeInteger(ack.expires) ||
-      ack.expires <= Date.now() ||
-      ack.expires > at + 3600000 ||
-      (!pairing && ack.expires !== this.expires)
+      ack.persistent !== true
     )
       throw Error("receipt");
-    this.expires = ack.expires;
   }
 }

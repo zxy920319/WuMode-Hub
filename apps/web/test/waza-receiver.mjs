@@ -15,8 +15,7 @@ export async function receiver(now = Date.now) {
     ["encrypt", "decrypt"],
   );
   const aad = (side) => Buffer.from("waza1/" + pair + "/" + side);
-  const issued = now(),
-    expires = issued + 600000;
+  const issued = now();
   const seen = new Set(),
     events = [];
   let seq = 0;
@@ -40,7 +39,6 @@ export async function receiver(now = Date.now) {
       msg.workspace_id !== workspace ||
       !Number.isSafeInteger(msg.at) ||
       Math.abs(now() - msg.at) > 5000 ||
-      now() >= expires ||
       !uuid.test(msg.nonce) ||
       !Number.isSafeInteger(msg.seq) ||
       msg.seq <= seq ||
@@ -64,7 +62,7 @@ export async function receiver(now = Date.now) {
       origin,
       workspace_id: workspace,
       ok: true,
-      expires,
+      persistent: true,
       nonce: msg.nonce,
       seq,
     });

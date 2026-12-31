@@ -25,12 +25,15 @@ export function useLocalDeck(workspace: string, offline: boolean) {
   }
   useEffect(() => {
     reset();
-    window.addEventListener("pagehide", reset);
-    return () => {
-      window.removeEventListener("pagehide", reset);
-      reset();
-    };
-  }, [workspace, offline]);
+    const token = generation.current;
+    if (workspace) void LocalDeck.restore(workspace).then(deck => {
+      if (deck && generation.current === token) {
+        local.current = deck;
+        setPaired(true);
+      }
+    }).catch(() => {});
+    return reset;
+  }, [workspace]);
 
   async function connect() {
     const token = ++generation.current;
@@ -44,13 +47,15 @@ export function useLocalDeck(workspace: string, offline: boolean) {
         deck.close();
         return;
       }
+      await deck.remember();
+      if (generation.current !== token) { deck.close(); return; }
       local.current = deck;
       setEditing(false);
       setPaired(true);
       setNote(
         t(
-          "Paired until this page closes or the pairing expires.",
-          "已配对，离开此页或配对过期后失效。",
+          "Paired on this PC until disconnected.",
+          "已配对，本机持续使用，直到主动断开。",
         ),
       );
     } catch {
@@ -91,7 +96,6 @@ export function useLocalDeck(workspace: string, offline: boolean) {
       },
       () => {
         if (serial === last.current) {
-          reset();
           setNote(fallback);
         }
       },
@@ -100,7 +104,9 @@ export function useLocalDeck(workspace: string, offline: boolean) {
   const control = (
     <div className="waza-pairing">
       {paired ? (
-        <button onClick={reset}>{t("Disconnect Deck", "断开本机 Deck")}</button>
+        <button onClick={() => {
+          void local.current?.forget().then(reset).catch(() => setNote(t("Could not remove pairing.", "未能移除配对。")));
+        }}>{t("Disconnect Deck", "断开本机 Deck")}</button>
       ) : editing ? (
         <>
           <label>

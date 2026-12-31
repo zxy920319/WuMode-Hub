@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	a "github.com/zxy920319/WuMode-Hub/internal/core/automation"
 	"testing"
-	"time"
 )
 
 func (f automationFixture) device(t *testing.T) DeviceCall {
@@ -31,7 +30,7 @@ func (f automationFixture) step(c DeviceCall) (out DeviceReply, err error) {
 func (f automationFixture) grant(t *testing.T, rev, device uuid.UUID, version int64, enabled, transfer bool) error {
 	t.Helper()
 	return pgx.BeginFunc(f.ctx, f.pool, func(tx pgx.Tx) error {
-		_, _, e := New(tx).SetGrant(f.ctx, Command{WorkspaceID: f.w, ProjectID: f.p, ActorID: f.owner}, DefinitionRequest{ID: f.id, Revision: rev, Version: version}, AutomationGrant{Device: device, Provider: "local", Model: "test", Fields: []string{"prompt", "title"}, Actions: []string{"load", "analyze", "label"}, Until: time.Now().Add(time.Hour), Enabled: &enabled, Transfer: transfer})
+		_, _, e := New(tx).SetGrant(f.ctx, Command{WorkspaceID: f.w, ProjectID: f.p, ActorID: f.owner}, DefinitionRequest{ID: f.id, Revision: rev, Version: version}, AutomationGrant{Device: device, Provider: "local", Model: "test", Fields: []string{"prompt", "title"}, Actions: []string{"load", "analyze", "label"}, Continuous: true, Enabled: &enabled, Transfer: transfer})
 		return e
 	})
 }
