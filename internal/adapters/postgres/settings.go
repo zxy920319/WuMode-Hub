@@ -96,22 +96,20 @@ type GrantOption struct {
 	Expires time.Time `json:"expires_at"`
 }
 type DeviceSettings struct {
-	Workspace         uuid.UUID        `json:"workspace_id"`
-	BusinessSupported bool             `json:"business_supported"`
-	Revision          int64            `json:"revision"`
-	Pending           []AccessChange   `json:"pending"`
-	Activity          []AccessActivity `json:"activity"`
-	Projects          []ProjectOption  `json:"projects"`
-	Devices           []DeviceOption   `json:"devices"`
-	Grants            []GrantOption    `json:"grants"`
-	CanIssue          bool             `json:"can_issue"`
+	Workspace uuid.UUID        `json:"workspace_id"`
+	Revision  int64            `json:"revision"`
+	Pending   []AccessChange   `json:"pending"`
+	Activity  []AccessActivity `json:"activity"`
+	Projects  []ProjectOption  `json:"projects"`
+	Devices   []DeviceOption   `json:"devices"`
+	Grants    []GrantOption    `json:"grants"`
+	CanIssue  bool             `json:"can_issue"`
 }
 
 func (g Grants) Settings(ctx context.Context) (DeviceSettings, error) {
 	var out DeviceSettings
 	out.Workspace = g.Workspace
 	out.CanIssue = g.Keys != nil
-	out.BusinessSupported = true
 	err := pgx.BeginTxFunc(ctx, g.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var err error
 		out.Projects, err = QueryRows(ctx, tx, pgx.RowToStructByPos[ProjectOption], "SELECT id,name,project_key FROM projects WHERE workspace_id=$1 AND NOT archived ORDER BY project_key", g.Workspace)

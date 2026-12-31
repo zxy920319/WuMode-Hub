@@ -139,7 +139,7 @@ dialog h2{padding:24px 24px 0;font-size:22px}
 .device-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .access-state{font-size:13px;font-weight:600;border-radius:6px;padding:3px 8px;background:var(--well);color:var(--muted)}
 .access-state.active{background:var(--green-pale);color:var(--green)}
-.access-state.legacy{background:#fff0d6;color:#894811}
+.access-state.scoped{background:#fff0d6;color:#894811}
 .access-state.revoked{background:#f9e6e5;color:#922e29}
 .device header small{margin-top:4px}
 .device .access-summary{margin:8px 0 4px;max-width:72ch}
@@ -252,7 +252,7 @@ dialog[data-consent]{border:0;border-radius:16px;padding:24px;width:min(94%,480p
   <select id="device-state" aria-controls="devices">
     <option value="" data-zh="全部状态">All statuses</option>
     <option value="active" data-zh="已授权">Authorized</option>
-    <option value="legacy" data-zh="旧版授权">Legacy access</option>
+    <option value="scoped" data-zh="项目授权">Project access</option>
     <option value="off" data-zh="未授权">Off</option>
     <option value="expired" data-zh="已过期">Expired</option>
     <option value="revoked" data-zh="已撤销">Revoked</option>

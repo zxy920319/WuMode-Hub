@@ -683,7 +683,7 @@ function renderAgents(data, csrf, projects) {
     const revoked = root.business_revoked === true;
     const enabled = root.business_access === true && !revoked;
     const anchor = grants.find(g => g.unified_device && g.codex_device && (enabled || projects.has(g.project)));
-    const capable = data.business_supported === true && root.actor_id && typeof root.business_access === 'boolean';
+    const capable = root.actor_id && typeof root.business_access === 'boolean';
     const agent = [root.label, root.profile, root.provider !== root.profile?.toLowerCase() && root.provider].filter(Boolean).join(' · ');
     // A registration ID is not a fingerprint. Extend the prefix on collision.
     const registration = root.id.slice(0,8);
@@ -727,7 +727,7 @@ function renderAgents(data, csrf, projects) {
     card.append(head);
     if (enabled) card.append(element('p',t('All active projects, including future ones, project creation and shared resources. Applies across chats until revoked.', '可创建项目，访问现有和未来的活跃项目，读写共享内容。跨对话有效，直到撤销。'),'access-summary'));
     if (projectOnly) card.append(element('p',t('Only the original project limits and expiry apply. Enabling workspace access replaces them.', '仅原有项目范围和期限有效。开启工作区授权将改变范围。'),'access-summary'));
-    if (!capable) card.append(element('p',t('Update Hub and refresh to manage workspace access.', '请更新 Hub 后刷新，再管理工作区授权。')));
+    if (!capable) card.append(element('p',t('Cannot verify access. Refresh to try again.', '无法核对当前授权，请刷新后再试。')));
     else if (retired) card.append(element('p',t('This registration cannot be reactivated. ', '此登记已失效，无法重新开启。') + pairAgain,'access-summary'));
     else if (toggle.disabled) card.append(element('p',!data.can_issue || enabled
       ? t('Connection unavailable. Refresh or contact the Hub owner.', '暂时无法连接，请刷新或联系 Hub 所有者。') : pairAgain));
@@ -917,7 +917,7 @@ function renderDevices(data,csrf,workspace) {
   filterDevices();
   const challenge=/^#connect=([a-f0-9]{64})$/.exec(location.hash)?.[1];
   if(challenge || location.hash.startsWith('#grant=')) switchView('agents');
-  if(challenge&&data.can_issue&&data.business_supported) showConsent(challenge,csrf,data);
+  if(challenge&&data.can_issue) showConsent(challenge,csrf,data);
   else if(challenge) devices.prepend(element('p',t('Device authorization unavailable.','设备授权暂不可用。')));
 }
 function showConsent(challenge,csrf,data){

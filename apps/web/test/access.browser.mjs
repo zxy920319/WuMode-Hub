@@ -37,7 +37,7 @@ export async function checkAccess(page, projects, mobile, ticket) {
     current:sessions[0].id, csrf:"test", calendar:true, sessions,
   }}));
   await page.route("**/owner/devices", r => r.fulfill(unavailable ? {status:429} : {json:{
-    revision, business_supported:true, can_issue:true, devices, grants, pending:[
+    revision, can_issue:true, devices, grants, pending:[
       {Device:"device1",Anchor:"grant1",Project:projects[0].ID,Expires:"9999-12-31T00:00:00Z"},
       {Device:"device1",Anchor:"grant1",Project:projects[2].ID,Expires:"2031-02-05T05:30:00Z"},
     ], activity:[],
@@ -124,6 +124,11 @@ export async function checkAccess(page, projects, mobile, ticket) {
     assert.equal(await pickup.getByRole("button",{name:"取消领取"}).count(),2);
     await fits();
     await pickup.locator(":scope > summary").click();
+    await el("#device-state").selectOption("scoped");
+    assert.equal(await page.locator(".device:visible").count(),2);
+    assert.equal(await page.locator(".access-state.scoped:visible").count(),2);
+    await el("#device-state").selectOption("");
+    assert.equal(await page.locator(".device:visible").count(),4);
     await el("#device-search").fill("codex");
     assert.equal(await page.locator(".device:visible").count(),1);
     await el("#device-state").selectOption("expired");
@@ -220,6 +225,9 @@ export async function checkAccess(page, projects, mobile, ticket) {
   const computer=page.locator(".device").filter({has:page.locator(".device-name",{hasText:"新名称"})});
   assert.equal(await computer.locator(".device-more details").count(),0);
   assert.ok(await computer.getByRole("button",{name:"撤销项目授权"}).isVisible());
+  await computer.getByRole("button",{name:"撤销项目授权"}).click();
+  await visible("#settings-modal");
+  await press("#cancel");
   const control = () => computer.getByRole("switch");
   const checkAccessState = async on => {
     if (on) assert.equal(await control().getAttribute("aria-checked"),"true");
