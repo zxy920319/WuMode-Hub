@@ -2,21 +2,61 @@
 
 # WuMode Hub
 
-Track a project from its first decision to a verified delivery. WuMode Hub keeps requirements, ticket ownership, agent progress and merge evidence together so the next person can see what changed and what still needs review.
+**English** · [简体中文](README.zh-CN.md) · [Getting started](#getting-started) · [Website](https://wumode.com/)
 
-[Run a preview](#run-a-preview) · [Install](install.md) · [API and configuration](api/README.md) · [Contribute](CONTRIBUTING.md)
+**The coordination layer of WuMode.**
 
-## How it fits together
+WuMode Hub is a self-hosted workspace for projects, requirements, decisions and AI-assisted work. It keeps the original goal, the people and agents responsible, and the evidence of delivery together.
 
-| Component | Role |
+A new conversation can start from the decisions already made, the work delivered and the gaps still open. You can trace a result back to the requirement it was meant to satisfy.
+
+## About WuMode
+
+**WuMode is a personal, model-independent AI operating environment.** Your knowledge, decisions, working methods, project history and ability to run tasks should stay with you when you change models, computers or conversations.
+
+### Intelligence beyond the model
+
+**The AI can change while your accumulated intelligence remains.** You can develop an idea with one agent, delegate work to another on your computer, review the result from your phone and save a lesson in Memory. Months later, a different model can pick up the work from the records you share.
+
+| Principle | Meaning |
 | --- | --- |
-| [React PWA](apps/web/README.md) | Review tasks, decisions and delivery evidence in a browser. |
-| [Go Core](api/README.md) | Serve the PWA, enforce permissions and persist owner-mode data in PostgreSQL. |
-| [WuMode CLI](https://github.com/zxy920319/WuMode-Cli) | Connect a local agent session to an authorized project. |
+| **Models are replaceable** | Change providers while keeping your work. |
+| **Roles persist** | The next agent can see its responsibilities and the criteria for success. |
+| **Skills are versioned** | Save, test and refine working methods over time. |
+| **Knowledge is shared within authorization** | Agents can reuse experience within the access you grant. |
+| **Decisions are auditable** | Trace a decision back to its reasons, evidence and consequences. |
+| **Autonomy is earned** | You decide what to delegate based on demonstrated performance. Agents cannot grant themselves more access. |
 
-## Run a preview
+### Headless operation
 
-From the repository root, use Go 1.26.8, Node.js 24 or 26 and Python 3.
+WuMode is designed so authorized agents can discover capabilities, read context, act, track progress, recover from interruptions and verify results through supported APIs and command-line tools. Daily work should continue with the browser closed, without simulated clicks. You control access and can revoke it.
+
+## Core capabilities
+
+- **Ideas and specifications.** Capture an idea and publish requirements when the work needs a shared reference.
+- **Task ownership.** Assign work and follow individual executions, blockers and handoffs.
+- **Project knowledge.** Bring relevant records from Memory into an authorized session.
+- **Delivery evidence.** Review test results, changes and merge records against the agreed criteria. Track deployment separately.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Web[React PWA] --> Core[Go Core]
+    Agents[AI agents] --> Client[WuMode Client] --> Core
+    Core --> DB[(PostgreSQL)]
+    Core <--> Memory[Memory index and Git]
+    Core <--> Deck[WuMode Deck]
+    Core --> Messenger[WuMode Messenger]
+```
+
+The [web workspace](apps/web/README.md) and authorized clients use the [Core service](api/README.md). Core enforces permissions and stores project state in PostgreSQL in owner mode.
+
+The context compiler selects the requirements, decisions and execution records a caller may read. For code delivery, Hub checks the reported repository and integration target so a reviewer can distinguish a proposed change from a merged one.
+
+## Getting started
+
+For a self-hosted installation, follow the [installation guide](install.md). To try a local preview from the repository root, use Go 1.26.8, Node.js 24 or 26 and Python 3.
 
 ```sh
 npm ci --ignore-scripts
@@ -24,41 +64,35 @@ npm run check
 npm run dev
 ```
 
-With owner configuration unset, open [the local preview](http://127.0.0.1:8080). Check [readiness](http://127.0.0.1:8080/api/v1/health/ready) if the page does not load. The preview stores data in memory. Configure [owner mode, HTTPS and PostgreSQL](api/README.md) before relying on persistent storage.
+Leave owner configuration unset and open [the preview](http://127.0.0.1:8080). Check [readiness](http://127.0.0.1:8080/api/v1/health/ready) if the page does not load. The preview stores data in memory. Configure [owner mode, HTTPS and PostgreSQL](api/README.md) for persistent work.
 
-## Connect and operate
+<details>
+<summary>Verification and optional integration tests</summary>
 
-- [Build for Raspberry Pi](deploy/pi/README.md)
-- [CLI and native session access](docs/external-agent-login.zh-CN.md)
-- [Project guidance and historical records](docs/README.md)
-- [Offline SQLite migration](cmd/legacy-import/README.md)
-- [Isolated Hub database restore](deploy/pi/workspace-transfer.sh)
-- [Pi recovery including private files](deploy/pi/recovery.sh)
+`npm run check` builds the PWA and Go packages, runs Go, web, migration and MagicMirror tests, and checks the historical specification.
 
-## Verification
+- Use a disposable PostgreSQL 17 database via `WUMODE_TEST_POSTGRES`. See [CI](.github/workflows/go-core.yml) for browser, migration and restore flags.
+- The Windows remote CLI test runs in WuMode-Cli with Docker Linux containers, `WUMODE_TEST_REMOTE=1` and `WUMODE_TEST_HUB_ROOT` pointing at this checkout.
+- Memory archive acceptance with `MI_ACCEPTANCE` also needs `WUMODE_TEST_CLIENT_ROOT` set to an absolute WuMode-Cli path containing `cmd/wumode`.
 
-`npm run check` builds the PWA and Go packages, runs Go, web, migration and MagicMirror tests, then checks the historical specification.
+</details>
 
-### Optional integration tests
- Use a disposable PostgreSQL 17 database via `WUMODE_TEST_POSTGRES`. See [CI](.github/workflows/go-core.yml) for browser, migration and restore flags.
+## WuMode Ecosystem
 
-The Windows remote CLI test lives in WuMode-Cli and runs with Docker Linux containers, `WUMODE_TEST_REMOTE=1` and `WUMODE_TEST_HUB_ROOT` pointing at this checkout.
+![Hub coordinates work across Deck, Client, Memory and Messenger](assets/wumode-ecosystem.svg)
 
-Memory archive acceptance with `MI_ACCEPTANCE` also requires `WUMODE_TEST_CLIENT_ROOT` as an absolute path to a WuMode-Cli checkout that contains `cmd/wumode`.
+| Component | Role | Responsibility |
+| --- | --- | --- |
+| **WuMode Hub** | Coordination | Track projects, requirements, decisions and delivery evidence. |
+| [WuMode Deck](https://github.com/zxy920319/WuMode-Deck) | Execution | Connect computers, local resources and AI agents. |
+| [WuMode Client](https://github.com/zxy920319/WuMode-Cli) | Integration | Give agents a command-line interface and official Skills. |
+| WuMode Memory | Knowledge | Preserve knowledge, experience and working methods. |
+| [WuMode Messenger](https://github.com/zxy920319/WuMode-Messenger) | Communication | Deliver notifications and synchronize device state. |
 
-## Reference the former desktop product
+---
 
-[Archived source](https://github.com/zxy920319/WuMode-Hub/tree/9a44915d396a65cb0e0f7b1fd0bbadae5da4356f) preserves the complete tree at `9a44915`, including the Node API, Electron installer, CLI, design prototypes and historical tests. Inspect files without changing branches.
+**Documentation and contributions** · [Documentation map](docs/README.md) · [Agent access](docs/external-agent-login.zh-CN.md) · [Raspberry Pi](deploy/pi/README.md) · [Contributing](CONTRIBUTING.md)
 
-```sh
-git fetch origin 9a44915d396a65cb0e0f7b1fd0bbadae5da4356f
-git show 9a44915d396a65cb0e0f7b1fd0bbadae5da4356f:apps/api/src/local/store.ts
-git ls-tree -r --name-only 9a44915d396a65cb0e0f7b1fd0bbadae5da4356f -- apps/desktop
-git grep -n "parent_ticket_id" 9a44915d396a65cb0e0f7b1fd0bbadae5da4356f -- apps/api/src
-```
-
-Use current WuMode instructions for behavior. Keep the archived code available for design comparisons and migration investigation. The snapshot contains tracked files only. Installed databases, credentials and user files stay on their original machines.
-
-## License
+**Recovery and migration** · [Database restore](deploy/pi/workspace-transfer.sh) · [Pi recovery including private files](deploy/pi/recovery.sh) · [Offline SQLite migration](cmd/legacy-import/README.md) · [Archived desktop source](https://github.com/zxy920319/WuMode-Hub/tree/9a44915d396a65cb0e0f7b1fd0bbadae5da4356f)
 
 First-party work in this version is available under the [MIT + No Capture License 1.1](LICENSE) (`LicenseRef-MITNC-1.1`), a source-available license. Third-party materials retain their own licenses. For earlier versions, see the license shipped with that version. See [third-party notices](THIRD_PARTY_NOTICES.md).
