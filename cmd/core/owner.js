@@ -79,12 +79,24 @@ async function clearAppCache() {
     try { await caches.delete('wumode-shell-v2'); } catch {}
   }
 }
-async function expired() {
-  drafts.clear();
+async function expired(confirmed=false) {
+  const id = drafts.current();
+  if (!confirmed) {
+    const ended = await drafts.expired();
+    if (id !== drafts.current()) return;
+    if (!ended) {
+      notify(t('Could not verify this action. Session retained.','操作未确认，已保留当前会话。'), true);
+      return;
+    }
+  }
+  clearTimeout(sessionRetry);
+  drafts.clear(id);
   signedOut();
   await clearAppCache();
 }
 function signedOut() {
+  sessionRead++;
+  clearTimeout(sessionRetry);
   sessionConfirm.close();
   clearFilters();
   document.getElementById('move-review')?.remove();
@@ -137,6 +149,7 @@ async function request(action, body, csrf) {
   if (csrf) headers['X-CSRF-Token'] = csrf;
   return fetch('/owner/' + action, {
     method: body ? 'POST' : 'GET', headers, body: JSON.stringify(body),
+    signal: action === 'sessions' ? AbortSignal.timeout(10000) : undefined,
     cache: 'no-store', redirect: 'error', credentials: 'same-origin'
   });
 }
@@ -158,11 +171,27 @@ function confirmSession(title, target, impact, action) {
   });
 }
 let checkingSession = false;
+let sessionRetry;
+let retryDelay = 800;
+let sessionRead = 0;
 async function load(afterLogin=false) {
-  const response = await request('sessions');
-  if (response.status === 401) return expired();
+  const attempt = ++sessionRead;
+  clearTimeout(sessionRetry);
+  const response = await request('sessions').catch(() => null);
+  if (attempt !== sessionRead) return;
+  if (!response || response.status >= 500) {
+    notify(t('Hub unavailable. Reconnecting…','暂时连不上 Hub，正在重连…'),true);
+    sessionRetry = setTimeout(() => {
+      if (attempt === sessionRead) run(() => load(afterLogin));
+    }, retryDelay);
+    retryDelay = Math.min(30000, retryDelay*2);
+    return;
+  }
+  retryDelay = 800;
+  if (response.status === 401) return expired(true);
   if (!response.ok) throw Object.assign(Error(), {status:response.status});
   const data = await response.json();
+  if (attempt !== sessionRead) return;
   drafts.track(data.current, signedOut);
   window.addEventListener('hashchange', onMoveLink);
   if (location.hash === '#move-start') return location.replace('/app/#projects');
@@ -393,7 +422,6 @@ async function run(action) {
   sessions.setAttribute('aria-busy','true');
   try { await action(); }
   catch (error) {
-    if (account.hidden) signedOut();
     notify(error.status === 403 || error.status === 429 ? failure(error.status) : t('Could not confirm the session. Reload to try again.','无法确认会话，请刷新重试。'), true);
   } finally {
     busy = false;
@@ -1109,5 +1137,5 @@ function renderTrace(rows,data) {
 function onMoveLink() {
   const move = document.getElementById('move-review');
   move?.remove();
-  if (move || location.hash.startsWith('#move=')) void load().catch(()=>signedOut());
+  if (move || location.hash.startsWith('#move=')) void run(load);
 }

@@ -524,6 +524,7 @@ function Calendar() {
   const [token, login] = useState("");
   const [session, identify] = useState<Session | null>(null);
   const [offline, disconnect] = useState(false);
+  const [denied, deny] = useState(false);
   const [defaultZone, setZone] = useState("");
   useEffect(() => {
     if (!session || offline || catalog) return;
@@ -697,21 +698,38 @@ function Calendar() {
         .then(reg=>reg.active?.postMessage({kind:"language",language:zh?"zh":"en"}))
         .catch(() => warn(t("Offline mode unavailable", "离线模式不可用")));
     let retry: number | undefined;
-    let attempts = 0;
+    let delay = 800;
+    let generation = 0;
+    let request: AbortController | undefined;
     const down = () => {
+      generation++;
+      request?.abort();
       clearTimeout(retry);
-      attempts = 0;
+      delay = 800;
       disconnect(true);
+      retry = window.setTimeout(connect, delay);
     };
     let lastSession = "";
     async function connect() {
+      const current = ++generation;
+      clearTimeout(retry);
+      request?.abort();
+      request = new AbortController();
       try {
         const res = await fetch("/owner/sessions", {
-          cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
+          cache: "no-store", redirect: "error",
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)]),
         });
+        if (current !== generation) return;
         if (res.status === 401) return void endSession(true);
+        if (res.status === 403) {
+          disconnect(true);
+          deny(true);
+          return;
+        }
         if (!res.ok) throw Error();
         const active: Session = await res.json();
+        if (current !== generation) return;
         if (lastSession && lastSession !== active.current)
           return location.reload();
         lastSession = active.current;
@@ -728,24 +746,26 @@ function Calendar() {
             if (pending.session === active.current) keep(pending);
           }
         } catch { warn(t("Draft storage unavailable", "草稿存储不可用")); }
-        attempts = 0;
+        delay = 800;
+        deny(false);
         disconnect(false);
         refresh((n) => n + 1);
       } catch {
+        if (current !== generation) return;
         disconnect(true);
-        if (navigator.onLine && attempts++ < 3)
-          retry = window.setTimeout(connect, attempts * 800);
+        retry = window.setTimeout(connect, delay);
+        delay = Math.min(30000, delay * 2);
       }
     }
     const online = () => void connect();
     window.addEventListener("offline", down);
     window.addEventListener("online", online);
-    // A loopback or LAN Hub can be reachable without an internet connection.
-    // Always check the session once. Only automatic retries need the online hint.
+    // A loopback or LAN Hub can be reachable without internet access.
     void connect();
     return () => {
+      generation++;
+      request?.abort();
       clearTimeout(retry);
-
       window.removeEventListener("offline", down);
       window.removeEventListener("online", online);
     };
@@ -987,6 +1007,11 @@ function Calendar() {
       wait(false);
     }
   }
+  if (installed && denied)
+    return <p role="alert">
+      {t("Access denied. Check workspace permissions.","访问受限，请核对工作区权限。")}{" "}
+      <button onClick={()=>location.reload()}>{t("Check access", "重新核对")}</button>
+    </p>;
   if (installed && !session)
     return (
       <p role="status">
@@ -997,8 +1022,8 @@ function Calendar() {
         )}{" "}
         {offline
           ? t(
-              "Offline. Reconnect to verify your session and recover drafts.",
-              "当前离线。请联网确认会话并恢复草稿。",
+              "Hub unavailable. Reconnecting to recover drafts.",
+              "暂时连不上 Hub，正在自动重连并恢复草稿。",
             )
           : t("Checking session…", "正在确认会话…")}
       </p>

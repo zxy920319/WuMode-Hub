@@ -45,7 +45,7 @@ export function NoteProject({csrf,note,refresh}:{csrf:string;note:string;refresh
         update({...draft,stage:"edit"});
         say(t("Check the project name and key.","请核对名称和编号，已有项目可直接关联。"));return;
       }
-      if([401,403].includes(res.status)){say(t("Access denied. Check your login.","访问被拒绝，请检查登录状态。"));return}
+      if([401,403].includes(res.status)){say(t("Access denied. Check notebook permissions.","无权访问，请核对笔记权限。"));return}
       throw Error();
     }catch{say(t("Creation unconfirmed. Verify the same project ID.","创建结果待核对。将先按原项目 ID 查询。"))}
     finally{wait(false);lock.current=false}

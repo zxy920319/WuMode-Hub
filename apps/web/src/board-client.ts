@@ -118,8 +118,20 @@ export async function readBoard(
   signal: AbortSignal,
   onUnauthorized: () => void,
 ) {
-  const res = await getResponse(url + path, signal);
-  if (res.status === 401) onUnauthorized();
+  let res = await getResponse(url + path, signal);
+  if (res.status === 401 && !signal.aborted) {
+    // Retry only a read and only for the same authenticated browser session.
+    const session = window.wumodeDrafts.current();
+    const check = await getResponse("/owner/sessions", signal);
+    if (signal.aborted || session !== window.wumodeDrafts.current()) throw Error("unverified");
+    if (check.status === 401) onUnauthorized();
+    else {
+      if (!session || !check.ok || (await check.json()).current !== session ||
+          window.wumodeDrafts.current() !== session || signal.aborted) throw Error("unverified");
+      res = await getResponse(url + path, signal);
+      if (res.status === 401) throw Error("unverified");
+    }
+  }
   if (!res.ok) throw Error(String(res.status));
   return await res.json();
 }

@@ -15,7 +15,7 @@ export async function notebookRequest<T>(csrf:string,input:object,signal?:AbortS
 
 export function failure(e:unknown){
   const code=e instanceof Error?e.message:"";
-  if(code==="403"||code==="401")return t("Access denied. Check your login.","无权访问，请检查登录状态。");
+  if(code==="403"||code==="401")return t("Access denied. Check notebook permissions.","无权访问，请核对笔记权限。");
   if(code==="404")return t("This record is no longer available.","原记录已不可用。");
   if(code==="409")return t("Data changed or busy. Refresh and retry.","内容已变化或正在使用，请刷新后重试。");
   return t("Could not read records.","读取失败，请重试。");

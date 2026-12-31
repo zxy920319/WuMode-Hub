@@ -195,8 +195,8 @@ export function WishSetupReview({
         hold(undefined);
         warn(
           t(
-            "Check the current session. Existing grants are unchanged.",
-            "请核对当前会话。已有授权不变。",
+            "Project access is required. Existing grants are unchanged.",
+            "请核对项目权限。已有授权不变。",
           ),
         );
         return;

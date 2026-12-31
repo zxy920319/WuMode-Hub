@@ -86,7 +86,7 @@ export function WorkspaceSetup({ session, csrf, empty, changed, projects }: {
     try {
       const res = await postJSON(create ? "/app/board/workspace" : "/owner/setup", csrf, payload);
       if (res.status === 401 || res.status === 403) {
-        report(t("Access denied. Check your owner session.", "访问被拒绝，请检查所有者登录状态。"));
+        report(t("Owner access is required for this change.", "此操作需要工作区所有者权限。"));
         return;
       }
       if (res.status === 409) {

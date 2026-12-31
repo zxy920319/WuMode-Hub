@@ -86,10 +86,14 @@ export async function previewFixture(page,center,projects,rows,session){
    assert.deepEqual(await writes(),[pointer(2)]);
    denied=true;
    await copy.click();
-   await center.getByText(/已失去访问权限/).waitFor();
+   await center.getByText(/当前账号无权读取此工单/).waitFor();
    assert.equal(await center.locator(".handoff-content").count(),0);
    assert.deepEqual(await writes(),[pointer(2)]);
    denied=false;
+   await button("交接预览").first().click();
+   await center.locator(".handoff-content code").waitFor();
+   assert.deepEqual(await writes(),[pointer(2)]);
+   await center.locator(".handoff-tools button[aria-expanded=true]").click();
   },
   async english(){
    await button("Handoff preview").first().click();

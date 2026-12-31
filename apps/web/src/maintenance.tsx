@@ -74,7 +74,7 @@ export function Maintenance() {
       {t("Check server","核对服务器")}
     </button>
     <p role="status">{s ? t("Server check · ","服务器核对 · ")+date(s.checked_at)
-      : snapshot==="denied" ? t("Sign in as the owner to check this server.","请使用工作区所有者身份登录后核对。")
+      : snapshot==="denied" ? t("Only the owner can check this server.","只有工作区所有者可以核对此服务器。")
       : snapshot==="stale" ? t("Status expired. Check the clock and refresh.","状态已过期，请校时后重新核对。")
       : snapshot==="offline" ? t("Status unavailable. Check the service and retry.","无法读取状态，请检查服务并重试。")
       : t("Checking…","正在核对…")}</p>

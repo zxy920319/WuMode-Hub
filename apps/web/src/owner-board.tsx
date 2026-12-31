@@ -347,8 +347,8 @@ export function OwnerBoard({
         readWarn(
             e.message === "401"
               ? t(
-                  "Session expired. Copy your draft before signing in again.",
-                  "登录已过期，请复制草稿后重新登录。",
+                  "Could not verify access. Your draft is kept.",
+                  "暂时无法核实访问权限，草稿已保留。",
                 )
               : e.message === "403"
                 ? t("Access denied", "无权读取项目")
@@ -426,8 +426,8 @@ export function OwnerBoard({
         if (!retry) pending.current = null;
         warn(
           t(
-            "Access denied. Copy your title before signing in again.",
-            "授权失效或权限不足，请复制标题后重新登录。",
+            res.status === 403 ? "No permission to add a task to this project." : "Could not verify access. Your title is kept.",
+            res.status === 403 ? "当前账号无权在此项目添加工单。" : "暂时无法核实访问权限，已保留标题。",
           ),
         );
         return;
@@ -1236,8 +1236,8 @@ export function OwnerBoard({
               )
             : response.status === 403 || response.status === 401
               ? t(
-                  "Access denied. Check your session.",
-                  "权限不足或登录失效，移动未保存。",
+                  "No permission to move this ticket.",
+                  "当前账号无权移动此工单。",
                 )
               : t(
                   "Move not confirmed. Refreshing to verify.",
