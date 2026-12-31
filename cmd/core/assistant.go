@@ -82,7 +82,8 @@ type assistantDevice struct {
 	LastReport        *time.Time        `json:"lastReport,omitempty"`
 }
 
-const assistantLive = "revoked_at IS NULL AND expires_at>clock_timestamp() AND model<>''"
+const receiverAllowed = "(registration IS NULL OR EXISTS (SELECT FROM live_deck_projects l WHERE (l.workspace_id,l.device,l.project_id)=(assistant_devices.workspace_id,assistant_devices.registration,assistant_devices.project_id)))"
+const assistantLive = "revoked_at IS NULL AND expires_at>clock_timestamp() AND model<>'' AND " + receiverAllowed
 
 func (s *ownerServer) assistant(w http.ResponseWriter, r *http.Request, owner uuid.UUID) {
 	var in assistantInput
@@ -145,7 +146,8 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
    'needs', (SELECT coalesce(jsonb_agg(n.ticket_key ORDER BY a.updated_at),'[]') FROM assistant_dispatches a JOIN ticket_numbers n USING(workspace_id,project_id,ticket_id) JOIN executions e ON e.workspace_id=a.workspace_id AND e.project_id=a.project_id AND e.id=a.execution AND e.state='active' WHERE a.workspace_id=d.workspace_id AND a.project_id=d.project_id AND a.device_id=d.device_id AND a.state='claimed' AND a.phase IN ('needs_input','retryable','paused')),
    'online',coalesce(d.expires_at>clock_timestamp(),false)) ORDER BY p.name,d.device_id),'[]')
    FROM assistant_devices d JOIN projects p ON p.workspace_id=d.workspace_id AND p.id=d.project_id
-   WHERE d.workspace_id=$1 AND d.revoked_at IS NULL AND NOT p.archived`, ws).Scan(&rows)
+   WHERE d.workspace_id=$1 AND d.revoked_at IS NULL AND NOT p.archived
+   AND (d.registration IS NULL OR EXISTS (SELECT FROM live_deck_projects l WHERE (l.workspace_id,l.device,l.project_id)=(d.workspace_id,d.registration,d.project_id)))`, ws).Scan(&rows)
 		if err != nil {
 			w.WriteHeader(503)
 			return
@@ -164,7 +166,7 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
  workspace_root IS NOT NULL,coalesce(development AND expires_at>clock_timestamp(),false),
  device_id,coalesce(lease_id,$3),model,coalesce(`+assistantLive+`,false),
  coalesce(expires_at>clock_timestamp(),false),expires_at-interval '30 seconds'
- FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL ORDER BY device_id`, ws, p, uuid.Nil)
+ FROM assistant_devices WHERE workspace_id=$1 AND project_id=$2 AND revoked_at IS NULL AND `+receiverAllowed+` ORDER BY expires_at>clock_timestamp() DESC NULLS LAST,device_id`, ws, p, uuid.Nil)
 		if e != nil {
 			w.WriteHeader(503)
 			return
@@ -249,6 +251,7 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
             FROM projects p JOIN assistant_devices a ON a.workspace_id=p.workspace_id
             LEFT JOIN assistant_devices b ON b.workspace_id=p.workspace_id AND b.project_id=p.id AND b.device_id=a.device_id
             WHERE a.workspace_id=$1 AND a.project_id=$2 AND a.device_id=$3 AND a.workspace_root=$2
+            AND (a.registration IS NULL OR EXISTS(SELECT FROM live_deck_projects l WHERE (l.workspace_id,l.device,l.project_id)=(a.workspace_id,a.registration,p.id)))
             AND NOT p.archived AND (b.device_id IS NULL OR (b.workspace_root=$2 AND b.revoked_at IS NULL))`, ws, p, d).Scan(&projects); err != nil {
 				w.WriteHeader(503)
 				return
@@ -413,8 +416,9 @@ func (s *ownerServer) assistantOperation(w http.ResponseWriter, r *http.Request,
 func assistantAccess(ctx context.Context, tx pgx.Tx, ws, p, d uuid.UUID, hash [32]byte, create, discovery bool) bool {
 	var root, owner uuid.UUID
 	var fp []byte
-	err := tx.QueryRow(ctx, `SELECT project_id,approved_by,fingerprint FROM assistant_devices
- WHERE workspace_id=$1 AND device_id=$2 AND project_id=workspace_root AND revoked_at IS NULL AND fingerprint=$3 FOR UPDATE`, ws, d, hash[:]).Scan(&root, &owner, &fp)
+	var registration *uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT project_id,approved_by,fingerprint,registration FROM assistant_devices
+ WHERE workspace_id=$1 AND device_id=$2 AND project_id=workspace_root AND revoked_at IS NULL AND fingerprint=$3 FOR UPDATE`, ws, d, hash[:]).Scan(&root, &owner, &fp, &registration)
 	if err == pgx.ErrNoRows {
 		if discovery {
 			return false
@@ -424,14 +428,17 @@ func assistantAccess(ctx context.Context, tx pgx.Tx, ws, p, d uuid.UUID, hash [3
 	if err != nil {
 		return false
 	}
+	if registration != nil && !deckAllowed(ctx, tx, ws, d, p, discovery) {
+		return false
+	}
 	if discovery {
 		return root == p
 	}
 	if create && root != p {
 		var nonce [32]byte
 		rand.Read(nonce[:])
-		if _, err = tx.Exec(ctx, `INSERT INTO assistant_devices(workspace_id,project_id,device_id,approved_by,fingerprint,workspace_root)
-    SELECT workspace_id,id,$3,$4,$5,$6 FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived ON CONFLICT DO NOTHING`, ws, p, d, owner, nonce[:], root); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO assistant_devices(workspace_id,project_id,device_id,approved_by,fingerprint,workspace_root,registration)
+    SELECT workspace_id,id,$3,$4,$5,$6,$7 FROM projects WHERE workspace_id=$1 AND id=$2 AND NOT archived ON CONFLICT DO NOTHING`, ws, p, d, owner, nonce[:], root, registration); err != nil {
 			return false
 		}
 	}

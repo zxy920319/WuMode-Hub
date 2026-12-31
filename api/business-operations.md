@@ -29,6 +29,7 @@ $body | wumode @w business workspace.bind
 
 | 操作 | 成功路径 | 拒绝路径 | 恢复与回读 | 输入与约束 |
 |---|---|---|---|---|
+| deck.receiver | testWorkspaceBusiness | testWorkspaceBusiness | testWorkspaceBusiness | Deck 用当前工作区授权恢复本机接收。传 registration、workspace 和本机生成的凭据指纹 fingerprint，外层 request_id 在重试时保持不变。只返回本设备及根项目，不返回密钥。撤销、身份不符或另一实例仍在线时拒绝接管。 |
 | workspace.link_pull workspace.pull_links workspace.recheck_pulls | testBusinessProject | testBusinessProject | testBusinessProject | 关联时传 ID、TicketID 和 Body（同仓 PR 网址），补录必须有 Note。pull_links 读历史，recheck_pulls 复查开放 PR。写入需外层 request_id。详见 [验票](code-delivery.md#ticket-links)。 |
 | home.health pending.list board.stream board.properties workspace.project_get workspace.records workspace.timeline workspace.archives workspace.retro_list workspace.retro_get workspace.changes reviews.list reviews.get board.launch | testWorkspaceBusiness | testWorkspaceBusiness | testBusinessCLI | 只读。pending.list 可传 Today，按优先级列出待发布审批（kind=3，含已完成任务）、待回答（0）、受阻（1）、到期（2），隐藏纯依赖等待与在线恢复中的任务。reviews.get 传 Ticket，board.launch 传关联本设备的 Ticket 和 Session。board.stream 每次取项目完整快照，按 id 比较各卡 row_version。 |
 | board.save_properties workspace.retro workspace.record | testWorkspaceBusiness | testBusinessCLI | testWorkspaceBusiness | 属性使用 Version、Data。复盘与记录使用 ID、Version、Title、Body 和来源 Note。如实记录用户已作出的采纳、拒绝或暂缓决定，保持原建议标题、来源和版本。 |

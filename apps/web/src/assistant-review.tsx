@@ -188,10 +188,13 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
    return ()=>{sequence.current++};
  },[refresh]);
  useEffect(()=>{
-   if(!offline&&(!dispatch||!["queued","reserved","running","needs_input","answered","paused","retryable","resuming","publishing","waiting","review","unknown"].includes(dispatch.state))||busy)return;
-   const timer=setInterval(()=>void refresh(),10000);
-   return ()=>clearInterval(timer);
- },[dispatch?.state,busy,refresh,offline]);
+   // Lease expiry and reconnects do not require a dispatch event.
+   if(busy)return;
+   const check=()=>{if(!document.hidden)void refresh()};
+   const timer=setInterval(check,10000);
+   document.addEventListener("visibilitychange",check);
+   return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",check)};
+ },[busy,refresh]);
  useLive("assistant board",()=>void refresh(),busy);
  const device=preferred || (preference(key)!==undefined && devices.length===1 && !devices[0].model.startsWith("API · ") && devices[0].model!=="Codex (OpenAI)" ? devices[0].deviceId : "");
  const current=devices.find(d=>d.deviceId===device);
@@ -253,7 +256,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      {!loaded&&!offline&&<p role="status">{t("Loading devices…","正在读取设备…")}</p>}
      {devices.map(d=><button type="button" className="deck-machine" key={d.deviceId} aria-pressed={device===d.deviceId} disabled={busy} onClick={()=>choose(d.deviceId)}>
        <Laptop size={22} aria-hidden/><span><strong>{computer(d,devices)}</strong><span>{agentName(d)||t("Agent not configured","尚未配置 Agent")}</span></span>
-       <span className="deck-signal" data-online={d.available||d.development}>{d.online===false?t("Offline","离线"):d.online&&!d.model?t("Model not ready","模型未就绪"):d.available||d.development?t("Ready","可用"):t("Unavailable","不可用")}</span>
+       <span className="deck-signal" data-online={d.online===true}>{offline?t("Unknown","待核对"):d.online===false?t("Receiver offline","任务接收离线"):d.online&&!d.model?t("Online · Model not ready","任务接收在线 · 模型未就绪"):d.available||d.development?t("Receiver online","任务接收在线"):t("Unavailable","不可用")}</span>
        <i>{device===d.deviceId&&<Check size={14} strokeWidth={3} aria-hidden/>}</i>
      </button>)}
    </div>}
