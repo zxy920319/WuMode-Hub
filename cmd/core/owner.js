@@ -663,7 +663,7 @@ function renderAgents(data, csrf, projects) {
   const targets = new Map((data.grants || []).map(g => [g.session_id, new Map()]));
   for (const d of data.devices) {
     // Merged display labels, session counts and scopes are not identities.
-    const key = d.id + '/' + (d.actor_id || d.session_id);
+    const key = d.id + '/' + d.actor_id;
     if (!groups.has(key)) groups.set(key, {threads:[], grants:[]});
     const group = groups.get(key);
     group.threads.push(d);
@@ -735,13 +735,13 @@ function renderAgents(data, csrf, projects) {
     more.append(element('summary', t('Device details & activity','设备详情与活动')));
     const base = { Device: root.id, Revision: data.revision };
     const confirmChange = (label, help, patch) =>
-      accessPanel(label, help, label, csrf, () => () => ({ ...base, Device:root.manager || root.id, ...patch }),true);
+      accessPanel(label, help, label, csrf, () => () => ({ ...base, Device:root.manager, ...patch }),true);
     const revokeButton = (label, warning, patch) =>
       accessButton(label, () => confirmChange(label, identity + ' · ' + warning, patch), true);
     if (projectOnly && !threads.some(d => d.business_revoked))
       card.append(revokeButton(t('Revoke project access', '撤销项目授权'),
         t('All project grants will stop working.', '将立即停用全部项目授权。'), {
-          Changes: grants.map(g => ({ Grant: g.id, Device: root.id, Project: g.project, Remove: true })),
+          Device: root.id, RevokeProjects: root.actor_id,
         }));
     card.append(more);
     devices.append(card);

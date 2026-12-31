@@ -227,6 +227,14 @@ export async function checkAccess(page, projects, mobile, ticket) {
   assert.ok(await computer.getByRole("button",{name:"撤销项目授权"}).isVisible());
   await computer.getByRole("button",{name:"撤销项目授权"}).click();
   await visible("#settings-modal");
+  let scopedBody;
+  await page.route("**/owner/agent-access", async route => {
+    scopedBody=route.request().postDataJSON();
+    await route.fulfill({status:400});
+  },{times:1});
+  await press("#confirm");
+  await page.waitForFunction(()=>!document.querySelector("#cancel").disabled);
+  assert.deepEqual(scopedBody,{Device:"device0",Revision:revision,RevokeProjects:"actor0"});
   await press("#cancel");
   const control = () => computer.getByRole("switch");
   const checkAccessState = async on => {

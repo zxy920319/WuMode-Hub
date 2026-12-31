@@ -19,14 +19,15 @@ type AccessChange struct {
 	Expires                        time.Time
 }
 type AccessEdit struct {
-	Business     *bool     `json:",omitempty"`
-	Session      uuid.UUID `json:",omitempty"`
-	Device       uuid.UUID
-	Revision     int64
-	Label        string
-	Merge        []uuid.UUID
-	Changes      []AccessChange
-	RevokeDevice bool
+	RevokeProjects uuid.UUID `json:",omitzero"`
+	Business       *bool     `json:",omitempty"`
+	Session        uuid.UUID `json:",omitempty"`
+	Device         uuid.UUID
+	Revision       int64
+	Label          string
+	Merge          []uuid.UUID
+	Changes        []AccessChange
+	RevokeDevice   bool
 }
 type AccessActivity struct {
 	Device uuid.UUID
@@ -74,6 +75,12 @@ func (g Grants) EditAccess(ctx context.Context, owner uuid.UUID, in AccessEdit) 
 		}
 		if rev != in.Revision {
 			return ErrGrant
+		}
+		if in.RevokeProjects != uuid.Nil {
+			if in.Business != nil || in.Session != uuid.Nil || len(in.Merge) > 0 || in.Label != "" || len(in.Changes) > 0 || in.RevokeDevice {
+				return ErrGrant
+			}
+			return g.revokeProjects(ctx, tx, owner, d, in.RevokeProjects)
 		}
 		if in.Business != nil {
 			// A management alias never expands a decision to other devices.
@@ -222,4 +229,36 @@ func (g Grants) editProject(ctx context.Context, tx pgx.Tx, owner uuid.UUID, c A
 		return ErrGrant
 	}
 	return nil
+}
+
+// Revoke the exact registration shown on the card. The UI never enumerates
+// grants or splits one decision across HTTP requests.
+func (g Grants) revokeProjects(ctx context.Context, tx pgx.Tx, owner, device, actor uuid.UUID) error {
+	w := g.Workspace
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM business_access WHERE workspace_id=$1 AND device=$2 AND actor=$3)
+        FROM execution_devices WHERE workspace_id=$1 AND id=$2 AND revoked_at IS NULL FOR UPDATE`, w, device, actor).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrGrant
+	}
+	tag, err := tx.Exec(ctx, `WITH revoked AS (
+        UPDATE agent_grants g SET revoked_at=clock_timestamp()
+        FROM collaboration_sessions s
+        WHERE (s.workspace_id,s.project_id,s.id)=(g.workspace_id,g.project_id,g.session_id)
+          AND s.workspace_id=$1 AND s.device_id=$2 AND s.actor_id=$3
+          AND g.revoked_at IS NULL AND g.expires_at>now() RETURNING g.id
+    ), cancelled AS (
+        DELETE FROM agent_access_pending WHERE workspace_id=$1 AND device=$2 AND anchor IN (SELECT id FROM revoked)
+    )
+    INSERT INTO agent_grant_audit(workspace_id,grant_id,owner_session,action,scope,decision)
+    SELECT $1,id,$4,'revoke','',$5 FROM revoked`, w, device, actor, owner, string(authority.Allowed))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrGrant
+	}
+	return g.accessEvent(ctx, tx, owner, device, map[string]any{"Action": "revoke_projects", "Actor": actor, "Count": tag.RowsAffected()})
 }
