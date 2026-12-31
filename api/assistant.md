@@ -13,7 +13,7 @@ Native register and renew can return hostMonitor with address, topic, username a
 
 The broker must enforce TLS and verify RS256 with the dedicated public key. Require issuer wumode-monitor, audience equal to the broker hostname, username equal to the username claim and expiry disconnect. Enforce an exact subscription-only JWT ACL and deny all other reads and writes. See [ACL format](https://docs.emqx.com/en/emqx/latest/access-control/authn/acl.html) and [expiry settings](https://docs.emqx.com/en/emqx/latest/access-control/authn/jwt.html). Restrict upstream publication separately. Verify rejection of publishes and other subscriptions before enabling. The existing private Smart Home broker needs a compatible gateway or broker configuration for this mode.
 
-A token is scoped to the workspace and device and expires within 150 seconds. The client discards access on loss of its 30-second registration or unbinding. Revoking a device stops renewal. An already issued token can remain valid until expiry. Never log response bodies or persist the grant in assistant_events. Clients on older Hubs retain local monitoring.
+A token is scoped to the workspace and device and expires within 150 seconds. The client discards access on loss of its 30-second registration or unbinding. Revoking a device stops renewal. An already issued token can remain valid until expiry. Never log response bodies or persist the grant in assistant_events.
 
 ### Local Messenger adapter
 

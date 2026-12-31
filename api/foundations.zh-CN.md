@@ -44,7 +44,7 @@
 | `conflict` | 同一决策在重叠范围中取值或例外不同。展示 `conflicts` 中的决策、范围和双方来源，不自行选择。 |
 | 401、403 | 身份失效或无权限，丢弃旧摘要，重新核对当前身份。 |
 | 404 | 项目或所选发布版不可见。不得推断其是否存在。 |
-| 离线、503、旧 Hub 无此能力 | 标记不可用。通过获准的 `context` 或 `overview` 核对，禁止复用上个项目的摘要。 |
+| 离线、503、操作不可用 | 标记不可用。通过获准的 `context` 或 `overview` 核对，禁止复用上个项目的摘要。 |
 
 例如 `{"status":"unconfigured","sources":[]}` 表示无配置。`{"status":"conflict","conflicts":[{"decision":"release","scope":"web","sources":[0,1]}]}` 表示需核对 `sources[0]` 和 `sources[1]`。下标从零开始，仅在当前响应内有效。401、403、404 不返回指南正文。
 

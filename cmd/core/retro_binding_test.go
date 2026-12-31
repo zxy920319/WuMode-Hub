@@ -111,7 +111,11 @@ func TestRetroBindingPostgres(t *testing.T) {
 	c.TicketID = second
 	expect(409)
 	c.TicketID = uuid.Nil
+	expect(409)
+	c.TicketID = ticket
 	c.RetroKind = ""
+	expect(409)
+	c.RetroKind = "comparison"
 	run(231)
 	c.Body = "revised"
 	expect(204)

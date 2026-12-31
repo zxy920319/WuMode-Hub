@@ -50,7 +50,7 @@ Windows amd64、Go 1.27.5 合成传输，预热 5 次，采样 50 次。预览 p
 
 ## 复现
 
-1. 在配套 CLI 仓库设置 WUMODE_COHORT_DIR 指向空测试目录。运行 `go test ./cmd/wumode -run '^TestHandoffCohort$' -count=1` 生成只含合成材料的 cohort.json。执行 `go test ./... -count=1`、`go vet ./...`。WUMODE_PILOT_OLD_EXE 和 WUMODE_TEST_CLIENT_EXE 分别指向 CC-02、CC-05 的 Windows 实物。额外运行 `go test ./cmd/wumode -run 'TestHandoffWindows|TestPilot' -count=1 -v`。
+1. 在配套 CLI 仓库设置 WUMODE_COHORT_DIR 指向空测试目录。运行 `go test ./cmd/wumode -run '^TestHandoffCohort$' -count=1` 生成只含合成材料的 cohort.json。执行 `go test ./... -count=1`、`go vet ./...`。WUMODE_TEST_CLIENT_EXE 指向当前 Windows CLI。额外运行 `go test ./cmd/wumode -run 'TestHandoffWindows|TestPilot' -count=1 -v`。
 2. 在 Hub 根目录用 Node 26 执行 `node api/context-pack/pilot/legacy.mjs <测试目录>`，直接从现有组件取交接函数生成 notes.json。设置 WUMODE_TEST_POSTGRES 指向可丢弃的隔离数据库，执行 `go test ./cmd/core -count=1 -run '^(TestContextPilotObsolescence|TestOwnerSessions|TestContextFactsPostgres|TestCapabilities.*)$'`。
 3. 每路新会话只访问合成测试台。以测试目录为当前目录，调用 `python <desk.py> <组名> open`。仅需时用 check 或 progress 加票号。提交时将逐行的票号、七个答案和来源说明用竖线分隔，通过标准输入传给 submit。每个条件仅提交一次。避免使用任何真实工作资料。
 4. 运行 `python api/context-pack/pilot/score.py api/context-pack/pilot/results <CLI题库文件>` 复查封存答案、逐票动作和查阅数，另行核对来源与语义。

@@ -41,6 +41,6 @@ $body | wumode @w business workspace.bind
 
 设备沿用当前项目的 business 授权。通过 `workspace.retro_get` 查询时，input 只传 ID（报告 UUID）或 TicketID（原票 UUID），可附 Revision，省略或零取最新版本。未找到返回 404。history 按版本升序，report.runs 提供提交当时的 execution、snapshot、result、merges 和 evidence，不返回 checkout。早期报告没有关联或证据时按原 ID 查阅，不从标题推断。
 
-records 只列所选版本的 candidate 和同一记录 ID 的后续版本。分别核对批准、行动、落实、效果验证，允许空数组。修订不会把旧决定转到新版。写入沿用网页共用的 workspace.retro，使用稳定 request_id 和完整的 ID、TicketID、RetroKind（success、failure 或 comparison）、Title、Body、Version（新建为零）。旧客户端省略绑定和类型时沿用原值。非最新基线返回 409。重试保留原请求，冲突时核对历史。
+records 只列所选版本的 candidate 和同一记录 ID 的后续版本。分别核对批准、行动、落实、效果验证，允许空数组。修订不会把旧决定转到新版。写入沿用网页共用的 workspace.retro，使用稳定 request_id 和完整的 ID、TicketID、RetroKind（success、failure 或 comparison）、Title、Body、Version（新建为零）。网页支持仅项目和一般类型。绑定工单后不可省略或更换工单，选定类型后不可省略类型。非最新基线返回 409。重试保留原请求，冲突时核对历史。
 
-新版 Client 的 review get、review create、review revise 使用相同 JSON 信封。写入先查 capabilities，再按确切版本回读。旧 Hub 缺查询能力时不写。无数据迁移。用临时 PostgreSQL，设置 WUMODE_TEST_BUSINESS_EXE 为已编译客户端绝对路径并设置 WUMODE_TEST_BUSINESS_PARITY=1、WUMODE_TEST_REVIEW=1，运行 `go test ./cmd/core -run TestBusinessSessionCLI -count=1`。
+新版 Client 的 review get、review create、review revise 使用相同 JSON 信封。写入先查 capabilities，再按确切版本回读。缺查询能力时不写。无数据迁移。用临时 PostgreSQL，设置 WUMODE_TEST_BUSINESS_EXE 为已编译客户端绝对路径并设置 WUMODE_TEST_BUSINESS_PARITY=1、WUMODE_TEST_REVIEW=1，运行 `go test ./cmd/core -run TestBusinessSessionCLI -count=1`。

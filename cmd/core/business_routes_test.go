@@ -79,7 +79,7 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	if !bytes.Contains(read("workspace.retro_list"), []byte("Investigate")) {
 		t.Fatal("retro")
 	}
-	// Old clients can still submit a report without a type or original ticket.
+	// The board supports a general project report before linking it to a ticket.
 	get := func(input any, code int) []byte {
 		return run(uuid.Nil, "workspace.retro_get", input, code)
 	}
@@ -87,7 +87,7 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	get(map[string]any{"ID": retro.ID, "TicketID": link}, 400)
 	get(map[string]any{"ID": uuid.New()}, 404)
 	if !bytes.Contains(get(map[string]any{"ID": retro.ID}, 200), []byte("Investigate")) {
-		t.Fatal("old report")
+		t.Fatal("project report")
 	}
 	rev := retro
 	rev.Version, rev.TicketID, rev.RetroKind = 1, link, "comparison"
@@ -96,7 +96,7 @@ func testWorkspaceBusiness(t *testing.T, h *ownerServer, call func(string, strin
 	run(replay, "workspace.retro", rev, 200)
 	run(uuid.New(), "workspace.retro", rev, 409)
 	run(uuid.New(), "workspace.retro", retro, 409)
-	rev.Version, rev.TicketID, rev.RetroKind = 2, uuid.Nil, ""
+	rev.Version = 2
 	run(uuid.New(), "workspace.retro", rev, 200)
 	ticketReport := get(map[string]any{"TicketID": link}, 200)
 	if !bytes.Contains(ticketReport, []byte("comparison")) || bytes.Contains(ticketReport, []byte("checkout")) {
