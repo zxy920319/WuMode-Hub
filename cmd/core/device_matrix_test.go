@@ -388,6 +388,36 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		send(t, "status", a.Hub[p], remote.Request{Project: q, Native: native.String()}, 404)
 	})
 
+	t.Run("revoke_registration", func(t *testing.T) {
+		for _, n := range []int{255, 256, 257, 1024} {
+			selected := connect()
+			var actor uuid.UUID
+			must(pool.QueryRow(ctx, "SELECT actor_id FROM collaboration_sessions WHERE workspace_id=$1 AND device_id=$2 LIMIT 1", w, selected.Device).Scan(&actor))
+			_, e := pool.Exec(ctx, `INSERT INTO agent_grants(workspace_id,id,project_id,session_id,verifier,scopes,issued_by,expires_at,codex_device)
+              SELECT r.workspace_id,gen_random_uuid(),r.project_id,r.id,sha256(gen_random_uuid()::text::bytea),ARRAY['read'],$3,now()+interval '1 day',true
+              FROM (SELECT * FROM collaboration_sessions WHERE workspace_id=$1 AND device_id=$2 LIMIT 1) r CROSS JOIN generate_series(1,$4::int)`, w, selected.Device, owner, n-2)
+			must(e)
+			count := func(device uuid.UUID) int {
+				var total int
+				must(pool.QueryRow(ctx, `SELECT count(*) FROM agent_grants g JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(g.workspace_id,g.project_id,g.session_id) WHERE s.workspace_id=$1 AND s.device_id=$2 AND g.revoked_at IS NULL`, w, device).Scan(&total))
+				return total
+			}
+			settings, e := grants.Settings(ctx)
+			must(e)
+			edit := db.AccessEdit{Device: selected.Device, RevokeProjects: actor, Revision: settings.Revision}
+			wrong := edit
+			wrong.RevokeProjects = uuid.New()
+			if grants.EditAccess(ctx, owner, wrong) == nil || count(selected.Device) != n {
+				t.Fatal("unrelated actor", n, count(selected.Device))
+			}
+			before := count(a.Device)
+			must(grants.EditAccess(ctx, owner, edit))
+			if count(selected.Device) != 0 || count(a.Device) != before || grants.EditAccess(ctx, owner, edit) == nil {
+				t.Fatal("non-atomic revoke", n)
+			}
+			t.Log("verified", n)
+		}
+	})
 	t.Run("edit_and_merge_while_running", func(t *testing.T) {
 		primary, old := connect(), connect()
 		work := start(t, old, p)
