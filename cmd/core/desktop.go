@@ -152,9 +152,10 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 		var state d.Delivery
 		var plan d.Plan
 		var stored []byte
-		var until, now int64
+		var deadline *int64
+		var now int64
 		err = tx.QueryRow(ctx, `SELECT verifier,binding,delivery,floor(extract(epoch from expires_at))::bigint
- FROM desktop_delegations WHERE workspace_id=$1 AND project_id=$2 AND execution_id=$3 AND revoked_at IS NULL FOR UPDATE`, ws, p, e).Scan(&stored, &plan, &state, &until)
+ FROM desktop_delegations WHERE workspace_id=$1 AND project_id=$2 AND execution_id=$3 AND revoked_at IS NULL FOR UPDATE`, ws, p, e).Scan(&stored, &plan, &state, &deadline)
 		if err != nil {
 			return err
 		}
@@ -196,6 +197,12 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 		if err = tx.QueryRow(ctx, "SELECT floor(extract(epoch from clock_timestamp()))::bigint").Scan(&now); err != nil {
 			return err
 		}
+		// The owner approved this exact execution. Only the transport lease
+		// rolls forward. An explicit deadline always caps it.
+		until := now + d.LeaseSeconds
+		if deadline != nil {
+			until = min(until, *deadline)
+		}
 		if now >= until {
 			return d.Denied
 		}
@@ -223,7 +230,7 @@ func (s *ownerServer) desktopAPI(w http.ResponseWriter, r *http.Request, owner u
 			}
 			tag, err := tx.Exec(ctx, `UPDATE desktop_delegations SET revoked_at=clock_timestamp()
  WHERE workspace_id=$1 AND project_id=$2 AND execution_id=$3 AND revoked_at IS NULL
- AND expires_at>clock_timestamp() AND delivery::jsonb='{}'::jsonb`, ws, p, e)
+ AND (expires_at IS NULL OR expires_at>clock_timestamp()) AND delivery::jsonb='{}'::jsonb`, ws, p, e)
 			if err != nil {
 				return err
 			}
