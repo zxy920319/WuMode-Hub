@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="232" viewBox="0 0 840 232" role="img" aria-labelledby="title">
+  <title id="title">WuMode Hub · Deck · Client · Memory · Messenger</title>
+  <rect width="840" height="232" rx="20" fill="#F6F7FC"/>
+  <g stroke="#989CC8" stroke-width="2.5" fill="none">
+    <path d="M240 56H265C303 56 280 116 320 116H520C560 116 537 56 575 56H600"/>
+    <path d="M240 176H265C303 176 280 116 320 116M520 116C560 116 537 176 575 176H600"/>
+  </g>
+  <g font-family="system-ui,Segoe UI,sans-serif" font-size="24" font-weight="600" fill="#212441">
+    <g transform="translate(22 20)">
+      <rect width="218" height="72" rx="14" fill="#fff" stroke="#D7DBEB"/>
+      <g transform="translate(18 20)" fill="none" stroke="#167D86" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="2" width="30" height="21" rx="3"/><path d="M16 23v6m-8 0h16"/></g>
+      <text x="64" y="44">Deck</text>
+    </g>
+    <g transform="translate(22 140)">
+      <rect width="218" height="72" rx="14" fill="#fff" stroke="#D7DBEB"/>
+      <g transform="translate(18 20)" fill="none" stroke="#405EC7" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="2" width="30" height="27" rx="4"/><path d="m7 10 5 5-5 5m10 0h7"/></g>
+      <text x="64" y="44">Client</text>
+    </g>
+    <g transform="translate(600 20)">
+      <rect width="218" height="72" rx="14" fill="#fff" stroke="#D7DBEB"/>
+      <g transform="translate(18 20)" fill="none" stroke="#8050C2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="16" cy="6" rx="13" ry="5"/><path d="M3 6v20a13 5 0 0 0 26 0V6M3 16a13 5 0 0 0 26 0"/></g>
+      <text x="64" y="44">Memory</text>
+    </g>
+    <g transform="translate(600 140)">
+      <rect width="218" height="72" rx="14" fill="#fff" stroke="#D7DBEB"/>
+      <g transform="translate(18 20)" fill="none" stroke="#AD4E5F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h22q4 0 4 4v14q0 4-4 4H14l-9 6v-6q-4 0-4-4V7q0-4 4-4Z M9 11h14M9 17h9"/></g>
+      <text x="64" y="44">Messenger</text>
+    </g>
+    <rect x="320" y="64" width="200" height="104" rx="20" fill="#fff" stroke="#7962DC" stroke-width="2.5"/>
+    <text x="421" y="127" font-size="32">Hub</text>
+  </g>
+  <svg x="344" y="84" width="64" height="64" viewBox="70 79 483 477"><defs>
+  <linearGradient id="central-ribbon" gradientUnits="userSpaceOnUse" x1="171" y1="390" x2="460" y2="438">
+    <stop stop-color="#B36BEC"/><stop offset="0.43" stop-color="#8953E8"/><stop offset="0.72" stop-color="#685EF1"/><stop offset="1" stop-color="#5079F9"/>
+  </linearGradient>
+  <linearGradient id="left-ribbon" gradientUnits="userSpaceOnUse" x1="123" y1="212" x2="198" y2="432">
+    <stop stop-color="#B889F1"/><stop offset="0.38" stop-color="#A06BEA"/><stop offset="0.76" stop-color="#8248D9"/><stop offset="1" stop-color="#7335C6"/>
+  </linearGradient>
+  <linearGradient id="right-ribbon" gradientUnits="userSpaceOnUse" x1="510" y1="212" x2="431" y2="431">
+    <stop stop-color="#4E8BFA"/><stop offset="0.42" stop-color="#467BF5"/><stop offset="0.78" stop-color="#3F5EEA"/><stop offset="1" stop-color="#3F3FD8"/>
+  </linearGradient>
+  <linearGradient id="right-fold" gradientUnits="userSpaceOnUse" x1="349" y1="326" x2="434" y2="544"><stop stop-color="#5936D5"/><stop offset="0.52" stop-color="#605AF0"/><stop offset="1" stop-color="#5079F9"/></linearGradient>
+</defs><g id="w-monogram"><path id="shared-ribbon" fill="url(#central-ribbon)" d="M96 212 H173 C186 212 194 218 199 233 L237 337 L270 264 C286 226 331 226 348 264 L386 337 L426 233 C431 218 439 212 452 212 H526 C543 212 553 224 547 242 L456 511 C440 561 389 561 368 513 L311 386 L254 513 C233 561 184 561 167 511 L76 242 C70 224 79 212 96 212 Z"/><path id="right-z-fold" fill="url(#right-fold)" d="M358 326 C370 326 379 330 386 337 C400 366 414 411 437 426 C459 441 479 423 490 405 L456 511 C440 561 389 561 368 513 L311 386 L334 347 C342 333 350 326 358 326 Z"/><path id="left-z-layer" fill="url(#left-ribbon)" d="M96 212 H173 C186 212 194 218 199 233 L237 337 C223 370 209 412 187 426 C165 441 145 423 134 405 L76 242 C70 224 79 212 96 212 Z"/><path id="right-z-layer" fill="url(#right-ribbon)" d="M386 337 L426 233 C431 218 439 212 452 212 H526 C543 212 553 224 547 242 L490 405 C479 423 459 441 437 426 C414 411 400 366 386 337 Z"/></g><g id="sparkles"><path fill="#45158B" d="M137 85 C147 110 166 128 193 139 C166 150 147 168 137 193 C127 168 108 150 81 139 C108 128 127 110 137 85 Z"/><path fill="#0055CC" d="M487 85 C497 110 516 128 543 139 C516 150 497 168 487 193 C477 168 458 150 431 139 C458 128 477 110 487 85 Z"/></g></svg>
+</svg>
