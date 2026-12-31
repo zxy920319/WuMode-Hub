@@ -110,8 +110,8 @@ test("Hub scans are scoped to architecture, notifications and device", async () 
 
 test("preview snapshot and distributed Windows script agree with verified signed assets", async () => {
   const { cli, deck } = preview.components;
-  assert.equal(cli.selected.tag, "cli-2026.12.31");
-  assert.equal(deck.selected.tag, "v0.1.79");
+  assert.equal(cli.selected.tag, "cli-2026.12.31-2");
+  assert.equal(deck.selected.tag, "v0.1.80");
   const script = await renderScript(preview);
   assert.equal(script, await readFile(new URL("../../../deploy/install/setup.ps1", import.meta.url), "utf8"));
   for (const component of [cli, deck]) {
