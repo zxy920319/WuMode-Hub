@@ -139,8 +139,8 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
  'repos',coalesce((SELECT json_agg(json_build_object('success',(SELECT success_at FROM delivery_sync s WHERE s.workspace_id=b.workspace_id AND s.project_id=b.project_id AND s.revision=b.revision),'name',full_name,'branch',canonical_branch,'method',merge_method,'revision',revision) ORDER BY revision DESC) FROM active_repository_bindings b WHERE workspace_id=$1 AND project_id=$2),'[]'),
  'reports',coalesce((SELECT json_agg(json_build_object('id',id,'revision',revision,'title',report->>'title','body',report->>'body','ticket_id',report->>'ticket_id','kind',report->>'kind','runs',coalesce(report->'runs','[]'),'at',recorded_at) ORDER BY recorded_at DESC) FROM retrospectives WHERE workspace_id=$1 AND project_id=$2),'[]'),
  'feeds',coalesce((SELECT json_agg(json_build_object('id',id,'at',created_at) ORDER BY created_at DESC) FROM calendar_feeds WHERE workspace_id=$1 AND project_id=$2 AND owner_id=$3 AND revoked_at IS NULL),'[]'),
- 'files',coalesce((SELECT json_agg(json_build_object('id',id,'type',media_type,'size',byte_length,'sha',sha256)) FROM legacy_attachments WHERE workspace_id=$1 AND project_id=$2),'[]'),
- 'tools',coalesce((SELECT json_agg(record->'requirements') FROM legacy_records WHERE workspace_id=$1 AND collection='tool_manifests' AND record->>'project_id'=$2::uuid::text),'[]')
+ 'files',coalesce((SELECT json_agg(json_build_object('id',id,'type',media_type,'size',byte_length,'sha',sha256)) FROM project_attachment_blobs WHERE workspace_id=$1 AND project_id=$2),'[]'),
+ 'tools',coalesce((SELECT json_agg(record->'requirements') FROM workspace_evidence WHERE workspace_id=$1 AND collection='tool_manifests' AND record->>'project_id'=$2::uuid::text),'[]')
  )`, ws, id, owner).Scan(&result)
 		} else if strings.HasPrefix(path, "/file/") {
 			parts := strings.Split(strings.TrimPrefix(path, "/file/"), "/")
@@ -154,7 +154,7 @@ func (s *ownerServer) workspacePanel(w http.ResponseWriter, r *http.Request, own
 				w.WriteHeader(400)
 				return
 			}
-			if err = pool.QueryRow(ctx, "SELECT content FROM legacy_attachments WHERE workspace_id=$1 AND project_id=$2 AND id=$3", ws, p, id).Scan(&result); err != nil {
+			if err = pool.QueryRow(ctx, "SELECT content FROM project_attachment_blobs WHERE workspace_id=$1 AND project_id=$2 AND id=$3", ws, p, id).Scan(&result); err != nil {
 				w.WriteHeader(404)
 				return
 			}

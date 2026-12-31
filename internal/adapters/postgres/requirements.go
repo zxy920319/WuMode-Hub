@@ -63,7 +63,7 @@ func (q *Queries) requirementGraph(ctx context.Context, w, p uuid.UUID) (require
  FROM ticket_work w JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN edits e ON e.ticket_id=w.id LEFT JOIN board_links l ON l.ticket_id=w.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=$2::uuid::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=$2::uuid::text
  WHERE w.workspace_id=$1 AND w.project_id=$2)
  SELECT (SELECT json_agg(json_build_object('id',id,'key',key,'version',version,'state',state,
  'parent',parent,'assigned',assigned,'executed',executed,'delivered',delivered,

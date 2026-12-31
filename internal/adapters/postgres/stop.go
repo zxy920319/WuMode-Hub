@@ -40,7 +40,7 @@ func StopAsIs(ctx context.Context, tx pgx.Tx, w, p, id, actor uuid.UUID, version
 	err := tx.QueryRow(ctx, BoardView+`SELECT coalesce(`+StopCriteria+`,'[]'::jsonb)
  FROM ticket_work w JOIN projects pr ON w.workspace_id=pr.workspace_id AND w.project_id=pr.id
  LEFT JOIN edits ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4 AND w.state NOT IN ('done','cancelled') AND NOT pr.archived
  AND coalesce(ed.ticket->>'type',r.record->>'type',(SELECT task_type FROM owner_captures WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND id=w.id),'general')='general'
  AND NOT EXISTS(SELECT FROM board_links WHERE parent_ticket_id=w.id) FOR UPDATE OF w`, w, p, id, version).Scan(&criteria)

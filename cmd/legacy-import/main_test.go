@@ -174,11 +174,11 @@ func TestImport(t *testing.T) {
 		t.Fatal("nonempty target accepted")
 	}
 	var actual []byte
-	must(t, db.QueryRow(ctx, "SELECT content FROM legacy_attachments WHERE id=$1 AND sha256=$2", meta.ID, meta.SHA256).Scan(&actual))
+	must(t, db.QueryRow(ctx, "SELECT content FROM project_attachment_blobs WHERE id=$1 AND sha256=$2", meta.ID, meta.SHA256).Scan(&actual))
 	if !bytes.Equal(actual, expected) {
 		t.Fatal("attachment bytes changed")
 	}
-	rows, err := db.Query(ctx, "SELECT collection,ordinal,record::text,sha256 FROM legacy_records")
+	rows, err := db.Query(ctx, "SELECT collection,ordinal,record::text,sha256 FROM workspace_evidence")
 	must(t, err)
 	defer rows.Close()
 	n := 0
@@ -202,20 +202,20 @@ func TestImport(t *testing.T) {
 	must(t, db.QueryRow(ctx, `SELECT
  (SELECT count(*) FROM projects)=2 AND
  (SELECT count(*) FROM ticket_work)=3 AND
- (SELECT count(*) FROM ticket_numbers n JOIN legacy_records r ON r.workspace_id=n.workspace_id AND r.collection='tickets'
+ (SELECT count(*) FROM ticket_numbers n JOIN workspace_evidence r ON r.workspace_id=n.workspace_id AND r.collection='tickets'
  AND r.source_id=n.ticket_id::text AND r.record->>'key'=n.ticket_key)=3 AND
  (SELECT count(*) FROM documents WHERE body='')=3 AND
- (SELECT count(*) FROM legacy_records WHERE collection IN ('specs','instructions')
+ (SELECT count(*) FROM workspace_evidence WHERE collection IN ('specs','instructions')
  AND json_typeof(record->'draft_body')='null')=3 AND
  (SELECT count(*) FROM document_revisions d JOIN actors a ON d.actor_id=a.id
- JOIN legacy_records r ON a.id::text=r.source_id
+ JOIN workspace_evidence r ON a.id::text=r.source_id
  WHERE r.collection='principals' AND r.record->>'kind'='owner' AND a.disabled AND a.role='agent')=2 AND
- (SELECT count(*) FROM projects p JOIN legacy_records r ON p.id::text=r.source_id
+ (SELECT count(*) FROM projects p JOIN workspace_evidence r ON p.id::text=r.source_id
  WHERE r.collection='projects' AND p.row_version=(r.record->>'row_version')::bigint
  AND p.created_at=(r.record->>'created_at')::timestamptz)=2 AND
- EXISTS(SELECT FROM legacy_ticket_links l JOIN legacy_records r ON l.ticket_id::text=r.source_id
+ EXISTS(SELECT FROM board_parent_edges l JOIN workspace_evidence r ON l.ticket_id::text=r.source_id
  WHERE r.collection='tickets' AND l.parent_ticket_id::text=r.record->>'parent_ticket_id') AND
- EXISTS(SELECT FROM document_revisions d JOIN legacy_records r ON d.document_id::text=r.record->>'document_id'
+ EXISTS(SELECT FROM document_revisions d JOIN workspace_evidence r ON d.document_id::text=r.record->>'document_id'
  WHERE r.collection='spec_revisions' AND d.revision=(r.record->>'revision')::bigint
  AND d.published_at=(r.record->>'published_at')::timestamptz AND d.body_sha256=r.record->>'sha256') AND
  NOT EXISTS(SELECT FROM collaboration_sessions) AND NOT EXISTS(SELECT FROM project_grants)

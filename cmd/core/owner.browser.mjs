@@ -203,12 +203,12 @@ try {
     assert.equal(denied.status(),401);
     const legacy = page => page.locator('#devices > .device').filter({hasText:'Legacy test registration'});
     await a.reload();
-    const remove = legacy(a).getByRole('button',{name:'Revoke legacy access'});
+    const remove = legacy(a).getByRole('button',{name:'Revoke project access'});
     await remove.click();
     assert.match(await a.locator('#settings-modal').innerText(),/Legacy test registration.*Registration/);
     await a.keyboard.press('Escape');
     await legacy(a).locator('.device-more > summary').click();
-    await legacy(a).getByText('Previous permissions',{exact:true}).click();
+    await legacy(a).getByText('Project permissions',{exact:true}).click();
     assert.match(await legacy(a).innerText(),/Read project/);
     await legacy(a).getByRole('switch').press('Space');
     assert.match(await a.locator('#settings-modal').innerText(),/previous project limits and expiry/);

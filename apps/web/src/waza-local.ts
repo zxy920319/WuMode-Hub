@@ -1,6 +1,6 @@
 // The page never receives a window handle or playback capability.
 // A one-time secret is issued on this PC. Only the non-extractable CryptoKey is stored, scoped by origin and workspace.
-export const endpoint = "http://127.0.0.1:49371/v1/waza/copy";
+export const endpoint = "http://127.0.0.1:27431/v1/waza/copy";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const encoder = new TextEncoder();
 const encode = (data: Uint8Array) => btoa(String.fromCharCode(...data));

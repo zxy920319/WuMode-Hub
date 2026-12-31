@@ -11,7 +11,7 @@ import (
 const activeTree = BoardView + `, eligible AS (
  SELECT w.id FROM ticket_work w
  LEFT JOIN edits ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.state NOT IN ('cancelled','done')
  AND NOT coalesce((ed.ticket->>'board_archive')::boolean,false)
  AND NOT coalesce((r.record->>'archived')::boolean,false)

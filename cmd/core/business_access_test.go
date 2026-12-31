@@ -241,7 +241,14 @@ func TestBusinessAccess(t *testing.T) {
 			t.Fatal("missing project delta")
 		}
 		var delta db.DeviceBundle
-		call(remote.Prefix+"sync-access", b.Hub[p1], map[string]uuid.UUID{"Device": b.Device, "Project": p1}, &delta, 200)
+		call(remote.Prefix+"sync-access", b.Hub[p1], map[string]any{"Device": b.Device, "Project": p1}, nil, 400)
+		request := map[string]any{"Device": b.Device, "Project": p1, "Native": native, "ReceiptVersion": 1}
+		call(remote.Prefix+"sync-access", b.Hub[p1], request, &delta, 200)
+		if delta.Receipt == uuid.Nil {
+			t.Fatal("missing receipt")
+		}
+		request["Acknowledge"] = delta.Receipt
+		call(remote.Prefix+"sync-access", b.Hub[p1], request, &db.DeviceBundle{}, 200)
 		if delta.Device != b.Device {
 			t.Fatal("delta for another device")
 		}
@@ -323,9 +330,9 @@ func TestBusinessAccess(t *testing.T) {
 		call(boardPath+"/stream", fresh.Hub[p1], nil, nil, 401)
 		call(manage, fresh.Hub[p1], saved, nil, 401)
 		call(remote.Prefix+"connect", secret, login, nil, 404)
-		anchor := map[string]uuid.UUID{"Device": fresh.Device, "Project": p1}
+		anchor := map[string]any{"Device": fresh.Device, "Project": p1, "Native": native, "ReceiptVersion": 1}
 		call(remote.Prefix+"sync-access", fresh.Hub[p1], anchor, nil, 403)
-		call(remote.Prefix+"memory-check", fresh.Memory[p1], anchor, nil, 403)
+		call(remote.Prefix+"memory-check", fresh.Memory[p1], map[string]uuid.UUID{"Device": fresh.Device, "Project": p1}, nil, 403)
 		if _, err := q.VaultConsent(ctx, w, fresh.Device, &p1); err == nil {
 			t.Fatal("vault access survived revocation")
 		}

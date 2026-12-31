@@ -345,7 +345,7 @@ func TestDeliveryPostgres(t *testing.T) {
 		_, err = pool.Exec(ctx, "INSERT INTO ticket_work(workspace_id,project_id,id) VALUES($1,$2,$3)", ws, p, id)
 		must(err)
 		source, _ := json.Marshal(map[string]any{"id": id, "project_id": p, "task_version": 2, "definition": map[string]any{"acceptance": []map[string]string{{"id": "AC-1"}, {"id": "AC-2"}}}})
-		_, err = pool.Exec(ctx, `INSERT INTO legacy_records VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, ws, i+1, id.String(), string(source))
+		_, err = pool.Exec(ctx, `INSERT INTO workspace_evidence VALUES($1,'tickets',$2,$3,$4::text::json,encode(sha256(convert_to($4,'UTF8')),'hex'))`, ws, i+1, id.String(), string(source))
 		must(err)
 	}
 	changes := []uuid.UUID{rows[0].ID}

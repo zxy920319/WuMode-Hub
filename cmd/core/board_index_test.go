@@ -169,7 +169,7 @@ SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*inte
 	})
 	var hidden uuid.UUID
 	must(pool.QueryRow(ctx, `SELECT ticket_id FROM owner_board_moves WHERE project_id=$1 ORDER BY at LIMIT 1`, p).Scan(&hidden))
-	_, err = pool.Exec(ctx, `INSERT INTO legacy_records SELECT $1,'tickets',0,$2::uuid::text,x,encode(sha256(convert_to(x::text,'UTF8')),'hex') FROM (SELECT json_build_object('project_id',$3::uuid,'definition',json_build_object('description','Needle 100%')) x) src`, ws, hidden, p)
+	_, err = pool.Exec(ctx, `INSERT INTO workspace_evidence SELECT $1,'tickets',0,$2::uuid::text,x,encode(sha256(convert_to(x::text,'UTF8')),'hex') FROM (SELECT json_build_object('project_id',$3::uuid,'definition',json_build_object('description','Needle 100%')) x) src`, ws, hidden, p)
 	must(err)
 	var found []uuid.UUID
 	must(json.Unmarshal(read(path+"?index=1&q=needle%20100%25"), &found))
@@ -186,7 +186,7 @@ SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*inte
 		t.Fatal("oversize page", rec.Code)
 	}
 	t.Run("only latest authorized snapshot supplies index fields", func(t *testing.T) {
-		_, err := pool.Exec(ctx, `INSERT INTO legacy_ticket_links
+		_, err := pool.Exec(ctx, `INSERT INTO board_parent_edges
  SELECT workspace_id,project_id,$3,id FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id<>$3 LIMIT 1`, ws, p, hidden)
 		if err != nil {
 			t.Fatal(err)

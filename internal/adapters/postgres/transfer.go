@@ -77,7 +77,7 @@ func (q *Queries) moveTickets(ctx context.Context, w, src, dst, session, offer u
 	var incoming bool
 	err = q.db.QueryRow(ctx, BoardView+`
  SELECT EXISTS(SELECT FROM ticket_work w LEFT JOIN edits e ON e.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
  CROSS JOIN LATERAL json_array_elements_text(nullif((coalesce(e.ticket,r.record)->'definition'->'depends_on_ids')::text,'null')::json) dep
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND (
  (NOT w.id=ANY($3::uuid[]) AND dep.value::uuid=ANY($3))
@@ -96,7 +96,7 @@ func (q *Queries) moveTickets(ctx context.Context, w, src, dst, session, offer u
 		err = q.db.QueryRow(ctx, BoardView+`
  SELECT e.ticket FROM ticket_work w JOIN edits e ON e.ticket_id=w.id
  JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4
  AND w.assignment_epoch=0 AND r.source_id IS NULL AND NOT coalesce((e.ticket->>'board_archive')::boolean,false)
  AND NOT EXISTS(SELECT FROM board_links WHERE parent_ticket_id=w.id)

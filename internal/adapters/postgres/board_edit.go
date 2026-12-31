@@ -38,7 +38,7 @@ const HomeEdits = editVersions + `s.ticket_id IN (SELECT id FROM candidates) AND
 	`ticket_id IN (SELECT id FROM candidates)` + newestEdit
 
 // BoardLinks overlays explicit moves on the immutable import.
-const BoardLinks = `SELECT workspace_id,project_id,ticket_id,parent_ticket_id FROM legacy_ticket_links l
+const BoardLinks = `SELECT workspace_id,project_id,ticket_id,parent_ticket_id FROM board_parent_edges l
  WHERE workspace_id=$1 AND project_id=$2 AND NOT EXISTS(SELECT FROM edits e WHERE e.ticket_id=l.ticket_id AND e.ticket->'board_parent' IS NOT NULL)
  UNION ALL SELECT $1::uuid,$2::uuid,ticket_id,(ticket->>'board_parent')::uuid FROM edits WHERE ticket->>'board_parent' IS NOT NULL`
 const BoardView = `WITH edits AS (` + BoardEdits + `), board_links AS (` + BoardLinks + `) `
@@ -69,7 +69,7 @@ const BoardEditable = `w.state IN ('todo','backlog') AND w.session_id IS NULL
  UNION
  SELECT l.parent_ticket_id FROM parents a JOIN board_links l ON l.workspace_id=w.workspace_id AND l.project_id=w.project_id AND l.ticket_id=a.id)
  SELECT FROM parents a JOIN ticket_work parent ON parent.workspace_id=w.workspace_id AND parent.project_id=w.project_id AND parent.id=a.id
- LEFT JOIN legacy_records lr ON lr.workspace_id=w.workspace_id AND lr.collection='tickets' AND lr.source_id=a.id::text
+ LEFT JOIN workspace_evidence lr ON lr.workspace_id=w.workspace_id AND lr.collection='tickets' AND lr.source_id=a.id::text
  WHERE EXISTS(SELECT FROM edits WHERE ticket_id=parent.id AND ticket->>'board_archive'='true') OR parent.state IN ('cancelled','done') OR coalesce((lr.record->>'archived')::boolean,false))`
 
 type BoardPlan struct {
@@ -271,12 +271,12 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 				}
 			}
 			err := q.db.QueryRow(ctx, BoardView+`
- SELECT w.id FROM ticket_work w LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
+ SELECT w.id FROM ticket_work w LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.state IN ('todo','backlog','in_progress')
  AND w.session_id IS NULL AND NOT EXISTS(SELECT FROM edits WHERE ticket_id=w.id AND ticket->>'board_archive'='true') AND NOT coalesce((r.record->>'archived')::boolean,false)
  AND NOT EXISTS(WITH RECURSIVE line(id) AS (SELECT $3::uuid UNION SELECT parent_ticket_id FROM board_links l JOIN line a ON a.id=l.ticket_id)
  SELECT FROM line JOIN ticket_work t ON t.id=line.id AND t.workspace_id=$1 AND t.project_id=$2
- LEFT JOIN legacy_records lr ON lr.workspace_id=$1 AND lr.collection='tickets' AND lr.source_id=t.id::text
+ LEFT JOIN workspace_evidence lr ON lr.workspace_id=$1 AND lr.collection='tickets' AND lr.source_id=t.id::text
  WHERE t.id=$4 OR EXISTS(SELECT FROM edits WHERE ticket_id=t.id AND ticket->>'board_archive'='true') OR t.state IN ('done','cancelled') OR coalesce((lr.record->>'archived')::boolean,false))
  FOR UPDATE OF w`, w, e.Project, *e.Parent, e.ID).Scan(&locked)
 			if err != nil {
@@ -316,7 +316,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
 	var structural bool
 	err := q.db.QueryRow(ctx, BoardView+`SELECT r.source_id IS NOT NULL, coalesce(c.task_type,'general'),coalesce(to_char(w.due_date,'YYYY-MM-DD'),''),w.state,coalesce(c.title,r.record->>'title',''),coalesce(nullif((SELECT ticket->'tags' FROM edits WHERE ticket_id=w.id)::text,'null')::jsonb,nullif((r.record->'tags')::text,'null')::jsonb,'[]'::jsonb),(`+BoardEditable+`) FROM ticket_work w
  JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4
  AND NOT p.archived AND `+predicate+`
@@ -554,7 +554,7 @@ func (q *Queries) applyBoardEdit(ctx context.Context, w uuid.UUID, e BoardEdit, 
  UNION ALL SELECT $3,json_array_elements_text(nullif(nullif($6::text,''),'null')::json)::uuid
  UNION ALL SELECT t.id,json_array_elements_text(nullif(coalesce(ed.ticket->'definition'->'depends_on_ids',r.record->'definition'->'depends_on_ids')::text,'null')::json)::uuid
  FROM ticket_work t LEFT JOIN edits ed ON ed.ticket_id=t.id
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text
  WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id<>$3
  )
  SELECT EXISTS(WITH RECURSIVE reachable(id) AS (
@@ -749,7 +749,7 @@ func (q *Queries) lockReopenChain(ctx context.Context, w uuid.UUID, e BoardEdit,
  SELECT t.id,t.row_version,t.state,coalesce(ed.ticket->>'title',r.record->>'title',c.title,t.id::text)
  FROM ticket_work t LEFT JOIN edits ed ON ed.ticket_id=t.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(t.workspace_id,t.project_id,t.id)
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text
  WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id IN(SELECT id FROM chain)
  ORDER BY t.id FOR UPDATE OF t`, w, e.Project, parent, e.ID)
 	if err != nil {

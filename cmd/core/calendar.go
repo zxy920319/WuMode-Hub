@@ -139,7 +139,7 @@ func (v calendarView) scopedList(ctx context.Context, from time.Time, days int, 
  JOIN ticket_numbers n ON (n.workspace_id,n.project_id,n.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN edits e ON e.ticket_id=w.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND NOT coalesce((r.record->>'archived')::boolean,false) AND coalesce(e.ticket->>'board_archive','false')<>'true' AND w.state<>'cancelled' AND (due_date IS NULL OR (due_date >= $3 AND due_date < $4)) ORDER BY w.id`, v.workspace, v.project, from, end)
 	if err != nil {
 		return nil, err

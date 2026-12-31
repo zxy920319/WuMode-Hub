@@ -28,7 +28,7 @@ func (x *runner) input(refresh bool) (BoardEdit, error) {
  coalesce(nullif((ed.ticket->'tags')::text,'null')::jsonb,nullif((l.record->'tags')::text,'null')::jsonb,'[]'::jsonb)
  FROM ticket_work tw LEFT JOIN edits ed ON ed.ticket_id=tw.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(tw.workspace_id,tw.project_id,tw.id)
- LEFT JOIN legacy_records l ON l.workspace_id=tw.workspace_id AND l.collection='tickets' AND l.source_id=tw.id::text AND l.record->>'project_id'=tw.project_id::text
+ LEFT JOIN workspace_evidence l ON l.workspace_id=tw.workspace_id AND l.collection='tickets' AND l.source_id=tw.id::text AND l.record->>'project_id'=tw.project_id::text
  WHERE tw.workspace_id=$1 AND tw.project_id=$2 AND tw.id=$3 AND tw.state IN ('todo','backlog','in_progress','blocked')
  AND NOT coalesce((ed.ticket->>'board_archive')::boolean,false)
  AND NOT coalesce((l.record->>'archived')::boolean,false) AND (c.id IS NOT NULL OR l.source_id IS NOT NULL)

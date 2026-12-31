@@ -16,7 +16,7 @@ var findTicketSQL = `SELECT coalesce(json_agg(t),'[]') FROM (
  FROM ticket_numbers num JOIN ticket_work w ON (w.workspace_id,w.project_id,w.id)=(num.workspace_id,num.project_id,num.ticket_id)
  JOIN projects p ON (p.workspace_id,p.id)=(w.workspace_id,w.project_id) AND NOT p.archived
  LEFT JOIN LATERAL (WITH candidates AS (SELECT w.id) ` + strings.ReplaceAll(db.HomeEdits, "$2", "p.id") + `) ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE num.workspace_id=$1 AND num.ticket_key=$2 AND NOT coalesce((r.record->>'archived')::boolean,false)
  AND NOT coalesce(ed.ticket->>'board_archive'='true',false) ORDER BY p.id LIMIT 8) t`
@@ -32,7 +32,7 @@ var findContentSQL = `WITH matches AS (
  SELECT w.id,num.ticket_key,coalesce(ed.ticket->>'title',c.title,r.record->>'title',num.ticket_key) title,w.state
  FROM ticket_work w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN edits ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE w.workspace_id=$1 AND w.project_id=p.id AND NOT coalesce((r.record->>'archived')::boolean,false)
  AND NOT coalesce(ed.ticket->>'board_archive'='true',false)

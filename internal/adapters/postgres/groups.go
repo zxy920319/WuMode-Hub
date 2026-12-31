@@ -34,7 +34,7 @@ func (q *Queries) closeGroup(ctx context.Context, a RemoteContextParams, expecte
 	var raw []byte
 	err := q.db.QueryRow(ctx, TicketView+`SELECT t.row_version,coalesce(e.ticket,r.record,json_build_object('type',cap.task_type,'completion_gate','work_completed'))
  FROM ticket_work t LEFT JOIN edits e ON e.ticket_id=t.id
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text AND r.record->>'project_id'=$2::uuid::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=t.id::text AND r.record->>'project_id'=$2::uuid::text
  LEFT JOIN owner_captures cap ON cap.workspace_id=$1 AND cap.project_id=$2 AND cap.id=t.id
  WHERE t.workspace_id=$1 AND t.project_id=$2 AND t.id=$3 AND t.session_id IS NULL AND t.state IN ('todo','in_progress')
  AND (r.record IS NOT NULL OR cap.id IS NOT NULL) AND NOT EXISTS(SELECT FROM executions x WHERE x.workspace_id=$1 AND x.project_id=$2 AND x.ticket_id=$3 AND x.state='active')
@@ -152,7 +152,7 @@ func (q *Queries) GroupCommits(ctx context.Context, t RemoteContextParams, repo 
  FROM (`+parentResultRows+`) child
  LEFT JOIN edits ed ON ed.ticket_id=child.child_id::uuid
  LEFT JOIN owner_captures cap ON cap.workspace_id=$1 AND cap.project_id=$2 AND cap.id=child.child_id::uuid
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=child.child_id
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=child.child_id
  LEFT JOIN group_decisions g ON g.workspace_id=$1 AND g.project_id=$2 AND g.ticket_id=child.child_id::uuid AND g.id::text=child.outcome
  LEFT JOIN execution_results er ON er.workspace_id=$1 AND er.project_id=$2 AND er.id::text=child.outcome
  ORDER BY child.child_id`, t.WorkspaceID, t.ProjectID, t.ID)

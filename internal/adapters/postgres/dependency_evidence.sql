@@ -5,13 +5,13 @@
  FROM cards a CROSS JOIN LATERAL json_array_elements_text(nullif((a.t->'definition'->'depends_on_ids')::text,'null')::json) v(id)
  LEFT JOIN ticket_work w ON w.workspace_id=$1 AND w.project_id=$2 AND w.id=v.id::uuid
  LEFT JOIN outstanding_defects d ON d.workspace_id=$1 AND d.project_id=$2 AND d.ticket_id=w.id
- LEFT JOIN legacy_records dt ON dt.workspace_id=$1 AND dt.collection='tickets'
- AND dt.source_id=v.id AND dt.record->>'project_id'=$2::uuid::text
+ LEFT JOIN workspace_evidence dt ON dt.workspace_id=$1 AND dt.collection='tickets'
+ AND dt.source_id=v.id AND dt.project_ref=$2::uuid::text
  CROSS JOIN LATERAL (SELECT /*result_version*/ AS version) rv
  LEFT JOIN group_decisions g ON g.workspace_id=$1 AND g.project_id=$2 AND g.ticket_id=w.id AND g.version=rv.version
  LEFT JOIN imported_parent_acceptances pa ON pa.workspace_id=$1 AND pa.project_id=$2 AND pa.ticket_id=w.id AND pa.previous_version=rv.version-1
- LEFT JOIN legacy_records cl ON cl.workspace_id=$1 AND cl.collection='closures'
- AND cl.source_id=dt.record->>'current_closure_id' AND cl.record->>'ticket_id'=v.id
+ LEFT JOIN workspace_evidence cl ON cl.workspace_id=$1 AND cl.collection='closures'
+ AND cl.source_id=dt.record->>'current_closure_id' AND cl.ticket_ref=v.id
  AND cl.record->>'valid'='true' AND dt.record->>'closure_valid'='true'
  AND dt.record->>'row_version'=rv.version::text
  -- Removing the last child does not erase the group's accepted result.
@@ -19,8 +19,8 @@
  CROSS JOIN LATERAL (SELECT g.id IS NOT NULL OR pa.id IS NOT NULL OR cl.source_id IS NOT NULL
  OR EXISTS(SELECT FROM board_links l WHERE l.workspace_id=$1
  AND l.project_id=$2 AND l.parent_ticket_id=w.id) AS is_group) grp
- LEFT JOIN legacy_records c ON c.workspace_id=$1 AND c.collection='completions'
- AND c.source_id=dt.record->>'current_completion_id' AND c.record->>'ticket_id'=v.id
+ LEFT JOIN workspace_evidence c ON c.workspace_id=$1 AND c.collection='completions'
+ AND c.source_id=dt.record->>'current_completion_id' AND c.ticket_ref=v.id
  AND c.record->>'task_version'=dt.record->>'task_version'
  AND dt.record->'attention'->>'kind'='none'
  LEFT JOIN LATERAL (

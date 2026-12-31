@@ -35,7 +35,7 @@ WITH scope AS (
  FROM ticket_work w JOIN scope USING(workspace_id,project_id)
  LEFT JOIN versions v ON v.ticket_id=w.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
    AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
 ), delivery AS (
  SELECT j.command_id,count(DISTINCT j.id) AS jobs,count(a.attempt) AS attempts

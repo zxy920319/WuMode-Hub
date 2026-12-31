@@ -35,7 +35,7 @@ func (q *Queries) place(ctx context.Context, w uuid.UUID, e BoardEdit) (Reply, [
 	rows, err := q.db.Query(ctx, BoardView+`SELECT w.id FROM ticket_work w
  LEFT JOIN edits ed ON ed.ticket_id=w.id
  LEFT JOIN board_links l ON l.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)`+PositionJoin+`
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.state=(SELECT state FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3)
  AND l.parent_ticket_id IS NOT DISTINCT FROM (SELECT parent_ticket_id FROM board_links WHERE ticket_id=$3)
@@ -87,7 +87,7 @@ func (q *Queries) ArrangeOwnerCard(ctx context.Context, w, actor uuid.UUID, e Bo
 	}
 	rows, err := q.db.Query(ctx, BoardView+`SELECT w.id, w.row_version, `+BoardLane+` FROM ticket_work w
  LEFT JOIN edits ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)`+PositionJoin+`
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND (w.id=$3 OR `+BoardLane+`=$4)
  ORDER BY `+PositionOrder+` FOR UPDATE OF w`, w, e.Project, e.ID, p.Lane)
@@ -262,12 +262,12 @@ func (q *Queries) ownerWarnings(ctx context.Context, w uuid.UUID, e BoardEdit) (
  SELECT l.parent_ticket_id FROM parents a JOIN board_links l ON l.ticket_id=a.id)
  SELECT FROM parents a JOIN ticket_work t ON t.id=a.id AND t.workspace_id=$1 AND t.project_id=$2
  WHERE t.state IN ('done','cancelled') OR EXISTS(SELECT FROM edits WHERE ticket_id=t.id AND ticket->>'board_archive'='true')
- OR EXISTS(SELECT FROM legacy_records WHERE workspace_id=$1 AND collection='tickets' AND source_id=t.id::text AND record->>'archived'='true')),
+ OR EXISTS(SELECT FROM workspace_evidence WHERE workspace_id=$1 AND collection='tickets' AND source_id=t.id::text AND record->>'archived'='true')),
  EXISTS(SELECT FROM owner_board_moves m WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+BoardStateVersion+`,w.state)),
  EXISTS(SELECT FROM json_array_elements(nullif((coalesce(ed.ticket,r.record)->'definition'->'acceptance')::text,'null')::json))
  OR coalesce(r.record->>'manual_acceptance'='true',false)
  FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=$1 AND r.collection='tickets' AND r.source_id=w.id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4`, w, e.Project, e.ID, e.Version).Scan(&state, &kind, &gate, &assigned, &group, &archived, &lockedParent, &manual, &checks)
 	if err != nil {
@@ -334,7 +334,7 @@ func (q *Queries) moveDependencies(ctx context.Context, w, p, id uuid.UUID) (boo
 	err := q.db.QueryRow(ctx, BoardView+`, cards AS (
  SELECT 0 AS depth,coalesce(ed.ticket,r.record) AS t
  FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
  AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3
  ), evidence_rows AS (`+dependencyEvidence+`)

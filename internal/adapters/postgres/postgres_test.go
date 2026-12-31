@@ -358,12 +358,12 @@ func testGroupMoves(t *testing.T, ctx context.Context, pool *pgxpool.Pool, w, p,
 		for _, id := range []uuid.UUID{root, child} {
 			check(t, q.CaptureBoardTask(ctx, w, owner, BoardEdit{Project: p, ID: id, Title: "Group"}))
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO legacy_ticket_links VALUES($1,$2,$3,$4)", w, p, child, root)
+		_, err = tx.Exec(ctx, "INSERT INTO board_parent_edges VALUES($1,$2,$3,$4)", w, p, child, root)
 		check(t, err)
 		// Imported grouping cards can be code/work_completed even without a PR gate.
 		_, err = tx.Exec(ctx, "INSERT INTO legacy_imports VALUES ($1,now(),repeat('0',64),'{}')", w)
 		check(t, err)
-		_, err = tx.Exec(ctx, `INSERT INTO legacy_records SELECT $1,'tickets',0,$2,raw::json,encode(sha256(convert_to(raw,'UTF8')),'hex') FROM (VALUES ('{"type":"code","completion_gate":"work_completed"}')) AS v(raw)`, w, root.String())
+		_, err = tx.Exec(ctx, `INSERT INTO workspace_evidence SELECT $1,'tickets',0,$2,raw::json,encode(sha256(convert_to(raw,'UTF8')),'hex') FROM (VALUES ('{"type":"code","completion_gate":"work_completed"}')) AS v(raw)`, w, root.String())
 		check(t, err)
 		placement := &Placement{Lane: "done", SourceLane: "todo"}
 		e := BoardEdit{Project: p, ID: root, Request: uuid.New(), Version: 1, Placement: placement}

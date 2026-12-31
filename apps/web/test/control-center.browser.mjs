@@ -58,12 +58,11 @@ export async function checkControlCenter(page, projects, rows) {
   await center.getByText("在终端打开").click();
   await center.getByText(/无法启动，请刷新或复制交接说明/).waitFor();
   assert.equal(await center.getByText(/已请求在这台电脑上打开终端/).count(),0);
-  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.manual=text}}}));
+  const preview=await previewFixture(page,center,projects,rows,currentID);
   await center.getByText("手动交接",{exact:true}).first().click();
   await center.getByText("复制交接说明",{exact:true}).first().click();
-  await page.waitForFunction(()=>!!window.manual);
-  assert.ok((await page.evaluate(()=>window.manual)).includes(rows[0][0].Key));
-  const preview=await previewFixture(page,center,projects,rows,currentID);
+  await page.waitForFunction(()=>window.previewWrites.length===1);
+  assert.equal(await page.evaluate(()=>window.previewWrites.pop()),projects[0].ID+" · "+rows[0][0].Key+" · handoff · 请按自身权限读取当前 context。");
   await preview.sessions();
   await center.locator("select").selectOption(projects[2].ID);
   assert.equal(await center.locator(".cc-entry").count(), 1);

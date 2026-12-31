@@ -55,15 +55,15 @@ sync 在命中已知正文时也返回当前 effect（id、version、sha256 或 
 
 ## 浏览器登记到本机 Deck（Waza 1）
 
-仅在 HTTPS 的 Waza 页面主动配对。已授权列表响应的 X-WuMode-Workspace 是当前工作区 UUID。页面不从 URL、粘贴内容或本机服务选取工作区。无标头、无配对或连接失败均保留原复制能力。配对只在本页内存有效，离开页面、断开、工作区改变或回执异常后重新配对。无登记时提示保留完整正文，可换行追加。无法确认登记时不保证改写识别。
+仅在 HTTPS 的 Waza 页面主动配对。已授权列表响应的 X-WuMode-Workspace 是当前工作区 UUID。页面不从 URL、粘贴内容或本机服务选取工作区。无标头、无配对或连接失败均保留原复制能力。在当前浏览器和设备上保持配对。切换工作区隔离密钥，临时离线不删除配对，主动断开时移除。无登记时提示保留完整正文，可换行追加。无法确认登记时不保证改写识别。
 
 ### 本机协议
 
 1. Deck 经用户操作为当前工作区和选定的 Hub HTTPS Origin 生成一次性配对码。格式为 waza1、随机配对 UUID、32 个随机字节的无填充 Base64URL，三段以点连接。配对窗口 60 秒。码仅在本机展示并在本机输入，不写入日志、地址或 Hub。每次新配对使用独立密钥。
-2. 页面使用 Web Crypto 导入不可导出的 AES-256-GCM 密钥。唯一地址为 `http://127.0.0.1:49371/v1/waza/copy`。仅 POST application/json，无 Cookie、Referer、重定向或缓存，不探测其他端口。接收器只绑定 IPv4 回环，限制 Host 和来源，预检只允许指定 Origin、POST 和 Content-Type。浏览器未允许本机访问时结束本次登记。
+2. 页面使用 Web Crypto 导入不可导出的 AES-256-GCM 密钥。唯一地址为 `http://127.0.0.1:27431/v1/waza/copy`。仅 POST application/json，无 Cookie、Referer、重定向或缓存，不探测其他端口。接收器只绑定 IPv4 回环，限制 Host 和来源，预检只允许指定 Origin、POST 和 Content-Type。浏览器未允许本机访问时结束本次登记。
 3. 双向外层都是 `{"pair":"<UUID>","iv":"<Base64>","data":"<Base64>"}`。每包全新随机 12 字节 IV，data 为 UTF-8 JSON 密文后接 16 字节认证标签。附加认证数据为 UTF-8 的 `waza1/<pair>/request` 或 `waza1/<pair>/receipt`。响应体不超过 2048 字节。
 4. 明文公共字段为 kind、origin、workspace_id、nonce（随机 UUID）、seq（从 1 递增的整数）与 at（Unix 毫秒）。首个请求 kind=pair，必须在配对窗口内且 seq=1，只消耗一次。当前页仅在收到有效回执后启用。后续只允许 copy 或 clear。接收方核对 HTTP Origin、加密来源、当前工作区、授权有效期和 5 秒时差，先原子保留递增序号与未使用的 nonce，再改变候选。拒绝旧包、未知字段、跨设备、跨工作区和无权限的操作。
-5. 回执明文为 `{"ok":true,"origin":"<Origin>","workspace_id":"<UUID>","nonce":"<请求 UUID>","seq":1,"expires":0}`。示意值 0 须替换为配对过期的 Unix 毫秒，最多一小时，后续不得续期。每个回执须与其请求对应。配对等待上限 10 秒，登记 1250 毫秒，丢失回执不自动重发。
+5. 回执明文为 `{"ok":true,"origin":"<Origin>","workspace_id":"<UUID>","nonce":"<请求 UUID>","seq":1,"persistent":true}`。浏览器通过 IndexedDB 保存不可导出的密钥和递增序号。Deck 在 Windows 当前用户下加密保存同一来源、工作区、设备和已接收序号。重启先复核授权，主动断开后停止登记。每个回执须与其请求对应。配对等待上限 10 秒，登记 1250 毫秒，丢失回执不自动重发。
 
 ### 复制语义
 

@@ -51,11 +51,11 @@ type boardEntry struct {
 const indexFrom = `
  FROM ticket_work w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id) JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN edits ed ON ed.ticket_id=w.id ` + db.PositionJoin + `
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
  AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  LEFT JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(w.workspace_id,w.project_id,w.session_id)
  LEFT JOIN agent_instances ai ON ai.workspace_id=w.workspace_id AND ai.actor_id=s.actor_id
- LEFT JOIN legacy_records ag ON ag.workspace_id=w.workspace_id AND ag.collection='agents' AND ag.source_id=r.record->'assignee'->>'id'
+ LEFT JOIN workspace_evidence ag ON ag.workspace_id=w.workspace_id AND ag.collection='agents' AND ag.source_id=r.record->'assignee'->>'id'
  LEFT JOIN board_links l ON l.workspace_id=w.workspace_id AND l.project_id=w.project_id AND l.ticket_id=w.id
  LEFT JOIN owner_captures c ON c.workspace_id=w.workspace_id AND c.project_id=w.project_id AND c.id=w.id
 `

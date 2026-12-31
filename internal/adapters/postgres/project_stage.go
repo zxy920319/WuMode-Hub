@@ -21,7 +21,7 @@ type ledgers map[uuid.UUID]*DeliveryLedger
 // A nil project selects only active projects for workspace summaries.
 func (q *Queries) ledgers(ctx context.Context, w uuid.UUID, project *uuid.UUID) (ledgers, error) {
 	rows, err := q.db.Query(ctx, `SELECT p.id,p.archived,
- EXISTS(SELECT FROM legacy_records WHERE workspace_id=$1 AND collection='projects' AND source_id=p.id::text),
+ EXISTS(SELECT FROM workspace_evidence WHERE workspace_id=$1 AND collection='projects' AND source_id=p.id::text),
  EXISTS(SELECT FROM delivery_history WHERE workspace_id=$1 AND project_id=p.id AND source='fact'
  AND body->'Fact'->>'Kind'='runtime' AND body->'Fact'->>'Coverage'='pass'
  AND body->'Fact'->>'Environment'<>'' AND body->'Fact'->>'Evidence'<>'' AND body->'Fact'->>'SHA' ~ '^[0-9a-f]{40}$')

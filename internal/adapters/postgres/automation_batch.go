@@ -116,7 +116,7 @@ func (x *runner) exactMatch(title string) (uuid.UUID, error) {
 	err := x.q.db.QueryRow(x.ctx, BoardView+`SELECT w.id FROM ticket_work w
  LEFT JOIN edits e ON e.ticket_id=w.id
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
- LEFT JOIN legacy_records l ON l.workspace_id=w.workspace_id AND l.collection='tickets' AND l.source_id=w.id::text AND l.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence l ON l.workspace_id=w.workspace_id AND l.collection='tickets' AND l.source_id=w.id::text AND l.record->>'project_id'=w.project_id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id<>$3
  AND NOT coalesce((e.ticket->>'board_archive')::boolean,false)
  AND NOT coalesce((l.record->>'archived')::boolean,false)

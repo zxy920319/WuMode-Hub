@@ -167,11 +167,13 @@ func TestVaultBusinessJourney(t *testing.T) {
 	controlReq := dispatch("notes/guide.md", "read")
 	controlled := controlReq["object_id"].(uuid.UUID)
 	invoke(native, true, controlReq, "dispatch")
+	var sequence int64
 	event := func(state string) []byte {
+		sequence++
 		t.Helper()
 		var events []vaultEvent
 		if state != "" {
-			events = append(events, vaultEvent{Event: uuid.New(), Execution: controlled, Task: task, Project: p, At: time.Now().Unix(), State: state})
+			events = append(events, vaultEvent{Event: uuid.New(), Sequence: sequence, Execution: controlled, Task: task, Project: p, At: time.Now().Unix(), State: state})
 		}
 		data, _ := json.Marshal(map[string]any{"device": b.Device, "project": p, "agents": []string{"codex"}, "events": events})
 		r := httptest.NewRequest("POST", vaultPath+"sync", bytes.NewReader(data))

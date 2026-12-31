@@ -114,7 +114,7 @@ func (s *ownerServer) recordFactIn(ctx context.Context, pool businessStore, owne
 				var criteria []criterion
 				err = tx.QueryRow(ctx, db.TicketView+`SELECT (SELECT ticket_key FROM ticket_numbers WHERE workspace_id=w.workspace_id AND project_id=w.project_id AND ticket_id=w.id),coalesce((coalesce(ed.ticket,lr.record)->>'task_version')::bigint,1),coalesce(coalesce(ed.ticket,lr.record)->'definition'->'acceptance','[]')
  FROM ticket_work w LEFT JOIN edits ed ON ed.ticket_id=w.id
- LEFT JOIN legacy_records lr ON lr.workspace_id=w.workspace_id AND lr.collection='tickets' AND lr.source_id=w.id::text AND lr.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence lr ON lr.workspace_id=w.workspace_id AND lr.collection='tickets' AND lr.source_id=w.id::text AND lr.record->>'project_id'=w.project_id::text
  WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3`, ws, c.Project, f.Ticket).Scan(&f.Subject, &f.Version, &criteria)
 				if err != nil {
 					return err

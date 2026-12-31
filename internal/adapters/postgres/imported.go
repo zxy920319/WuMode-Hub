@@ -107,7 +107,7 @@ func (q *Queries) CurrentRun(ctx context.Context, a RemoteContextParams, version
 // was active at export. Explicit blocks and subsequent blocks stay blocked.
 func (q *Queries) ReclaimImported(ctx context.Context, a RemoteContextParams, version int64) error {
 	tag, err := q.db.Exec(ctx, `UPDATE ticket_work w SET state='in_progress'
- FROM legacy_records r WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4
+ FROM workspace_evidence r WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.id=$3 AND w.row_version=$4
  AND w.state='blocked' AND w.session_id IS NULL AND r.workspace_id=w.workspace_id
  AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
  AND r.record->>'state'='in_progress' AND r.record->>'active_execution_id' IS NOT NULL

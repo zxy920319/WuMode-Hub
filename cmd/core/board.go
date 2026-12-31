@@ -507,13 +507,13 @@ coalesce(ed.ticket->'definition'->>'board_references',''),coalesce(ed.ticket->'d
  WHERE (m.workspace_id,m.project_id,m.ticket_id,m.version,m.state)=(w.workspace_id,w.project_id,w.id,`+joinedStateVersion+`,w.state)) END
  FROM ticket_work w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id) JOIN projects p ON p.workspace_id=w.workspace_id AND p.id=w.project_id
  LEFT JOIN edits ed ON ed.ticket_id=w.id `+db.PositionJoin+`
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
- AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets'
+ AND r.source_id=w.id::text AND r.project_ref=w.project_id::text
  LEFT JOIN collaboration_sessions s ON (s.workspace_id,s.project_id,s.id)=(w.workspace_id,w.project_id,w.session_id)
  LEFT JOIN agent_instances ai ON ai.workspace_id=w.workspace_id AND ai.actor_id=s.actor_id
- LEFT JOIN legacy_records ag ON ag.workspace_id=w.workspace_id AND ag.collection='agents' AND ag.source_id=r.record->'assignee'->>'id'
- LEFT JOIN legacy_records done ON done.workspace_id=w.workspace_id AND done.collection='completions' AND done.source_id=r.record->>'current_completion_id' AND done.record->>'ticket_id'=w.id::text
- LEFT JOIN legacy_records cl ON cl.workspace_id=w.workspace_id AND cl.collection='closures' AND cl.source_id=r.record->>'current_closure_id' AND cl.record->>'ticket_id'=w.id::text
+ LEFT JOIN workspace_evidence ag ON ag.workspace_id=w.workspace_id AND ag.collection='agents' AND ag.source_id=r.record->'assignee'->>'id'
+ LEFT JOIN workspace_evidence done ON done.workspace_id=w.workspace_id AND done.collection='completions' AND done.source_id=r.record->>'current_completion_id' AND done.ticket_ref=w.id::text
+ LEFT JOIN workspace_evidence cl ON cl.workspace_id=w.workspace_id AND cl.collection='closures' AND cl.source_id=r.record->>'current_closure_id' AND cl.ticket_ref=w.id::text
  LEFT JOIN imported_parent_acceptances pa ON (pa.workspace_id,pa.project_id,pa.ticket_id,pa.previous_version)=(w.workspace_id,w.project_id,w.id,w.row_version-1)
  LEFT JOIN LATERAL (SELECT er.payload FROM executions e JOIN execution_results er ON (er.workspace_id,er.project_id,er.execution_id)=(e.workspace_id,e.project_id,e.id)
  WHERE (e.workspace_id,e.project_id,e.ticket_id)=(w.workspace_id,w.project_id,w.id) AND e.state='completed' ORDER BY er.recorded_at DESC LIMIT 1) res ON true
@@ -594,7 +594,7 @@ var homeBoardSQL = `SELECT coalesce(json_agg(json_build_object('ID',p.id,'Name',
  WHERE tw.state IN ('todo','in_progress','blocked','backlog') ORDER BY n.ticket_key) END) ORDER BY ` + db.PositionOrder + `) cards
  FROM candidates w JOIN ticket_numbers num ON (num.workspace_id,num.project_id,num.ticket_id)=(w.workspace_id,w.project_id,w.id)
  LEFT JOIN edits ed ON ed.ticket_id=w.id ` + db.PositionJoin + `
- LEFT JOIN legacy_records r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.record->>'project_id'=w.project_id::text
+ LEFT JOIN workspace_evidence r ON r.workspace_id=w.workspace_id AND r.collection='tickets' AND r.source_id=w.id::text AND r.project_ref=w.project_id::text
  LEFT JOIN owner_captures c ON (c.workspace_id,c.project_id,c.id)=(w.workspace_id,w.project_id,w.id)
  WHERE NOT coalesce((r.record->>'archived')::boolean,false) AND NOT coalesce(ed.ticket->>'board_archive'='true',false)
  ) summary WHERE p.workspace_id=$1 AND NOT p.archived`

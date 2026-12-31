@@ -209,12 +209,12 @@ func (g Grants) editProject(ctx context.Context, tx pgx.Tx, owner uuid.UUID, c A
 		return ErrGrant
 	}
 	// Owner explicitly designates the live device credential allowed to pick up this delta.
-	tag, err := tx.Exec(ctx, `INSERT INTO agent_access_pending(workspace_id,device,project_id,anchor,owner_session,selection)
- SELECT $1,$2,$3,$4,$5,$6 FROM consent_projects cp JOIN agent_grants g ON (g.workspace_id,g.id)=(cp.workspace_id,cp.grant_id)
+	tag, err := tx.Exec(ctx, `INSERT INTO agent_access_pending(workspace_id,device,project_id,anchor,owner_session,selection,expires)
+ SELECT $1,$2,$3,$4,$5,$6,$8 FROM consent_projects cp JOIN agent_grants g ON (g.workspace_id,g.id)=(cp.workspace_id,cp.grant_id)
  WHERE cp.workspace_id=$1 AND cp.device=$2 AND cp.grant_id=$4 AND g.codex_device AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()
  AND NOT EXISTS(SELECT FROM consent_projects other JOIN agent_grants a ON (a.workspace_id,a.id)=(other.workspace_id,other.grant_id)
  WHERE other.workspace_id=$1 AND other.device=$2 AND other.project_id=$3 AND a.revoked_at IS NULL AND a.expires_at>clock_timestamp() AND a.id<>$7)
- ON CONFLICT(workspace_id,device,project_id) DO UPDATE SET anchor=excluded.anchor,owner_session=excluded.owner_session,selection=excluded.selection,expires=excluded.expires`, w, d, p, c.Anchor, owner, c, c.Grant)
+ ON CONFLICT(workspace_id,device,project_id) DO UPDATE SET anchor=excluded.anchor,owner_session=excluded.owner_session,selection=excluded.selection,expires=excluded.expires`, w, d, p, c.Anchor, owner, c, c.Grant, c.Expires)
 	if err != nil {
 		return err
 	}
