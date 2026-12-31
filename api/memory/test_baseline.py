@@ -18,9 +18,9 @@ class Baseline(unittest.TestCase):
             raw = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
             self.assertEqual(audit.digest(raw.encode()), item["id"])
 
-    def test_p13(self):
+    def test_device_consent(self):
         data = (audit.HERE.parent / "device-consent.md").read_bytes()
-        self.assertEqual(audit.digest(data), audit.LOCK["p13_sha256"])
+        self.assertEqual(audit.digest(data), audit.LOCK["consent_sha256"])
 
     def test_unreviewed_bytes(self):
         with self.assertRaisesRegex(ValueError, "OpenAPI digest"):

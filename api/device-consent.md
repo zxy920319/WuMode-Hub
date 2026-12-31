@@ -45,8 +45,7 @@ chat, logs, project data, or model context.
    Discovery never changes the default. Unreachable profiles are omitted.
    If use_device_flag
    is true, prefix both commands with `wumode --device <device_id>` instead
-   of `wumode`. Existing project slots remain intact. The default thread
-   and older single-project profiles are never rewritten.
+   of `wumode`. Existing project slots remain intact. Use projects --catalog for per-device discovery errors.
 
 ## Local product integration
 
@@ -74,7 +73,7 @@ origin and expected device before use. The CLI must run under the same OS user.
   is success. This endpoint checks authorization, it does not serve memories.
 * Revoke the device on the Hub owner page to invalidate all associated
   authorizations on the next online check. Revoking the original project
-  grant disables that project's product access. Legacy Vault pair revocation
+  grant disables that project's product access. Vault pair revocation
   only disconnects Vault. Other products can open /owner/ for management.
   Do not auto-approve new products, actions or projects. Local conflicts,
   expired decisions, unsupported versions and connection failure fail closed.
