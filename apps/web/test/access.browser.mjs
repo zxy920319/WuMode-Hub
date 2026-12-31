@@ -18,7 +18,7 @@ export async function checkAccess(page, projects, mobile, ticket) {
     profile: i ? "CLI" : "Codex", actor_id:"actor"+i, business_access:false,
     previous_access:["","","expired","revoked"][i], label, project_id: projects[i%2].ID,
   }));
-  // One agent, two conversations. Neither a partial nor a full legacy
+  // One agent, two conversations. Neither a partial nor a full project
   // selection may be treated as an explicit business decision.
   devices.push({...devices[0],session_id:"chat2"});
   const grants = devices.slice(0,2).map(({session_id}, i) => ({
@@ -37,7 +37,10 @@ export async function checkAccess(page, projects, mobile, ticket) {
     current:sessions[0].id, csrf:"test", calendar:true, sessions,
   }}));
   await page.route("**/owner/devices", r => r.fulfill(unavailable ? {status:429} : {json:{
-    revision, business_supported:true, can_issue:true, devices, grants, pending:[], activity:[],
+    revision, business_supported:true, can_issue:true, devices, grants, pending:[
+      {Device:"device1",Anchor:"grant1",Project:projects[0].ID,Expires:"9999-12-31T00:00:00Z"},
+      {Device:"device1",Anchor:"grant1",Project:projects[2].ID,Expires:"2031-02-05T05:30:00Z"},
+    ], activity:[],
     projects:projects.map(({ID,Name}, i) => ({id:ID, key:["HUB","VAULT","HOME"][i], name:Name})),
   }}));
   await page.route("**/owner/evidence", r => {
@@ -113,6 +116,14 @@ export async function checkAccess(page, projects, mobile, ticket) {
     assert.match(await el("#identity").textContent(),/Tailscale/);
     await fits();
     await shot("devices-" + width);
+    const pickup = page.locator(".device").filter({hasText:"家庭服务器"}).locator(".device-more");
+    await pickup.locator(":scope > summary").click();
+    await pickup.getByText(/有效期至撤销/).waitFor();
+    assert.match(await pickup.innerText(),/到期时间 .*2031/);
+    assert.doesNotMatch(await pickup.innerText(),/24 小时/);
+    assert.equal(await pickup.getByRole("button",{name:"取消领取"}).count(),2);
+    await fits();
+    await pickup.locator(":scope > summary").click();
     await el("#device-search").fill("codex");
     assert.equal(await page.locator(".device:visible").count(),1);
     await el("#device-state").selectOption("expired");
@@ -208,7 +219,7 @@ export async function checkAccess(page, projects, mobile, ticket) {
   assert.equal(decisions,0);
   const computer=page.locator(".device").filter({has:page.locator(".device-name",{hasText:"新名称"})});
   assert.equal(await computer.locator(".device-more details").count(),0);
-  assert.ok(await computer.getByRole("button",{name:"撤销旧版授权"}).isVisible());
+  assert.ok(await computer.getByRole("button",{name:"撤销项目授权"}).isVisible());
   const control = () => computer.getByRole("switch");
   const checkAccessState = async on => {
     if (on) assert.equal(await control().getAttribute("aria-checked"),"true");
