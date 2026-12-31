@@ -2,7 +2,7 @@
 
 无需项目的本人记忆入口见 [个人记忆接口](personal.md)。下文描述项目知识库的读取契约。
 
-上游 [WuMode Memory](https://github.com/zxy920319/WuMode-Memory) 的 standard/ 与 contracts/openapi.yaml 定义标准和接口。upstream.json 仅记录审核过的版本和摘要。P13 以 [Hub 设备授权协议](../device-consent.md) 为准。Memory 读取使用 Client 随附的 wumode-memory 技能和 Windows 命令 wumode.exe。
+上游 [WuMode Memory](https://github.com/zxy920319/WuMode-Memory) 的 standard/ 与 contracts/openapi.yaml 定义标准和接口。upstream.json 仅记录审核过的版本和摘要。设备接入以 [Hub 设备授权协议](../device-consent.md) 为准。Memory 读取使用 Client 随附的 wumode-memory 技能和 Windows 命令 wumode.exe。
 
 使用 Python 3.10+、PyYAML 6 和 Git。下列检查不访问网络，不导入上游代码，不依赖生产服务。第一条仅检查 Hub 本地基线和测试样例，第二条需要有权读取的上游本地仓库，默认检查其 HEAD。
 
@@ -56,7 +56,7 @@ Owner 模式下，WUMODE_MEMORY_REPOSITORY_ID（GitHub 数字仓库 ID）和 WUM
 
 各档可见 ID 均为本项目文档、成员空间文档和指定的跨空间文档。关闭共享时额外查询为零。样本含连接及缓存波动，未测旧实现延迟，不能据此推算生产加速倍数。
 
-按项目签发的 P13 Memory 凭据在每个请求重新校验。允许本项目、获准的 Global 和成员 Space，仓库需与 Hub 有效绑定匹配。当前没有可核验的组件登记来源，组件资料默认拒绝。单篇跨空间引用还需同一设备对该空间一个实际成员项目有有效 Memory 授权。只返回被引用文档，不列出其他成员或兄弟项目正文。单篇引用不授予指令权限。
+按项目签发的 Memory 凭据在每个请求重新校验。允许本项目、获准的 Global 和成员 Space，仓库需与 Hub 有效绑定匹配。当前没有可核验的组件登记来源，组件资料默认拒绝。单篇跨空间引用还需同一设备对该空间一个实际成员项目有有效 Memory 授权。只返回被引用文档，不列出其他成员或兄弟项目正文。单篇引用不授予指令权限。
 
 ## 222 · 项目只读浏览与关系图
 

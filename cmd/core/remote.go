@@ -98,7 +98,7 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		}
 		g := db.Grants{Owners: s.store, Keys: s.keys}
 		token := strings.TrimPrefix(raw, "Bearer ")
-		if action != "sync-access" && (input.ReceiptVersion != 0 || input.Acknowledge != uuid.Nil) {
+		if action != "sync-access" && action != "connect" && (input.ReceiptVersion != 0 || input.Acknowledge != uuid.Nil) {
 			w.WriteHeader(400)
 			return
 		}
@@ -159,11 +159,36 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 			vaultJSON(w, map[string]string{"scope": "memory:read"})
 			return
 		}
+		if input.ReceiptVersion != 1 || input.Native == uuid.Nil || input.Project != uuid.Nil || input.Device != uuid.Nil {
+			w.WriteHeader(400)
+			return
+		}
+		if input.Acknowledge != uuid.Nil {
+			if input.Path != "" || input.Branch != "" {
+				w.WriteHeader(400)
+				return
+			}
+			err := g.ConfirmConnection(r.Context(), token, input.Native, input.Acknowledge)
+			if errors.Is(err, db.ErrPickupClosed) || errors.Is(err, db.ErrGrant) {
+				w.WriteHeader(410)
+				return
+			}
+			if err != nil {
+				w.WriteHeader(503)
+				return
+			}
+			vaultJSON(w, map[string]bool{"confirmed": true})
+			return
+		}
 		// The initial device grant needs a session row, not a local checkout.
 		if input.Path == "" && input.Branch == "" {
 			input.Path, input.Branch = "wumode://unbound", "unbound"
 		}
 		bundle, err := g.Connect(r.Context(), token, input.Native, input.Path, input.Branch)
+		if errors.Is(err, db.ErrPickupClosed) {
+			w.WriteHeader(410)
+			return
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(404)
 			return

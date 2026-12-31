@@ -9,7 +9,7 @@ caller and target checks, availability reasons and Web coverage test.
 
 See [Headless v2 business access](business-access.md) for owner authorization, conversion, pickup and revocation.
 
-See [P13 device consent](device-consent.md) for the Windows connect flow,
+See [device consent](device-consent.md) for the Windows connect flow,
 cross-project grants, Vault sync trust and Memory read validation.
 
 ## Project Vault via wumode manage

@@ -57,19 +57,25 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	hash := sha256.Sum256(raw[:])
 	secret := hex.EncodeToString(raw[:])
 	consent := db.Consent{Challenge: hex.EncodeToString(hash[:]), Label: "test", Projects: []uuid.UUID{p1, p2}, Scopes: []authority.Scope{authority.Read, authority.VaultManage}, MemoryRead: true, CreateProjects: true}
-	body, _ := json.Marshal(consent)
+	approvalBody := func(v db.Consent) []byte {
+		b, _ := json.Marshal(map[string]any{"Scope": "projects", "Challenge": v.Challenge, "Label": v.Label, "Projects": v.Projects, "Scopes": v.Scopes, "MemoryRead": v.MemoryRead, "CreateProjects": v.CreateProjects, "Expires": v.Expires})
+		return b
+	}
+	body := approvalBody(consent)
 	call("consent", nil, string(body), "", "Bearer fixture", 401)
 	call("consent", cookie, string(body), "", "", 403)
 	call("consent", cookie, string(body), csrf, "", 204)
 	call("consent", cookie, string(body), csrf, "", 400)
 	native := uuid.NewString()
-	in := map[string]string{"Native": native, "Path": "/test", "Branch": "main"}
+	in := map[string]any{"ReceiptVersion": 1, "Native": native, "Path": "/test", "Branch": "main"}
 	api("connect", consent.Challenge, in, 404)
 	var b db.DeviceBundle
 	if err := json.Unmarshal(api("connect", secret, in, 200), &b); err != nil || len(b.Hub) != 2 || len(b.Memory) != 2 || b.Vault == "" {
 		t.Fatal("bundle")
 	}
-	api("connect", secret, in, 404)
+	api("connect", secret, map[string]any{"ReceiptVersion": 1, "Native": uuid.New()}, 410)
+	api("connect", secret, map[string]any{"ReceiptVersion": 1, "Native": native, "Acknowledge": b.Receipt}, 200)
+	api("connect", secret, in, 410)
 	status := func(p uuid.UUID, token, native string, want int) remote.Response {
 		t.Helper()
 		var r remote.Response
@@ -86,13 +92,15 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	limited.Challenge = hex.EncodeToString(hash[:])
 	limited.CreateProjects = false
 	limited.Label = "limited"
-	payload, _ := json.Marshal(limited)
+	payload := approvalBody(limited)
 	call("consent", cookie, string(payload), csrf, "", 204)
 	var restricted db.DeviceBundle
 	if err := json.Unmarshal(api("connect", hex.EncodeToString(raw[:]), in, 200), &restricted); err != nil {
 		t.Fatal(err)
 	}
 	api("manage", restricted.Hub[p1], remote.Request{Kind: "create_project", Title: "Denied", Source: "DENIED", Project: p1, Native: native, Key: uuid.New(), Object: uuid.New()}, 403)
+	call("devices/revoke", cookie, `{"id":"`+restricted.Device.String()+`"}`, csrf, "", 204)
+	api("connect", hex.EncodeToString(raw[:]), in, 410)
 	a := status(p1, b.Hub[p1], native, 200)
 	var anchor struct {
 		Key []byte `json:"instance_key"`
@@ -238,6 +246,6 @@ func testUnified(t *testing.T, h *ownerServer, cookie *http.Cookie, csrf string,
 	hash = sha256.Sum256(raw[:])
 	consent.Challenge = hex.EncodeToString(hash[:])
 	consent.Expires = time.Now().Add(-time.Minute)
-	body, _ = json.Marshal(consent)
+	body = approvalBody(consent)
 	call("consent", cookie, string(body), csrf, "", 400)
 }

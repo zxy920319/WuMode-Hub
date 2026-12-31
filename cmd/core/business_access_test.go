@@ -82,8 +82,13 @@ func TestBusinessAccess(t *testing.T) {
 	}
 
 	call(boardPath+"/stream", "invalid", nil, nil, 401)
+	_, err = pool.Exec(ctx, "UPDATE projects SET archived=true WHERE workspace_id=$1", w)
+	must(err)
+	call("/owner/consent", "", map[string]any{"Challenge": strings.Repeat("a", 64), "Label": "empty", "Scope": "workspace"}, nil, 422)
+	_, err = pool.Exec(ctx, "UPDATE projects SET archived=false WHERE workspace_id=$1", w)
+	must(err)
 	native, chat := uuid.NewString(), uuid.NewString()
-	login := map[string]string{"Native": native, "Path": "/test", "Branch": "main"}
+	login := map[string]any{"ReceiptVersion": 1, "Native": native, "Path": "/test", "Branch": "main"}
 	expires := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
 	enroll := func(business bool) (db.DeviceBundle, string) {
 		t.Helper()
@@ -94,13 +99,14 @@ func TestBusinessAccess(t *testing.T) {
 		input := map[string]any{"Challenge": hex.EncodeToString(challenge[:]), "Label": "same label"}
 		limited := map[string]any{"Projects": []uuid.UUID{p1}, "Scopes": []authority.Scope{authority.Read}, "Expires": expires}
 		if business {
-			input["Business"] = true
+			input["Scope"] = "workspace"
 			for key, value := range map[string]any{"Projects": limited["Projects"], "Scopes": limited["Scopes"], "Expires": expires, "MemoryRead": true, "CreateProjects": true} {
 				input[key] = value
 				call("/owner/consent", "", input, nil, 400)
 				delete(input, key)
 			}
 		} else {
+			input["Scope"] = "projects"
 			for key, value := range limited {
 				input[key] = value
 			}
@@ -118,9 +124,19 @@ func TestBusinessAccess(t *testing.T) {
 			t.Fatal("receipt for another device label")
 		}
 		call("/owner/consent/status", "invalid", receipt, nil, 401)
+		_, err = pool.Exec(ctx, "UPDATE device_consents SET approved_at=now()-interval '1 day' WHERE workspace_id=$1 AND challenge=$2", w, input["Challenge"])
+		must(err)
 		var bundle db.DeviceBundle
 		call(remote.Prefix+"connect", secret, login, &bundle, 200)
-		call(remote.Prefix+"connect", secret, login, nil, 404)
+		var again db.DeviceBundle
+		call(remote.Prefix+"connect", secret, login, &again, 200)
+		if again.Device != bundle.Device || again.Hub[p1] != bundle.Hub[p1] || again.Receipt != bundle.Receipt || again.Receipt == uuid.Nil {
+			t.Fatal("receipt mismatch")
+		}
+		ack := map[string]any{"Native": native, "ReceiptVersion": 1, "Acknowledge": bundle.Receipt}
+		call(remote.Prefix+"connect", secret, ack, nil, 200)
+		call(remote.Prefix+"connect", secret, ack, nil, 200)
+		call(remote.Prefix+"connect", secret, login, nil, 410)
 		if bundle.Device == uuid.Nil || bundle.Hub[p1] == "" {
 			t.Fatal("missing device or project credential")
 		}
@@ -329,7 +345,7 @@ func TestBusinessAccess(t *testing.T) {
 		}
 		call(boardPath+"/stream", fresh.Hub[p1], nil, nil, 401)
 		call(manage, fresh.Hub[p1], saved, nil, 401)
-		call(remote.Prefix+"connect", secret, login, nil, 404)
+		call(remote.Prefix+"connect", secret, login, nil, 410)
 		anchor := map[string]any{"Device": fresh.Device, "Project": p1, "Native": native, "ReceiptVersion": 1}
 		call(remote.Prefix+"sync-access", fresh.Hub[p1], anchor, nil, 403)
 		call(remote.Prefix+"memory-check", fresh.Memory[p1], map[string]uuid.UUID{"Device": fresh.Device, "Project": p1}, nil, 403)

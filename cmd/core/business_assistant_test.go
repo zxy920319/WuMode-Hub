@@ -44,9 +44,9 @@ func testBusinessAssistant(t *testing.T, h *ownerServer, call func(string, strin
 	}
 	var challenge [32]byte
 	rand.Read(challenge[:])
-	call("/owner/consent", "", map[string]any{"Challenge": fmt.Sprintf("%x", sha256.Sum256(challenge[:])), "Label": "Other interactive Agent", "Business": true}, nil, 204)
+	call("/owner/consent", "", map[string]any{"Challenge": fmt.Sprintf("%x", sha256.Sum256(challenge[:])), "Label": "Other interactive Agent", "Scope": "workspace"}, nil, 204)
 	var other db.DeviceBundle
-	call(remote.Prefix+"connect", hex.EncodeToString(challenge[:]), map[string]string{"Native": native, "Path": "/test", "Branch": "main"}, &other, 200)
+	call(remote.Prefix+"connect", hex.EncodeToString(challenge[:]), map[string]any{"ReceiptVersion": 1, "Native": native, "Path": "/test", "Branch": "main"}, &other, 200)
 	device, instance, lease := uuid.New(), uuid.New(), uuid.New()
 	secret := fmt.Sprintf("%x", sha256.Sum256(device[:]))
 	fp := sha256.Sum256([]byte(secret))

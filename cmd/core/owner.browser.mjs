@@ -77,7 +77,7 @@ try {
     const origin=process.env.OWNER_TEST_ORIGIN;
     const result=await client.post(origin+'/remote/v1/connect',{
       headers:{'WuMode-Version':'1',Origin:origin,Authorization:'Bearer '+nonce.toString('hex')},
-      data:{Native:randomUUID()}
+      data:{ReceiptVersion:1,Native:randomUUID()}
     });
     assert.equal(result.status(),200);
     paired=await result.json();
@@ -182,14 +182,14 @@ try {
   const oldNonce=randomBytes(32);
   const oldChallenge=createHash('sha256').update(oldNonce).digest('hex');
   const approval=await a.request.post(url+'consent',{headers,data:{
-    Challenge:oldChallenge,Label:'Project test registration',Projects:[project],Scopes:['read'],
+    Scope:'projects',Challenge:oldChallenge,Label:'Project test registration',Projects:[project],Scopes:['read'],
   }});
   assert.equal(approval.status(),204);
   const cli=await request.newContext({ignoreHTTPSErrors:true});
   try {
     const credential=await cli.post(ownerOrigin+'/remote/v1/connect',{
       headers:{'WuMode-Version':'1',Origin:ownerOrigin,Authorization:'Bearer '+oldNonce.toString('hex')},
-      data:{Native:randomUUID(),Path:'/fixture',Branch:'main'}
+      data:{ReceiptVersion:1,Native:randomUUID(),Path:'/fixture',Branch:'main'}
     });
     assert.equal(credential.status(),200);
     const old=await credential.json();

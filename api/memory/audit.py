@@ -97,5 +97,5 @@ if __name__ == "__main__":
     parser.add_argument("repo")
     parser.add_argument("--ref", default="HEAD")
     args = parser.parse_args()
-    check(digest((HERE.parent / "device-consent.md").read_bytes()) == LOCK["p13_sha256"], "P13")
+    check(digest((HERE.parent / "device-consent.md").read_bytes()) == LOCK["consent_sha256"], "device consent")
     audit(args.repo, args.ref)
