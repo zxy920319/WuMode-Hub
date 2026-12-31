@@ -38,7 +38,7 @@ func (q *Queries) CreateActor(ctx context.Context, arg CreateActorParams) (Actor
 
 const createDocument = `-- name: CreateDocument :one
 INSERT INTO documents(workspace_id,project_id,id,kind,title,body)
-VALUES ($1,$2,$3,$4,$5,$6) RETURNING workspace_id, project_id, id, kind, title, body, row_version, published, archived
+VALUES ($1,$2,$3,$4,$5,$6) RETURNING workspace_id, project_id, id, kind, title, body, row_version, published, archived, archived_at, archived_by
 `
 
 type CreateDocumentParams struct {
@@ -70,13 +70,15 @@ func (q *Queries) CreateDocument(ctx context.Context, arg CreateDocumentParams) 
 		&i.RowVersion,
 		&i.Published,
 		&i.Archived,
+		&i.ArchivedAt,
+		&i.ArchivedBy,
 	)
 	return i, err
 }
 
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects(workspace_id,id,project_key,name,default_ticket_type)
-VALUES ($1,$2,$3,$4,$5) RETURNING id, workspace_id, project_key, name, description, default_ticket_type, archived, row_version, created_at
+VALUES ($1,$2,$3,$4,$5) RETURNING id, workspace_id, project_key, name, description, default_ticket_type, archived, row_version, created_at, category, background, dimming
 `
 
 type CreateProjectParams struct {
@@ -106,6 +108,9 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Archived,
 		&i.RowVersion,
 		&i.CreatedAt,
+		&i.Category,
+		&i.Background,
+		&i.Dimming,
 	)
 	return i, err
 }
@@ -205,7 +210,7 @@ func (q *Queries) GetActor(ctx context.Context, arg GetActorParams) (Actor, erro
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, workspace_id, project_key, name, description, default_ticket_type, archived, row_version, created_at FROM projects WHERE workspace_id=$1 AND id=$2
+SELECT id, workspace_id, project_key, name, description, default_ticket_type, archived, row_version, created_at, category, background, dimming FROM projects WHERE workspace_id=$1 AND id=$2
 `
 
 type GetProjectParams struct {
@@ -226,6 +231,9 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project
 		&i.Archived,
 		&i.RowVersion,
 		&i.CreatedAt,
+		&i.Category,
+		&i.Background,
+		&i.Dimming,
 	)
 	return i, err
 }
@@ -332,7 +340,7 @@ func (q *Queries) Publish(ctx context.Context, arg PublishParams) (DocumentRevis
 
 const renameProject = `-- name: RenameProject :one
 UPDATE projects SET name=$4,row_version=row_version+1
-WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND NOT archived RETURNING id, workspace_id, project_key, name, description, default_ticket_type, archived, row_version, created_at
+WHERE workspace_id=$1 AND id=$2 AND row_version=$3 AND NOT archived RETURNING id, workspace_id, project_key, name, description, default_ticket_type, archived, row_version, created_at, category, background, dimming
 `
 
 type RenameProjectParams struct {
@@ -360,13 +368,16 @@ func (q *Queries) RenameProject(ctx context.Context, arg RenameProjectParams) (P
 		&i.Archived,
 		&i.RowVersion,
 		&i.CreatedAt,
+		&i.Category,
+		&i.Background,
+		&i.Dimming,
 	)
 	return i, err
 }
 
 const saveDraft = `-- name: SaveDraft :one
 UPDATE documents SET title=$5,body=$6,row_version=row_version+1
-WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$4 AND NOT archived RETURNING workspace_id, project_id, id, kind, title, body, row_version, published, archived
+WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND row_version=$4 AND NOT archived RETURNING workspace_id, project_id, id, kind, title, body, row_version, published, archived, archived_at, archived_by
 `
 
 type SaveDraftParams struct {
@@ -398,6 +409,8 @@ func (q *Queries) SaveDraft(ctx context.Context, arg SaveDraftParams) (Document,
 		&i.RowVersion,
 		&i.Published,
 		&i.Archived,
+		&i.ArchivedAt,
+		&i.ArchivedBy,
 	)
 	return i, err
 }

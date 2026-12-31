@@ -1,6 +1,6 @@
 # 查询要求变更
 
-新建 Ticket 或确认需求修订后，先用原来已授权的设备和项目运行 `wumode --project <项目 UUID> requirements <票 UUID>`。先核对显式关系，再按稳定 ID、共同 Spec 和同名候选复核其余票。旧 Hub 没有 `status.context.requirement_protocol = 1` 时，结果为 unknown。不能据此判定没有关系或取消原票。
+新建 Ticket 或确认需求修订后，先用原来已授权的设备和项目运行 `wumode --project <项目 UUID> requirements <票 UUID>`。先核对显式关系，再按稳定 ID、共同 Spec 和同名候选复核其余票。未提供 `status.context.requirement_protocol = 1` 时，结果为 unknown。不能据此判定没有关系或取消原票。
 
 ## 读取
 

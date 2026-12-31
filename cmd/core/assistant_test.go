@@ -70,7 +70,11 @@ func TestAssistant(t *testing.T) {
 			path = "/owner/assistant"
 			input.Action = strings.TrimPrefix(op, "owner:")
 		}
-		body, _ := json.Marshal(input)
+		payload := input
+		if (op == "owner:review" || op == "owner:develop") && payload.ContextMode == "" {
+			payload.ContextMode = "snapshot"
+		}
+		body, _ := json.Marshal(payload)
 		r := httptest.NewRequest("POST", origin+path, strings.NewReader(string(body)))
 		r.URL.Scheme = ""
 		r.URL.Host = ""
@@ -245,7 +249,7 @@ func TestAssistant(t *testing.T) {
 			input = old
 			input.RequestID = uuid.New()
 			if !strings.Contains(call("take", 200), "idle") {
-				t.Fatal("old client took context review")
+				t.Fatal("device took bound review without the required protocol")
 			}
 			input.ContextProtocol = 1
 			body := call("take", 200)
@@ -426,7 +430,7 @@ func TestAssistant(t *testing.T) {
 		input.TokenBudget = &limit
 		call("owner:develop", 400) // unsupported agent
 		input.Agent = "codex"
-		call("owner:develop", 409) // legacy device, no budget support
+		call("owner:develop", 409) // device lacks budget support
 		input.TokenBudget = nil
 		input.BudgetVersion = 1
 		call("renew", 200)

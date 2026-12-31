@@ -43,7 +43,7 @@ export function problem(e: unknown) {
         "内容已变化，请刷新后比较。",
       )
     : ["401", "403"].includes(code)
-      ? t("Access denied. Check your session.", "无权访问，请检查登录状态。")
+      ? t("Access denied. Check project permissions.", "无权访问，请核对项目权限。")
       : t("Could not confirm. Retry.", "未能确认结果，请重试。");
 }
 export function Ideas({

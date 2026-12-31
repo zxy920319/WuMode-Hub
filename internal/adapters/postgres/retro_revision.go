@@ -15,7 +15,7 @@ type RetroRevision struct {
 }
 
 // AppendRetro serializes binding and revision checks with the project lock.
-// Omitting Ticket or Kind on an old client preserves the previous values.
+// Project-only and general reports may be classified later. Bound reports must stay bound.
 func AppendRetro(ctx context.Context, tx pgx.Tx, ws, project, owner uuid.UUID, r RetroRevision) error {
 	if r.ID == uuid.Nil || r.Version < 0 || strings.TrimSpace(r.Title) == "" || strings.TrimSpace(r.Body) == "" {
 		return ErrInvalidCommand
@@ -36,27 +36,21 @@ func AppendRetro(ctx context.Context, tx pgx.Tx, ws, project, owner uuid.UUID, r
 	if latest != r.Version {
 		return pgx.ErrNoRows
 	}
-	var ticket uuid.UUID
-	var kind string
 	if r.Version > 0 {
+		var ticket uuid.UUID
+		var kind string
 		if err := tx.QueryRow(ctx, `SELECT coalesce(report->>'ticket_id','00000000-0000-0000-0000-000000000000')::uuid,coalesce(report->>'kind','')
  FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND id=$3 AND revision=$4 AND report->>'source' IN ('owner-board','agent')`, ws, project, r.ID, r.Version).Scan(&ticket, &kind); err != nil {
 			return err
 		}
-	}
-	if r.Kind == "" {
-		r.Kind = kind
-	}
-	if r.Ticket != uuid.Nil {
-		if ticket != uuid.Nil && ticket != r.Ticket {
+		if (ticket != uuid.Nil && ticket != r.Ticket) || (kind != "" && r.Kind == "") {
 			return pgx.ErrNoRows
 		}
-		ticket = r.Ticket
 	}
-	if ticket != uuid.Nil {
+	if r.Ticket != uuid.Nil {
 		if err := tx.QueryRow(ctx, `SELECT id FROM ticket_work WHERE workspace_id=$1 AND project_id=$2 AND id=$3
  AND NOT EXISTS (SELECT FROM retrospectives WHERE workspace_id=$1 AND project_id=$2 AND report->>'ticket_id'=$3::uuid::text AND id<>$4)
- FOR KEY SHARE`, ws, project, ticket, r.ID).Scan(&lock); err != nil {
+ FOR KEY SHARE`, ws, project, r.Ticket, r.ID).Scan(&lock); err != nil {
 			return err
 		}
 	}
@@ -70,6 +64,6 @@ func AppendRetro(ctx context.Context, tx pgx.Tx, ws, project, owner uuid.UUID, r
  'started',e.started_at,'state',e.state,
  'result',x.id,'merges',x.payload->'git'->'Merges','evidence',x.payload->'evidence') ORDER BY e.started_at,e.id)
  FROM executions e LEFT JOIN execution_results x ON (x.workspace_id,x.project_id,x.execution_id)=(e.workspace_id,e.project_id,e.id)
- WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$9),'[]'))`, ws, project, r.ID, r.Version, owner, r.Title, r.Body, r.Kind, uuid.NullUUID{UUID: ticket, Valid: ticket != uuid.Nil})
+ WHERE e.workspace_id=$1 AND e.project_id=$2 AND e.ticket_id=$9),'[]'))`, ws, project, r.ID, r.Version, owner, r.Title, r.Body, r.Kind, uuid.NullUUID{UUID: r.Ticket, Valid: r.Ticket != uuid.Nil})
 	return err
 }

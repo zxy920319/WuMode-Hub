@@ -1004,6 +1004,34 @@ if (process.env.WUMODE_DRAFT_TEST) {
     page.off("pageerror",onError)
     await page.unroute("**/app/board/memory")
   }
+  // A denied owner session must not redirect to login or look like an outage.
+  const refused = r => r.fulfill({status:403});
+  await page.route("**/owner/sessions", refused);
+  await page.goto("https://fixture.invalid/app/#home");
+  await page.getByText(/访问受限，请核对工作区权限/).waitFor();
+  assert.equal(new URL(page.url()).pathname,"/app/");
+  await page.unroute("**/owner/sessions", refused);
+  await page.goto("about:blank");
+  // Four temporary failures used to leave an online browser stranded.
+  let checks = 0, boardReads = 0;
+  const sessionRoute = async r => ++checks <= 4 ? r.fulfill({status:503}) : r.fallback();
+  const boardRoute = async r => {
+    assert.equal(r.request().method(), "GET");
+    return ++boardReads === 1 ? r.fulfill({status:401}) : r.fallback();
+  };
+  await page.route("**/owner/sessions",sessionRoute);
+  await page.route("**/app/board", boardRoute);
+  await page.goto("https://fixture.invalid/app/#board?project="+projects[0].ID);
+  await page.waitForResponse(r=>r.url().endsWith("/owner/sessions") && r.status()===200,{timeout:25000});
+  await page.getByText(rows[0][0].Title,{exact:true}).first().waitFor({timeout:8000}).catch(async e=>{
+    console.error("Session recovery",checks,boardReads,page.url(),(await page.locator("body").innerText()).slice(0,400));
+    throw e;
+  });
+  assert.ok(checks>=6 && boardReads>=2);
+  assert.equal(new URL(page.url()).pathname,"/app/");
+  await page.goto("about:blank");
+  await page.unroute("**/owner/sessions",sessionRoute);
+  await page.unroute("**/app/board",boardRoute);
   await checkControlCenter(page, projects, rows);
   await page.clock.install({time:new Date("2026-03-11T15:59:00Z")});
   if (process.env.WUMODE_TEST_HOME_SCALE === "1") {

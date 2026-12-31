@@ -53,7 +53,7 @@ func (q *Queries) BindWorkspace(ctx context.Context, arg BindWorkspaceParams) (W
 const observeDevice = `-- name: ObserveDevice :one
 UPDATE execution_devices SET last_seen_at=clock_timestamp()
 WHERE workspace_id=$1 AND id=$2 AND revoked_at IS NULL
-RETURNING workspace_id, id, label, public_id, last_seen_at, revoked_at
+RETURNING workspace_id, id, label, public_id, last_seen_at, revoked_at, managed_by
 `
 
 type ObserveDeviceParams struct {
@@ -71,6 +71,7 @@ func (q *Queries) ObserveDevice(ctx context.Context, arg ObserveDeviceParams) (E
 		&i.PublicID,
 		&i.LastSeenAt,
 		&i.RevokedAt,
+		&i.ManagedBy,
 	)
 	return i, err
 }
@@ -113,7 +114,7 @@ func (q *Queries) RegisterAgentInstance(ctx context.Context, arg RegisterAgentIn
 
 const registerDevice = `-- name: RegisterDevice :one
 INSERT INTO execution_devices(workspace_id,id,label,public_id)
-VALUES ($1,$2,$3,$4) RETURNING workspace_id, id, label, public_id, last_seen_at, revoked_at
+VALUES ($1,$2,$3,$4) RETURNING workspace_id, id, label, public_id, last_seen_at, revoked_at, managed_by
 `
 
 type RegisterDeviceParams struct {
@@ -138,6 +139,7 @@ func (q *Queries) RegisterDevice(ctx context.Context, arg RegisterDeviceParams) 
 		&i.PublicID,
 		&i.LastSeenAt,
 		&i.RevokedAt,
+		&i.ManagedBy,
 	)
 	return i, err
 }

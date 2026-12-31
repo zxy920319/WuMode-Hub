@@ -18,31 +18,6 @@ type Actor struct {
 	CreatedAt   pgtype.Timestamptz
 }
 
-type AgentGrant struct {
-	WorkspaceID uuid.UUID
-	ID          uuid.UUID
-	ProjectID   uuid.UUID
-	SessionID   uuid.UUID
-	Verifier    []byte
-	Scopes      []string
-	IssuedBy    uuid.UUID
-	IssuedAt    pgtype.Timestamptz
-	ExpiresAt   pgtype.Timestamptz
-	RevokedAt   pgtype.Timestamptz
-}
-
-type AgentGrantAudit struct {
-	ID           int64
-	WorkspaceID  uuid.UUID
-	GrantID      pgtype.UUID
-	DeviceID     pgtype.UUID
-	OwnerSession pgtype.UUID
-	Action       string
-	Scope        string
-	Decision     string
-	ObservedAt   pgtype.Timestamptz
-}
-
 type AgentInstance struct {
 	WorkspaceID  uuid.UUID
 	DeviceID     uuid.UUID
@@ -75,32 +50,6 @@ type AuditEvent struct {
 	SessionID   pgtype.UUID
 	Action      string
 	RecordedAt  pgtype.Timestamptz
-}
-
-type AuditHead struct {
-	WorkspaceID uuid.UUID
-	ProjectID   uuid.UUID
-	Position    int64
-}
-
-type CalendarDeliveryAttempt struct {
-	JobID      uuid.UUID
-	Attempt    int32
-	StartedAt  pgtype.Timestamptz
-	FinishedAt pgtype.Timestamptz
-	Outcome    string
-	Receipt    string
-}
-
-type CalendarFeed struct {
-	WorkspaceID uuid.UUID
-	OwnerID     uuid.UUID
-	ID          uuid.UUID
-	ProjectID   pgtype.UUID
-	ItemID      pgtype.UUID
-	Verifier    []byte
-	CreatedAt   pgtype.Timestamptz
-	RevokedAt   pgtype.Timestamptz
 }
 
 type CalendarItem struct {
@@ -157,27 +106,6 @@ type CalendarSegment struct {
 	Recurrence    string
 }
 
-type CanonicalChange struct {
-	WorkspaceID uuid.UUID
-	ProjectID   uuid.UUID
-	Revision    int64
-	Sha         string
-	Pr          int64
-	Rewritten   bool
-	DetectedAt  pgtype.Timestamptz
-}
-
-type ChangeDecision struct {
-	WorkspaceID uuid.UUID
-	ProjectID   uuid.UUID
-	Revision    int64
-	Sha         string
-	ActorID     uuid.UUID
-	TicketID    pgtype.UUID
-	Reason      string
-	DecidedAt   pgtype.Timestamptz
-}
-
 type CollaborationSession struct {
 	WorkspaceID uuid.UUID
 	ProjectID   uuid.UUID
@@ -226,6 +154,8 @@ type Document struct {
 	RowVersion  int64
 	Published   pgtype.Int8
 	Archived    bool
+	ArchivedAt  pgtype.Timestamptz
+	ArchivedBy  pgtype.UUID
 }
 
 type DocumentRevision struct {
@@ -239,23 +169,6 @@ type DocumentRevision struct {
 	ActorID     uuid.UUID
 	ChangeNote  string
 	PublishedAt pgtype.Timestamptz
-}
-
-type EvidenceLedger struct {
-	WorkspaceID    uuid.UUID
-	ProjectID      uuid.UUID
-	TicketID       uuid.UUID
-	SnapshotID     uuid.UUID
-	EvidenceID     string
-	Dimension      string
-	SourceKind     string
-	SourceIdentity string
-	ExternalID     string
-	ObservedAt     pgtype.Timestamptz
-	RecordedAt     pgtype.Timestamptz
-	Digest         string
-	Outcome        string
-	Payload        []byte
 }
 
 type Execution struct {
@@ -279,6 +192,7 @@ type ExecutionDevice struct {
 	PublicID    uuid.UUID
 	LastSeenAt  pgtype.Timestamptz
 	RevokedAt   pgtype.Timestamptz
+	ManagedBy   pgtype.UUID
 }
 
 type ExecutionResult struct {
@@ -288,51 +202,6 @@ type ExecutionResult struct {
 	ExecutionID uuid.UUID
 	Payload     []byte
 	RecordedAt  pgtype.Timestamptz
-}
-
-type LegacyAttachment struct {
-	WorkspaceID uuid.UUID
-	ProjectID   uuid.UUID
-	ID          uuid.UUID
-	CreatedAt   pgtype.Timestamptz
-	MediaType   string
-	Content     []byte
-	ByteLength  int64
-	Sha256      string
-}
-
-type LegacyImport struct {
-	WorkspaceID  uuid.UUID
-	ExportedAt   pgtype.Timestamptz
-	BundleSha256 string
-	Manifest     []byte
-}
-
-type LegacyRecord struct {
-	WorkspaceID uuid.UUID
-	Collection  string
-	Ordinal     int32
-	SourceID    pgtype.Text
-	Record      []byte
-	Sha256      string
-}
-
-type LegacyTicketLink struct {
-	WorkspaceID    uuid.UUID
-	ProjectID      uuid.UUID
-	TicketID       uuid.UUID
-	ParentTicketID uuid.UUID
-}
-
-type LiveDeviceSession struct {
-	WorkspaceID uuid.UUID
-	ProjectID   uuid.UUID
-	ID          uuid.UUID
-	ActorID     uuid.UUID
-	DeviceID    uuid.UUID
-	ProfileID   uuid.UUID
-	BindingID   pgtype.UUID
-	NativeID    string
 }
 
 type OutboxJob struct {
@@ -362,16 +231,6 @@ type OwnerCredential struct {
 	PasswordHash []byte
 }
 
-type OwnerSession struct {
-	WorkspaceID uuid.UUID
-	ID          uuid.UUID
-	Verifier    []byte
-	CreatedAt   pgtype.Timestamptz
-	ExpiresAt   pgtype.Timestamptz
-	RevokedAt   pgtype.Timestamptz
-	RevokedBy   pgtype.UUID
-}
-
 type Project struct {
 	ID                uuid.UUID
 	WorkspaceID       uuid.UUID
@@ -382,13 +241,9 @@ type Project struct {
 	Archived          bool
 	RowVersion        int64
 	CreatedAt         pgtype.Timestamptz
-}
-
-type ProjectGrant struct {
-	WorkspaceID uuid.UUID
-	ProjectID   uuid.UUID
-	ActorID     uuid.UUID
-	Scope       string
+	Category          string
+	Background        string
+	Dimming           int32
 }
 
 type Receipt struct {
@@ -399,27 +254,6 @@ type Receipt struct {
 	Kind        string
 	Evidence    []byte
 	RecordedAt  pgtype.Timestamptz
-}
-
-type RemoteProgress struct {
-	WorkspaceID uuid.UUID
-	ProjectID   uuid.UUID
-	ExecutionID uuid.UUID
-	RequestID   uuid.UUID
-	Summary     string
-	RecordedAt  pgtype.Timestamptz
-}
-
-type RepositoryBinding struct {
-	WorkspaceID     uuid.UUID
-	ProjectID       uuid.UUID
-	BindingID       uuid.UUID
-	Revision        int64
-	GithubID        int64
-	FullName        string
-	CanonicalBranch string
-	MergeMethod     string
-	RecordedAt      pgtype.Timestamptz
 }
 
 type Retrospective struct {
@@ -441,11 +275,6 @@ type TicketWork struct {
 	AssignmentEpoch int64
 	State           string
 	DueDate         pgtype.Date
-}
-
-type Workspace struct {
-	ID        uuid.UUID
-	CreatedAt pgtype.Timestamptz
 }
 
 type WorkspaceBinding struct {

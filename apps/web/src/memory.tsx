@@ -207,7 +207,7 @@ export function Memory(props: Props) {
       {error && <p role="alert">{
         !navigator.onLine || error==="offline" ? t("Offline. Reconnect to check the library.","已离线，恢复连接后重新核对资料库。")
         : disabled ? t("Reading is off in this browser session.","当前浏览器会话未开启读取。")
-        : ["401","403","denied"].includes(error) ? t("Access denied. Check your browser session and project.","读取被拒绝，请核对浏览器登录和项目。")
+        : ["401","403","denied"].includes(error) ? t("Access denied. Check Memory permissions.","读取被拒绝，请核对记忆访问权限。")
         : error==="index_lag" ? t("The index is catching up. Refresh later.","索引尚未追上当前版本，请稍后刷新。")
         : error==="snapshot_changed" || error==="409" ? t("The snapshot changed. Reload and verify the version before continuing.","记忆快照已变化，请重新加载并核对版本后再继续。")
         : t("Project memory unavailable. You can still edit tasks. My memories is separate. No project content was copied there.","项目记忆服务暂不可用。仍可编辑任务。首页的「我的记忆」单独读取，项目内容不会自动转存。")

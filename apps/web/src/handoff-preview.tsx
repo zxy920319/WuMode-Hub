@@ -58,10 +58,9 @@ const state:Record<string,string> = {
   blocked:t("Blocked","受阻"),done:t("Done","已完结"),cancelled:t("Cancelled","已取消")
 };
 const changed=t("The ticket or session changed. Refresh the preview.","工单或会话已变化，请刷新预览。");
-const denied=t("Access lost. Sign in again to check access.","已失去访问权限，请重新登录并核对权限。");
+const denied=t("No permission to read this ticket.","当前账号无权读取此工单。");
 const unavailable=t("Preview unavailable. Check the current ticket manually.","无法预览，请手动核对当前票面。");
 const unsupported=t("Ticket or session unavailable. Nothing was copied.","工单或会话不可用，未复制任何内容。");
-const revoked="wumode:preview-denied";
 const schema="wumode.context-package/1";
 const names:Record<string,string>={
   merge:t("merge","合并"),delivery:t("delivery","交付"),deployment:t("deployment","部署"),
@@ -105,7 +104,6 @@ export function HandoffPreview(props:Target) {
 function Reader(target:Target) {
   const [open,show]=useState(false);
   const [busy,wait]=useState(false);
-  const [blocked,block]=useState(false);
   const [notice,set]=useState("");
   const [view,display]=useState<Awaited<ReturnType<typeof read>>>();
   const request=useRef<AbortController|null>(null);
@@ -122,21 +120,17 @@ function Reader(target:Target) {
   useLayoutEffect(()=>{
     function reset(){clear()}
     function hide(){if(document.hidden)clear()}
-    function deny(){clear(); block(true); set(denied)}
     window.addEventListener("pagehide",reset);
     window.addEventListener("offline",reset);
     document.addEventListener("visibilitychange",hide);
-    window.addEventListener(revoked,deny);
     return ()=>{
       request.current?.abort();
       window.removeEventListener("pagehide",reset);
       window.removeEventListener("offline",reset);
       document.removeEventListener("visibilitychange",hide);
-      window.removeEventListener(revoked,deny);
     };
   },[]);
   async function run(action:"open"|"pointer"|"manual"){
-    if(blocked)return;
     request.current?.abort();
     const op=new AbortController();
     request.current=op;
@@ -160,7 +154,11 @@ function Reader(target:Target) {
     }catch(error){
       if(!valid())return;
       const code=error instanceof Error ? error.message : "";
-      if(code==="401" || code==="403"){window.dispatchEvent(new Event(revoked));return}
+      if(code==="401" || code==="403"){
+        clear();
+        set(code==="403" ? denied : t("Could not verify access. Retry preview.","未能核实访问权限，请重试预览。"));
+        return;
+      }
       display(undefined);
       set(code===changed || code==="409" ? changed : code==="404" || code==="405" ? unsupported : unavailable);
     }finally{
@@ -170,9 +168,9 @@ function Reader(target:Target) {
   return <div className="handoff-tools" onKeyDown={e=>{
     if(open && e.key==="Escape"){e.stopPropagation();clear();button.current?.focus()}
   }}>
-    <button ref={button} type="button" aria-expanded={open} aria-controls={open?id:undefined} disabled={blocked}
+    <button ref={button} type="button" aria-expanded={open} aria-controls={open?id:undefined}
       onClick={()=>open?clear():run("open")}>{open?t("Close preview","关闭预览"):t("Handoff preview","交接预览")}</button>
-    {!open && target.session && !blocked && <details>
+    {!open && target.session && <details>
       <summary>{t("Manual handoff","手动交接")}</summary>
       <small>{t("Copies the current ticket pointer. The recipient uses their own access.","只复制当前票号指引，接收者按自己的权限读取。")}</small>
       <button type="button" disabled={busy} onClick={()=>run("manual")}>{t("Copy Handoff Note","复制交接说明")}</button>

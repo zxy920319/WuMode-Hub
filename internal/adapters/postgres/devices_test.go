@@ -116,7 +116,9 @@ func seedLegacySession(t *testing.T, ctx context.Context, pool *pgxpool.Pool) fu
 	check(t, q.CreateWorkspace(ctx, w))
 	_, err := q.CreateActor(ctx, CreateActorParams{WorkspaceID: w, ID: a, Role: "agent"})
 	check(t, err)
-	_, err = q.CreateProject(ctx, CreateProjectParams{WorkspaceID: w, ID: p, ProjectKey: "OLD", Name: "Older", DefaultTicketType: "general"})
+	// This fixture runs before the project metadata migration. Keep the
+	// historical column list here, separate from the current generated client.
+	_, err = pool.Exec(ctx, "INSERT INTO projects(workspace_id,id,project_key,name,default_ticket_type) VALUES($1,$2,'OLD','Older','general')", w, p)
 	check(t, err)
 	_, err = pool.Exec(ctx, "INSERT INTO collaboration_sessions(workspace_id,project_id,id,actor_id,device_id,profile_id,native_id) VALUES ($1,$2,$3,$4,$5,$6,'old')", w, p, id, a, uuid.New(), uuid.New())
 	check(t, err)

@@ -10,6 +10,20 @@ import (
 )
 
 func TestContextModeBoundaries(t *testing.T) {
+	for _, action := range []string{"review", "develop"} {
+		in := assistantInput{Action: action}
+		if validAssistantContextFields(in, false) {
+			t.Fatal("missing mode accepted", action)
+		}
+		in.ContextMode = "snapshot"
+		if !validAssistantContextFields(in, false) {
+			t.Fatal("snapshot rejected", action)
+		}
+		in.CleanBrief = "must stay private"
+		if validAssistantContextFields(in, false) {
+			t.Fatal("brief mixed with snapshot", action)
+		}
+	}
 	for _, raw := range []string{`null`, `""`, `"Normal"`, `"custom"`, `42`} {
 		var in assistantInput
 		if json.Unmarshal([]byte(`{"context_mode":`+raw+`}`), &in) == nil {

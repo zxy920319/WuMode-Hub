@@ -51,7 +51,7 @@ if (typeof window !== "undefined") window.wumodeDrafts = (() => {
     calendar, clear,
     async expired() {
       try {
-        const res = await fetch("/owner/sessions", {cache: "no-store", redirect: "error"});
+        const res = await fetch("/owner/sessions", {cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000)});
         return res.status === 401;
       } catch { return false; }
     },

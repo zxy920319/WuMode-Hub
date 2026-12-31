@@ -151,10 +151,10 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const [delivery,setDelivery]=useState(false);
  const [limit,setLimit]=useState("");
  const [allowMerge,setAllowMerge]=useState(false);
- const [reviewMode,setReviewMode]=useState<ContextMode>("");
- const [developmentMode,setDevelopmentMode]=useState<ContextMode>("");
+ const [reviewMode,setReviewMode]=useState<ContextMode>("snapshot");
+ const [developmentMode,setDevelopmentMode]=useState<ContextMode>("snapshot");
  const [brief,setBrief]=useState("");
- useEffect(()=>{setBrief("");setReviewMode("");setDevelopmentMode("")},[project,ticket]);
+ useEffect(()=>{setBrief("");setReviewMode("snapshot");setDevelopmentMode("snapshot")},[project,ticket]);
  const [agent,setAgent]=useState("");
  const [version,setVersion]=useState("");
  const [offline,setOffline]=useState(false);
@@ -242,8 +242,8 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
  const canBudget=selected==="codex"&&current?.budgetVersion===1;
  const codex=current?.model==="Codex (OpenAI)";
  const reviewTool=codex?"codex":external?"api":"local";
- const reviewBlocked=!!reviewMode&&(!current?.context_modes?.["review."+reviewTool+"."+reviewMode]||reviewMode==="clean"&&(!brief.trim()||new TextEncoder().encode(brief).length>6000));
- const developmentBlocked=!!developmentMode&&!current?.context_modes?.["develop."+selected+"."+developmentMode];
+ const reviewBlocked=reviewMode!=="snapshot"&&(!current?.context_modes?.["review."+reviewTool+"."+reviewMode]||reviewMode==="clean"&&(!brief.trim()||new TextEncoder().encode(brief).length>6000));
+ const developmentBlocked=developmentMode!=="snapshot"&&!current?.context_modes?.["develop."+selected+"."+developmentMode];
  const pending=entries.some(e=>e.version===version && ["running","queued"].includes(e.state));
  return <section className="assistant-review" data-device-panel={!ticket||undefined}>
    {!ticket&&!queueDrafts&&<div className="deck-choices">
@@ -273,7 +273,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
      {current?.available && version && reviewMode==="clean" && codex && <small>{t("Only your brief goes to OpenAI in a new, temporary session.","仅将你填写的材料发送到 OpenAI 的新临时会话。")}</small>}
      {current?.available && version && reviewMode!=="clean" && (external||codex) && <small>{t("Review sends only this ticket and its criteria to ","评审只会将本票内容与验收条件发送至 ")}{codex?"OpenAI":current.model}</small>}
      {current?.available && version && <button type="button" disabled={busy||offline||pending||reviewBlocked} onClick={()=>{
-       void submit("review",{...(reviewMode?{context_mode:reviewMode}:{}),...(reviewMode==="clean"?{clean_brief:brief}:{}),deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:external?{confirmEndpoint:current.model}:{})});
+       void submit("review",{context_mode:reviewMode,...(reviewMode==="clean"?{clean_brief:brief}:{}),deviceId:device,leaseId:current.leaseId,ticketId:ticket,snapshotId:version,...(codex?{confirmCodex:true}:external?{confirmEndpoint:current.model}:{})});
      }}>{t("Review only","仅评审工单")}</button>}
    </div>}
    {queueDrafts&&!dispatch&&!offline&&<p role="status">{!version?t("Checking…","正在核对…"):t("Check the full task for the latest status.","请打开完整任务核对当前状态。")}</p>}
@@ -313,7 +313,7 @@ export function AssistantReview({csrf,project,ticket,pairing,queueDrafts}:{queue
       {selected==="grok"&&<strong>{t("Grok runs with sandboxing disabled.","Grok 将关闭沙箱运行。")}</strong>}
       {selected==="codebuddy"&&<strong>{t("CodeBuddy automatically approves tool actions.","CodeBuddy 将自动批准工具操作。")}</strong>}
      <button type="button" disabled={busy||offline||developmentBlocked||!selected||!ready||(canBudget&&!!limit&&!validCap(limit))||(delivery&&(!current.canDeliver||!codeTicket))} onClick={()=>{
-       void submit("develop",{...(developmentMode?{context_mode:developmentMode}:{}),ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,tokenBudget:canBudget&&limit?Number(limit):undefined,...(permitProjectMerge?{permitProjectMerge:true}:{}),confirmDevelopment:true});
+       void submit("develop",{context_mode:developmentMode,ticketId:ticket,deviceId:device,leaseId:current.leaseId,snapshotId:version,ticketVersion,agent:selected,delivery,tokenBudget:canBudget&&limit?Number(limit):undefined,...(permitProjectMerge?{permitProjectMerge:true}:{}),confirmDevelopment:true});
      }}>{t("Run on computer","派发到电脑执行")}</button>
      {!ready && <small>{t("Requires a ready to-do leaf with satisfied dependencies.","仅可派发依赖已满足、已准备的待办子任务。")}</small>}
    </div>}
