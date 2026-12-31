@@ -992,6 +992,16 @@ func TestDeviceTicketMatrix(t *testing.T) {
 		stale := group()
 		send(t, "complete", token, stale, 422)
 		r := current(child)
+		// Backdate newly issued receipts in this isolated test database.
+		// Existing history is immutable, including the preview itself.
+		if _, err := pool.Exec(ctx, "ALTER TABLE command_receipts ALTER COLUMN recorded_at SET DEFAULT clock_timestamp()-interval '1 day'"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(ctx, "ALTER TABLE command_receipts ALTER COLUMN recorded_at SET DEFAULT clock_timestamp()"); err != nil {
+				t.Error(err)
+			}
+		})
 		preview := remote.Request{Native: thread, Project: p, Object: child, Kind: "force_close_preview", Key: uuid.New(), Version: r.Version}
 		send(t, "manage", a.Hub[p], preview, 403)
 		result := send(t, "manage", token, preview, 200)
@@ -1550,6 +1560,19 @@ func TestDeviceTicketMatrix(t *testing.T) {
 			target := desktop.Target{Workspace: w, Project: p, Device: destination, Operator: session.ActorID, Ticket: r.Ticket, Execution: r.Execution, Snapshot: r.Snapshot, Revision: r.Version}
 			v.plan = desktop.Plan{Target: target, Capability: capability, Request: uuid.New(), Approval: uuid.New(), Worktree: sha256.Sum256(tree[:]), Baseline: desktop.Hash{1}, Input: desktop.Hash{2}}
 			call(v, "pair", desktop.Pair{Plan: v.plan, Verifier: sha256.Sum256([]byte(v.key))}, 200, nil)
+			// A paired plan is still usable tomorrow without another owner
+			// interaction. A separately specified limit remains authoritative.
+			tag, err := pool.Exec(ctx, "UPDATE desktop_delegations SET issued_at=issued_at-interval '1 day' WHERE execution_id=$1 AND expires_at IS NULL", target.Execution)
+			if err != nil || tag.RowsAffected() != 1 {
+				t.Fatalf("unexpected pairing deadline: %v %v", tag, err)
+			}
+			if disconnect {
+				_, err = pool.Exec(ctx, "UPDATE desktop_delegations SET expires_at=clock_timestamp()-interval '1 minute' WHERE execution_id=$1", target.Execution)
+				must(err)
+				call(v, "probe", v.plan, 403, nil)
+				_, err = pool.Exec(ctx, "UPDATE desktop_delegations SET expires_at=NULL WHERE execution_id=$1", target.Execution)
+				must(err)
+			}
 			capJSON, err := json.Marshal(capability)
 			must(err)
 			offer := desktop.Offer{Version: 1, Target: target, Capability: capJSON, Challenge: uuid.New()}

@@ -320,3 +320,47 @@ func TestTaskScopeCannotMoveAcrossPlans(t *testing.T) {
 		t.Fatal("task consent extended lease")
 	}
 }
+
+func TestConsentSurvivesLeaseRotationAndActivePolls(t *testing.T) {
+	p := sample()
+	var s Delivery
+	const limit int64 = 200000
+	o := Offer{1, p.Target, ID{1}, json.RawMessage(`"dsh_proposal"`)}
+	var g *Grant
+	for i := 1; i <= 40; i++ {
+		o.Challenge = ID{byte(i)}
+		v, err := s.Apply(p, "offer", &o, uuid.Nil, int64(i)*2000, limit)
+		if err != nil {
+			t.Fatal(i, err)
+		}
+		g = v.(*Grant)
+	}
+	now := int64(80000)
+	if _, err := s.Apply(p, "dispatch", &p, uuid.New(), now, limit); err != nil {
+		t.Fatal(err)
+	}
+	original := s.Original.Digest()
+	for step := int64(0); step <= 86400; step += 50 {
+		v, err := s.Apply(p, "poll", g, uuid.Nil, now+step, limit)
+		if err != nil || v.(*Request).Digest() != original {
+			t.Fatal(step, err)
+		}
+	}
+	if _, err := s.Apply(p, "poll", g, uuid.Nil, now+86521, limit); err == nil {
+		t.Fatal("expired lease revived")
+	}
+	recovery := Offer{1, p.Target, ID{99}, Recovery(original)}
+	v, err := s.Apply(p, "offer", &recovery, uuid.Nil, now+86522, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Apply(p, "poll", v, uuid.Nil, now+86523, limit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Apply(p, "poll", g, uuid.Nil, now+86523, limit); err == nil {
+		t.Fatal("old generation")
+	}
+	if _, err = s.Apply(p, "poll", v, uuid.Nil, limit, limit); err == nil {
+		t.Fatal("explicit end ignored")
+	}
+}

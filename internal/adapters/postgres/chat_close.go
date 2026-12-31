@@ -80,9 +80,11 @@ func (q *Queries) ChatMove(ctx context.Context, c Command, in remote.Request) (R
 		if in.Kind != action || err != nil || note == "" || len(note) > 1024 || strings.ContainsRune(note, 0) {
 			return bad(ErrInvalidCommand)
 		}
+		// The ticket version and freshly computed effects below determine
+		// freshness, including ancestor changes while the owner considered it.
 		var raw []byte
 		err = q.db.QueryRow(ctx, `SELECT response FROM command_receipts WHERE workspace_id=$1 AND project_id=$2 AND actor_id=$3 AND session_id=$4 AND request_key=$5
- AND operation=$6 AND recorded_at>clock_timestamp()-interval '15 minutes'`, w, p, c.ActorID, *c.SessionID, prior, "POST /remote/v1/manage/"+action+"_preview/"+id.String()).Scan(&raw)
+ AND operation=$6`, w, p, c.ActorID, *c.SessionID, prior, "POST /remote/v1/manage/"+action+"_preview/"+id.String()).Scan(&raw)
 		if err != nil {
 			return bad(err)
 		}

@@ -7,10 +7,13 @@ import (
 	"github.com/google/uuid"
 )
 
+const LeaseSeconds int64 = 120
+
 // Delivery is locked per execution by the storage adapter. Only the original
 // proposal grant may deliver a job. Newer grants can acknowledge evidence only.
 type Delivery struct {
 	Current                       *Grant
+	LiveUntil                     int64
 	Original                      *Request
 	AgentGrant                    uuid.UUID
 	Withdrawn, Cancel, Declined   bool
@@ -50,7 +53,7 @@ func (d *Delivery) status(now int64) Status {
 	s := Status{Phase: "paired", CancelRequested: d.Cancel}
 	if g := d.Current; g != nil {
 		s.Epoch = g.Epoch
-		s.Available = !d.Withdrawn && now >= g.Issued && now < g.Expires
+		s.Available = !d.Withdrawn && now >= g.Issued && now < max(g.Expires, d.LiveUntil)
 		s.Phase = "offered"
 	}
 	if d.Original != nil {
@@ -126,11 +129,9 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 				return nil, Denied
 			}
 		}
-		if len(d.Challenges) >= 32 {
-			return nil, Denied
-		}
 		d.Challenges = append(d.Challenges, v.Challenge)
-		d.Current = &Grant{*v, uuid.New(), s.Epoch + 1, now, min(now+120, until)}
+		d.Current = &Grant{*v, uuid.New(), s.Epoch + 1, now, min(now+LeaseSeconds, until)}
+		d.LiveUntil = d.Current.Expires
 		d.Withdrawn = false
 		return d.Current, nil
 	case "dispatch":
@@ -189,6 +190,13 @@ func (d *Delivery) Apply(p Plan, op string, body any, agent uuid.UUID, now, unti
 		if op == "withdraw" {
 			d.Withdrawn = true
 			return d.status(now), nil
+		}
+		// A matching authenticated poll is a heartbeat. Keep the grant
+		// bytes immutable: the request digest and receipts refer to them.
+		// Never revive an expired generation or allow recovery to run work.
+		if !d.Cancel && (d.Original == nil || d.Original.Grant.Epoch == s.Epoch) &&
+			max(d.LiveUntil, d.Current.Expires)-now <= LeaseSeconds/2 {
+			d.LiveUntil = min(now+LeaseSeconds, until)
 		}
 		if d.Cancel || d.Original == nil || d.Original.Grant.Epoch != s.Epoch || (s.Phase == "exit_ok" && !change) || s.Phase == "verified_change" || s.Phase == "uncertain" || s.Phase == "stopped" {
 			return s, nil
