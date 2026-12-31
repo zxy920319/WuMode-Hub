@@ -6,6 +6,7 @@ import { useState, useEffect, useRef } from "react";
 import { HubIcon } from "./hub-icon";
 import { HubRail } from "./hub-rail";
 import { WorkspacePanel } from "./workspace-panel";
+import { Wishes } from "./wishes";
 import { WorkspaceSetup } from "./workspace-setup";
 import { t } from "./pwa-language";
 import { readBoard } from "./board-client";
@@ -263,6 +264,7 @@ export function Projects({
           <div>
             <h1>{title}</h1>
           </div>
+          {!expired&&<Wishes key={session} projects={all} csrf={csrf} offline={offline||!rows}/>}
           <button
             className="new-project"
             disabled={offline || !rows}

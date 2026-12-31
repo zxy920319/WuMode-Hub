@@ -55,10 +55,12 @@ func checkProjectSetup(t *testing.T, s *ownerServer, key, bare string) {
 		}
 		return rec.Body.Bytes()
 	}
+	var pending *wishSetup
 	setup := func() map[string]any {
 		var rows []struct {
 			ID         uuid.UUID
 			Setup      map[string]any
+			Wish       *wishSetup
 			Row        int `json:"row_version"`
 			Repository repoSetting
 		}
@@ -68,6 +70,7 @@ func checkProjectSetup(t *testing.T, s *ownerServer, key, bare string) {
 				if row.Row != 1 || (row.Repository.URL != "") != git {
 					t.Fatal("unexpected project replay or repository")
 				}
+				pending = row.Wish
 				return row.Setup
 			}
 		}
@@ -85,10 +88,45 @@ func checkProjectSetup(t *testing.T, s *ownerServer, key, bare string) {
 		c.SetupSpace = "wumode"
 		c.ReviewDraft = true
 	}
+	withWish := strings.Contains(key, "WISH")
+	if withWish {
+		w := wishCommand{ID: uuid.New(), Request: uuid.New(), Action: "create", Original: "private health condition"}
+		call("workspace/wishes", w, 204)
+		c.SetupWish = &wishSetup{ID: w.ID, Expected: 1, wishContribution: wishContribution{Summary: "walk outdoors", Contribution: "organize walking photos", Verification: "photo diary"}}
+	}
 	call("workspace", c, 204)
 	call("workspace", c, 204) // lost response
 	if (setup() != nil) != shared {
 		t.Fatal("incorrect intent")
+	}
+	if (pending != nil) != withWish {
+		t.Fatal("wrong wish intent")
+	}
+	if withWish {
+		if pending.Expected != 2 || pending.ID != c.SetupWish.ID {
+			t.Fatal("bad checkpoint")
+		}
+		if o := call("workspace/overview/"+project.String(), nil, 200); bytes.Contains(o, []byte("walk outdoors")) || bytes.Contains(o, []byte("private health")) {
+			t.Fatal("premature grant")
+		}
+		changed := c
+		changed.SetupWish = nil
+		call("workspace", changed, 409)
+		link := wishCommand{ID: pending.ID, Request: uuid.New(), Action: "share", Expected: 1, Project: &project, wishContribution: pending.wishContribution}
+		call("workspace/wishes", link, 409)
+		id, actor = session()
+		setup()
+		if pending == nil || pending.Expected != 2 {
+			t.Fatal("missing recovery")
+		}
+		link.Expected = pending.Expected
+		call("workspace/wishes", link, 204)
+		call("workspace/wishes", link, 204)
+		call("workspace", c, 204)
+		setup()
+		if pending != nil {
+			t.Fatal("setup replayed")
+		}
 	}
 	call("memory", memory("charter"), http.StatusForbidden)
 	if shared {
@@ -129,6 +167,9 @@ func checkProjectSetup(t *testing.T, s *ownerServer, key, bare string) {
 	id, actor = session()
 	var overview overview
 	must(json.Unmarshal(call("workspace/overview/"+project.String(), nil, 200), &overview))
+	if strings.Contains(string(overview.WishGoals), "photo diary") != withWish || strings.Contains(string(overview.WishGoals), "private health") || pending != nil {
+		t.Fatal("wrong contribution")
+	}
 	if overview.ID != project || overview.Goal != c.Description || overview.InstructionRevision != "" || len(overview.Rules) == 0 {
 		t.Fatal("unexpected first overview")
 	}
