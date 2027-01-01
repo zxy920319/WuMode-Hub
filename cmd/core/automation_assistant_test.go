@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,15 +20,22 @@ import (
 	"github.com/google/uuid"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	a "github.com/zxy920319/WuMode-Hub/internal/core/automation"
+	"github.com/zxy920319/WuMode-Hub/internal/remote"
 )
 
 // An opt-in integration with a real Desktop Receiver and loopback Ollama.
 // Only synthetic material crosses the process boundary. No browser, profile,
 // cloud provider or model stub participates.
-func TestAutomationAssistantLive(t *testing.T) { liveReceiver(t, false) }
-func TestAutomationPlanningLive(t *testing.T)  { liveReceiver(t, true) }
+func TestAutomationAssistantLive(t *testing.T) { liveReceiver(t, false, false) }
+func TestAutomationPlanningLive(t *testing.T)  { liveReceiver(t, true, false) }
+func TestDeckClientJourney(t *testing.T) {
+	if os.Getenv("WUMODE_TEST_BUSINESS_EXE") == "" {
+		t.Skip("requires installed Client")
+	}
+	liveReceiver(t, false, true)
+}
 
-func liveReceiver(t *testing.T, planning bool) {
+func liveReceiver(t *testing.T, planning, withClient bool) {
 	exe, model := os.Getenv("WUMODE_TEST_DECK_EXE"), os.Getenv("WUMODE_FIXTURE_MODEL")
 	if exe == "" || model == "" {
 		t.Skip("requires Deck test executable and local model")
@@ -64,6 +72,10 @@ func liveReceiver(t *testing.T, planning bool) {
 	h.app = &installedCalendar{project: p}
 	var submits, reconciles, renewals, claims atomic.Int32
 	server.Config.Handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, remote.Prefix) {
+			h.ServeHTTP(rw, r)
+			return
+		}
 		var request struct{ Automation a.Request }
 		data, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(data))
@@ -115,7 +127,12 @@ func liveReceiver(t *testing.T, planning bool) {
 		return result
 	}
 	secret := fmt.Sprintf("%x", sha256.Sum256([]byte(uuid.NewString())))
-	ownerCall("/owner/assistant", assistantInput{Action: "pairWorkspace", ProjectID: p, DeviceID: device, RequestID: uuid.New(), Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))})
+	var verify func(uuid.UUID)
+	if withClient {
+		device, verify = connectJourneyClient(t, server, store, uuid.MustParse(who.SessionID), p, secret)
+	} else {
+		ownerCall("/owner/assistant", assistantInput{Action: "pairWorkspace", ProjectID: p, DeviceID: device, RequestID: uuid.New(), Fingerprint: fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))})
+	}
 	draft := a.Recipe{Protocol: 1, Title: "Check export requirements", Trigger: "invoke", Projects: map[string]a.Mapping{p.String(): {Label: "Reviewed", OnLabel: "Review"}}, Steps: []a.Operation{{Kind: "load", ID: "data"}, {Kind: "analyze", ID: "judge", Input: "data", Prompt: prompt}, {Kind: "label", ID: "mark", Input: "data", When: "judge"}}}
 	fields := []string{"title", "description", "prompt"}
 	actions := []string{"load", "analyze", "label"}
@@ -142,21 +159,26 @@ func liveReceiver(t *testing.T, planning bool) {
 	sim = write("simulate", rev, 0, "")
 	write("select", rev, sim.Version, sim.Preview)
 	ownerCall("/app/board/automation", map[string]any{"kind": "grant", "id": def, "request_id": uuid.New(), "project_id": p, "revision_id": rev, "version": 0, "grant": map[string]any{"device_id": device, "provider": "local", "model": model, "enabled": true, "fields": fields, "actions": actions, "until": time.Now().UTC().Add(time.Hour)}})
-	e := db.BoardEdit{Project: p, ID: ticket, Title: "Export active tasks", Description: "Export all open tasks to a UTF-8 CSV", Tags: []string{"existing"}, Version: 1, Create: true, Request: uuid.New()}
-	must(q.CaptureBoardTask(ctx, w, owner, e))
-	for i := 0; i < 2; i++ {
-		raw, _ := json.Marshal(e)
-		_, _, err = db.ExecuteOnce(ctx, pool, db.Command{WorkspaceID: w, ProjectID: p, ActorID: owner, Key: e.Request, Operation: "POST /app/board/edit/" + ticket.String(), Payload: raw}, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
-			return q.ApplyBoardEdit(ctx, w, e)
-		})
-		must(err)
-		e.Version++
-		e.Create = false
-		e.Request = uuid.New()
-		e.Tags = append(e.Tags, "Review")
+	queue := func(ticket uuid.UUID) uuid.UUID {
+		t.Helper()
+		e := db.BoardEdit{Project: p, ID: ticket, Title: "Export active tasks", Description: "Export all open tasks to a UTF-8 CSV", Tags: []string{"existing"}, Version: 1, Create: true, Request: uuid.New()}
+		must(q.CaptureBoardTask(ctx, w, owner, e))
+		for i := 0; i < 2; i++ {
+			raw, _ := json.Marshal(e)
+			_, _, err = db.ExecuteOnce(ctx, pool, db.Command{WorkspaceID: w, ProjectID: p, ActorID: owner, Key: e.Request, Operation: "POST /app/board/edit/" + ticket.String(), Payload: raw}, func(ctx context.Context, q *db.Queries) (db.Reply, []db.Message, error) {
+				return q.ApplyBoardEdit(ctx, w, e)
+			})
+			must(err)
+			e.Version++
+			e.Create = false
+			e.Request = uuid.New()
+			e.Tags = append(e.Tags, "Review")
+		}
+		var run uuid.UUID
+		must(pool.QueryRow(ctx, "SELECT id FROM automation_runs WHERE ticket_id=$1", ticket).Scan(&run))
+		return run
 	}
-	var run uuid.UUID
-	must(pool.QueryRow(ctx, "SELECT id FROM automation_runs WHERE ticket_id=$1", ticket).Scan(&run))
+	run := queue(ticket)
 	read := func() a.View {
 		var view a.View
 		must(json.Unmarshal(ownerCall("/app/board/automation", map[string]any{"kind": "run", "project_id": p, "request": a.Request{Action: "get", Ticket: ticket, Run: run}}), &view))
@@ -214,6 +236,26 @@ func liveReceiver(t *testing.T, planning bool) {
 	must(pool.QueryRow(ctx, db.BoardView+`SELECT count(*) FROM edits WHERE ticket_id=$3 AND (ticket->'tags')::jsonb='["existing","Review","Reviewed"]'::jsonb AND (ticket->>'board_row_version')::int=4`, w, p, ticket).Scan(&count))
 	if count != 1 {
 		t.Fatal("board mismatch")
+	}
+	if verify != nil {
+		if claims.Load() < 1 {
+			t.Fatal("missing Receiver claim")
+		}
+		verify(ticket)
+		// A second job must run on a restarted Receiver without a second consent.
+		next := queue(uuid.New())
+		tick()
+		var active bool
+		must(pool.QueryRow(ctx, `SELECT authorized_at < now()-interval '24 hours' AND expires_at>now()
+			FROM business_access b JOIN assistant_devices a ON a.workspace_id=b.workspace_id AND a.device_id=b.device
+			WHERE b.workspace_id=$1 AND b.device=$2 AND a.project_id=$3`, w, device, p).Scan(&active))
+		must(pool.QueryRow(ctx, `SELECT count(*) FROM (
+			SELECT run_id FROM automation_events WHERE run_id IN ($1,$2) AND effect_id IS NOT NULL
+			GROUP BY run_id HAVING count(*)=1
+		) effects`, run, next).Scan(&count))
+		if !active || count != 2 || submits.Load() != 4 || reconciles.Load() != 4 {
+			t.Fatal("restart did not restore the lease or duplicated the result")
+		}
 	}
 	t.Logf("device=%s revision=%s run=%s effect=%s renewals=%d submits=%d checks=%d", device, rev, run, effect, renewals.Load(), submits.Load(), reconciles.Load())
 }

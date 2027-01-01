@@ -104,7 +104,7 @@ func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID
 		must(err)
 		cmd := exec.CommandContext(ctx, exe, "--project", p.String(), "memory", action)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "APPDATA="+filepath.Join(dir, "empty-config"), "WUMODE_SESSION_ID="+session.String())
+		cmd.Env = append(os.Environ(), "APPDATA="+filepath.Join(dir, "empty-config"), "WUMODE_SESSION_ID="+session.String(), "CODEX_THREAD_ID="+session.String())
 		cmd.Stdin = bytes.NewReader(body)
 		var log bytes.Buffer
 		cmd.Stderr = &log
@@ -230,6 +230,7 @@ func testBusinessMemoryCLI(t *testing.T, s *ownerServer, project, peer uuid.UUID
 		t.Fatal("private evidence in shared projection")
 	}
 	run(peer, second, "document", expand, "409", false)
+	testApplyLesson(t, run, peer, project, first, second)
 	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
 	_, err = index.Target(ctx, strings.Repeat("a", 40))
 	must(err)
