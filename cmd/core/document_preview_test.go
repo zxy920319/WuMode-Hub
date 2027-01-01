@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -18,6 +19,92 @@ func pilotSources() sourceList {
 	s.Entries = append(s.Entries, sourceEntry{Source: "hub", Kind: "instruction", ID: "rules", Published: 7}, sourceEntry{Source: "hub", Kind: "spec", Title: "WuMode 文档体系与 Wish｜Document Registry", ID: "spec"}, sourceEntry{Source: "hub", Kind: "spec", ID: "d809c04a-42e7-4067-8016-a937ec3d4aa1"})
 	return s
 }
+
+const (
+	intentUI      = "docs/interaction-standard.zh-CN.md"
+	intentArch    = "data/spaces/wumode/architecture/ARCHITECTURE.md"
+	intentAPI     = "api/README.md"
+	intentWeb     = "apps/web/README.md"
+	intentOffline = "deploy/offline/README.md"
+)
+
+type intentCase struct {
+	name, request, state string
+	roles                map[string]string
+}
+
+func checkPreview(t *testing.T, s sourceList, tc intentCase) {
+	t.Helper()
+	p := s.preview(tc.request)
+	type identity struct{ source, kind, id, path string }
+	want, got := map[identity]string{}, map[identity]string{}
+	for _, e := range s.Entries {
+		if role, ok := tc.roles[e.ID]; ok {
+			want[identity{e.Source, e.Kind, e.ID, e.Path}] = role
+		}
+	}
+	if len(want) != len(tc.roles) {
+		t.Fatal("missing test fixture", tc.roles)
+	}
+	for _, item := range p.Items {
+		key := identity{item.Source, item.Kind, item.ID, item.Path}
+		if _, ok := got[key]; ok {
+			t.Errorf("duplicate %v", key)
+		}
+		got[key] = item.Role
+		route := map[string]string{"git": "pull_request", "memory": "managed_memory", "hub": "draft"}[item.Source]
+		if item.Role == "generated" {
+			route = "regenerate"
+		}
+		if item.Why == "" || route == "" || item.Via != route || (p.State != "preview" && item.Role == "primary") {
+			t.Errorf("invalid item %v %s %s %s", key, item.Role, item.Why, item.Via)
+		}
+	}
+	if p.State != tc.state || !maps.Equal(want, got) || len(p.Items) != len(want) || (p.State == "clarify" && p.Question == "") || (p.State == "unavailable" && len(p.Unknown) == 0) {
+		t.Errorf("%s: got %s %v, want %s %v", tc.request, p.State, got, tc.state, want)
+	}
+}
+
+func TestPreviewIntentRoles(t *testing.T) {
+	for _, tc := range []intentCase{
+		{"72CE8657", "不要动项目指令，只把 Tab 顺序写进交互规范。", "preview", map[string]string{intentUI: "primary"}},
+		{"926BFD42", "交互规范保持原样，改的是项目指令。", "preview", map[string]string{"rules": "primary"}},
+		{"516B2215", "这条只改共享架构。项目指令不在范围内。", "preview", map[string]string{intentArch: "primary"}},
+		{"6AB04EE2", "对照 apps/web/README.md，只改 api/README.md 里的地址。", "preview", map[string]string{intentAPI: "primary", intentWeb: "review"}},
+		{"B77F522A", "对照 api/README.md，只改 apps/web/README.md 里的地址。", "preview", map[string]string{intentWeb: "primary", intentAPI: "review"}},
+		{"DEA190FB", "应该改共享架构还是项目指令？先让我选一下。", "clarify", map[string]string{intentArch: "candidate", "rules": "candidate"}},
+		{"356A39EB", "有人说改项目指令，也有人说改交互规范。还没选，先确认哪份。", "clarify", map[string]string{"rules": "candidate", intentUI: "candidate"}},
+		{"3CCEBABA", "这次改的是 api/README.md 还是 apps/web/README.md？工单没有说清。", "clarify", map[string]string{intentWeb: "candidate", intentAPI: "candidate"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkPreview(t, pilotSources(), tc) })
+	}
+}
+func TestPreviewIntentVariants(t *testing.T) {
+	for _, tc := range []intentCase{
+		{"chapter path", "从 " + readingDir + "docs/01-prd.md 重新生成 FULL-SPEC.md", "preview", map[string]string{readingDir + "FULL-SPEC.md": "generated", readingDir + "docs/01-prd.md": "primary"}},
+		{"title", "WuMode 文档体系与 Wish", "preview", map[string]string{"spec": "primary"}},
+		{"negative", "不要改项目指令。", "clarify", nil},
+		{"conflict", "修改项目指令，但不要改项目指令。", "clarify", map[string]string{"rules": "candidate"}},
+		{"question", "是否可以同时改项目指令和交互规范？", "preview", map[string]string{"rules": "primary", intentUI: "primary"}},
+		{"postfix", "交互规范仅供参考，修改项目指令", "preview", map[string]string{"rules": "primary", intentUI: "review"}},
+		{"implicit", "修改 Hub 弹窗，交互规范不在范围内", "preview", map[string]string{"DESIGN.md": "primary"}},
+		{"repeat", "对照项目指令，只改交互规范和 docs/interaction-standard.zh-CN.md", "preview", map[string]string{"rules": "review", intentUI: "primary"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkPreview(t, pilotSources(), tc) })
+	}
+	for _, pair := range [][2]string{{intentUI, intentOffline}, {intentOffline, intentUI}} {
+		a, b := pair[0], pair[1]
+		for _, tc := range []intentCase{
+			{"both", a + " 和 " + b + " 都改", "preview", map[string]string{a: "primary", b: "primary"}},
+			{"select", "改 " + a + " 或 " + b + "？", "clarify", map[string]string{a: "candidate", b: "candidate"}},
+			{"only", "不要动 " + a + "，只改 " + b, "preview", map[string]string{b: "primary"}},
+			{"compare", "对照 " + a + "，只改 " + b, "preview", map[string]string{a: "review", b: "primary"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) { checkPreview(t, pilotSources(), tc) })
+		}
+	}
+}
+
 func TestPreviewSources(t *testing.T) {
 	s := pilotSources()
 	for _, tc := range []struct {
