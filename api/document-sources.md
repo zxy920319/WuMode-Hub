@@ -28,6 +28,10 @@ Review_audience warns about a matching basename. Different guides can coexist, s
 
 ## Find and preview
 
+Only act on `primary` items when the plan state is `preview`. Explicit exclusions suppress even implicit reviews. Comparisons are for review. Unresolved alternatives, conflicting roles and ambiguous names return `clarify` with a question and no primary items. Give the directory, exact relative path or quoted Hub title to narrow the selection. An unmatched full path never falls back to another file with the same name.
+
+An unavailable required source returns `unavailable` with an empty item list, even if another requested source is ready. Check the outer source status for details. Both clients require a valid Hub authorization context. Git visibility alone cannot establish that context. The inventory includes `cmd/core/hub.css` for design review only. The document PR check accepts Markdown paths.
+
 To preview a change before opening a file or worktree, pass task.intent instead of query. An optional task.ticket UUID must belong to this project. The browser and remote client share this read-only route. Each plan returns primary, review, generated or candidate items, a reason and native route, unknown coverage and source status. An unavailable or ambiguous plan never authorizes creation. A preview is not a permission grant. Follow the source's native write checks. The first routing vocabulary covers the WuMode shared architecture, design and charter, instructions, interaction rules, explicit paths and the reading copy. Other requests may need clarification.
 
 Use project capability `board.document_sources`. Send `{"kind":"document_sources","task":{"query":"README.md"}}` to `wumode --project PROJECT manage`. The browser uses POST /app/board/document-sources with its existing CSRF session, project_id and the same task. The remote response wraps the result in context.

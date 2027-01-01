@@ -201,6 +201,32 @@ func TestPreviewIntentAvailability(t *testing.T) {
 	checkPreview(t, s, intentCase{"conflict", "修改项目指令和 api/README.md", "unavailable", nil})
 }
 
+func TestPreviewIntentBoundaries(t *testing.T) {
+	const css = "cmd/core/hub.css"
+	s := pilotSources()
+	checkPreview(t, s, intentCase{"CSS only", "请在 cmd/core/hub.css 调整禁用按钮的透明度。", "clarify", nil})
+	for _, q := range []string{"共享品牌色", "更新共享品牌色，对照 cmd/core/hub.css"} {
+		checkPreview(t, s, intentCase{"CSS review", q, "preview", map[string]string{
+			"data/spaces/wumode/DESIGN.md": "primary", "DESIGN.md": "review", css: "review",
+		}})
+	}
+	checkPreview(t, s, intentCase{"exclude implementation", "修改共享品牌色，cmd/core/hub.css 不在范围内", "preview", map[string]string{
+		"data/spaces/wumode/DESIGN.md": "primary", "DESIGN.md": "review",
+	}})
+	for _, status := range []string{"restricted", "unavailable"} {
+		s := pilotSources()
+		s.Status["hub"] = status
+		s.Entries = slices.DeleteFunc(s.Entries, func(e sourceEntry) bool { return e.Source == "hub" })
+		checkPreview(t, s, intentCase{status, "改 api/README.md", "unavailable", nil})
+	}
+	s.Entries = append(s.Entries, sourceEntry{Source: "hub", Kind: "instruction", ID: "duplicate"})
+	s.selectEntries(sourceQuery{})
+	if s.Status["hub"] != "conflict" || s.Status["git"] != "ready" {
+		t.Fatal(s.Status)
+	}
+	checkPreview(t, s, intentCase{"conflicting instructions", "改 api/README.md", "unavailable", nil})
+}
+
 func TestPreviewSources(t *testing.T) {
 	s := pilotSources()
 	for _, tc := range []struct {

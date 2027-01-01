@@ -47,6 +47,9 @@ func (s sourceList) titleTargets(title string, partial bool) []docTarget {
 }
 
 func (s sourceList) fileTargets(name, hint string) []docTarget {
+	if name == hubStyles.name {
+		return []docTarget{hubStyles}
+	}
 	if name == "full-spec.md" || name == strings.ToLower(readingCopy.name) {
 		return []docTarget{readingCopy}
 	}

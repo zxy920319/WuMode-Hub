@@ -36,6 +36,7 @@ var (
 	charterDoc      = docTarget{"memory", "data/spaces/wumode/collaboration.md", "shared_charter"}
 	sharedDesign    = docTarget{"memory", "data/spaces/wumode/DESIGN.md", "shared_design"}
 	localDesign     = docTarget{"git", "DESIGN.md", "local_design"}
+	hubStyles       = docTarget{"git", "cmd/core/hub.css", "implementation"}
 	interactionDoc  = docTarget{"git", "docs/interaction-standard.zh-CN.md", "interaction"}
 	readingCopy     = docTarget{"git", readingDir + "FULL-SPEC.md", "reading_copy"}
 )
@@ -114,7 +115,7 @@ func mentionRole(before, after string, last bool) string {
 	if negative(before) || containsAny(after, "保持原样", "不在范围内", "不变") || last && negative(after) {
 		return "exclude"
 	}
-	if containsAny(before, "对照", "参考", "参照") || containsAny(after, "仅供参考", "只作参考", "作为参考") {
+	if containsAny(before, "对照", "参考", "参照", "核对") || containsAny(after, "仅供参考", "只作参考", "作为参考") {
 		return "review"
 	}
 	return "primary"
@@ -226,11 +227,16 @@ func (s sourceList) preview(request string) changePlan {
 		for _, target := range h.targets {
 			if role == "primary" {
 				switch target {
+				case hubStyles:
+					// DocumentChange verifies Markdown paths only. The stylesheet
+					// may be reviewed or excluded, never offered for a document PR.
+					ask = true
+					continue
 				case charterDoc:
 					reviews = append(reviews, docTarget{"hub", "d809c04a-42e7-4067-8016-a937ec3d4aa1", "charter_entry"})
 				case sharedDesign:
 					if strings.Contains(q[h.start:h.end], "品牌色") {
-						reviews = append(reviews, localDesign, docTarget{"git", "cmd/core/hub.css", "implementation"})
+						reviews = append(reviews, localDesign, hubStyles)
 					}
 				case localDesign:
 					reviews = append(reviews, interactionDoc)
