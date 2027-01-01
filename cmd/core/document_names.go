@@ -8,7 +8,7 @@ import (
 
 // A full path is one object, even if it is missing or has an unsupported
 // extension. Never fall back to another directory or a keyword inside it.
-var previewFile = regexp.MustCompile(`[a-z0-9_./-]+\.(?:md|css)[a-z0-9_./-]*`)
+var previewFile = regexp.MustCompile(`[a-z0-9_./-]+\.(?:md|css)[a-z0-9_./-]*|设计文档|设计规范`)
 var pathContinuation = regexp.MustCompile(`^(?:[a-z0-9_/-]|\.[a-z0-9_.-])`)
 var previewTitle = regexp.MustCompile("《[^》]+》|“[^”]+”|「[^」]+」|\"[^\"\\n]+\"|'[^'\\n]+'|`[^`\\n]+`")
 
@@ -162,11 +162,13 @@ func (s sourceList) namedMentions(q string) []docMention {
 	for _, span := range previewTitle.FindAllStringIndex(q, -1) {
 		title := strings.TrimSpace(strings.Trim(q[span[0]:span[1]], "《》“”「」\"'`"))
 		targets := s.titleTargets(title, false)
-		if len(targets) > 0 || strings.HasSuffix(title, ".md") && strings.Contains(title, "/") {
-			// Quoted paths may include Unicode or spaces outside the token grammar.
-			if len(targets) == 0 {
-				targets = s.fileTargets(title, "")
-			}
+		// Treat an unknown book title as a whole, not an instruction to
+		// edit a different document whose keyword appears inside it.
+		quotedPath := strings.HasSuffix(title, ".md") && strings.Contains(title, "/")
+		if len(targets) == 0 && quotedPath {
+			targets = s.fileTargets(title, "")
+		}
+		if len(targets) > 0 || quotedPath || strings.HasPrefix(q[span[0]:], "《") && !previewFile.MatchString(title) {
 			hits = append(hits, docMention{span[0], span[1], targets})
 		}
 	}
@@ -194,7 +196,11 @@ func (s sourceList) namedMentions(q string) []docMention {
 				hint += " " + suffix[:i]
 			}
 		}
-		hits = append(hits, docMention{start, start + len(name), s.fileTargets(name, hint)})
+		end := start + len(name)
+		if name == "设计文档" || name == "设计规范" {
+			name = "design.md"
+		}
+		hits = append(hits, docMention{start, end, s.fileTargets(name, hint)})
 	}
 	return hits
 }

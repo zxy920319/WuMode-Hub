@@ -72,15 +72,8 @@ func (s sourceList) mentions(q string) []docMention {
 			find(docTarget{"git", readingDir + section.file, "chapter"}, section.word)
 		}
 	}
-	if len(hits) == 0 {
-		var fallback []docTarget
-		if len([]rune(q)) >= 4 {
-			fallback = s.titleTargets(q, true)
-		}
-		if containsAny(q, "设计文档", "设计规范") {
-			fallback = s.fileTargets("design.md", q)
-		}
-		if len(fallback) > 0 {
+	if len(hits) == 0 && len([]rune(q)) >= 4 {
+		if fallback := s.titleTargets(q, true); len(fallback) > 0 {
 			return []docMention{{0, len(q), fallback}}
 		}
 	}
@@ -114,6 +107,10 @@ func mentionRole(before, after string, last bool) string {
 	}
 	if negative(before) || containsAny(after, "保持原样", "不在范围内", "不变") || last && negative(after) {
 		return "exclude"
+	}
+	// A postfix review belongs to the preceding object, even without a comma.
+	for _, postfix := range []string{"仅供参考", "只作参考", "作为参考"} {
+		before = strings.TrimPrefix(strings.TrimSpace(before), postfix)
 	}
 	if containsAny(before, "对照", "参考", "参照", "核对") || containsAny(after, "仅供参考", "只作参考", "作为参考") {
 		return "review"
