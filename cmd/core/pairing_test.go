@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -68,7 +69,33 @@ func TestDeckBrowserPairing(t *testing.T) {
 	cmd := exec.CommandContext(ctx, exe, "-test.run=^TestDeckBrowserExchange$", "-test.v")
 	cmd.Env = append(os.Environ(), "PAIR_TEST_PIPE=1")
 	cmd.Stdin = bytes.NewReader(data)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	must(cmd.Run())
+	// A Go test binary also exits successfully for an empty selection or a skip.
+	// Keep child diagnostics private: the browser handles temporary credentials.
+	out, err := cmd.Output()
+	must(err)
+	if !exchangePassed.Match(out) {
+		t.Fatal("PAIR_TEST_BINARY did not pass TestDeckBrowserExchange; build the Windows Client test binary")
+	}
+	t.Log("TestDeckBrowserExchange passed in the Client test process")
+}
+
+var exchangePassed = regexp.MustCompile(`(?m)^--- PASS: TestDeckBrowserExchange \([0-9]+\.[0-9]+s\)\r?$`)
+
+func TestPairingExchangeVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		name, output string
+		want         bool
+	}{
+		{"empty selection", "testing: warning: no tests to run\nPASS\n", false},
+		{"skipped", "--- SKIP: TestDeckBrowserExchange (0.00s)\nPASS\n", false},
+		{"failed", "--- FAIL: TestDeckBrowserExchange (0.10s)\nFAIL\n", false},
+		{"different test", "--- PASS: TestDeckBrowserExchangeOther (0.02s)\nPASS\n", false},
+		{"subtest only", "    --- PASS: TestDeckBrowserExchange/login (0.01s)\n", false},
+		{"passed", "=== RUN   TestDeckBrowserExchange\n--- PASS: TestDeckBrowserExchange (1.63s)\nPASS\n", true},
+		{"windows", "--- PASS: TestDeckBrowserExchange (0.01s)\r\nPASS\r\n", true},
+	} {
+		if got := exchangePassed.MatchString(tc.output); got != tc.want {
+			t.Errorf("%s: got %t, want %t", tc.name, got, tc.want)
+		}
+	}
 }

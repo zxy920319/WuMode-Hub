@@ -25,7 +25,7 @@ $body | wumode @w business workspace.bind
 
 ## 操作和回归证据
 
-每行列出同一组入口的验证位置。测试位于 `cmd/core`，其中 testWorkspaceBusiness、testBusinessAssistant 和 testBusinessProject 由 TestBusinessAccess 调用，testBusinessCLI 由 TestBusinessSessionCLI 调用。前者逐入口校验旧授权与撤销后拒绝，另验证重查和原键重放。后者需 WUMODE_TEST_BUSINESS_EXE 及 WUMODE_TEST_BUSINESS_PARITY=1。数据库使用独立 WUMODE_TEST_POSTGRES。外部 GitHub 服务使用测试替身。
+每行列出同一组入口的验证位置。测试位于 `cmd/core`，其中 testWorkspaceBusiness、testBusinessAssistant 和 testBusinessProject 由 TestBusinessAccess 调用，testBusinessCLI 由 TestBusinessSessionCLI 调用。前者逐入口校验旧授权与撤销后拒绝，另验证重查和原键重放。后者使用 WUMODE_TEST_BUSINESS_EXE 指定的当前 Client，默认核对跨会话目标、读写、冲突及撤权。见[联验步骤](../docs/external-agent-login.zh-CN.md#跨端联验)。数据库使用独立 WUMODE_TEST_POSTGRES。外部 GitHub 服务使用测试替身。
 
 | 操作 | 成功路径 | 拒绝路径 | 恢复与回读 | 输入与约束 |
 |---|---|---|---|---|
@@ -44,4 +44,4 @@ $body | wumode @w business workspace.bind
 
 records 只列所选版本的 candidate 和同一记录 ID 的后续版本。分别核对批准、行动、落实、效果验证，允许空数组。修订不会把旧决定转到新版。写入沿用网页共用的 workspace.retro，使用稳定 request_id 和完整的 ID、TicketID、RetroKind（success、failure 或 comparison）、Title、Body、Version（新建为零）。网页支持仅项目和一般类型。绑定工单后不可省略或更换工单，选定类型后不可省略类型。非最新基线返回 409。重试保留原请求，冲突时核对历史。
 
-新版 Client 的 review get、review create、review revise 使用相同 JSON 信封。写入先查 capabilities，再按确切版本回读。缺查询能力时不写。无数据迁移。用临时 PostgreSQL，设置 WUMODE_TEST_BUSINESS_EXE 为已编译客户端绝对路径并设置 WUMODE_TEST_BUSINESS_PARITY=1、WUMODE_TEST_REVIEW=1，运行 `go test ./cmd/core -run TestBusinessSessionCLI -count=1`。
+新版 Client 的 review get、review create、review revise 使用相同 JSON 信封。写入先查 capabilities，再按确切版本回读。缺查询能力时不写。无数据迁移。用临时 PostgreSQL，设置 WUMODE_TEST_BUSINESS_EXE 为已编译客户端绝对路径并设置 WUMODE_TEST_REVIEW=1，运行 `go test ./cmd/core -run TestBusinessSessionCLI -count=1`。

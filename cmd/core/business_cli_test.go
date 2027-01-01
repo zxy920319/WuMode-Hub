@@ -11,17 +11,9 @@ import (
 )
 
 // Reuse TestBusinessSessionCLI's real TLS Hub, issued credentials and isolated
-// DPAPI profile. Older builds still exercise the session journey. Set
-// WUMODE_TEST_BUSINESS_PARITY=1 to require this additional journey as well.
-func testBusinessCLI(t *testing.T, run func(uuid.UUID, bool, string, ...string) []byte, project, ticket, chat, other uuid.UUID, guide []byte) func() {
+// DPAPI profile. Exercise the operations directly, independent of help text.
+func testBusinessCLI(t *testing.T, run func(uuid.UUID, bool, string, ...string) []byte, project, ticket, chat, other uuid.UUID) func() {
 	t.Helper()
-	if !bytes.Contains(guide, []byte("business <operation>")) {
-		if os.Getenv("WUMODE_TEST_BUSINESS_PARITY") == "1" {
-			t.Fatal("expected a CLI with bundled business guidance")
-		}
-		t.Log("legacy CLI guide detected, skipping business operation checks")
-		return func() {}
-	}
 	must := func(err error) {
 		t.Helper()
 		if err != nil {

@@ -8,7 +8,7 @@
 - 仅本机时，按 Deck 仓库 desktop/CLIENT.md 使用受控摘要和已有作业查询。Client 的 desktop check-binding 只比较本机绑定指纹，不能证明宿主运行或获得远程权限。
 - 共存时分别核对项目、设备、执行和快照。上报方只有一个。Desktop 原生配对和本人确认保留在本机。
 
-升级前在独立目录验证候选程序，保留原二进制和加密配置。回退时使用原程序复查同一票和会话，撤销后旧程序也必须拒绝。不要将密文或令牌复制到仓库。复测时用临时 PostgreSQL 的 WUMODE_TEST_POSTGRES，设置 WUMODE_TEST_PREVIOUS_EXE 和 WUMODE_TEST_BUSINESS_EXE 为可信旧版及候选版的不同绝对路径，设置 WUMODE_TEST_BUSINESS_PARITY=1。运行 `go test ./cmd/core -count=1 -run TestBusinessSessionCLI`。此测试使用临时 HTTPS Hub、隔离用户目录和独立 CLI 进程，覆盖无 Codex 环境、更新回退、跨项目拒绝与断线对账。原生 Desktop 宿主及摘要管道的验收见 ASSISTANT-054。
+升级前在独立目录验证候选程序，保留原二进制和加密配置。回退时使用原程序复查同一票和会话，撤销后旧程序也必须拒绝。不要将密文或令牌复制到仓库。复测时用临时 PostgreSQL 的 WUMODE_TEST_POSTGRES，设置 WUMODE_TEST_PREVIOUS_EXE 和 WUMODE_TEST_BUSINESS_EXE 为可信旧版及候选版的不同绝对路径。运行 `go test ./cmd/core -count=1 -run TestBusinessSessionCLI`。此测试使用临时 HTTPS Hub、隔离用户目录和独立 CLI 进程，覆盖无 Codex 环境、更新回退、跨项目拒绝与断线对账。原生 Desktop 宿主及摘要管道的验收见 ASSISTANT-054。
 
 先运行 `wumode projects --access`，按来源和项目 UUID 选择有效授权。`use_device_flag` 为真时，所有命令均使用 `wumode --device <设备 UUID> --project <项目 UUID>` 前缀，否则使用 `wumode --project <项目 UUID>`。运行 `status` 核对权限。`wumode projects` 只返回去重的 UUID。离线时列表可能不完整，不能据此要求重新授权。
 
@@ -166,3 +166,32 @@ schema_version 1 的 projects 只列实时通过身份、项目、读权限和�
 - 无 Hook 事件回执时 HOOK_WORKING 为 unknown，仍可使用手动命令。对照 Deck WI-119 的 desktop/CLIENT.md 样例（f75c755fde67b259720cfd6fdbcfe63c739face1），手动和自动发现分开判断。不将本机诊断直接作为设备租约回执。
 
 Windows 可把 WUMODE_DOCTOR_CLI 指向独立 Client 检出，在隔离测试数据库运行 `go test -count=1 ./cmd/core -run '^TestDeviceTicketMatrix$/^doctor_CLI$'`。测试通过临时 HTTPS Hub、真实 CLI 进程与临时 DPAPI 配置核对并发选择、拒绝及撤权。
+
+## 跨端联验
+
+在 Windows 上使用当前 Client、Edge 和可丢弃的 PostgreSQL。先把 `WUMODE_TEST_POSTGRES` 指向隔离测试库，在 Hub 根目录运行 `npm ci --ignore-scripts`。以下 PowerShell 示例假设相邻的 WuMode-Cli 目录已检出与被测 Client 对应的提交。记录两个仓库的提交号及 `wumode --version`，不要把数据库连接信息写入报告。
+
+```powershell
+if (!$env:WUMODE_TEST_POSTGRES) { throw '需要隔离测试库' }
+$previousClient = $env:WUMODE_TEST_BUSINESS_EXE
+$previousPair = $env:PAIR_TEST_BINARY
+$pair = Join-Path $env:TEMP ("pair-" + [guid]::NewGuid() + ".exe")
+try {
+    $env:WUMODE_TEST_BUSINESS_EXE = (Get-Command wumode -CommandType Application -ErrorAction Stop).Source
+    $env:PAIR_TEST_BINARY = $pair
+    go -C ../WuMode-Cli test -c -o $pair ./cmd/wumode
+    if ($LASTEXITCODE) { throw 'Client 测试程序构建失败' }
+    $result = go test -count=1 -v ./cmd/core -run '^(TestBusinessSessionCLI|TestDeckBrowserPairing)$'
+    $result
+    if ($LASTEXITCODE) { throw '联验失败' }
+    foreach ($name in 'TestBusinessSessionCLI', 'TestDeckBrowserPairing') {
+        if (!($result -cmatch "^--- PASS: $name ")) { throw "$name 缺少通过记录" }
+    }
+} finally {
+    $env:WUMODE_TEST_BUSINESS_EXE = $previousClient
+    $env:PAIR_TEST_BINARY = $previousPair
+    Remove-Item -LiteralPath $pair -ErrorAction SilentlyContinue
+}
+```
+
+第一项用已安装的 Client 检查两个会话读到同一目标和发布依据，重复提交只写一次，冲突被拒绝，撤权后旧回执不能再用。第二项用 Client 测试程序、浏览器和临时 Hub 验证配对、轮询与新会话发现。空匹配或跳过子测试均无法证明配对成功。两项均使用临时身份，未覆盖原生 Deck 接单、真实模型执行或设备重启。

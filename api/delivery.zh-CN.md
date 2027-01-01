@@ -94,7 +94,7 @@ T10 样例见 cmd/core/code_gate_test.go。主仓 plan 的 RequiredPRs 可明确
 
 无表结构变化。先升级 Hub，再启用 Client 显式 ticket-hook。回退 Client 可继续用原流程。使用新增台账动作后旧版服务无法重放，回退服务时保留新事件读取逻辑或前向修复，不能删除交付历史。查询原完成回执时，把原始 complete 的 request_id 改名为 object_id，保留相同执行、版本、材料和会话，传 kind=delivery_gaps。只在已完成且原请求内容与本会话回执吻合时返回 matching_completion_receipt=true。查询不会重提写入。
 
-自动化验证使用 TestOwnerSessions、TestNineTicketsIndependentDelivery、TestOwnerSuperseded。临时库配合 WUMODE_TEST_BUSINESS_EXE、WUMODE_TEST_BUSINESS_PARITY=1 和 WUMODE_TEST_TICKET_HOOK=1 运行 TestBusinessSessionCLI，可验证真实 CLI 进程与临时 Hub。GitHub 多 PR、九票发布及回滚使用测试数据。无外部模型、无实际发布。
+自动化验证使用 TestOwnerSessions、TestNineTicketsIndependentDelivery、TestOwnerSuperseded。临时库配合 WUMODE_TEST_BUSINESS_EXE 和 WUMODE_TEST_TICKET_HOOK=1 运行 TestBusinessSessionCLI，可验证真实 CLI 进程与临时 Hub。GitHub 多 PR、九票发布及回滚使用测试数据。无外部模型、无实际发布。
 
 项目交付栏按授权范围内的目标与状态筛选，计数以完整清单为准。同一成果在两个环境待验证时分别计入。Main 显示最近登记项，展开可查看完整提交和工单。准备部署入口沿用项目模板，查看与配置不执行部署。
 
