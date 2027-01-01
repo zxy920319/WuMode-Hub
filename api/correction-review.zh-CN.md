@@ -6,4 +6,4 @@
 
 同一项目中只按三项完全相同的标签提议核对。统计的是报告数，不能证明同一错误独立发生多次。输出仅包含分组、建议路径、报告修订以及关联候选的最新编号、状态和版本。审批或引用不能证明生效。复用原记录的独立验效工单，区分 effective、unchanged、regressed 和 unknown。失效时建议修订或停用，先由本人核对原范围和受影响的记录。此查询不写入任何资料，也不依赖 Memory 已开启。
 
-`TestBusinessAccess` 通过临时 PostgreSQL 核对查重、分组、同键重放、并发版本和独立验效。以 `WUMODE_TEST_FOUNDATIONS=1` 和 `WUMODE_TEST_BUSINESS_EXE` 指向配套测试客户端运行 `TestBusinessSessionCLI` 可验证跨会话读取。
+`TestBusinessAccess` 通过临时 PostgreSQL 核对查重、分组、同键重放、并发版本和独立验效。以 `WUMODE_TEST_BUSINESS_EXE` 指向配套测试客户端运行 `TestBusinessSessionCLI` 可验证跨会话读取。
