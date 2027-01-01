@@ -12,7 +12,8 @@
 
 - 看板搜索完整编号可跨当前筛选定位。复制链接生成 `#board?project=<项目 UUID>&ticket=HUB-001`。详情 `GET /app/board/<项目 UUID>/HUB-001` 也接受 UUID。快速创建及完整创建沿用 HTTP 204，响应头 `WuMode-Ticket-Key` 返回编号；升级期间也写旧的 `WuMode-Ticket-Key`。
 - 已绑定设备在原项目使用新版 CLI，沿用相同设备及项目参数。给 `history`、`context` 或 `evidence` 传入 `{"ticket_key":"HUB-001"}`。查询忽略大小写，禁止同时传入 UUID。未找到返回 404。未准备执行的任务先查 history，context 仍遵守原有准备条件。
-- `manage` 的 task 成功和重放返回 `ticket_id` 与 `ticket_key`。写操作和关联字段继续使用 UUID。history 的 tasks 增加 key、parent_key 和 dependency_keys，overview 增加 ProjectKey 和 TicketKeys。context 的 ticket_key 和 related_ticket_keys 在快照外，保留原始摘要、版本及证据。旧 CLI 可继续使用 UUID，可能忽略新增字段。
+- `overview` 用 `ProjectKey` 标识项目，保留仓库绑定和规则依据。普通查询不加载项目票号表或近期交付记录。按票号读取 `context` 即可取得本票的 `ticket_id`、`ticket_key` 和相关票号 `related_ticket_keys`。编号位于快照外，保留原始摘要、版本及证据。
+- `manage` 的 task 成功和重放返回 `ticket_id` 与 `ticket_key`。写操作和关联字段使用 UUID。需要项目历史时，`history` 的 tasks 提供 key、parent_key 和 dependency_keys。需要交付记录时显式读取 `business workspace.changes`。
 - `ticket_work` 插入成功后在同一事务内对项目计数行执行原子 upsert，再写入不可变的 `ticket_numbers`。重复插入未命中不会发号。项目和编号有组合唯一约束。转移时保留原编号与来源占用，在目标项目登记该编号，冲突时整个事务失败。查询只解析当前项目中的实际票据。取消、归档及清理记录都不回收编号。
 
 ## 上线前预览
