@@ -1,6 +1,7 @@
 # WuMode Hub
 <!-- wumode:start -->
 只读查票直接运行 `wumode brief 676 677`（替换票号），跨项目用 `wumode brief --project hub 676 677`。
+Windows 的 brief 需读取用户 AppData 下的授权并联网。若宿主沙箱限制访问，首次运行就通过宿主的权限请求机制为该只读命令申请所需访问，遵守拒绝。
 无需预读文件、Skill 或授权列表。查询不得认领或改票。
 <!-- wumode:end -->
 变更前按[执行与交付规则](docs/agent-workflow.md)核对当前要求、归属和权限。
