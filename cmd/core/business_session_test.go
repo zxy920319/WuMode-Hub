@@ -173,8 +173,11 @@ func TestBusinessSessionCLI(t *testing.T) {
 	post("", map[string]any{"ID": ticket, "Project": original, "Title": "Shared work"})
 	post("/edit", db.BoardEdit{ID: ticket, Project: original, Version: 1, Request: uuid.New(), Title: "Shared work", Description: "Verify delivery", Tags: []string{}, Plan: &db.BoardPlan{Type: "general", Prepared: true, Criteria: []string{"Works"}}})
 	var syncCalls atomic.Int32
-	var loseCreate, loseResponse, loseReport, offlineReport, loseComplete atomic.Bool
+	var loseCreate, loseResponse, loseReport, offlineReport, loseComplete, beforeFile atomic.Bool
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == remote.Prefix+"files" && beforeFile.Swap(false) {
+			panic(http.ErrAbortHandler)
+		}
 		if r.URL.Path == remote.Prefix+"report" && offlineReport.Load() {
 			panic(http.ErrAbortHandler)
 		}
@@ -267,7 +270,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		return response
 	}
-	testUnboundDelivery(t, run, original, chat, other)
+	checkRevokedFile := testUnboundDelivery(t, run, original, chat, other, &beforeFile, &loseComplete)
 	t.Run("milestone handoff", func(t *testing.T) {
 		parent, child := uuid.New(), uuid.New()
 		write := func(id uuid.UUID, version int64, payload string) remote.Response {
@@ -550,6 +553,13 @@ func TestBusinessSessionCLI(t *testing.T) {
 	if !bytes.Contains(ticketCommand(other, true, "sync"), []byte(`"status":"synced"`)) {
 		t.Fatal("original request did not reconcile")
 	}
+	var accepted, stale int
+	must(pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE execution_id=$1 AND summary='delivered once'),
+		count(*) FILTER (WHERE summary='stale') FROM remote_progress WHERE execution_id IN ($1,$2)`,
+		*resumed.Execution, *started.Execution).Scan(&accepted, &stale))
+	if accepted != 1 || stale != 0 || read(chat, original, "context", remote.Request{Ticket: ticket}).LatestProgress != "delivered once" {
+		t.Fatal("progress missing, duplicated or attributed to a former executor")
+	}
 	t.Log("stale continuation refused, accepted explicit take and reconciled a lost report response")
 	create := func(name, want string) uuid.UUID {
 		t.Helper()
@@ -622,6 +632,9 @@ func TestBusinessSessionCLI(t *testing.T) {
 	}
 	count(0)
 	t.Log("recovered an interrupted post-commit response and acknowledged it after readback")
+	if os.Getenv("WUMODE_TEST_MERGED_HANDOFF") == "1" {
+		testMergedHandoff(t, store, actor, original, chat, other, read, command)
+	}
 	if os.Getenv("WUMODE_TEST_RELEASE_JOURNEY") == "1" {
 		running := runJourney(t, pool, w, recovered, actor)
 		snapshot := read(chat, recovered, "manage", remote.Request{Kind: "delivery_status"})
@@ -658,6 +671,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 	count(0)
 	restart()
 	checkRevokedBusiness()
+	checkRevokedFile()
 	if previous != "" {
 		exe = previous
 		run(chat, false, "{}", "--project", original.String(), "status")
@@ -665,6 +679,11 @@ func TestBusinessSessionCLI(t *testing.T) {
 	}
 	if !bytes.Contains(ticketCommand(other, false, "sync"), []byte("conflict")) {
 		t.Fatal("revoked offline write was not stopped")
+	}
+	var leaked bool
+	must(pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM remote_progress WHERE execution_id=$1 AND summary='offline draft')", *resumed.Execution).Scan(&leaked))
+	if leaked {
+		t.Fatal("revoked request persisted despite sync rejection")
 	}
 	for _, id := range []uuid.UUID{chat, other, uuid.New()} {
 		for _, p := range []uuid.UUID{original, added, recovered} {

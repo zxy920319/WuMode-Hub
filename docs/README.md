@@ -20,6 +20,8 @@ Current development starts with [WuMode Hub](../README.md), [Core and deployment
 
 [个人记忆与项目经验](memory-work.zh-CN.md) 说明使用方式、接口、本地 Git 切换和恢复演练。
 
+[已授权用户的六条核心流程](core-journeys.zh-CN.md) 汇总跨端交付、持续使用、换人接续、记忆和异常恢复的复跑步骤与证据边界。
+
 ## Historical product records
 
 The sections below describe prior releases and decisions. Resolve archived code, prototype and evidence paths in the [pre-retirement tree](https://github.com/zxy920319/WuMode-Hub/tree/9a44915d396a65cb0e0f7b1fd0bbadae5da4356f). Earlier execution boundaries apply to the historical rounds they describe.
