@@ -319,13 +319,30 @@ func TestDeliveryPostgres(t *testing.T) {
 	must(server.adopt(ctx, owner, adopt))
 	inherited, err := server.overview(ctx, other)
 	must(err)
-	if !strings.Contains(string(inherited.Principles), "inherited") || len(inherited.Recent) != 0 {
+	if !strings.Contains(string(inherited.Principles), "inherited") || inherited.ID != other || inherited.ProjectKey != "SECOND" {
 		t.Fatal("incorrect project context")
 	}
 	o, err := server.overview(ctx, p)
 	must(err)
-	if len(o.Recent) != 1 || o.Recent[0].ID != rows[0].ID {
-		t.Fatal("overview mismatch")
+	var binding struct {
+		ID     int64
+		Branch string
+	}
+	must(json.Unmarshal(o.Repository, &binding))
+	if o.ID != p || o.ProjectKey != "TEST" || binding.ID != 1478474222 || binding.Branch != "main" {
+		t.Fatal("overview lost project identity or repository binding")
+	}
+	data, err := json.Marshal(o)
+	must(err)
+	var fields map[string]json.RawMessage
+	must(json.Unmarshal(data, &fields))
+	if fields["TicketKeys"] != nil || fields["Recent"] != nil {
+		t.Fatal("overview includes a ticket index or delivery history")
+	}
+	deliveries, err := server.changes(ctx, p, 0)
+	must(err)
+	if len(deliveries) != 1 || deliveries[0].ID != rows[0].ID {
+		t.Fatal("explicit delivery history mismatch")
 	}
 	if os.Getenv("WUMODE_LIVE_PR74") == "yes" {
 		_, err = pool.Exec(ctx, "INSERT INTO delivery_sync(workspace_id,project_id,revision,cursor_at) VALUES($1,$2,1,'2026-12-14T10:19:00Z')", ws, p)

@@ -40,6 +40,15 @@ func TestBoardIndexPostgres(t *testing.T) {
 		return rec.Body.Bytes()
 	}
 	path := "/" + p.String()
+	overviewSize := func() int {
+		t.Helper()
+		o, err := s.overview(ctx, p)
+		must(err)
+		raw, err := json.Marshal(o)
+		must(err)
+		return len(raw)
+	}
+	emptySize := overviewSize()
 	for _, n := range []int{10, 100} {
 		_, err = pool.Exec(ctx, `INSERT INTO ticket_work(workspace_id,project_id,id,state)
  SELECT $1,$2,gen_random_uuid(),CASE WHEN i%10=0 THEN 'todo' ELSE 'done' END FROM generate_series(1,$3::int)i`, ws, p, n)
@@ -51,6 +60,10 @@ func TestBoardIndexPostgres(t *testing.T) {
 SELECT $1,$2,id,1,$3,'todo','done','',now()+row_number() OVER (ORDER BY id)*interval '1 minute'
  FROM ticket_work WHERE project_id=$2 AND state='done' ON CONFLICT DO NOTHING`, ws, p, owner)
 		must(err)
+		// A revision counter can gain digits, but the result must not grow per ticket.
+		if size := overviewSize(); size > emptySize+16 {
+			t.Fatalf("overview grew from %d to %d bytes after adding %d tickets", emptySize, size, n)
+		}
 		var entries []boardEntry
 		for _, suffix := range []string{"", "?index=1"} {
 			read(path + suffix)
