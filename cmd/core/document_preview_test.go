@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -87,6 +89,11 @@ func TestPreviewIntentVariants(t *testing.T) {
 		{"conflict", "修改项目指令，但不要改项目指令。", "clarify", map[string]string{"rules": "candidate"}},
 		{"question", "是否可以同时改项目指令和交互规范？", "preview", map[string]string{"rules": "primary", intentUI: "primary"}},
 		{"postfix", "交互规范仅供参考，修改项目指令", "preview", map[string]string{"rules": "primary", intentUI: "review"}},
+		{"postfix negative", "项目指令不要动，修改交互规范", "preview", map[string]string{intentUI: "primary"}},
+		{"new sentence", "不要动项目指令. 只改交互规范", "preview", map[string]string{intentUI: "primary"}},
+		{"adjacent negative", "修改项目指令 不要改交互规范", "preview", map[string]string{"rules": "primary"}},
+		{"review list", "对照项目指令和交互规范，只改共享架构", "preview", map[string]string{"rules": "review", intentUI: "review", intentArch: "primary"}},
+		{"exclude list", "不要动项目指令和交互规范，只改共享架构", "preview", map[string]string{intentArch: "primary"}},
 		{"implicit", "修改 Hub 弹窗，交互规范不在范围内", "preview", map[string]string{"DESIGN.md": "primary"}},
 		{"repeat", "对照项目指令，只改交互规范和 docs/interaction-standard.zh-CN.md", "preview", map[string]string{"rules": "review", intentUI: "primary"}},
 	} {
@@ -103,6 +110,95 @@ func TestPreviewIntentVariants(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) { checkPreview(t, pilotSources(), tc) })
 		}
 	}
+}
+
+func TestPreviewIntentScope(t *testing.T) {
+	const design = "data/spaces/wumode/DESIGN.md"
+	const glossary = "AI-Collaboration-Board-Docs/GLOSSARY.md"
+	for _, tc := range []intentCase{
+		{"root", "只改仓库根目录的 DESIGN.md", "preview", map[string]string{"DESIGN.md": "primary"}},
+		{"space", "改 WuMode Space 里的 DESIGN.md", "preview", map[string]string{design: "primary"}},
+		{"two scopes", "对照仓库根目录的 DESIGN.md，修改 WuMode Space 的 DESIGN.md", "preview", map[string]string{design: "primary", "DESIGN.md": "review"}},
+		{"root last", "修改 data/spaces/wumode/DESIGN.md，仓库根目录 DESIGN.md 仅供参考", "preview", map[string]string{design: "primary", "DESIGN.md": "review"}},
+		{"ambiguous", "DESIGN.md", "clarify", map[string]string{design: "candidate", "DESIGN.md": "candidate"}},
+		{"web", "修改 apps/web 下的 README.md", "preview", map[string]string{intentWeb: "primary"}},
+		{"trailing location", "改 README.md 的安装说明，位置在 apps/web 下面。", "preview", map[string]string{intentWeb: "primary"}},
+		{"trailing audience", "Update the README.md for the offline installer.", "preview", map[string]string{intentOffline: "primary"}},
+		{"uncertain location", "设计文档在仓库还是共享空间？", "clarify", map[string]string{design: "candidate", "DESIGN.md": "candidate"}},
+		{"full title in sentence", "请更新 WuMode 文档体系与 Wish｜Document Registry", "preview", map[string]string{"spec": "primary"}},
+		{"api", "更新 API 目录里的 README.md", "preview", map[string]string{intentAPI: "primary"}},
+		{"offline", "更新 offline installer 的 README.md", "preview", map[string]string{intentOffline: "primary"}},
+		{"suffix hint", "改 README.md（apps/web 目录）", "preview", map[string]string{intentWeb: "primary"}},
+		{"adjacent hints", "改 apps/web 下的 README.md 和 API 目录的 README.md", "preview", map[string]string{intentWeb: "primary", intentAPI: "primary"}},
+		{"full path then bare", "对照 api/README.md，修改 README.md", "clarify", map[string]string{intentWeb: "candidate", intentAPI: "candidate", intentOffline: "candidate"}},
+		{"no hint", "修改 README.md", "clarify", map[string]string{intentAPI: "candidate", intentWeb: "candidate", intentOffline: "candidate"}},
+		{"conflicting hints", "apps/web 或 API 目录中的 README.md", "clarify", map[string]string{intentAPI: "candidate", intentWeb: "candidate"}},
+		{"exact only", "只按完整路径找 docs/retired/README.md，不要猜", "clarify", nil},
+		{"sentence", "Update " + glossary + ".", "preview", map[string]string{glossary: "primary"}},
+		{"backup", "改 " + glossary + ".bak", "clarify", nil},
+		{"unknown suffix", "改 docs/api/README.md", "clarify", nil},
+		{"quoted", "请更新《WuMode 文档体系与 Wish｜Document Registry》的内容", "preview", map[string]string{"spec": "primary"}},
+		{"generated", "修改 FULL-SPEC.md 里面的术语", "preview", map[string]string{readingDir + "FULL-SPEC.md": "generated", glossary: "primary"}},
+		{"chapter path", "修改 FULL-SPEC.md 中的 " + glossary, "preview", map[string]string{readingDir + "FULL-SPEC.md": "generated", glossary: "primary"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkPreview(t, pilotSources(), tc) })
+	}
+	s := pilotSources()
+	if !reflect.DeepEqual(s.preview(glossary), s.preview(glossary+".")) {
+		t.Error("punctuation changed plan")
+	}
+	s.Entries = append(s.Entries, sourceEntry{Source: "git", Kind: "file", ID: "17/docs/交互规范 draft.md", Path: "docs/交互规范 draft.md"})
+	checkPreview(t, s, intentCase{"unicode path", "修改 `docs/交互规范 draft.md`", "preview", map[string]string{"17/docs/交互规范 draft.md": "primary"}})
+	checkPreview(t, s, intentCase{"visible path", "请改 docs/交互规范 draft.md。", "preview", map[string]string{"17/docs/交互规范 draft.md": "primary"}})
+	s.Entries = append(s.Entries, sourceEntry{Source: "hub", Kind: "spec", ID: "choice", Title: "还没选，先确认哪份"})
+	checkPreview(t, s, intentCase{"title with choice", "更新《还没选，先确认哪份》", "preview", map[string]string{"choice": "primary"}})
+	s.Entries = append(s.Entries, sourceEntry{Source: "hub", Kind: "spec", ID: "new", Title: "新标题", Aliases: []string{"指令，还是架构文档"}})
+	checkPreview(t, s, intentCase{"alias", "改“指令，还是架构文档”", "preview", map[string]string{"new": "primary"}})
+	s.Entries = append(s.Entries, sourceEntry{Source: "hub", Kind: "spec", ID: "other", Title: "指令，还是架构文档"})
+	checkPreview(t, s, intentCase{"duplicate title", "改“指令，还是架构文档”", "clarify", map[string]string{"new": "candidate", "other": "candidate"}})
+}
+
+func TestPreviewIntentNativeIDs(t *testing.T) {
+	s := pilotSources()
+	for i, entry := range s.Entries {
+		switch entry.Path {
+		case intentAPI:
+			s.Entries[i].ID = "719/" + intentAPI
+		case intentArch:
+			s.Entries[i].Kind, s.Entries[i].ID = "reference", "reference:architecture"
+		}
+	}
+	checkPreview(t, s, intentCase{"native IDs", "对照 api/README.md，只改共享架构和 " + intentArch, "preview", map[string]string{"719/" + intentAPI: "review", "reference:architecture": "primary"}})
+}
+
+func TestPreviewIntentAvailability(t *testing.T) {
+	for _, tc := range []struct {
+		source, status string
+		intentCase
+	}{
+		{"git", "restricted", intentCase{"restricted", "改 api/README.md", "unavailable", nil}},
+		{"memory", "restricted", intentCase{"git ready", "改 api/README.md", "preview", map[string]string{intentAPI: "primary"}}},
+		{"memory", "stale", intentCase{"partial", "同时更新项目指令和共享架构", "unavailable", nil}},
+		{"memory", "stale", intentCase{"memory path", "更新 " + intentArch, "unavailable", nil}},
+		{"git", "restricted", intentCase{"memory ready", "更新 " + intentArch, "preview", map[string]string{intentArch: "primary"}}},
+		{"memory", "restricted", intentCase{"explicit root", "改仓库根目录的 DESIGN.md", "preview", map[string]string{"DESIGN.md": "primary"}}},
+		{"git", "restricted", intentCase{"explicit space", "改 WuMode Space 的 DESIGN.md", "preview", map[string]string{"data/spaces/wumode/DESIGN.md": "primary"}}},
+		{"memory", "restricted", intentCase{"bare", "DESIGN.md", "unavailable", nil}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := pilotSources()
+			s.Status[tc.source] = tc.status
+			s.Entries = slices.DeleteFunc(s.Entries, func(e sourceEntry) bool { return e.Source == tc.source })
+			checkPreview(t, s, tc.intentCase)
+		})
+	}
+	s := pilotSources()
+	s.Entries = append(s.Entries, s.Entries[0])
+	s.selectEntries(sourceQuery{})
+	if s.Status["git"] != "conflict" {
+		t.Fatal("missing source conflict")
+	}
+	checkPreview(t, s, intentCase{"conflict", "修改项目指令和 api/README.md", "unavailable", nil})
 }
 
 func TestPreviewSources(t *testing.T) {

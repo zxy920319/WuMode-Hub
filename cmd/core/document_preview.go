@@ -1,7 +1,6 @@
 package main
 
 import (
-	"path"
 	"sort"
 	"strings"
 )
@@ -31,6 +30,7 @@ type docMention struct {
 const readingDir = "AI-Collaboration-Board-Docs/"
 
 var (
+	readingSections = []struct{ word, file string }{{"prd", "docs/01-prd.md"}, {"术语", "GLOSSARY.md"}, {"glossary", "GLOSSARY.md"}, {"readme", "README.md"}}
 	projectRules    = docTarget{"hub", "instruction", "project_rules"}
 	architectureDoc = docTarget{"memory", "data/spaces/wumode/architecture/ARCHITECTURE.md", "shared_architecture"}
 	charterDoc      = docTarget{"memory", "data/spaces/wumode/collaboration.md", "shared_charter"}
@@ -52,17 +52,11 @@ func containsAny(text string, words ...string) bool {
 // Find object spans before interpreting surrounding words. In particular a
 // filename inside a longer path must not also select its namesakes.
 func (s sourceList) mentions(q string) []docMention {
-	var hits []docMention
+	hits := s.namedMentions(q)
 	find := func(target docTarget, words ...string) {
 		for _, word := range words {
-			for offset := 0; offset < len(q); {
-				i := strings.Index(q[offset:], word)
-				if i < 0 {
-					break
-				}
-				start := offset + i
-				offset = start + len(word)
-				hits = append(hits, docMention{start, offset, []docTarget{target}})
+			for _, pos := range mentionPositions(q, word) {
+				hits = append(hits, docMention{pos, pos + len(word), []docTarget{target}})
 			}
 		}
 	}
@@ -72,36 +66,22 @@ func (s sourceList) mentions(q string) []docMention {
 	find(sharedDesign, "共享设计", "共享品牌色", "共享品牌", "品牌色", "视觉基线")
 	find(localDesign, "弹窗", "hub 设计", "hub 专属", "本项目设计", "项目特例")
 	find(interactionDoc, "交互规范", "交互标准")
-	find(readingCopy, "full-spec.md", strings.ToLower(readingCopy.name))
 	if strings.Contains(q, "full-spec.md") {
-		for _, section := range []struct{ word, file string }{{"prd", "docs/01-prd.md"}, {"术语", "GLOSSARY.md"}, {"glossary", "GLOSSARY.md"}, {"readme", "README.md"}} {
-			find(docTarget{"git", readingDir + section.file, "chapter"}, section.word, strings.ToLower(readingDir+section.file))
+		for _, section := range readingSections {
+			find(docTarget{"git", readingDir + section.file, "chapter"}, section.word)
 		}
 	}
-	var fallback []docTarget
-	for _, e := range s.Entries {
-		if e.Kind == "project" || e.Path == "cmd/core/hub.css" {
-			continue
+	if len(hits) == 0 {
+		var fallback []docTarget
+		if len([]rune(q)) >= 4 {
+			fallback = s.titleTargets(q, true)
 		}
-		if e.Source == "hub" && len([]rune(q)) >= 4 && strings.Contains(strings.ToLower(strings.Join(append([]string{e.Title}, e.Aliases...), "\n")), q) {
-			fallback = append(fallback, docTarget{"hub", e.ID, "single_match"})
+		if containsAny(q, "设计文档", "设计规范") {
+			fallback = s.fileTargets("design.md", q)
 		}
-		lower := strings.ToLower(e.Path)
-		if lower == "" || path.Base(lower) == "full-spec.md" {
-			continue
+		if len(fallback) > 0 {
+			return []docMention{{0, len(q), fallback}}
 		}
-		prefix, suffix, found := strings.Cut(q, lower)
-		if found && strings.HasPrefix(suffix, ".") {
-			continue
-		}
-		if found && strings.Contains(lower, "/") && !strings.HasSuffix(prefix, "/") {
-			find(docTarget{e.Source, e.Path, "exact_path"}, lower)
-		} else if strings.Contains(q, path.Base(lower)) || containsAny(q, "设计文档", "设计规范") && path.Base(lower) == "design.md" {
-			fallback = append(fallback, docTarget{e.Source, e.Path, "single_match"})
-		}
-	}
-	if len(hits) == 0 && len(fallback) > 0 {
-		return []docMention{{0, len(q), fallback}}
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
 		if hits[i].start == hits[j].start {
@@ -118,16 +98,20 @@ func (s sourceList) mentions(q string) []docMention {
 	return out
 }
 
-const clauseBreak = "，,。；;！？!?\n"
+const clauseBreak = "，,。.；;！？!?\n"
 
-func mentionRole(before, after string) string {
+func mentionRole(before, after string, last bool) string {
 	if i := strings.LastIndexAny(before, clauseBreak); i >= 0 {
 		before = strings.TrimLeft(before[i:], clauseBreak)
 	}
 	if i := strings.IndexAny(after, clauseBreak); i >= 0 {
 		after = after[:i]
+		last = true
 	}
-	if containsAny(before, "不要动", "不要改", "不要修改", "不改", "别动", "别改", "不动", "排除") || containsAny(after, "保持原样", "不在范围内", "不变", "不修改") {
+	negative := func(s string) bool {
+		return containsAny(s, "不要动", "不要改", "不要修改", "不修改", "不改", "别动", "别改", "不动", "排除")
+	}
+	if negative(before) || containsAny(after, "保持原样", "不在范围内", "不变") || last && negative(after) {
 		return "exclude"
 	}
 	if containsAny(before, "对照", "参考", "参照") || containsAny(after, "仅供参考", "只作参考", "作为参考") {
@@ -167,7 +151,10 @@ func (s sourceList) preview(request string) changePlan {
 		return p
 	}
 	hits := s.mentions(q)
-	ask := containsAny(q, "还没选", "先确认哪份", "先让我选", "尚未确定")
+	undecided := func(text string) bool {
+		return containsAny(text, "还没选", "先确认哪份", "先让我选", "尚未确定")
+	}
+	ask := false
 	blocked, chapter := false, false
 	type key struct{ source, kind, id string }
 	roles := map[key]string{}
@@ -179,7 +166,11 @@ func (s sourceList) preview(request string) changePlan {
 				p.Unknown = append(p.Unknown, t.source+"/"+t.why)
 			}
 			if role == "primary" || role == "generated" {
-				blocked = true
+				if s.Status[t.source] == "ready" && t.why == "single_match" {
+					ask = true
+				} else {
+					blocked = true
+				}
 			}
 			return
 		}
@@ -195,10 +186,18 @@ func (s sourceList) preview(request string) changePlan {
 				}
 				continue
 			}
+			if role == "primary" && e.Source == "git" {
+				for _, section := range readingSections {
+					if strings.EqualFold(e.Path, readingDir+section.file) {
+						chapter = true
+					}
+				}
+			}
 			roles[k] = role
 			p.Items = append(p.Items, docChangeItem{sourceEntry: e, Why: t.why})
 		}
 	}
+	var previousRole string
 	for i, h := range hits {
 		left, right := 0, len(q)
 		if i > 0 {
@@ -207,15 +206,24 @@ func (s sourceList) preview(request string) changePlan {
 		}
 		if i+1 < len(hits) {
 			right = hits[i+1].start
+		} else {
+			ask = ask || undecided(q[h.end:])
 		}
-		role := mentionRole(q[left:h.start], q[h.end:right])
-		if len(h.targets) > 1 && role != "exclude" {
+		ask = ask || undecided(q[left:h.start])
+		role := mentionRole(q[left:h.start], q[h.end:right], i+1 == len(hits))
+		// In a coordinated list the same verb governs each object until
+		// another instruction or a clause boundary changes it.
+		switch strings.TrimSpace(q[left:h.start]) {
+		case "和", "与", "及", "、":
+			if role == "primary" && previousRole != "" {
+				role = previousRole
+			}
+		}
+		previousRole = role
+		if len(h.targets) != 1 && role != "exclude" {
 			ask = true
 		}
 		for _, target := range h.targets {
-			if target.why == "single_match" && len(h.targets) == 1 && containsAny(q, "design.md", "设计文档", "设计规范", "readme.md") && (s.Status["memory"] != "ready" || s.Status["git"] != "ready") {
-				blocked = true
-			}
 			if role == "primary" {
 				switch target {
 				case charterDoc:
@@ -229,9 +237,6 @@ func (s sourceList) preview(request string) changePlan {
 				case readingCopy:
 					role = "generated"
 					p.Checks = []string{"npm run docs:build", "npm run docs:check"}
-				}
-				if target.why == "chapter" {
-					chapter = true
 				}
 			}
 			add(target, role, false)
