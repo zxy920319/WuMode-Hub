@@ -75,7 +75,7 @@ def verify_library(origin, cert, password, fresh, stage):
         if fresh:
             lesson = str(uuid4())
             for revision in (1, 2):
-                saved = memory("save", ID=lesson, RequestID=str(uuid4()), Revision=revision-1,
+                saved = memory("save", Version=memory("file_list")["Version"], ID=lesson, RequestID=str(uuid4()), Revision=revision-1,
                                Category="lesson", Title=name, Body=f"{name} marker {revision}",
                                Context="disposable", Evidence=f"source/{name}/{revision}")
                 require(saved["Status"] == "searchable" and saved["Revision"] == revision)
@@ -90,7 +90,7 @@ def verify_library(origin, cert, password, fresh, stage):
             require(row["ID"] == lesson and row["Revision"] == trace["Revision"] == version)
             require(row["Title"] == name and row["Body"] == f"{name} marker {version}")
             require(row["Evidence"] == trace["Evidence"] == f"source/{name}/{version}")
-            require(row["Commit"] == trace["Commit"] and len(row["Commit"]) == 40)
+            require(row["Commit"] == trace["Commit"] and row["Commit"].startswith("dir:"))
         require(history["Items"][0] == items[0])
         stage("export")
         bundle = memory("export", ID=lesson)
@@ -107,6 +107,6 @@ def verify_library(origin, cert, password, fresh, stage):
         previous = lesson
     stage("index")
     status = call("/owner/maintenance")
-    require(status["memory"] == "indexed")
+    require(status["memory"] == "ready")
     digest = hashlib.sha256(json.dumps(results, sort_keys=True).encode()).hexdigest()
     return digest, session["current"]

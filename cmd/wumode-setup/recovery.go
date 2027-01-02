@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -25,10 +24,8 @@ import (
 const maxDump = 128 << 20
 const format = "wumode-local-pg17-v2"
 
-// UUID, capture time, pack length, optional main object ID plus Git pack, PGDMP.
+// UUID, capture time, payload length, optional DIR1 plus managed tar, PGDMP.
 const headerSize = 16 + 8 + 4
-
-var gitHead = regexp.MustCompile("^[0-9a-f]{40}$")
 
 var badArchive = errors.New("backup authentication or format failed: verify the original key, archive and size")
 
@@ -118,7 +115,7 @@ func readBackup(path string, c cipher.AEAD) (snapshot, error) {
 		return snapshot{}, badArchive
 	}
 	s.memory = raw[headerSize : headerSize+length]
-	if length > 0 && (length < 44 || !gitHead.Match(s.memory[:40]) || string(s.memory[40:44]) != "PACK") {
+	if length > 0 && (length < 1028 || string(s.memory[:4]) != "DIR1") {
 		clear(data)
 		return snapshot{}, badArchive
 	}
@@ -139,48 +136,29 @@ func dbQuery(ctx context.Context, id, sql string) (string, error) {
 	return docker(ctx, strings.NewReader(sql), "exec", "-i", "--user", "nobody", id, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-d", "wumode")
 }
 
-// Only transfer objects reachable from the recorded main ref. Do not copy
-// repository config, hooks, temporary files, or device and transport keys.
-func (i instance) git(ctx context.Context, write bool, args ...string) *exec.Cmd {
-	mount := i.name("memory") + ":/memory"
-	if !write {
-		mount += ":ro"
-	}
-	flags := []string{"run", "--rm", "-i", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--user", "65534:65534", "-v", mount, "--entrypoint", "/usr/bin/git", i.Core, "--git-dir=/memory/library.git"}
-	return exec.CommandContext(ctx, "docker", append(flags, args...)...)
-}
-
+// The database and Memory volumes are offline during capture.
 func (i instance) packMemory(ctx context.Context, id string, buf *dumpBuffer) error {
-	head, e := dbQuery(ctx, id, "SELECT head FROM memory_local_refs WHERE writable AND workspace_id='"+i.Workspace.String()+"' AND NOT EXISTS (SELECT FROM memory_writes WHERE state='pending')")
-	tip, err := i.git(ctx, false, "rev-parse", "refs/heads/main").Output()
-	if e != nil || err != nil || !gitHead.MatchString(head) || strings.TrimSpace(string(tip)) != head {
-		return errors.New("Memory not synchronized: verify writable main and resolve pending writes before backup")
+	source := uuid.NewSHA1(i.Workspace, []byte("directory//memory/library"))
+	version, e := dbQuery(ctx, id, `SELECT s.commit_sha FROM memory_source_state st JOIN memory_snapshots s ON (s.workspace_id,s.source_id,s.id)=(st.workspace_id,st.source_id,st.active_snapshot)
+ WHERE st.workspace_id='`+i.Workspace.String()+`' AND st.source_id='`+source.String()+`'
+ AND NOT EXISTS(SELECT FROM memory_writes WHERE state='pending')
+ AND NOT EXISTS(SELECT FROM memory_actions WHERE file_intent IS NOT NULL)`)
+	if e != nil || !strings.HasPrefix(version, "dir:") {
+		return errors.New("Memory unavailable or pending")
 	}
-	if _, err = buf.Write([]byte(head)); err != nil {
-		return err
+	if _, e = buf.Write([]byte("DIR1")); e != nil {
+		return e
 	}
-	pack := i.git(ctx, false, "pack-objects", "--stdout", "--revs")
-	pack.Stdin = strings.NewReader(head + "\n")
-	pack.Stdout = struct{ io.Writer }{buf}
-	if pack.Run() != nil {
-		return errors.New("Memory pack failed: check storage and 128 MiB limit")
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL", "--user", "65534:65534", "-v", i.name("memory")+":/memory:ro", "-e", "WUMODE_MEMORY_DIR=/memory/library", "-e", "WUMODE_MEMORY_KIT=1", i.Core, "memory-kit-pack", version)
+	cmd.Stdout = struct{ io.Writer }{buf}
+	if cmd.Run() != nil {
+		return errors.New("Memory changed or cannot archive within 128 MiB")
 	}
 	binary.BigEndian.PutUint32(buf.Bytes()[24:headerSize], uint32(buf.Len()-headerSize))
 	return nil
 }
-
 func (i instance) restoreMemory(ctx context.Context, memory []byte) error {
-	// This volume belongs to the new clone. Replace only its freshly seeded ref.
-	old, err := i.git(ctx, false, "rev-parse", "refs/heads/main").Output()
-	if err != nil || !gitHead.Match(bytes.TrimSpace(old)) {
-		return badArchive
-	}
-	unpack := i.git(ctx, true, "index-pack", "--stdin", "--strict")
-	unpack.Stdin = bytes.NewReader(memory[40:])
-	if unpack.Run() != nil || i.git(ctx, true, "update-ref", "refs/heads/main", string(memory[:40]), strings.TrimSpace(string(old))).Run() != nil {
-		return errors.New("cannot restore Memory objects or main")
-	}
-	return nil
+	return i.runCore(ctx, bytes.NewReader(memory[4:]), "memory-kit-unpack")
 }
 
 func (i instance) backup(ctx context.Context, path string, c cipher.AEAD) error {
@@ -252,7 +230,11 @@ func (i instance) restore(ctx context.Context, dir string, s snapshot) error {
 	if publish(filepath.Join(dir, "restoring.json"), i) != nil {
 		return errors.New("select an empty private restore directory")
 	}
-	if e := i.prepareStorage(ctx, "new"); e != nil {
+	mode := "new"
+	if len(s.memory) > 0 {
+		mode = "restore"
+	}
+	if e := i.prepareStorage(ctx, mode); e != nil {
 		return e
 	}
 	if len(s.memory) > 0 {

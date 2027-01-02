@@ -207,6 +207,10 @@ func (i instance) volumes(ctx context.Context, dir string) error {
 }
 
 func (i instance) prepareStorage(ctx context.Context, mode string) error {
+	restoring := mode == "restore"
+	if restoring {
+		mode = "new"
+	}
 	parts := []string{"db", "keys", "socket"}
 	if i.Files {
 		parts = append(parts, "files")
@@ -249,13 +253,13 @@ func (i instance) prepareStorage(ctx context.Context, mode string) error {
 		}
 		return errors.New("storage check failed: verify original database, files, Memory and key volumes, free space and permissions")
 	}
-	if i.Memory {
+	if i.Memory && !restoring {
 		action := "memory-kit-check"
 		if mode == "new" {
 			action = "memory-kit-init"
 		}
 		if err = i.runCore(ctx, nil, action); err != nil {
-			return errors.New("Memory unavailable: check free space, UID 65534 write access and original memory volume. Restore matching storage, never replace library.git")
+			return errors.New("Memory unavailable: check free space, UID 65534 write access and original memory volume. Restore matching storage, never replace library")
 		}
 	}
 	if i.Messaging {
@@ -279,7 +283,7 @@ func (i instance) runCore(ctx context.Context, input io.Reader, action string) e
 		args = append(args, "-i")
 	}
 	if i.Memory {
-		args = append(args, "-v", i.name("memory")+":/memory", "-e", "WUMODE_MEMORY_GIT_DIR=/memory/library.git", "-e", "WUMODE_MEMORY_KIT=1")
+		args = append(args, "-v", i.name("memory")+":/memory", "-e", "WUMODE_MEMORY_DIR=/memory/library", "-e", "WUMODE_MEMORY_KIT=1")
 	}
 	_, err := docker(ctx, input, append(args, i.Core, action)...)
 	return err

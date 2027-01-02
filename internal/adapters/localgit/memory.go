@@ -78,6 +78,14 @@ func (r *Repo) Head(ctx context.Context) (string, error) {
 	return r.hash(ctx, "", nil, "rev-parse", "--verify", r.ref+"^{commit}")
 }
 func (r *Repo) Tree(ctx context.Context, commit string) (knowledge.Manifest, error) {
+	return r.manifest(ctx, commit, false)
+}
+
+// ExportTree includes all managed blobs for the isolated migration only.
+func (r *Repo) ExportTree(ctx context.Context, commit string) (knowledge.Manifest, error) {
+	return r.manifest(ctx, commit, true)
+}
+func (r *Repo) manifest(ctx context.Context, commit string, all bool) (knowledge.Manifest, error) {
 	if !sha.MatchString(commit) {
 		return nil, ErrSource
 	}
@@ -94,7 +102,7 @@ func (r *Repo) Tree(ctx context.Context, commit string) (knowledge.Manifest, err
 		if !ok || !fs.ValidPath(name) || strings.Contains(name, "\\") {
 			return nil, ErrSource
 		}
-		if name != "registry/projects.yaml" && name != "registry/spaces.yaml" && !(strings.HasPrefix(name, "data/") && strings.HasSuffix(name, ".md")) {
+		if !all && name != "registry/projects.yaml" && name != "registry/spaces.yaml" && !(strings.HasPrefix(name, "data/") && strings.HasSuffix(name, ".md")) {
 			continue
 		}
 		f := strings.Fields(header)

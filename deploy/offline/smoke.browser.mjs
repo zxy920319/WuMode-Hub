@@ -116,7 +116,7 @@ try {
     assert.deepEqual(Object.keys(data).sort(), ["backup","certificate","checked_at","expires_at","files","memory","revision"]);
     assert.equal(data.revision, expectedBuild);
     assert.equal(data.files, "reachable");
-    assert.equal(data.memory, "indexed");
+    assert.equal(data.memory, "ready");
     assert.equal(data.certificate, "within_validity");
     assert.equal(data.backup, "check_on_host");
     const settings = await context.newPage();

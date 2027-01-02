@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,7 +92,7 @@ func TestMemoryEnvelopeBounds(t *testing.T) {
 	}
 	ws := uuid.New()
 	raw := binary.BigEndian.AppendUint64(ws[:], uint64(time.Now().Unix()))
-	memory := append(bytes.Repeat([]byte("a"), 40), []byte("PACKfixture")...)
+	memory := append([]byte("DIR1"), make([]byte, 1024)...)
 	for _, n := range []uint32{1, 40, 44, uint32(len(memory)), ^uint32(0)} {
 		payload := binary.BigEndian.AppendUint32(raw[:len(raw):len(raw)], n)
 		payload = append(append(payload, memory...), []byte("PGDMPtest")...)
@@ -107,4 +109,54 @@ func TestMemoryEnvelopeBounds(t *testing.T) {
 			t.Fatal("invalid Memory boundary", n)
 		}
 	}
+}
+
+func TestDirectoryKitClone(t *testing.T) {
+	image := os.Getenv("WUMODE_TEST_DIRECTORY_IMAGE")
+	if image == "" {
+		t.Skip("requires disposable local Core image without Git and PostgreSQL 17")
+	}
+	ctx := t.Context()
+	must := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	i := instance{Workspace: uuid.New(), Postgres: "postgres:17-alpine", Core: image, Memory: true, Files: true, Port: 39471}
+	target := i
+	target.Storage = uuid.New()
+	clean := func(v instance) {
+		for _, part := range []string{"db", "keys", "files", "socket", "memory", "tls"} {
+			name := v.name(part)
+			owner, e := docker(ctx, nil, "volume", "inspect", "--format", `{{index .Labels "wumode.install"}}`, name)
+			if e == nil && owner == i.Workspace.String() {
+				if _, e = docker(ctx, nil, "volume", "rm", name); e != nil {
+					t.Error(e)
+				}
+			}
+		}
+	}
+	defer clean(i)
+	defer clean(target)
+	must(i.prepareStorage(ctx, "new"))
+	must(i.localTLS(ctx, t.TempDir()))
+	must(i.setup(ctx, strings.NewReader(rand.Text())))
+	must(i.prepareStorage(ctx, "existing"))
+	must(i.setup(ctx, nil))
+	key := make([]byte, 32)
+	_, e := rand.Read(key)
+	must(e)
+	c, e := recoveryCipher(bytes.NewReader(key))
+	must(e)
+	path := filepath.Join(t.TempDir(), "offline")
+	must(i.backup(ctx, path, c))
+	snap, e := readBackup(path, c)
+	must(e)
+	if len(snap.memory) == 0 {
+		t.Fatal("missing directory")
+	}
+	must(target.restore(ctx, t.TempDir(), snap))
+	must(target.setup(ctx, nil))
+	must(target.backup(ctx, filepath.Join(t.TempDir(), "second"), c))
 }

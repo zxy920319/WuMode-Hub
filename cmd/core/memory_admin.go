@@ -32,6 +32,11 @@ func memoryAdmin(parent context.Context, action string) error {
 	if err == nil && server.memoryDir != "" {
 		idx := server.libraryIndex()
 		switch action {
+		case "memory-kit-bind":
+			if !kitStorage() {
+				return badMemory
+			}
+			return server.reconcileDirectory(ctx, false)
 		case "memory-sync", "memory-rebuild":
 			if err = server.reconcileDirectory(ctx, action == "memory-rebuild"); err != nil {
 				return err
@@ -44,7 +49,7 @@ func memoryAdmin(parent context.Context, action string) error {
 		if e != nil {
 			return e
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"source": "directory", "directory_id": idx.Source, "index": status})
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"source": "directory", "directory_id": idx.Source, "ready": server.memoryReadiness(ctx, idx) == nil, "index": status})
 	}
 	if err != nil || cfg == nil {
 		return githubapp.ErrInvalid

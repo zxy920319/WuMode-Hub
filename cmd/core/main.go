@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/memory"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memorydir"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/secretfiles"
 )
 
@@ -33,7 +34,7 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) == 2 {
+	if len(os.Args) == 2 || (len(os.Args) == 3 && os.Args[1] == "memory-kit-pack") {
 		switch os.Args[1] {
 		case "release-once":
 			if releaseOnce(ctx) != nil {
@@ -44,6 +45,22 @@ func main() {
 		case "reconcile-parent-acceptances":
 			if err := reconcileParents(ctx); err != nil {
 				slog.Error("parent acceptance reconciliation rejected")
+				os.Exit(1)
+			}
+			return
+		case "memory-kit-pack", "memory-kit-unpack":
+			if !kitStorage() {
+				os.Exit(1)
+			}
+			var e error
+			if os.Args[1] == "memory-kit-pack" && len(os.Args) == 3 {
+				e = memorydir.Pack(ctx, kitDir, os.Args[2], os.Stdout)
+			} else if os.Args[1] == "memory-kit-unpack" {
+				e = memorydir.Install(ctx, kitDir, os.Stdin)
+			} else {
+				os.Exit(1)
+			}
+			if e != nil {
 				os.Exit(1)
 			}
 			return
