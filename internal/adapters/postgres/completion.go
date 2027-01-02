@@ -8,6 +8,7 @@ import (
 	"time"
 )
 
+// These evidence adapters are separate from the remote completion gate (CompleteRemote).
 // CompletionReader composes the existing criterion and integration
 // checks with a complete ledger read in the authenticated workspace.
 type CompletionReader struct {

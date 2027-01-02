@@ -11,7 +11,7 @@ See the [distribution audit](../../docs/distribution-audit.zh-CN.md) before pack
 
 ## Local image lifecycle
 
-Use a local Docker context and Buildx. The dedicated wumode-hub-builds builder uses periodic BuildKit garbage collection with a 4 GB target. If only the legacy wumode-hub-builds builder exists, the build reuses it. Shared Docker caches stay untouched. Use a unique wumode: tag. Save the build command, Git revision, image ID, tag and run ID with the delivery record. Stream the image with docker save over the existing SSH transfer to avoid a second copy.
+Use a local Docker context and Buildx. The dedicated wumode-hub-builds builder uses periodic BuildKit garbage collection with a 4 GB target. Shared Docker caches stay untouched. Use a unique wumode: tag. Save the build command, Git revision, image ID, tag and run ID with the delivery record. Stream the image with docker save over the existing SSH transfer to avoid a second copy.
 
 For an authorized release run `IMAGE=wumode:$(git rev-parse --short HEAD) sh deploy/pi/build.sh ./your-delivery-command`. The command runs from the repository root with IMAGE, EXPECTED_ID, REVISION and RUN_ID exported. It must synchronously transfer the image, activate it and verify service health before returning. Without a command the build never deploys.
 
