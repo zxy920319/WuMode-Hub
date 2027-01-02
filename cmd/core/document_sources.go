@@ -180,7 +180,7 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 	rows, err := s.store.Pool.Query(ctx, `SELECT d.id,d.kind,coalesce(r.title,d.title),d.row_version,coalesce(d.published,0),coalesce(r.revision,0),d.archived,
  ARRAY(SELECT DISTINCT old.title FROM document_revisions old WHERE old.workspace_id=d.workspace_id AND old.project_id=d.project_id AND old.document_id=d.id AND old.title<>d.title AND old.title<>'' ORDER BY old.title)
  FROM documents d LEFT JOIN document_revisions r ON r.workspace_id=d.workspace_id AND r.project_id=d.project_id AND r.document_id=d.id AND r.revision=$3
- WHERE d.workspace_id=$1 AND d.project_id=$2 AND (NOT d.archived OR d.id=$4) AND ($3=0 OR r.revision IS NOT NULL)`, ws, p, query.Revision, query.Document)
+ WHERE d.workspace_id=$1 AND d.project_id=$2 AND ($4::uuid='00000000-0000-0000-0000-000000000000' OR d.id=$4) AND (NOT d.archived OR d.id=$4) AND ($3=0 OR r.revision IS NOT NULL)`, ws, p, query.Revision, query.Document)
 	if err != nil {
 		w.WriteHeader(503)
 		return

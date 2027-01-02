@@ -40,7 +40,26 @@ type capabilityAccess struct {
 	management                                          []string
 }
 
-func (s *ownerServer) capabilities(w http.ResponseWriter, r *http.Request, id db.SessionAccess, project uuid.UUID, out remote.Response) {
+func capabilitySelection(task json.RawMessage) (map[string]bool, bool) {
+	if len(task) == 0 {
+		return nil, true
+	}
+	var obj map[string]json.RawMessage
+	var names []string
+	if len(task) > 8192 || !uniqueBusinessJSON(task) || json.Unmarshal(task, &obj) != nil || len(obj) != 1 || json.Unmarshal(obj["operations"], &names) != nil || len(names) == 0 || len(names) > 100 {
+		return nil, false
+	}
+	selected := make(map[string]bool, len(names))
+	for _, name := range names {
+		if strings.TrimSpace(name) == "" || len(name) > 128 {
+			return nil, false
+		}
+		selected[name] = true
+	}
+	return selected, true
+}
+
+func (s *ownerServer) capabilities(w http.ResponseWriter, r *http.Request, id db.SessionAccess, project uuid.UUID, out remote.Response, selected map[string]bool) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	ctx, ws, actor := r.Context(), s.store.Workspace, uuid.MustParse(id.ActorID)
 	access := capabilityAccess{SessionAccess: id, protected: s.app != nil && project == s.app.project}
@@ -77,7 +96,15 @@ func (s *ownerServer) capabilities(w http.ResponseWriter, r *http.Request, id db
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	out.Context, _ = json.Marshal(capabilityReport{capabilitiesVersion, ws, project, actor, access.operations()})
+	ops := access.operations()
+	if selected != nil {
+		for name := range ops {
+			if !selected[name] {
+				delete(ops, name)
+			}
+		}
+	}
+	out.Context, _ = json.Marshal(capabilityReport{capabilitiesVersion, ws, project, actor, ops})
 	_ = json.NewEncoder(w).Encode(out)
 }
 
@@ -159,6 +186,9 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		add("board."+name, name, "", name, name != "status" && name != "overview" && name != "history")
 	}
 	add("board.history_events", "history", "", "history events", false)
+	add("board.history_document", "history", "", "history document", false)
+	add("board.history_candidates", "history", "", "history candidates", false)
+	add("board.history_export", "history", "", "history export", false)
 	add("board.move_candidates", "status", "move_candidates", "status move_candidates", false)
 	add("board.publication", "context", "publication", "context publication", true)
 	add("board.context-facts", "context-facts", "", "context-facts", true)

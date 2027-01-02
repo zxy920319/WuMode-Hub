@@ -340,11 +340,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if action == "manage" && in.Kind == "capabilities" {
-		if in.Ticket != uuid.Nil || in.Object != uuid.Nil || in.TicketKey != "" || len(in.Task) != 0 {
+		ops, valid := capabilitySelection(in.Task)
+		if in.Ticket != uuid.Nil || in.Object != uuid.Nil || in.TicketKey != "" || !valid {
 			w.WriteHeader(400)
 			return
 		}
-		s.capabilities(w, r, id, in.Project, out)
+		s.capabilities(w, r, id, in.Project, out, ops)
 		return
 	}
 	if action == "manage" && in.Kind == "automation" {
@@ -581,6 +582,10 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "history" {
+		if in.Kind != "" || in.Ticket != uuid.Nil && in.Object != in.Ticket || in.HistoryPage != "events" && in.HistoryPage != "export" && len(in.Task) > 0 {
+			w.WriteHeader(400)
+			return
+		}
 		if in.HistoryPage == "events" {
 			if !uniqueBusinessJSON(in.Task) {
 				w.WriteHeader(400)
@@ -592,7 +597,21 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else if in.HistoryPage == "" && in.BeforeRevision == 0 && in.ExactRevision == 0 && in.AfterSession == nil {
-			out.Context, err = q.ProjectHistory(ctx, workspace, in.Project, sid, in.Object)
+			if in.Object == uuid.Nil {
+				out.Context, err = q.HistoryProject(ctx, workspace, in.Project)
+			} else {
+				out.Context, err = q.ProjectHistory(ctx, workspace, in.Project, sid, in.Object)
+			}
+		} else if in.HistoryPage == "export" && in.Object == uuid.Nil && in.BeforeRevision == 0 && in.ExactRevision == 0 && in.AfterSession == nil {
+			if len(in.Task) > 0 && !uniqueBusinessJSON(in.Task) {
+				w.WriteHeader(400)
+				return
+			}
+			out.Context, err = q.HistoryExport(ctx, workspace, sid, in)
+			if errors.Is(err, db.ErrHistoryPage) {
+				w.WriteHeader(400)
+				return
+			}
 		} else {
 			out.Context, err = q.HistoryPage(ctx, workspace, in)
 			if errors.Is(err, db.ErrHistoryPage) {

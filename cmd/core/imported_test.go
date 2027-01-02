@@ -1102,6 +1102,35 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			t.Fatal("missing published text")
 		}
 		send("history", reader, remote.Request{HistoryPage: "sessions"}, 200)
+		for _, in := range []remote.Request{{HistoryPage: "document"}, {HistoryPage: "export", Object: doc}, {HistoryPage: "document", Object: doc, BeforeRevision: 1}, {Task: json.RawMessage(`{}`)}} {
+			send("history", reader, in, 400)
+		}
+		for _, page := range []string{"", "candidates", "export"} {
+			var fields map[string]json.RawMessage
+			must(json.Unmarshal(send("history", reader, remote.Request{HistoryPage: page}, 200).Context, &fields))
+			if fields["project"] == nil || (fields["sessions"] != nil) != (page == "export") || (fields["tasks"] != nil) != (page != "") {
+				t.Fatalf("wrong projection %q", page)
+			}
+		}
+		send("history", reader, remote.Request{HistoryPage: "export", Task: json.RawMessage(`{}`)}, 400)
+		send("history", reader, remote.Request{HistoryPage: "export", TicketKey: "missing"}, 404)
+		var page struct {
+			Next string `json:"next_cursor"`
+		}
+		export := remote.Request{HistoryPage: "export", Task: json.RawMessage(`{"limit":1}`)}
+		must(json.Unmarshal(send("history", reader, export, 200).Context, &page))
+		if page.Next == "" {
+			t.Fatal("missing export cursor")
+		}
+		export.Task, _ = json.Marshal(map[string]any{"limit": 1, "cursor": page.Next})
+		send("history", reader, export, 200)
+		selected := send("manage", reader, remote.Request{Kind: "capabilities", Task: json.RawMessage(`{"operations":["board.history_document"]}`)}, 200)
+		var report capabilityReport
+		must(json.Unmarshal(selected.Context, &report))
+		if len(report.Operations) != 1 || report.Operations["board.history_document"].Entry != "history document" {
+			t.Fatal("capability projection")
+		}
+		send("manage", reader, remote.Request{Kind: "capabilities", Task: json.RawMessage(`{"operations":[]}`)}, 400)
 		draft.Version = saved.Version
 		draft.Key = uuid.New()
 		draft.Summary = "后续修订"
@@ -1111,6 +1140,10 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			Documents []db.Document
 		}
 		must(json.Unmarshal(send("history", reader, remote.Request{Object: doc}, 200).Context, &result))
+		limited := send("history", reader, remote.Request{HistoryPage: "document", Object: doc, ExactRevision: 1}, 200)
+		result.Revisions = nil
+		result.Documents = nil
+		must(json.Unmarshal(limited.Context, &result))
 		if len(result.Revisions) != 1 || result.Revisions[0].Body != "草稿" || len(result.Documents) != 1 || result.Documents[0].Body != draft.Summary {
 			t.Fatal("draft and publication not isolated")
 		}

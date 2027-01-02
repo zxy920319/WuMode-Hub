@@ -373,8 +373,24 @@ grant records before retrying. Unknown targets return 404, invalid requests
 400, missing authentication 401, invalid origin or CSRF 403 and unavailable
 storage or keys 503.
 
-Use `history` with a document object_id to compare the draft in documents
-against revisions ordered newest first. For publication send `manage` with
+For v1 `history`, an empty selector returns only project metadata. Use
+`{"history_page":"candidates"}` for open tasks in board order with dependency
+keys, or `{"history_page":"export"}` for the explicit project audit including
+sessions. To page the explicit audit add `task: {"limit":50}` (1–100 rows)
+and then pass the returned next_cursor as task.cursor with the same limit.
+Append like-named arrays in order until the cursor is empty. Restart on a
+changed snapshot (400). For frequent reads, prefer indexed session and
+revision pages because the explicit audit builds the full snapshot. A ticket or
+object lookup excludes unrelated sessions. To compare a draft with a publication
+send `{"history_page":"document","object_id":"UUID","exact_revision":1}`.
+The context has project UUID and zero or one row in each of documents and
+revisions. Without exact_revision the published pointer is used. A missing
+revision never substitutes another one. Use the existing index and revisions
+pages for revision history. History requests allow up to 2 MiB.
+For manage kind capabilities, optionally supply `task.operations` as a list
+of 1–100 operation names. The response omits unrequested and unknown names.
+Use the normal authorization check on every call.
+ For publication send `manage` with
 kind `publish_spec` or `publish_instruction`, object_id, the inspected row_version,
 a fresh request_id and a change note in summary. Publication snapshots the
 stored draft. Never resend its body as the change note. Re-read after success.
