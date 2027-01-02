@@ -45,6 +45,15 @@ func (s *Snapshot) Read(ctx context.Context, name string, limit int64) ([]byte, 
 	return bytes.Clone(b), nil
 }
 
+// Project attachments participate in the version and recovery protocol but
+// never enter the text corpus.
+func Attachment(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".txt", ".csv", ".bin":
+		return true
+	}
+	return false
+}
 func Scan(ctx context.Context, dir string) (*Snapshot, error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || filepath.Dir(dir) == dir {
 		return nil, fmt.Errorf("configure an absolute library subdirectory")
@@ -87,7 +96,7 @@ func Scan(ctx context.Context, dir string) (*Snapshot, error) {
 			if d.IsDir() {
 				return nil
 			}
-			if name != "registry/projects.yaml" && name != "registry/spaces.yaml" && !(base == "data" && strings.HasSuffix(name, ".md") && path.Base(name) != "index.md") {
+			if name != "registry/projects.yaml" && name != "registry/spaces.yaml" && !(strings.HasPrefix(name, "data/projects/") && Attachment(name)) && !(base == "data" && strings.HasSuffix(name, ".md") && path.Base(name) != "index.md") {
 				return nil
 			}
 			if base == "data" && !strings.HasPrefix(name, "data/projects/") && !strings.HasPrefix(name, "data/spaces/") && !strings.HasPrefix(name, "data/global/") {

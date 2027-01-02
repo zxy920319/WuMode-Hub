@@ -17,6 +17,10 @@ import (
 )
 
 type memoryCommand struct {
+	Files   []portableFile            `json:",omitempty"`
+	Choices map[string]portableChoice `json:",omitempty"`
+	Paths   []string                  `json:",omitempty"`
+
 	CitedSnapshot uuid.UUID        `json:",omitzero"`
 	Path          string           `json:",omitempty"`
 	Destination   string           `json:",omitempty"`
@@ -105,7 +109,7 @@ func (s *ownerServer) memoryWork(w http.ResponseWriter, r *http.Request, in memo
 }
 func readMemoryAction(action string) bool {
 	switch action {
-	case "file_list", "file_read", "space_list", "space_preview":
+	case "file_list", "file_read", "file_export", "file_preview", "personal_markdown", "space_list", "space_preview":
 		return true
 	case "notebook_list", "references", "note_titles", "open_note", "reviews", "capabilities", "list", "history", "preferences", "pending", "receipt", "events", "lessons", "activity", "preview", "organize", "export", "changes", "diff":
 		return true
@@ -286,7 +290,7 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 		return err
 	})
 	if err == nil && s.memoryDir != "" && !personal {
-		if in.Action == "file_read" || in.Action == "file_list" {
+		if fileAction(in.Action) && readMemoryAction(in.Action) {
 			var read struct{ Version string }
 			if json.Unmarshal(result, &read) != nil {
 				return nil, badMemory

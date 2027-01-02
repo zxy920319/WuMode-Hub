@@ -64,6 +64,12 @@ func destinations(raw string) []string {
 	var result []string
 	tree := goldmark.DefaultParser().Parse(text.NewReader([]byte(raw)))
 	_ = ast.Walk(tree, func(node ast.Node, enter bool) (ast.WalkStatus, error) {
+		if image, ok := node.(*ast.Image); ok && enter {
+			dest, _, _ := strings.Cut(string(image.Destination), "#")
+			if dest != "" {
+				result = append(result, dest)
+			}
+		}
 		if link, ok := node.(*ast.Link); ok && enter {
 			dest, _, _ := strings.Cut(string(link.Destination), "#")
 			if dest != "" {

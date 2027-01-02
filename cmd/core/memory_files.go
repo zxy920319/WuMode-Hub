@@ -114,7 +114,7 @@ func (s *ownerServer) reconcileDirectory(ctx context.Context, full bool) error {
 
 func fileAction(action string) bool {
 	switch action {
-	case "file_list", "file_read", "file_create", "file_save", "file_move", "file_delete", "file_rescan":
+	case "file_preview", "file_import", "file_export", "file_list", "file_read", "file_create", "file_save", "file_move", "file_delete", "file_rescan":
 		return true
 	}
 	return false
@@ -158,6 +158,9 @@ func (m *workSession) directoryAction(in memoryCommand) (any, error) {
 		return nil, e
 	}
 	out := map[string]any{"Source": "directory", "DirectoryID": idx.Source, "Version": v.Commit, "Snapshot": v.Snapshot, "Operation": in.Action}
+	if in.Action == "file_preview" || in.Action == "file_import" || in.Action == "file_export" {
+		return m.portable(in, v)
+	}
 	if in.Action == "file_list" {
 		names := make([]string, 0, len(v.Documents))
 		for id := range v.Documents {

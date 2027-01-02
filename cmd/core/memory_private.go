@@ -184,7 +184,7 @@ func (m *workSession) personal(in memoryCommand) (any, error) {
 			return nil, badMemory
 		}
 		return q.WritePersonal(m.ctx, m.ws, in.RequestID, db.PersonalMemory{ID: in.ID, Revision: in.Revision, Title: in.Title, Body: in.Body, Category: in.Category, Disabled: in.Disabled, Context: in.Context, Origin: in.Origin})
-	case "diff", "export":
+	case "diff", "export", "personal_markdown":
 		if len(in.Entries) == 0 || len(in.Entries) > 100 {
 			return nil, badMemory
 		}
@@ -198,6 +198,16 @@ func (m *workSession) personal(in memoryCommand) (any, error) {
 				return nil, err
 			}
 			entries = append(entries, item)
+		}
+		if in.Action == "personal_markdown" {
+			var b strings.Builder
+			for _, item := range entries {
+				if m.erased[item.ID] {
+					return nil, pgx.ErrNoRows
+				}
+				fmt.Fprintf(&b, "# %s\n\n%s\n\n", item.Title, item.Body)
+			}
+			return memoryResult{"Filename": "personal.md", "Markdown": b.String()}, nil
 		}
 		return map[string]any{"format": "wumode-personal-v1", "entries": entries}, nil
 	case "preview", "organize", "import", "apply":

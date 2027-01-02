@@ -56,6 +56,13 @@ func (s *Snapshot) Candidate(files map[string][]byte) (*Snapshot, error) {
 		next.files[name] = slices.Clone(data)
 		next.hashes[name] = fmt.Sprintf("%x", sha256.Sum256(data))
 	}
+	left := int64(knowledge.CorpusLimit)
+	for _, b := range next.files {
+		left -= int64(len(b))
+		if left < 0 {
+			return nil, knowledge.ErrCorpusBudget
+		}
+	}
 	next.paths = slices.Collect(maps.Keys(next.files))
 	if len(next.paths) > 65536 {
 		return nil, knowledge.ErrCorpusBudget

@@ -236,7 +236,7 @@ func TestDirectoryMemoryOwner(t *testing.T) {
 	for _, cut := range []string{"before", "half", "after"} {
 		tree, e := memorydir.Scan(ctx, dir)
 		must(e)
-		candidate, e := tree.Candidate(map[string][]byte{"data/projects/alpha/a.md": []byte("# A " + cut), "data/projects/alpha/b.md": []byte("# B " + cut)})
+		candidate, e := tree.Candidate(map[string][]byte{"data/projects/alpha/a.md": []byte("# A " + cut), "data/projects/alpha/b.md": []byte("# B " + cut), "data/projects/alpha/图.png": append([]byte{0, 255}, cut...)})
 		must(e)
 		plan, e := tree.Stage(dir, candidate)
 		must(e)
@@ -342,7 +342,11 @@ func TestDirectoryMemoryOwner(t *testing.T) {
 	agent("memory_read", command("file_list"), 401)
 	agent("memory_work", add, 401)
 	agent("memory_read", command("export"), 401)
+	agent("memory_read", command("file_export"), 401)
 	call("disable", "", "", 204)
+	if _, e = s.runMemory(ctx, command("file_export"), owner); e != deniedMemory {
+		t.Fatal("revoked export")
+	}
 	if _, e = s.runMemory(ctx, create, owner); e != deniedMemory {
 		t.Fatal("revoked replay", e)
 	}

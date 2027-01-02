@@ -51,6 +51,12 @@ func TestDirectoryKitOffline(t *testing.T) {
 	asset := filepath.Join("data", "projects", p.String(), "测试 1.bin")
 	must(os.WriteFile(filepath.Join(dir, asset), []byte{0, 255}, 0600))
 	var buf bytes.Buffer
+	if memorydir.Pack(ctx, dir, active.CommitSha, &buf) == nil {
+		t.Fatal("stale attachment accepted")
+	}
+	must(s.pollLocalMemory(ctx))
+	active, e = s.libraryIndex().Active(ctx)
+	must(e)
 	must(memorydir.Pack(ctx, dir, active.CommitSha, &buf))
 	dest := filepath.Join(t.TempDir(), "library")
 	if memorydir.Install(ctx, dest, bytes.NewReader(buf.Bytes()[:25])) == nil {
