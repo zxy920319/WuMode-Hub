@@ -53,6 +53,7 @@ type sourceList struct {
 	Entries    []sourceEntry              `json:"entries"`
 }
 type sourceQuery struct {
+	HubOnly  bool                     `json:"hub_only,omitempty"`
 	Pull     *githubapp.DocumentProbe `json:"pull,omitempty"`
 	Intent   string                   `json:"intent,omitempty"`
 	Ticket   uuid.UUID                `json:"ticket,omitempty"`
@@ -116,6 +117,10 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 		w.WriteHeader(400)
 		return
 	}
+	if query.HubOnly && (strings.TrimSpace(query.Query) == "" || query.Pull != nil || query.Intent != "" || query.Document != uuid.Nil || strings.ContainsRune(query.Query, 0)) {
+		w.WriteHeader(400)
+		return
+	}
 	if query.Pull != nil && (query.Document != uuid.Nil || query.Intent != "" || query.Query != "") {
 		w.WriteHeader(400)
 		return
@@ -140,7 +145,7 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 	ws, p := s.store.Workspace, in.Project
 	out := sourceList{Workspace: ws, Project: p, Status: map[string]string{"hub": "ready", "memory": "restricted", "git": "restricted"}}
 	q := db.New(s.store.Pool)
-	if git && query.Document == uuid.Nil {
+	if git && !query.HubOnly && query.Document == uuid.Nil {
 		out.Status["git"] = "unavailable"
 		if b, err := q.CurrentBinding(ctx, ws, p); err == nil && s.github != nil {
 			limited, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -176,11 +181,14 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 		w.WriteHeader(404)
 		return
 	}
-	out.Entries = append(out.Entries, sourceEntry{Source: "hub", Kind: "project", Scope: "project", ID: p.String(), Title: name})
+	if !query.HubOnly {
+		out.Entries = append(out.Entries, sourceEntry{Source: "hub", Kind: "project", Scope: "project", ID: p.String(), Title: name})
+	}
 	rows, err := s.store.Pool.Query(ctx, `SELECT d.id,d.kind,coalesce(r.title,d.title),d.row_version,coalesce(d.published,0),coalesce(r.revision,0),d.archived,
  ARRAY(SELECT DISTINCT old.title FROM document_revisions old WHERE old.workspace_id=d.workspace_id AND old.project_id=d.project_id AND old.document_id=d.id AND old.title<>d.title AND old.title<>'' ORDER BY old.title)
  FROM documents d LEFT JOIN document_revisions r ON r.workspace_id=d.workspace_id AND r.project_id=d.project_id AND r.document_id=d.id AND r.revision=$3
- WHERE d.workspace_id=$1 AND d.project_id=$2 AND ($4::uuid='00000000-0000-0000-0000-000000000000' OR d.id=$4) AND (NOT d.archived OR d.id=$4) AND ($3=0 OR r.revision IS NOT NULL)`, ws, p, query.Revision, query.Document)
+ WHERE d.workspace_id=$1 AND d.project_id=$2 AND ($4::uuid='00000000-0000-0000-0000-000000000000' OR d.id=$4) AND (NOT d.archived OR d.id=$4) AND ($3=0 OR r.revision IS NOT NULL)
+ AND (NOT $5::boolean OR d.title=$6 OR EXISTS (SELECT 1 FROM document_revisions old WHERE old.workspace_id=d.workspace_id AND old.project_id=d.project_id AND old.document_id=d.id AND old.title=$6))`, ws, p, query.Revision, query.Document, query.HubOnly, strings.TrimSpace(query.Query))
 	if err != nil {
 		w.WriteHeader(503)
 		return
@@ -200,7 +208,7 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 		w.WriteHeader(503)
 		return
 	}
-	if mem && query.Document == uuid.Nil {
+	if mem && !query.HubOnly && query.Document == uuid.Nil {
 		out.Status["memory"] = "unavailable"
 		if s.memorySource != nil {
 			idx := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
