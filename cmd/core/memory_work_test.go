@@ -80,11 +80,15 @@ func TestMemoryWork(t *testing.T) {
 	run(b, pref, nil, "[]")
 	_, err := s.store.Pool.Exec(ctx, "CREATE TABLE old_copy AS TABLE personal_memory_versions")
 	must(err)
+	markdown := cmd("personal_markdown")
+	markdown.Entries = []db.PersonalMemory{{ID: note.ID, Revision: 1}}
+	run(owner, markdown, nil, "# Choice")
 	forget := cmd("forget")
 	forget.ID = note.ID
 	forget.Revision = 1
 	forget.Confirm = true
 	run(owner, forget, nil, "forgotten")
+	run(owner, markdown, pgx.ErrNoRows, "")
 	_, err = s.store.Pool.Exec(ctx, "INSERT INTO personal_memory_versions SELECT * FROM old_copy")
 	must(err)
 	pref.Query = "design"

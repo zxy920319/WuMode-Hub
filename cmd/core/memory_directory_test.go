@@ -342,7 +342,11 @@ func TestDirectoryMemoryOwner(t *testing.T) {
 	agent("memory_read", command("file_list"), 401)
 	agent("memory_work", add, 401)
 	agent("memory_read", command("export"), 401)
+	agent("memory_read", command("file_export"), 401)
 	call("disable", "", "", 204)
+	if _, e = s.runMemory(ctx, command("file_export"), owner); e != deniedMemory {
+		t.Fatal("revoked export")
+	}
 	if _, e = s.runMemory(ctx, create, owner); e != deniedMemory {
 		t.Fatal("revoked replay", e)
 	}
