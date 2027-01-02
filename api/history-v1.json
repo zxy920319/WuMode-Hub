@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "request": {
+        "history_page": "tickets",
+        "task": {
+          "titles": [
+            "Résumé 目录"
+          ],
+          "limit": 1
+        }
+      },
+      "status": 200,
+      "context": {
+        "project": "11111111-1111-4111-8111-111111111111",
+        "items": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "key": "SAMPLE-001",
+            "title": "Résumé 目录",
+            "version": 3,
+            "state": "todo",
+            "parent_id": null,
+            "archived": false,
+            "depends_on_ids": []
+          }
+        ],
+        "next_cursor": "",
+        "removed": [],
+        "baseline": "33333333-3333-4333-8333-333333333333",
+        "digest": "e264fc4141ee221de90f114c0070374a10067dc66d9f91b357ee1dc083698d40"
+      }
+    },
+    {
+      "request": {
+        "history_page": "tickets",
+        "task": {
+          "titles": [
+            "Résumé 目录"
+          ],
+          "limit": 1,
+          "baseline": "33333333-3333-4333-8333-333333333333",
+          "digest": "e264fc4141ee221de90f114c0070374a10067dc66d9f91b357ee1dc083698d40"
+        }
+      },
+      "status": 200,
+      "context": {
+        "project": "11111111-1111-4111-8111-111111111111",
+        "items": [],
+        "next_cursor": "",
+        "removed": [],
+        "baseline": "33333333-3333-4333-8333-333333333333",
+        "digest": "e264fc4141ee221de90f114c0070374a10067dc66d9f91b357ee1dc083698d40"
+      }
+    },
+    {
+      "request": {
+        "history_page": "tickets",
+        "task": {
+          "titles": [
+            "Résumé 目录"
+          ],
+          "limit": 1,
+          "baseline": "33333333-3333-4333-8333-333333333333",
+          "digest": "invalid"
+        }
+      },
+      "status": 200,
+      "context": {
+        "project": "11111111-1111-4111-8111-111111111111",
+        "view": "tickets",
+        "reset": true,
+        "reason": "invalid_baseline"
+      }
+    },
+    {
+      "request": {
+        "history_page": "tickets",
+        "task": {
+          "limit": 101
+        }
+      },
+      "status": 400
+    },
+    {
+      "request": {
+        "history_page": "verify",
+        "task": {
+          "items": [
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "expected": {
+                "title": "Résumé 目录",
+                "version": 3
+              }
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "expected": {
+                "title": "Résumé 目录",
+                "version": 2
+              }
+            }
+          ]
+        }
+      },
+      "status": 200,
+      "context": {
+        "project": "11111111-1111-4111-8111-111111111111",
+        "items": [
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "key": "SAMPLE-001",
+            "version": 3,
+            "status": "match"
+          },
+          {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "key": "SAMPLE-001",
+            "version": 3,
+            "status": "different",
+            "fields": [
+              "version"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -423,6 +423,31 @@ entries and 200,000 item fingerprints in each of two pools (continuations
 and baselines) for 15 minutes. A larger view gives `view_capacity` and
 requires narrower filters. Explicit history export remains independent.
 
+[The v1 fixture](history-v1.json) pairs history selectors and task payloads
+with HTTP statuses and context values. Supply project and native session in
+the authenticated envelope. During replay replace the example baseline with
+the live token after the first page. The CLI uses the identical JSON in
+`cmd/wumode/testdata/history-v1.json`. Both repositories can test offline
+without private credentials or a checkout of the other.
+
+Run `go test -count=1 -v ./internal/adapters/postgres -run 'TestHistoryContractV1|TestDocumentReadStaysBounded'`
+with WUMODE_TEST_POSTGRES set to an isolated PostgreSQL 17 test server.
+The comparison uses the unfiltered audit operation from Hub 18af0753 (now
+explicit export), the same frozen synthetic rows and the current scoped
+read. Twenty alternating reads per arm after warmup. The gate requires
+zero errors, one SQL round trip per read, at most two rows from keyed
+document scans, no sort spills, no unrelated scans and unchanged selected
+bytes after adding 1,000 unrelated documents. Reject p95 exceeding twice
+the paired audit p95 plus 100 ms of runner jitter. Log p50, p95, relation
+rows, blocks and response bytes. TestOwnerSessions exercises the actual
+remote grants, writes, conflicts and duplicate receipts.
+
+Pair Hub 088a8c34 and CLI 9252343 or their tested successors for the
+planning replay. Compare against Hub 18af0753 and CLI d64f0cd. For rollback
+restore the previous pair together. This read path has no database migration.
+These measurements cover server behavior only. Follow the [context benchmark](../cmd/context-bench/README.md)
+for independent model-input assessment. Missing delivery traces remain unknown.
+
 Use `history_page: "brief"` with `task: {"keys":["DEMO-001","DEMO-002"]}`
 for up to 100 ticket summaries in request order. Project and items identify
 the response. Each item has key, state and ticket containing the current
