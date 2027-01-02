@@ -134,28 +134,51 @@ func TestCalendarBrowser(t *testing.T) {
 		}
 	})
 	t.Run("calendar create receipts", func(t *testing.T) {
-		post := func(key, title string, want int) string {
-			body := `{"Action":"create","RequestID":"` + key + `","Row":{"Kind":"event","Title":"` + title + `","Start":"2024-05-04T09:00","Zone":"UTC"}}`
-			w := httptest.NewRecorder()
-			v.authorized(w, httptest.NewRequest("POST", "/app/data", strings.NewReader(body)), "")
-			if w.Code != want {
-				t.Fatalf("create got %d want %d", w.Code, want)
-			}
-			if w.Header().Get("X-Witchup-Entry") != "" {
-				t.Fatal("retired receipt emitted")
-			}
-			return w.Header().Get("X-WuMode-Entry")
-		}
-		key := uuid.NewString()
-		first := post(key, "repeat", 204)
-		if !strings.HasSuffix(first, ":1") || first != post(key, "repeat", 204) {
-			t.Fatal("missing or changed create receipt")
-		}
-		post(key, "conflict", 409)
-		post(uuid.NewString(), "repeat", 204)
-		var count int
-		if err := pool.QueryRow(ctx, "SELECT count(*) FROM calendar_items WHERE owner_id=$1 AND title='repeat'", v.owner).Scan(&count); err != nil || count != 2 {
-			t.Fatal(count, err)
+		for _, path := range []string{"/calendar/data", "/app/data"} {
+			t.Run(path, func(t *testing.T) {
+				title := "repeat" + path
+				post := func(view calendarView, key, title string, want int) string {
+					t.Helper()
+					input := map[string]any{"Action": "create", "Row": map[string]string{"Kind": "event", "Title": title, "Start": "2024-05-04T09:00", "Zone": "UTC"}}
+					if key != "" {
+						input["RequestID"] = key
+					}
+					body, err := json.Marshal(input)
+					must(err)
+					w := httptest.NewRecorder()
+					r := httptest.NewRequest("POST", path, strings.NewReader(string(body)))
+					if path == "/calendar/data" {
+						r.Header.Set("Authorization", "Bearer "+view.token)
+						view.handle(w, r)
+					} else {
+						view.token = ""
+						view.authorized(w, r, "")
+					}
+					if w.Code != want {
+						t.Fatalf("create got %d want %d", w.Code, want)
+					}
+					if w.Header().Get("X-Witchup-Entry") != "" {
+						t.Fatal("retired receipt emitted")
+					}
+					return w.Header().Get("X-WuMode-Entry")
+				}
+				key := uuid.NewString()
+				post(v, "", title, 400)
+				post(v, uuid.Nil.String(), title, 400)
+				first := post(v, key, title, 204)
+				denied := v
+				denied.owner = uuid.New()
+				post(denied, key, title, 403)
+				if !strings.HasSuffix(first, ":1") || first != post(v, key, title, 204) {
+					t.Fatal("missing or changed create receipt")
+				}
+				post(v, key, "conflict", 409)
+				post(v, uuid.NewString(), title, 204)
+				var count int
+				if err := pool.QueryRow(ctx, "SELECT count(*) FROM calendar_items WHERE owner_id=$1 AND title=$2", v.owner, title).Scan(&count); err != nil || count != 2 {
+					t.Fatal(count, err)
+				}
+			})
 		}
 	})
 	t.Run("feeds", func(t *testing.T) { testFeed(t, ctx, v) })
@@ -173,6 +196,11 @@ func TestCalendarBrowser(t *testing.T) {
 	output, err := cmd.CombinedOutput()
 	t.Log(strings.ReplaceAll(string(output), v.token, "[redacted]"))
 	must(err)
+	var recovered int
+	must(pool.QueryRow(ctx, "SELECT count(*) FROM calendar_items WHERE owner_id=$1 AND title='Recovered web entry'", v.owner).Scan(&recovered))
+	if recovered != 1 {
+		t.Fatalf("expected one recovered event, got %d", recovered)
+	}
 	ticket, err := q.GetWork(ctx, db.GetWorkParams{WorkspaceID: v.workspace, ProjectID: v.project, ID: id})
 	must(err)
 	if !ticket.DueDate.Valid || ticket.RowVersion != 2 {
