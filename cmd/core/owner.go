@@ -52,6 +52,7 @@ var dialogDismissJS []byte
 var ownerJS []byte
 
 type ownerServer struct {
+	ticketViews      db.TicketViews
 	certFrom         time.Time
 	certUntil        time.Time
 	readiness        readinessCache

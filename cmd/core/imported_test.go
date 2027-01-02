@@ -1298,6 +1298,111 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 				t.Fatalf("unexpected readback %+v", card)
 			}
 		}
+		t.Run("ticket delta", func(t *testing.T) {
+			root, child := uuid.New(), uuid.New()
+			defer exec("DELETE FROM owner_captures WHERE id=ANY($1)", []uuid.UUID{root, child})
+			type index struct {
+				Baseline, Digest, Reason string
+				Cursor                   string `json:"next_cursor"`
+				Items                    []struct {
+					ID           uuid.UUID
+					Parent       *uuid.UUID `json:"parent_id"`
+					Archived     bool
+					Dependencies []uuid.UUID `json:"depends_on_ids"`
+				}
+				Removed []uuid.UUID
+				Reset   bool
+			}
+			filter := map[string]any{"titles": []string{"Headless " + root.String(), "Headless " + child.String()}, "limit": 1}
+			fetch := func(auth string, status int) index {
+				raw, e := json.Marshal(filter)
+				must(e)
+				result := send("history", auth, remote.Request{HistoryPage: "tickets", Task: raw}, status)
+				var page index
+				if status == 200 {
+					must(json.Unmarshal(result.Context, &page))
+				}
+				return page
+			}
+			initial := fetch(reader, 200)
+			if initial.Baseline == "" || len(initial.Items) != 0 || len(initial.Digest) != 64 {
+				t.Fatal("missing empty baseline")
+			}
+			filter["baseline"] = initial.Baseline
+			filter["digest"] = initial.Digest
+			if next := fetch(reader, 200); next.Baseline != initial.Baseline || next.Reset {
+				t.Fatal("unchanged baseline")
+			}
+			if next := fetch(token, 200); !next.Reset || next.Reason != "invalid_baseline" {
+				t.Fatal("different grant reused baseline")
+			}
+			filter["query"] = "different"
+			if !fetch(reader, 200).Reset {
+				t.Fatal("different filter reused baseline")
+			}
+			delete(filter, "query")
+			filter["digest"] = "tampered"
+			if !fetch(reader, 200).Reset {
+				t.Fatal("tampered digest accepted")
+			}
+			filter["digest"] = initial.Digest
+			write(root, 0, map[string]any{}, 200)
+			version := write(child, 0, map[string]any{"Move": true, "Parent": root}, 200)
+			first := fetch(reader, 200)
+			if first.Cursor == "" || first.Baseline != "" || len(first.Items) != 1 {
+				t.Fatal("missing continuation")
+			}
+			filter["cursor"] = first.Cursor
+			second := fetch(reader, 200)
+			if second.Baseline == "" || second.Cursor != "" || len(second.Items) != 1 || second.Items[0].ID == first.Items[0].ID {
+				t.Fatal("invalid last page")
+			}
+			if replay := fetch(reader, 200); replay.Digest != second.Digest || replay.Items[0].ID != second.Items[0].ID {
+				t.Fatal("replay changed page")
+			}
+			filter["cursor"] = "bogus"
+			fetch(reader, 400)
+			filter["cursor"] = first.Cursor
+			version = write(child, version, map[string]any{"Move": true, "Parent": nil, "Plan": map[string]any{"Type": "general", "Dependencies": []uuid.UUID{root}}}, 200)
+			if changed := fetch(reader, 200); !changed.Reset || changed.Reason != "view_changed" || len(changed.Items) != 0 {
+				t.Fatal("mixed snapshots")
+			}
+			delete(filter, "cursor")
+			filter["baseline"] = second.Baseline
+			filter["digest"] = second.Digest
+			moved := fetch(reader, 200)
+			if len(moved.Items) != 1 || moved.Items[0].ID != child || moved.Items[0].Parent != nil || len(moved.Items[0].Dependencies) != 1 || moved.Items[0].Dependencies[0] != root {
+				t.Fatalf("move %+v", moved)
+			}
+			filter["state"] = "todo"
+			delete(filter, "baseline")
+			delete(filter, "digest")
+			active := fetch(reader, 200)
+			filter["cursor"] = active.Cursor
+			active = fetch(reader, 200)
+			delete(filter, "cursor")
+			delete(filter, "state")
+			filter["baseline"] = moved.Baseline
+			filter["digest"] = moved.Digest
+			version = write(child, version, map[string]any{"State": "cancelled"}, 200)
+			send("manage", token, remote.Request{Kind: "task", Object: child, Key: uuid.New(), Version: version, Task: json.RawMessage(`{"Archived":true}`)}, 200)
+			archived := fetch(reader, 200)
+			if len(archived.Items) != 1 || !archived.Items[0].Archived {
+				t.Fatalf("missing archive %+v", archived)
+			}
+			filter["state"] = "todo"
+			filter["baseline"] = active.Baseline
+			filter["digest"] = active.Digest
+			deleted := fetch(reader, 200)
+			if len(deleted.Removed) != 1 || deleted.Removed[0] != child || len(deleted.Items) != 0 {
+				t.Fatalf("missing tombstone %+v", deleted)
+			}
+			delete(filter, "baseline")
+			delete(filter, "digest")
+			if all := fetch(reader, 200); all.Digest != deleted.Digest || len(all.Items) != 1 {
+				t.Fatal("different from clean rebuild")
+			}
+		})
 		t.Run("cancel parent after all descendants are cancelled", func(t *testing.T) {
 			root, child, leaf := uuid.New(), uuid.New(), uuid.New()
 			defer exec("DELETE FROM owner_captures WHERE id=ANY($1)", []uuid.UUID{root, child, leaf})
