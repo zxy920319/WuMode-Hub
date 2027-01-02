@@ -382,8 +382,10 @@ export async function checkPriority(page, projects, rows, mobile){
     let created;
     await page.route(endpoint,route=>{
       assert.equal(route.request().headers()["x-wumode-project"],project);
-      created={...route.request().postDataJSON().Row,ID:crypto.randomUUID(),Version:1};
-      return route.fulfill({status:204});
+      const {Row,RequestID}=route.request().postDataJSON();
+      assert.ok(RequestID);
+      created={...Row,ID:crypto.randomUUID(),Version:1};
+      return route.fulfill({status:204,headers:{"X-WuMode-Entry":created.ID+":1"}});
     });
     await page.route(events,r=>r.fulfill({json:created?[created]:[]}));
     let boardWrites=0;

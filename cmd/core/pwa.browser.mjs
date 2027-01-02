@@ -1403,6 +1403,8 @@ export async function testApp(browser, origin, password,access,ticket) {
     403,
   );
   const button = (name) => page.getByRole("button", { name, exact: true });
+  const {checkCreateRecovery}=await import("../../apps/web/test/calendar-create-receipts.browser.mjs");
+  await checkCreateRecovery(page);
   await page.locator("button.primary").click();
   await page.getByLabel("Title").fill("Initial walk");
   let sent;

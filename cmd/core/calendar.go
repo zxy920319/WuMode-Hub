@@ -262,7 +262,15 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 		}
 		var saved db.CalendarItem
 		var receipt string
-		if input.RequestID != uuid.Nil && input.Action == "create" {
+		if input.Action == "create" {
+			if project := r.Header.Get(compat.ProjectHeader); project != "" && project != v.project.String() {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			if input.RequestID == uuid.Nil {
+				w.WriteHeader(400)
+				return
+			}
 			payload, _ := json.Marshal(input.Row)
 			cmd := db.Command{WorkspaceID: v.workspace, ProjectID: v.project, ActorID: v.owner, Key: input.RequestID, Operation: "POST /app/data/create", Payload: payload}
 			var reply db.Reply
@@ -294,6 +302,7 @@ func (v calendarView) authorized(w http.ResponseWriter, r *http.Request, day str
 	case r.Method == "POST":
 		w.WriteHeader(204)
 	default:
+		w.Header().Set(compat.ProjectHeader, v.project.String())
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	}

@@ -33,9 +33,9 @@ export function CalendarWorkspace({
   offline,
   defaultZone,
   endSession,
-  draft,
-  keep,
-  draftKey,
+  draft: appDraft,
+  keep: keepAppDraft,
+  draftKey: appDraftKey,
   error,
   warn,
 }: {
@@ -113,7 +113,7 @@ export function CalendarWorkspace({
   useEffect(() => {
     searchTickets("");
   }, [filter, requestedKey]);
-  const projectKey = /^[a-f0-9-]{36}$/i.test(requestedKey) ? requestedKey : "";
+  const projectKey = installed && /^[a-f0-9-]{36}$/i.test(requestedKey) ? requestedKey : "";
   const [updates, background] = useState(0);
   const [catalogUpdates, catalogRefresh] = useState(0);
   const watching = !!(installed && session && !offline);
@@ -147,6 +147,29 @@ export function CalendarWorkspace({
     open(null);
   }, [projectKey]);
   const ticketProject = projectKey || resolvedProject;
+  // Preview has no Hub session. Restore only after authenticated project
+  // resolution, within this tab. Never use the bearer token as a storage key.
+  const [previewDraft, keepPreview] = useState<Draft | null>(null);
+  const actor = installed ? session?.current : resolvedProject;
+  const draftKey = installed ? appDraftKey : "wumode-calendar:preview:" + resolvedProject;
+  const storage = () => installed ? localStorage : sessionStorage;
+  const draft = installed ? appDraft : previewDraft;
+  const keep = installed ? keepAppDraft : keepPreview;
+  function persistDraft(pending: Draft) {
+    const raw = JSON.stringify(pending);
+    storage().setItem(draftKey, raw);
+    if (storage().getItem(draftKey) !== raw) throw Error();
+    keep(pending);
+  }
+  useEffect(() => {
+    if (installed || !resolvedProject) return;
+    try {
+      const saved: Draft | null = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+      keepPreview(saved?.project === resolvedProject && saved.session === resolvedProject ? saved : null);
+    } catch {
+      warn(t("Draft storage unavailable", "草稿存储不可用"));
+    }
+  }, [installed, resolvedProject, draftKey]);
   const scope =
     choices.find((c) => c.ID === ticketProject)?.Name ||
     projectKey ||
@@ -192,7 +215,7 @@ export function CalendarWorkspace({
   const unsynced = t("Unsynced draft", "未同步草稿");
   function discard() {
     try {
-      localStorage.removeItem(draftKey);
+      storage().removeItem(draftKey);
     } catch {}
     keep(null);
   }
@@ -269,12 +292,15 @@ export function CalendarWorkspace({
     const submitted = revision.current;
     const current = () => editorRound.current === round;
     if (busy) return;
-    if (draft && edit === draft.row && (draft.project || "") !== projectKey) {
+    if (!actor || (Action === "create" && (!ticketProject || (installed && !session?.csrf)))) {
+      warn(t("Check your session and project before saving. Nothing sent.", "请核对会话和项目，尚未发送。"));
+      return;
+    }
+    if (draft && edit === draft.row && (draft.project || "") !== ticketProject) {
       warn(t("Reopen in the original project", "请在原项目中重新打开"));
       return;
     }
     if (
-      installed &&
       draft?.request &&
       Action === "create" &&
       (edit !== draft.row || JSON.stringify(Row) !== JSON.stringify(draft.row))
@@ -287,7 +313,7 @@ export function CalendarWorkspace({
       );
       return;
     }
-    if (installed && session && (offline || !navigator.onLine)) {
+    if ((installed || Action === "create") && (offline || !navigator.onLine)) {
       if (
         !["edit", "create"].includes(Action) ||
         Row.Kind === "recurring_task"
@@ -296,7 +322,7 @@ export function CalendarWorkspace({
         return;
       }
       try {
-        if (JSON.parse(localStorage.getItem(draftKey) || "null")?.request) {
+        if (JSON.parse(storage().getItem(draftKey) || "null")?.request) {
           warn(
             t(
               "Reconnect to resolve the pending entry.",
@@ -306,18 +332,17 @@ export function CalendarWorkspace({
           return;
         }
         if (
-          localStorage.getItem(draftKey) &&
+          storage().getItem(draftKey) &&
           !confirm(t("Replace the unsynced draft?", "替换未同步草稿？"))
         )
           return;
         const pending = {
-          project: projectKey,
-          session: session.current,
+          project: ticketProject,
+          session: actor,
           action: Action,
           row: Row,
         };
-        localStorage.setItem(draftKey, JSON.stringify(pending));
-        keep(pending);
+        persistDraft(pending);
         finishEditing();
         warn("");
       } catch {
@@ -331,9 +356,9 @@ export function CalendarWorkspace({
       return;
     }
     let RequestID: string | undefined;
-    if (installed && session && Action === "create") {
+    if (Action === "create") {
       try {
-        const saved = localStorage.getItem(draftKey);
+        const saved = storage().getItem(draftKey);
         if (
           saved !== (draft ? JSON.stringify(draft) : null) ||
           (draft && edit !== draft.row)
@@ -348,14 +373,13 @@ export function CalendarWorkspace({
         }
         RequestID = draft?.request || crypto.randomUUID();
         const pending = {
-          project: projectKey,
-          session: session.current,
+          project: ticketProject,
+          session: actor,
           action: Action,
           row: Row,
           request: RequestID,
         };
-        localStorage.setItem(draftKey, JSON.stringify(pending));
-        keep(pending);
+        persistDraft(pending);
         setEdit(Row);
       } catch {
         warn(
@@ -368,7 +392,7 @@ export function CalendarWorkspace({
       if (!RequestID) return;
       try {
         if (
-          JSON.parse(localStorage.getItem(draftKey) || "null")?.request ===
+          JSON.parse(storage().getItem(draftKey) || "null")?.request ===
           RequestID
         )
           discard();
@@ -420,8 +444,8 @@ export function CalendarWorkspace({
         method: "POST",
         headers: {
           ...auth,
-          ...(projectKey && installed
-            ? { "X-WuMode-Project": projectKey }
+          ...(RequestID || (installed && projectKey)
+            ? { "X-WuMode-Project": ticketProject }
             : {}),
           ...(session ? { "X-CSRF-Token": session.csrf } : {}),
           "Content-Type": "application/json",
@@ -429,6 +453,10 @@ export function CalendarWorkspace({
         body: JSON.stringify({ Action, Row, RequestID }),
       });
       if (installed && res.status === 401) return endSession(false, current);
+      if (RequestID && res.ok && (res.status !== 204 ||
+          !/^[a-f0-9-]{36}:[1-9]\d*$/i.test(res.headers.get("X-WuMode-Entry") || ""))) {
+        throw Error();
+      }
       if (!current()) {
         if (RequestID && (res.ok || res.status === 422)) clearPending();
         if (res.ok || res.status === 409) refresh((n) => n + 1);
@@ -804,7 +832,7 @@ export function CalendarWorkspace({
             <HubIcon name="Plus" /> {t("New entry", "新建日程")}
           </button>
         </header>
-        {installed && (
+        {(installed || draft) && (
           <aside className="connection">
             {choices.length > 0 && (
               <select
@@ -829,28 +857,25 @@ export function CalendarWorkspace({
                 ))}
               </select>
             )}
-            <Install key={route} />
+            {installed && <Install key={route} />}
 
             {offline && (
               <strong role="status">
                 {t("Offline · calendar may be outdated", "离线 · 日历可能已过期")}
               </strong>
             )}
-            {draft && (
+            {draft && draft.project !== ticketProject && installed && (
+              <button onClick={() => {location.hash = "#calendar?project=" + draft.project;}}>
+                {t("Review draft in original project", "回原项目查看草稿")}
+              </button>
+            )}
+            {draft && draft.project === ticketProject && (
               <>
                 <strong>
                   {unsynced} · {draft.row.Title}
                 </strong>
                 <button
-                  onClick={() => {
-                    if ((draft.project || "") !== projectKey) {
-                      location.hash = draft.project
-                        ? "#calendar?project=" + draft.project
-                        : "#calendar";
-                      return;
-                    }
-                    editor(draft.row);
-                  }}
+                  onClick={() => editor(draft.row)}
                 >
                   {t("Review draft", "查看草稿")}
                 </button>

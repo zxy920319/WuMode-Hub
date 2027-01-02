@@ -532,6 +532,13 @@ func TestOwnerSessions(t *testing.T) {
 			if err := cmd.Run(); err != nil {
 				t.Fatal("browser verification failed", err)
 			}
+			if os.Getenv("WUMODE_TEST_CALENDAR_BROWSER") == "1" {
+				var recovered int
+				must(pool.QueryRow(ctx, "SELECT count(*) FROM calendar_items WHERE workspace_id=$1 AND title='Recovered PWA entry'", store.Workspace).Scan(&recovered))
+				if recovered != 1 {
+					t.Fatalf("expected one recovered PWA event, got %d", recovered)
+				}
+			}
 			must(g.RevokeGrant(ctx, login(), gid))
 			// Clear browser-only entries in this disposable schema before downgrade.
 			_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions,memory_actions,memory_settings,memory_proposals,memory_erasure_roots")

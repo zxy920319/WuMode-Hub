@@ -1,4 +1,5 @@
 import { chromium } from "playwright-core";
+import { checkCreateRecovery } from "./calendar-create-receipts.browser.mjs";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({ channel: process.platform === "win32" ? "msedge" : "chrome", headless: true });
 const errors = [];
@@ -15,8 +16,11 @@ async function open(width) {
   await page
     .getByLabel("Owner preview token")
     .fill(process.env.CALENDAR_TEST_TOKEN);
-  await button(page, "Open calendar").click();
-  await page.locator("summary").waitFor();
+  await Promise.all([
+    page.waitForResponse(r => r.url().includes("/calendar/data?") && r.ok()),
+    button(page, "Open calendar").click(),
+  ]);
+  await button(page, "New entry").waitFor();
   return page;
 }
 async function save(page) {
@@ -186,6 +190,7 @@ try {
   await button(small, "月").click();
   await small.locator(".month").waitFor();
   await widthOK(small);
+  await checkCreateRecovery(await open(390),process.env.CALENDAR_TEST_TOKEN);
   assert.deepEqual(errors, []);
   console.log(
     "Edge desktop/mobile calendar CRUD, optimistic conflict, ticket due, filters, recurrence and four views passed",
