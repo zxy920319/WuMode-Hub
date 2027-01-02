@@ -171,12 +171,13 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 		add("projects."+kind, "manage", kind, "manage "+kind, true, authority.Read)
 	}
 	add("projects.foundations", "manage", "foundations", "manage foundations", false)
-	add("board.milestone_progress", "manage", "milestone_progress", "manage milestone_progress", true)
+	for kind := range ticketReads {
+		add("board."+kind, "manage", kind, "manage "+kind, true)
+	}
 	for _, kind := range []string{"milestone_review", "milestone_close", "milestone_child"} {
 		add("board."+kind, "complete", kind, "complete "+kind, true)
 	}
 	add("board.milestone_result", "complete", "milestone_result", "complete milestone_result", true)
-	add("board.milestone_results", "manage", "milestone_results", "manage milestone_results", true)
 	for _, kind := range []string{"continue_active", "continue_blocked"} {
 		key := "board." + kind
 		add(key, "start", kind, "start "+kind, true, authority.Claim)
@@ -190,7 +191,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	}
 	for area, kinds := range map[string]string{
 		"access":   "capabilities request_access",
-		"board":    "activity_observe activity_snapshot force_close_preview force_close continue_work_preview continue_work labels set_labels change_log delivery delivery_status delivery_gaps requirement_view requirement_link requirement_withdraw requirement_retire requirement_restore task discussion_task reference message receipt offer_tickets accept_tickets",
+		"board":    "activity_observe activity_snapshot force_close_preview force_close continue_work_preview continue_work labels set_labels change_log delivery delivery_status requirement_view requirement_link requirement_withdraw requirement_retire requirement_restore task discussion_task reference message receipt offer_tickets accept_tickets",
 		"projects": "create_project edit_project archive_project restore_project",
 		"spec":     "spec publish_spec instruction publish_instruction document_relation",
 		"ideas":    "idea_portable idea_evidence idea_sources idea_export idea_search idea_get idea_version idea_links idea_history idea_brief idea_excerpt idea_trace idea_untrace idea_write",

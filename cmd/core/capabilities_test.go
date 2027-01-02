@@ -151,6 +151,27 @@ func TestCapabilitiesCoverage(t *testing.T) {
 	})
 }
 
+func TestTicketReadCatalog(t *testing.T) {
+	a := capabilityAccess{}
+	a.BoundProjectID = "p"
+	a.ProjectScopes = map[string]map[authority.Scope]bool{"p": {authority.Read: true}}
+	allowed, denied := a.operations(), (capabilityAccess{}).operations()
+	for _, kind := range []string{"milestone_progress", "milestone_results", "delivery_gaps"} {
+		if ticketReads[kind] == nil {
+			t.Errorf("missing handler for %s", kind)
+		}
+	}
+	for kind, handler := range ticketReads {
+		op := allowed["board."+kind]
+		if kind == "" || handler == nil || op.Entry != "manage "+kind || op.Status != "conditional" || op.Target != "project" || denied["board."+kind].Status != "denied" || entryScope("manage", kind) != authority.Read {
+			t.Errorf("invalid declaration %q: %+v", kind, op)
+		}
+	}
+	if ticketReads["unknown"] != nil || entryScope("manage", "unknown") == authority.Read {
+		t.Fatal("unknown operation gained read access")
+	}
+}
+
 func TestCapabilitiesPrerequisites(t *testing.T) {
 	a := capabilityAccess{}
 	a.BoundProjectID = "p"
@@ -245,6 +266,19 @@ func TestCapabilities(t *testing.T) {
 		}
 		return report.Operations
 	}
+	// Empty project: distinguish malformed requests from a missing target.
+	reads := []string{"milestone_progress", "milestone_results", "delivery_gaps"}
+	for _, kind := range reads {
+		req := remote.Request{Kind: kind, Ticket: uuid.New()}
+		call("manage", req, "unknown", 401)
+		for range 2 {
+			call("manage", req, token, 404)
+		}
+		call("manage", remote.Request{Kind: kind}, token, 400)
+		call("manage", remote.Request{Kind: kind, Ticket: req.Ticket, Key: uuid.New()}, token, 400)
+		call("manage", remote.Request{Kind: kind, Ticket: req.Ticket, Task: json.RawMessage(`{}`)}, token, 400)
+		call("manage", remote.Request{Kind: kind, Project: uuid.New(), Ticket: req.Ticket}, token, 404)
+	}
 	status := call("status", remote.Request{}, token, 200)
 	if !bytes.Contains(status, []byte(`"capabilities_version":1`)) {
 		t.Fatal("missing status negotiation")
@@ -309,6 +343,9 @@ func TestCapabilities(t *testing.T) {
 	call("manage", remote.Request{Kind: "capabilities", Project: other}, token, 404)
 	call("manage", remote.Request{Kind: "automation", Project: other}, otherToken, 403)
 	must(g.RevokeGrant(ctx, owner, grant))
+	for _, kind := range reads {
+		call("manage", remote.Request{Kind: kind, Ticket: uuid.New()}, token, 401)
+	}
 	for _, action := range []string{"status", "manage"} {
 		if !bytes.Contains(call(action, query, token, 401), []byte("credential_inactive")) {
 			t.Fatal("revocation not distinguished")
