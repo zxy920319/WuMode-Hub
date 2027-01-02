@@ -36,7 +36,14 @@ export async function checkPriority(page, projects, rows, mobile){
     history.push({id:v.Key,note:v.Note,kind:v.Kind,version:1,at:new Date().toISOString()});
     return r.abort();
   });
+  const risks=[];
   await page.route("**/app/board/edit",r=>{
+    const change=r.request().postDataJSON();
+    if(!change.Placement.ConfirmedWarnings){
+      risks.push(change);
+      return r.fulfill({status:422,json:{Warnings:[task.ID+":assigned"]}});
+    }
+    assert.deepEqual(change.Placement.ConfirmedWarnings,[task.ID+":assigned"]);
     moves.push(r.request().postData());
     if(moves.length%2)return r.abort();
     task.State="in_progress";
@@ -176,7 +183,29 @@ export async function checkPriority(page, projects, rows, mobile){
     assert.equal(task.Assignee,"");
     assert.equal(moves.length,0);
     assert.ok(await grip.evaluate(e=>document.activeElement===e));
-    await card.press("Alt+ArrowRight");
+    const risk=async accept=>{
+      const dialog=page.waitForEvent("dialog");
+      const press=card.press("Alt+ArrowRight");
+      const d=await dialog;
+      await (accept?d.accept():d.dismiss());
+      await press;
+      assert.match(d.message(),/不会停止外部进程/);
+    };
+    await risk(false);
+    assert.equal(moves.length,0);
+    assert.equal(task.State,"todo");
+    await risk(true);
+    assert.equal(risks.length,2);
+    await button("按原请求重试移动").waitFor();
+    assert.equal(moves.length,1);
+    await page.goto("https://fixture.invalid/app/#board?project="+projects[1].ID);
+    await page.locator(".project-picker h1 button").filter({hasText:projects[1].Name}).waitFor();
+    assert.equal(await button("按原请求重试移动").count(),0);
+    await page.goto(base);
+    await button("按原请求重试移动").waitFor();
+    await page.reload();
+    await button("按原请求重试移动").waitFor();
+    assert.equal(moves.length,1);
     await click(button("按原请求重试移动"));
     assert.equal(moves.length,2);
     assert.equal(moves[0],moves[1]);

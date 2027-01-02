@@ -125,11 +125,15 @@ try {
   const old=await context.newPage();
   const errors=[];
   context.on("weberror",e=>errors.push(e.error().message));
-  await old.goto(base);
+  // Both builds may have the same navigation. Verify the actual bundle.
+  const loadShell=async(page,dir)=>{
+    const [response]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==="/app/calendar.js"),page.goto(base)]);
+    assert.equal(createHash("sha256").update(await response.body()).digest("hex"),sha(dir));
+  };
+  await loadShell(old,previous);
   const field=p=>p.locator(".wh form input").first();
   await field(old).fill("旧页草稿");
   await old.waitForFunction(()=>!!navigator.serviceWorker.controller);
-  assert.equal(await old.locator(".personal-shortcut").count(),0);
   const pending=await context.newPage();
   await pending.goto(base);
   await field(pending).fill("旧页已发");
@@ -141,7 +145,7 @@ try {
   const before=attempts.length;
   version=current;
   const fresh=await context.newPage();
-  await fresh.goto(base);
+  await loadShell(fresh,current);
   await fresh.locator(".next-rail .personal-shortcut").waitFor();
   await old.bringToFront();
   await context.setOffline(true);

@@ -4,7 +4,7 @@ const prefix = "wumode-draft:";
 export function draftKey(
   session: string,
   project: string,
-  kind: "quick" | "create" | "edit",
+  kind: "quick" | "create" | "edit" | "move",
   id = "",
 ) {
   return [prefix, session, project, kind, id].join(":");
