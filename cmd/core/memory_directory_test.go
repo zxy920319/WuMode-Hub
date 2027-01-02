@@ -406,6 +406,9 @@ func TestDirectoryMemoryOwner(t *testing.T) {
 		checkRule("bluebox", "redbasket")
 		ask.Query = "redbasket"
 		checkRule("bluebox", "redbasket")
+		if !strings.Contains(fmt.Sprint(agent("memory_read", ask, 200)), "decision-2") {
+			t.Fatal("missing correction evidence")
+		}
 		ask.Query = "OrchardRotation"
 		if !strings.Contains(peerCall(ask), "redbasket") {
 			t.Fatal("peer changed")
@@ -421,6 +424,9 @@ func TestDirectoryMemoryOwner(t *testing.T) {
 		native = uuid.New()
 		if len(agent("memory_read", ask, 200)["Items"].([]any)) != 0 || strings.Contains(task(ask.Query, 200), "basket") || strings.Contains(task(ask.Query, 200), "bluebox") {
 			t.Fatal("retired rule returned")
+		}
+		if strings.Contains(task("redbasket", 200), rule.ID.String()) {
+			t.Fatal("retired historical match")
 		}
 		hist := command("history")
 		hist.ID = rule.ID
