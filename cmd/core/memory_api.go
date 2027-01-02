@@ -262,11 +262,31 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		memoryError(w, 401)
 		return
 	}
-	if err != nil || s.memorySource == nil {
+	if err != nil || !s.hasLibrary() {
 		memoryError(w, 503)
 		return
 	}
-	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+	index := s.libraryIndex()
+	if s.memoryDir != "" && req.kind == "documents" && req.snapshot == "source" {
+		d, version, e := index.DirectoryOriginal(ctx, s.memoryDir, who, req.id)
+		if errors.Is(e, pgx.ErrNoRows) {
+			memoryError(w, 404)
+			return
+		}
+		if e != nil {
+			memoryError(w, 503)
+			return
+		}
+		if e = db.New(s.store.Pool).CheckMemorySession(ctx, index.Workspace, who.Device, who.Project, who.Grant); e != nil {
+			memoryError(w, 401)
+			return
+		}
+		out := req.memoryFields(d)
+		out["source"], out["version"], out["index_state"], out["markdown"] = "directory", version, "bypassed", d.Markdown
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if readiness := s.memoryReadiness(ctx, index); readiness != nil {
 		memoryUnavailable(w, readiness)
 		return
@@ -349,7 +369,7 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		memoryUnavailable(w, s.memoryReadiness(ctx, index))
 		return
 	}
-	if active.ID != v.Snapshot {
+	if active.ID != v.Snapshot || s.memoryDir != "" && s.memoryReadiness(ctx, index) != nil {
 		memoryError(w, 409)
 		return
 	}
@@ -368,7 +388,8 @@ func (s *ownerServer) memoryAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// spaces is the inexpensive active-view check after a multi-read handoff.
-	out["snapshot"], out["commit"] = v.Snapshot.String(), v.Commit
+	out["snapshot"] = v.Snapshot.String()
+	s.describeLibrary(out, v)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
 }

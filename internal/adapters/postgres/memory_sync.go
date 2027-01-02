@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memorydir"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
@@ -27,8 +28,9 @@ type MemorySyncStatus struct {
 
 func (m MemoryIndex) Status(ctx context.Context) (MemorySyncStatus, error) {
 	var s MemorySyncStatus
-	err := m.Pool.QueryRow(ctx, `SELECT st.target_commit,st.generation,coalesce(s.commit_sha,''),
- coalesce(r.status,'pending'),coalesce(r.error_code,'')
+	err := m.Pool.QueryRow(ctx, `SELECT coalesce(st.target_commit,''),st.generation,coalesce(s.commit_sha,''),
+ CASE WHEN st.target_commit IS NULL THEN 'failed' ELSE coalesce(r.status,'pending') END,
+ CASE WHEN st.target_commit IS NULL THEN coalesce(r.error_code,'source_unavailable') ELSE coalesce(r.error_code,'') END
  FROM memory_source_state st LEFT JOIN memory_snapshots s ON (s.workspace_id,s.id)=(st.workspace_id,st.active_snapshot)
  LEFT JOIN memory_sync_runs r ON (r.workspace_id,r.source_id,r.generation)=(st.workspace_id,st.source_id,st.generation)
  WHERE st.workspace_id=$1 AND st.source_id=$2`, m.Workspace, m.Source).Scan(&s.Target, &s.Generation, &s.Active, &s.Status, &s.Reason)
@@ -70,6 +72,27 @@ type FetchMemory func(context.Context, string) (knowledge.Manifest, error)
 // Sync serializes discovery too: a late response from an earlier branch
 // lookup must never be treated as a newly observed target.
 func (m MemoryIndex) Sync(ctx context.Context, repo int64, branch string, tip func(context.Context) (string, error), open FetchMemory, full bool) (err error) {
+	return m.syncSource(ctx, repo, branch, tip, open, full, false)
+}
+
+func (o Owners) DirectoryIndex(dir string) MemoryIndex {
+	return MemoryIndex{o.Pool, o.Workspace, uuid.NewSHA1(o.Workspace, []byte("directory/"+dir))}
+}
+
+func (m MemoryIndex) SyncDirectory(ctx context.Context, dir string, full bool) error {
+	var tree *memorydir.Snapshot
+	tip := func(ctx context.Context) (string, error) {
+		next, e := memorydir.Scan(ctx, dir)
+		if e != nil {
+			return "", e
+		}
+		tree = next
+		return tree.Commit(), nil
+	}
+	return m.syncSource(ctx, 0, "", tip, func(context.Context, string) (knowledge.Manifest, error) { return tree, nil }, full, true)
+}
+
+func (m MemoryIndex) syncSource(ctx context.Context, repo int64, branch string, tip func(context.Context) (string, error), open FetchMemory, full, directory bool) (err error) {
 	conn, err := m.Pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -91,7 +114,11 @@ func (m MemoryIndex) Sync(ctx context.Context, repo int64, branch string, tip fu
 		}
 	}()
 	w, id := m.Workspace, m.Source
-	_, err = conn.Exec(ctx, `INSERT INTO memory_sources(workspace_id,id,repository_id,branch) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, w, id, repo, branch)
+	if directory {
+		_, err = conn.Exec(ctx, `INSERT INTO memory_sources(workspace_id,id,source_kind,directory_id) VALUES($1,$2,'directory',$2) ON CONFLICT DO NOTHING`, w, id)
+	} else {
+		_, err = conn.Exec(ctx, `INSERT INTO memory_sources(workspace_id,id,repository_id,branch) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, w, id, repo, branch)
+	}
 	if err != nil {
 		return err
 	}
@@ -99,9 +126,27 @@ func (m MemoryIndex) Sync(ctx context.Context, repo int64, branch string, tip fu
 	if err != nil {
 		return err
 	}
+	if directory {
+		// A failed enumeration has no trustworthy target. Hide the old view,
+		// retaining its rows for recovery without publishing an empty corpus.
+		defer func() {
+			if err != nil {
+				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_, e := conn.Exec(cleanup, "UPDATE memory_source_state SET target_commit=NULL WHERE workspace_id=$1 AND source_id=$2", w, id)
+				err = errors.Join(err, e)
+			}
+		}()
+	}
 	commit, err := tip(ctx)
 	if err != nil {
 		return err
+	}
+	if directory && !full {
+		a, e := m.Active(ctx)
+		if e == nil && a.CommitSha == commit && a.ConfigDigest == memoryTarget(commit).Digest {
+			return nil
+		}
 	}
 	target, err := m.Target(ctx, commit)
 	if err != nil {
@@ -143,7 +188,7 @@ func (m MemoryIndex) Sync(ctx context.Context, repo int64, branch string, tip fu
 	}
 	stage = "baseline"
 	cached := incremental{Manifest: tree, db: m}
-	if !full {
+	if !full && !directory {
 		err = conn.QueryRow(ctx, `SELECT s.id FROM memory_snapshots s JOIN memory_source_state st ON (s.workspace_id,s.source_id,s.id)=(st.workspace_id,st.source_id,st.active_snapshot)
  WHERE s.workspace_id=$1 AND s.source_id=$2 AND s.config_digest=$3 AND s.config->>'registry'=$4 AND s.completed_at IS NOT NULL`, w, id, target.Digest, registryFingerprint(tree)).Scan(&cached.previous)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -161,7 +206,13 @@ func (m MemoryIndex) Sync(ctx context.Context, repo int64, branch string, tip fu
 	stage = "corpus"
 	corpus, err := knowledge.LoadCorpus(ctx, cached, func(p string) bool { return known[p] }, knowledge.CorpusLimit)
 	if err != nil {
+		if directory {
+			return fmt.Errorf("check registry/projects.yaml, registry/spaces.yaml, document ID uniqueness and path ownership: %w", err)
+		}
 		return err
+	}
+	if directory {
+		target.recheck = tip
 	}
 	stage = "publish"
 	target.registry = registryFingerprint(tree)

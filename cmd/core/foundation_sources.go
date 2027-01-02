@@ -11,20 +11,20 @@ import (
 )
 
 func (s *ownerServer) charterSourceID() uuid.UUID {
-	if s.memorySource == nil {
+	if !s.hasLibrary() {
 		return uuid.Nil
 	}
-	return s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch).Source
+	return s.libraryIndex().Source
 }
 
 // Project access covers adopted Hub publications. Memory has an independent
 // grant. Only expose its reference; opening the document requires a fresh read.
 func (s *ownerServer) foundationSources(ctx context.Context, who db.MemoryIdentity, permitted func() bool) (uuid.UUID, *knowledge.SharedReference) {
-	if s.memorySource == nil {
+	if !s.hasLibrary() {
 		return uuid.Nil, nil
 	}
-	idx := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
-	if s.localMemory == nil {
+	idx := s.libraryIndex()
+	if s.localMemory == nil && s.memoryDir == "" {
 		return idx.Source, nil
 	}
 	state := func(code string) *knowledge.SharedReference { return &knowledge.SharedReference{Status: code} }
@@ -83,7 +83,7 @@ func (s *ownerServer) currentCharter(ctx context.Context, ref *knowledge.SharedR
 	if ref == nil || ref.Status != "verified" {
 		return true
 	}
-	idx := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+	idx := s.libraryIndex()
 	if s.memoryReadiness(ctx, idx) != nil {
 		return false
 	}

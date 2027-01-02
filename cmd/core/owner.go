@@ -63,6 +63,7 @@ type ownerServer struct {
 	messengerRunning atomic.Bool
 	github           *githubapp.App
 	milestoneQuota   githubapp.MilestoneQuota
+	memoryDir        string
 	memorySource     *githubapp.MemorySource
 	localMemory      *localgit.Repo
 	hookKey          []byte

@@ -26,6 +26,7 @@ type MemoryTarget struct {
 	Digest     string
 	config     []byte
 	registry   string
+	recheck    func(context.Context) (string, error)
 }
 
 func (m MemoryIndex) Active(ctx context.Context) (MemoryActiveSnapshotRow, error) {
@@ -39,8 +40,7 @@ func (m MemoryIndex) Active(ctx context.Context) (MemoryActiveSnapshotRow, error
 // Target is committed before Git reads. A changed target immediately hides
 // stale results, even if the worker subsequently fails or restarts.
 func (m MemoryIndex) Target(ctx context.Context, commit string) (MemoryTarget, error) {
-	config, _ := json.Marshal(map[string]string{"parser": "markdown-v1", "split": knowledge.ChunkVersion, "tokenizer": knowledge.Tokenizer, "mode": "lexical", "search": "simple-zh-v1"})
-	target := MemoryTarget{Commit: commit, config: config, Digest: fmt.Sprintf("%x", sha256.Sum256(config))}
+	target := memoryTarget(commit)
 	err := m.Pool.QueryRow(ctx, `INSERT INTO memory_source_state(workspace_id,source_id,generation,target_commit,target_config)
  VALUES($1,$2,1,$3,$4) ON CONFLICT(workspace_id,source_id) DO UPDATE SET
  generation=memory_source_state.generation+1,target_commit=excluded.target_commit,target_config=excluded.target_config
@@ -56,7 +56,7 @@ func nullable(s string) any {
 }
 
 func (m MemoryIndex) Publish(ctx context.Context, target MemoryTarget, c *knowledge.Corpus) (uuid.UUID, error) {
-	if c == nil || c.Registry == nil || target.Commit != c.Commit || len(c.Documents) == 0 || target.Digest != fmt.Sprintf("%x", sha256.Sum256(target.config)) {
+	if c == nil || c.Registry == nil || target.Commit != c.Commit || (target.recheck == nil && len(c.Documents) == 0) || target.Digest != fmt.Sprintf("%x", sha256.Sum256(target.config)) {
 		return uuid.Nil, ErrMemoryUnavailable
 	}
 	w, source := m.Workspace, m.Source
@@ -96,6 +96,16 @@ func (m MemoryIndex) Publish(ctx context.Context, target MemoryTarget, c *knowle
 		}
 		if result.RowsAffected() != 1 {
 			return ErrMemoryUnavailable
+		}
+		// Re-enumerate after staging the rows, before changing visibility.
+		if target.recheck != nil {
+			latest, e := target.recheck(ctx)
+			if e != nil {
+				return e
+			}
+			if latest != target.Commit {
+				return ErrSuperseded
+			}
 		}
 		result, err = tx.Exec(ctx, `UPDATE memory_source_state SET active_snapshot=$3
  WHERE workspace_id=$1 AND source_id=$2 AND generation=$4 AND target_commit=$5 AND target_config=$6`, w, source, id, target.Generation, target.Commit, target.Digest)
@@ -161,4 +171,9 @@ func (m MemoryIndex) insertCorpus(ctx context.Context, tx pgx.Tx, id uuid.UUID, 
 		}
 	}
 	return count, flush()
+}
+
+func memoryTarget(commit string) MemoryTarget {
+	config, _ := json.Marshal(map[string]string{"parser": "markdown-v1", "split": knowledge.ChunkVersion, "tokenizer": knowledge.Tokenizer, "mode": "lexical", "search": "simple-zh-v1"})
+	return MemoryTarget{Commit: commit, config: config, Digest: fmt.Sprintf("%x", sha256.Sum256(config))}
 }

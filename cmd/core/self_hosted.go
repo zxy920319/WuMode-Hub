@@ -61,8 +61,14 @@ func (s *ownerServer) maintenanceBase(now time.Time) maintenanceReport {
 
 func (s *ownerServer) maintenanceSnapshot(ctx context.Context, now time.Time) maintenanceReport {
 	m := s.maintenanceBase(now)
-	if s.memorySource == nil {
+	if !s.hasLibrary() {
 		m.Memory = "not_configured"
+	} else if s.memoryDir != "" {
+		if s.memoryReadiness(ctx, s.libraryIndex()) == nil {
+			m.Memory = "ready"
+		} else {
+			m.Memory = "unavailable"
+		}
 	} else if s.localMemory == nil {
 		m.Memory = "external"
 	} else if p, err := s.localProgress(ctx); err == nil {

@@ -81,7 +81,7 @@ func (s *ownerServer) workspaceSetup(w http.ResponseWriter, r *http.Request) {
 func (s *ownerServer) setupServices() map[string]bool {
 	return map[string]bool{
 		"git":       s.github != nil,
-		"memory":    s.localMemory != nil || s.memorySource != nil,
+		"memory":    s.hasLibrary(),
 		"reminders": s.messengerRunning.Load(),
 		"mqtt":      s.monitor != nil || os.Getenv("WUMODE_MONITOR_ADDRESS") != "",
 		"files":     os.Getenv("WUMODE_FILE_LOCAL") != "" || os.Getenv("WUMODE_FILE_CUSTOM") != "" || os.Getenv("WUMODE_FILE_NAS") != "" || os.Getenv("WUMODE_FILE_ROOT") != "" || os.Getenv("WUMODE_FILE_WEBDAV") != "",
