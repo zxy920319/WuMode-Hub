@@ -71,6 +71,16 @@ func TestDirectoryMemoryOwner(t *testing.T) {
 	}
 	call("library", "", "", 403)
 	call("enable", "", "", 204)
+	caps, e := s.runMemory(ctx, memoryCommand{Project: p, personalRequest: personalRequest{Action: "capabilities"}}, workCaller{owner: true, actor: w, project: p, session: session})
+	must(e)
+	var state struct {
+		Source, IndexState, Version string
+		Writable                    bool
+	}
+	must(json.Unmarshal(caps, &state))
+	if state.Source != "directory" || state.IndexState != "ready" || state.Writable || !strings.HasPrefix(state.Version, "dir:") {
+		t.Fatal(state)
+	}
 	lib := call("library", "", "", 200)
 	if lib["commit"] != nil || lib["source"] != "directory" || !strings.Contains(fmt.Sprint(lib["library"]), "Markdown") {
 		t.Fatal(lib)

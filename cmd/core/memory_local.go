@@ -320,6 +320,7 @@ func (s *ownerServer) describeLibrary(out memoryResult, v *db.MemoryView) {
 		return
 	}
 	out["source"] = "directory"
+	out["directory_id"] = s.libraryIndex().Source
 	out["version"] = v.Commit
 	out["index_state"] = "ready"
 }

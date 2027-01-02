@@ -12,6 +12,8 @@
 
 ## CLI 与 Session F
 
+项目 memory work 的 capabilities 返回 Source=directory、DirectoryID、IndexState 和 Writable=false。就绪时还返回 Version 和 Snapshot。Write 表示调用方业务权限，本阶段目录尚未开放写入。
+
 设备继续使用原有 Memory 凭据和项目授权。浏览器继续使用当前 Owner 会话的项目读取许可。列表、检索、引用和原文共用可见集。目录响应省略 commit 和远端链接，version 仅用于相等比较，snapshot 用于后续关联读取。下面的值仅供演示。
 
     {

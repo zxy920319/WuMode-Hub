@@ -49,10 +49,16 @@ func Scan(ctx context.Context, dir string) (*Snapshot, error) {
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || filepath.Dir(dir) == dir {
 		return nil, fmt.Errorf("configure an absolute library subdirectory")
 	}
-	canonical, err := filepath.EvalSymlinks(dir)
-	rel, relErr := filepath.Rel(dir, canonical)
-	if err != nil || relErr != nil || rel != "." {
-		return nil, fmt.Errorf("restore library mount and remove root links")
+	// Windows short names and case normalization can change the spelling
+	// of a real directory. Inspect each component without following links.
+	for current := dir; ; current = filepath.Dir(current) {
+		info, e := os.Lstat(current)
+		if e != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+			return nil, fmt.Errorf("restore library mount and remove root links")
+		}
+		if current == filepath.Dir(current) {
+			break
+		}
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {

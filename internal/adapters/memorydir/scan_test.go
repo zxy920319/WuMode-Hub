@@ -86,6 +86,9 @@ func TestRejectLink(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "data", "outside")); err != nil {
 		t.Skip(err)
 	}
+	if _, err := Scan(t.Context(), filepath.Join(dir, "data", "outside")); err == nil {
+		t.Fatal("linked root accepted")
+	}
 	if _, err := Scan(t.Context(), dir); err == nil {
 		t.Fatal("link accepted")
 	}

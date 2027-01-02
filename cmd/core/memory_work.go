@@ -281,6 +281,21 @@ func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 		if personal && (m.owner || m.business) {
 			info["Notebook"] = notebookMode()
 		}
+		if !personal && m.memoryDir != "" {
+			delete(info, "LocalGit")
+			idx := m.libraryIndex()
+			info["Source"], info["DirectoryID"], info["Writable"] = "directory", idx.Source, false
+			info["IndexState"] = "unavailable"
+			if e := m.memoryReadiness(ctx, idx); errors.Is(e, errMemoryLag) {
+				info["IndexState"] = "index_lag"
+			} else if e == nil {
+				active, e := idx.Active(ctx)
+				if e != nil {
+					return nil, e
+				}
+				info["IndexState"], info["Version"], info["Snapshot"] = "ready", active.CommitSha, active.ID
+			}
+		}
 		if !personal && m.localMemory != nil {
 			tip, err := m.localMemory.Head(ctx)
 			if err != nil {
