@@ -77,6 +77,14 @@ func TestOwnerBoundary(t *testing.T) {
 }
 
 func TestOwnerSessions(t *testing.T) {
+	t.Run("historical downgrade", testHistoricalDowngrade)
+	t.Run("unified device consent", func(t *testing.T) { runOwnerSessions(t, testUnified) })
+	runOwnerSessions(t, nil)
+}
+
+type ownerCall = func(string, *http.Cookie, string, string, string, int) *httptest.ResponseRecorder
+
+func runOwnerSessions(t *testing.T, consent func(*testing.T, *ownerServer, *http.Cookie, string, ownerCall)) {
 	dsn := os.Getenv("WUMODE_TEST_POSTGRES")
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
@@ -205,6 +213,15 @@ func TestOwnerSessions(t *testing.T) {
 		return data
 	}
 	first, second := list(a), list(b)
+	if consent != nil {
+		consent(t, h, a, first.CSRF, call)
+		_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
+		must(err)
+		if _, err = provider.DownTo(ctx, 43); err == nil || !strings.Contains(err.Error(), "preserve_device_consent") {
+			t.Fatalf("device consent guard: %v", err)
+		}
+		return
+	}
 	t.Run("owner file storage", func(t *testing.T) {
 		const path = "file-storage"
 		call(path, nil, "", "", "", 401)
@@ -260,8 +277,9 @@ func TestOwnerSessions(t *testing.T) {
 	t.Run("device grants", func(t *testing.T) { testGrants(t, ctx, h, a, first.CSRF, call) })
 	t.Run("imported lifecycle", func(t *testing.T) { testImportedFlow(t, ctx, h, uuid.MustParse(first.Current)) })
 	t.Run("Waza", func(t *testing.T) {
-		var project uuid.UUID
-		must(pool.QueryRow(ctx, "SELECT id FROM projects LIMIT 1").Scan(&project))
+		project := uuid.New()
+		_, err := db.New(pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: store.Workspace, ID: project, ProjectKey: "WAZA", Name: "Waza", DefaultTicketType: "general"})
+		must(err)
 		old := h.app
 		defer func() { h.app = old }()
 		h.app = &installedCalendar{project: project}
@@ -367,49 +385,15 @@ func TestOwnerSessions(t *testing.T) {
 		_, err = pool.Exec(ctx, "TRUNCATE personal_memory_versions")
 		must(err)
 	}
-	// Release reservations only in this disposable downgrade fixture.
-	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
+	// Guard assertions run on separate schemas. Only prepare the backfill here.
+	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers,execution_charters,space_charters,group_decisions,project_records,run_events")
 	must(err)
-	if _, err := provider.DownTo(ctx, 55); err == nil {
-		t.Fatal("lost charter history")
-	}
-	_, err = pool.Exec(ctx, "TRUNCATE execution_charters,space_charters")
-	must(err)
-	if _, err := provider.DownTo(ctx, 45); err == nil {
-		t.Fatal("lost group delivery")
-	}
-	// Clear only the disposable schema before exercising earlier migrations.
-	_, err = pool.Exec(ctx, "TRUNCATE group_decisions")
-	must(err)
-	// Clear only the disposable test schema so older rollback scenarios still run.
-	if _, err := provider.DownTo(ctx, 31); err == nil {
-		t.Fatal("lost records")
-	}
-	_, err = pool.Exec(ctx, "TRUNCATE project_records")
-	must(err)
-	if _, err := provider.DownTo(ctx, 30); err == nil {
-		t.Fatal("lost execution history on rollback")
-	}
-	_, err = pool.Exec(ctx, "TRUNCATE run_events")
-	must(err)
-	_, err = provider.UpTo(ctx, 49)
+	_, err = provider.DownTo(ctx, 49)
 	must(err)
 	t.Run("parent backfill", func(t *testing.T) {
 		testParentBackfill(t, ctx, h, b, provider)
 	})
-	t.Run("unified device consent", func(t *testing.T) { testUnified(t, h, a, first.CSRF, call) })
-	// Release reservations only in this disposable downgrade fixture.
-	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers")
-	must(err)
-	if _, err = provider.DownTo(ctx, 43); err == nil {
-		t.Fatal("lost device consent")
-	}
-	// A failed downgrade can still remove later migrations. Restore the board schema.
 	_, err = provider.Up(ctx)
-	must(err)
-	// Release only disposable fixture grants before older downgrade tests.
-	_, err = pool.Exec(ctx, `UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE id IN (SELECT grant_id FROM consent_projects) AND revoked_at IS NULL;
-	TRUNCATE business_pickup,agent_access_pending,consent_projects,device_consents`)
 	must(err)
 	call("sessions", b, "", "", "Bearer fixture", 401)
 	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)

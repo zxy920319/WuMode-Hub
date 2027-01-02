@@ -13,6 +13,20 @@
 
 恢复时先在 Client 查看 context、evidence 和文件版本。待同步的进度使用原会话的 sync，保留原请求编号。换会话先核对允许接续的执行编号，用 take 接续。要求已变时重新读取并确认当前快照。撤权后停止重放。
 
+## 分层复跑
+
+- 业务规则与模拟 GitHub 响应可离线跑 `go test -count=1 -v ./internal/adapters/githubapp -run '^TestIntegration$/^merge$/(missing_PR|branch|diverged)$'`。PR 返回 404 时结果为未知，目标错误、合并提交不可达时为失败，三者都不能证明已交付。
+- 数据库层仅使用可丢弃的 PostgreSQL，设置 WUMODE_TEST_POSTGRES 后逐条运行下列命令。每次新建测试 schema。历史降级检查具体表和约束，再清除该项数据，防止后来的保护条件掩盖旧约束。
+- 产品流程与真实外部联验见下方完整入口。固定样例不能代替真实 PR。核对每个目标子用例的 RUN 和 PASS，分别记录缺配置、未命中、SKIP 和失败。
+
+```sh
+go test -count=1 -v ./cmd/core -run '^TestOwnerSessions$/^unified_device_consent$'
+go test -count=1 -v ./cmd/core -run '^TestOwnerSessions$/^historical_downgrade$'
+go test -count=1 -v ./cmd/core -run '^TestDeviceTicketMatrix$/^competing_continuations_and_replay$'
+go test -count=2 -shuffle=on -v ./cmd/core -run '^TestOwnerSessions$/(historical_downgrade|unified_device_consent)$|^TestDeviceTicketMatrix$/^competing_continuations_and_replay$'
+go test -count=1 -v ./cmd/core -run '^TestOwnerSessions$'
+```
+
 ## 复跑
 
 跨端授权、接续、记忆、文件或交付门禁变化时运行相应场景，候选发布前运行下列完整入口。Windows 上准备已安装的 Client、Edge、Git、Go、Rust、Python、本地 Ollama 和完整 Hub Git 历史。仅用一次性 PostgreSQL 实例和测试数据。清除指向外部存储的 WUMODE_FILE_WEBDAV。公开 PR 核验需要访问 GitHub。脚本只读该 PR。
