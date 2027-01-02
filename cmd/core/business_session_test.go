@@ -270,6 +270,13 @@ func TestBusinessSessionCLI(t *testing.T) {
 		}
 		return response
 	}
+	// A repeated read must neither create a receipt nor expose a missing ticket.
+	missingProgress := remote.Request{Kind: "milestone_progress", Ticket: uuid.New()}
+	for range 2 {
+		if got := command(chat, original, "manage", missingProgress, false); !bytes.Contains(got, []byte("HTTP 404")) {
+			t.Fatal("missing milestone did not return 404")
+		}
+	}
 	checkRevokedFile := testUnboundDelivery(t, run, original, chat, other, &beforeFile, &loseComplete)
 	t.Run("milestone handoff", func(t *testing.T) {
 		parent, child := uuid.New(), uuid.New()
@@ -671,6 +678,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 	count(0)
 	restart()
 	checkRevokedBusiness()
+	command(chat, original, "manage", missingProgress, false)
 	checkRevokedFile()
 	if previous != "" {
 		exe = previous
