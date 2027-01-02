@@ -58,6 +58,7 @@ func (s *ownerServer) reconcileDirectory(ctx context.Context, full bool) error {
 	idx := s.libraryIndex()
 	w := s.store.Workspace
 	var deferred error
+	var prepared bool
 	err := pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
 		if _, e := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,451))", w.String()); e != nil {
 			return e
@@ -66,6 +67,12 @@ func (s *ownerServer) reconcileDirectory(ctx context.Context, full bool) error {
 		var scope, actor, key uuid.UUID
 		e := tx.QueryRow(ctx, `SELECT scope_id,actor,request_id,file_intent FROM memory_actions WHERE workspace_id=$1 AND file_intent IS NOT NULL FOR UPDATE`, w).Scan(&scope, &actor, &key, &plan)
 		if errors.Is(e, pgx.ErrNoRows) {
+			if kitStorage() {
+				prepared, e = s.prepareKitProjects(ctx, tx)
+				if e != nil || prepared {
+					return e
+				}
+			}
 			return idx.SyncDirectory(ctx, s.memoryDir, full)
 		}
 		if e != nil {
@@ -98,6 +105,9 @@ func (s *ownerServer) reconcileDirectory(ctx context.Context, full bool) error {
 	})
 	if err != nil {
 		return err
+	}
+	if prepared {
+		return s.reconcileDirectory(ctx, full)
 	}
 	return deferred
 }

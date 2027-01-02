@@ -34,13 +34,11 @@ func (i instance) serviceCheck(ctx context.Context, checkMemory bool) error {
 		if checkMemory && name == "core" {
 			raw, e := docker(ctx, nil, "exec", id, "/core", "memory-status")
 			var state struct {
-				Local struct {
-					Head, GitHead, Pending string
-					Writable               bool
-				}
-				Index struct{ Active string }
+				Source string
+				Ready  bool
+				Index  struct{ Active, Target, Status string }
 			}
-			if e != nil || json.Unmarshal([]byte(raw), &state) != nil || !state.Local.Writable || state.Local.Pending != "" || state.Local.Head == "" || state.Local.Head != state.Local.GitHead || state.Local.Head != state.Index.Active {
+			if e != nil || json.Unmarshal([]byte(raw), &state) != nil || state.Source != "directory" || !state.Ready || state.Index.Active == "" || state.Index.Active != state.Index.Target || state.Index.Status != "succeeded" {
 				return errors.New("check /core memory-status and recover matching Memory and database volumes")
 			}
 		}

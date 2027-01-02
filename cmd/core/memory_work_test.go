@@ -119,7 +119,10 @@ func TestMemoryWork(t *testing.T) {
 		}
 	}
 	git("init", "-b", "main")
+	must(os.WriteFile(filepath.Join(work, ".gitattributes"), []byte("*.bin -text\n"), 0600))
 	for key, data := range map[string]string{
+		"data/projects/demo/图 1.bin":    "\x00\xff",
+		"data/projects/demo/说明.md":      "# Guide\n[图](图%201.bin)\n",
 		"registry/projects.yaml":        "projects:\n- project_id: " + p.String() + "\n  slug: demo\n  spaces: [team]\n  repositories: []\n- project_id: " + peer.String() + "\n  slug: peer\n  repositories: []\n",
 		"registry/spaces.yaml":          "spaces: [{id: team, name: Team}]\n",
 		"data/spaces/team/handbook.md":  "---\nschema_version: '1.0'\nid: reference:playbook\ntype: reference\nspace_id: team\ntitle: TeamPlaybook\nscope: space\nrevision: 1\nupdated_at: '2026-01-02T00:00:00Z'\nsource: {system: git, ref: team}\n---\n# TeamPlaybook\n\nDEMO-278 stablecontext\n",
@@ -348,6 +351,10 @@ func TestMemoryWork(t *testing.T) {
 	if !strings.Contains(string(raw), head) {
 		t.Fatal("old version missing")
 	}
+	t.Run("directory transition", func(t *testing.T) {
+		drillTransition(t, &s, b, read, raw, bare, root, p, peer)
+		run(b, pref, nil, "[]")
+	})
 	read.Action = "events"
 	run(b, read, nil, head)
 	// Keep the original proof and project out of the separately authored Global entry.

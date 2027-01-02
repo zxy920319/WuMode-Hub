@@ -1,7 +1,7 @@
 services:
   core:
     environment:
-      WUMODE_MEMORY_GIT_DIR: /memory/library.git
+      WUMODE_MEMORY_DIR: /memory/library
       WUMODE_MEMORY_KIT: "1"
     volumes:
       - memory:/memory
