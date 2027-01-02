@@ -249,7 +249,7 @@ func TestBusinessSessionCLI(t *testing.T) {
 	run(chat, true, "", "skill", "sync", "wumode")
 	guide, err := os.ReadFile(filepath.Join(dir, ".agents", "skills", "wumode", "SKILL.md"))
 	must(err)
-	if !bytes.Contains(guide, []byte("capabilities")) {
+	if !bytes.Contains(guide, []byte("guide access")) || !bytes.Contains(run(chat, true, "", "guide", "access"), []byte("capabilities --for")) {
 		t.Fatal("missing capability guidance")
 	}
 	t.Log("skill list and skill sync wumode installed the bundled guide in a disposable profile")

@@ -27,6 +27,9 @@ func TestIntegration(t *testing.T) {
 				case "/repositories/42":
 					return reply(200, repoJSON), nil
 				case "pulls/7":
+					if scenario == "missing_PR" {
+						return reply(404, "{}"), nil
+					}
 					h, branch, n := head, "parent/work", 7
 					switch scenario {
 					case "head":
@@ -75,16 +78,18 @@ func TestIntegration(t *testing.T) {
 			}
 			i := Integration{a, target, 7, head, base}
 			s := evidence.Subject{ProjectID: b.ProjectID, RepositoryID: b.ID, ConfigurationRevision: 1, Ref: target.Ref(), Commit: head}
-			cases := map[string]evidence.Outcome{"success": evidence.Pass, "offline": evidence.Unknown, "head": evidence.Fail, "pr": evidence.Fail, "open": evidence.Fail, "branch": evidence.Fail, "parents": evidence.Fail, "diverged": evidence.Fail}
+			cases := map[string]evidence.Outcome{"missing_PR": evidence.Unknown, "success": evidence.Pass, "offline": evidence.Unknown, "head": evidence.Fail, "pr": evidence.Fail, "open": evidence.Fail, "branch": evidence.Fail, "parents": evidence.Fail, "diverged": evidence.Fail}
 			if method == "rebase" {
 				cases["missing"] = evidence.Fail
 			}
 			for name, want := range cases {
-				scenario = name
-				got, err := i.Verify(t.Context(), s, evidence.Integration)
-				if err != nil || got.Observation.Outcome != want || got.Observation.Subject != s {
-					t.Fatalf("%s got %v %v", name, got, err)
-				}
+				t.Run(name, func(t *testing.T) {
+					scenario = name
+					got, err := i.Verify(t.Context(), s, evidence.Integration)
+					if err != nil || got.Observation.Outcome != want || got.Observation.Subject != s {
+						t.Fatalf("%s got %v %v", name, got, err)
+					}
+				})
 			}
 			s.Commit = mid
 			if _, err := i.Verify(t.Context(), s, evidence.Integration); err != evidence.ErrInvalid {
