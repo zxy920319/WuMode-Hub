@@ -71,6 +71,9 @@ jobs:
           go test -count=1 -v ./internal/adapters/postgres ./cmd/core | tee "$RUNNER_TEMP/postgres-tests.log"
           # A missing DSN or an accidental skip must not count as coverage.
           grep -q '^--- PASS: TestDeviceTicketMatrix ' "$RUNNER_TEMP/postgres-tests.log"
+          grep -q '^--- PASS: TestHistoryContractV1 ' "$RUNNER_TEMP/postgres-tests.log"
+          grep -q '^--- PASS: TestDocumentReadStaysBounded ' "$RUNNER_TEMP/postgres-tests.log"
+          grep -q 'PASS: TestOwnerSessions/imported_lifecycle/headless_board/ticket_delta ' "$RUNNER_TEMP/postgres-tests.log"
 
   web:
     name: Hub PWA and browser journeys
