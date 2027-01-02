@@ -11,7 +11,6 @@ import {
   keyOf,
   kinds,
   label,
-  localToday,
   monday,
   occurrenceTime,
   shift,
@@ -24,6 +23,7 @@ import { Install } from "./owner-board.js";
 import { t } from "./pwa-language";
 
 export function CalendarWorkspace({
+  today,
   installed,
   route,
   setRoute,
@@ -39,6 +39,7 @@ export function CalendarWorkspace({
   error,
   warn,
 }: {
+  today: string;
   installed: boolean;
   route: string;
   setRoute: (next: string) => void;
@@ -67,7 +68,7 @@ export function CalendarWorkspace({
     /^\d{4}-\d{2}-\d{2}$/.test(targetDay) &&
     Number.isFinite(date(targetDay).getTime()) &&
     iso(date(targetDay)) === targetDay;
-  const day = validDay ? targetDay : localToday();
+  const day = validDay ? targetDay : today;
   const view = /^[0-3]$/.test(params.get("view") || "")
     ? Number(params.get("view"))
     : params.has("entry")
@@ -92,25 +93,6 @@ export function CalendarWorkspace({
   const [busy, wait] = useState(false);
   const [reload, refresh] = useState(0);
   const [loaded, setLoaded] = useState("");
-  const [today, setToday] = useState(localToday);
-  useEffect(() => {
-    let timer: number;
-    function update() {
-      clearTimeout(timer);
-      setToday(localToday());
-      const now = new Date();
-      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-      timer = window.setTimeout(update, next.getTime() - now.getTime() + 50);
-    }
-    update();
-    document.addEventListener("visibilitychange", update);
-    window.addEventListener("focus", update);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", update);
-      window.removeEventListener("focus", update);
-    };
-  }, []);
   const [ticketQuery, searchTickets] = useState("");
   const unscheduled = useRef<HTMLDetailsElement>(null);
   const first =

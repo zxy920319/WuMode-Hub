@@ -49,6 +49,25 @@ async function clearShell() {
 }
 
 function AppShell() {
+  const [today, setToday] = useState(localToday);
+  useEffect(() => {
+    let timer: number;
+    function update() {
+      clearTimeout(timer);
+      setToday(localToday());
+      const now = new Date();
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      timer = window.setTimeout(update, next.getTime() - now.getTime() + 50);
+    }
+    update();
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("focus", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("focus", update);
+    };
+  }, []);
   const [route, setRoute] = useState(location.hash);
   const pending = installed && route.split("?")[0] === "#pending";
   const home =
@@ -331,7 +350,7 @@ function AppShell() {
           csrf={session.csrf}
           offline={offline}
           logout={endSession}
-          today={localToday()}
+          today={today}
         />
       );
     if (session && onBoard)
@@ -367,6 +386,7 @@ function AppShell() {
       );
     return (
       <CalendarWorkspace
+        today={today}
         installed={installed}
         route={route}
         setRoute={setRoute}
