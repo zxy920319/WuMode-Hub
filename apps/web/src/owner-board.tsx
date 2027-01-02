@@ -133,6 +133,13 @@ const columns = [
 
 import { remember } from "./home";
 import { draftKey, readSession, creations } from "./board-drafts";
+import {
+  destinationAt,
+  formatMoveWarnings,
+  moveResponsibility,
+  readMove,
+  type MoveReceipt,
+} from "./board-move";
 export function OwnerBoard({
   sessionID,
   csrf,
@@ -1062,7 +1069,23 @@ export function OwnerBoard({
   const [drop, setDrop] = useState("");
   const [moveFilter, filterMove]=useState("");
   const [activeMove, movingID]=useState("");
-  const [pendingMove, retryMove]=useState<{project:string;source:Card;lane:number;at:string;body:string}>();
+  const moveKey = draftKey(sessionID, project, "move");
+  const [pendingMove, setPendingMove] = useState<MoveReceipt>();
+  useEffect(() => {
+    setPendingMove(readMove(moveKey, project, stages));
+  }, [moveKey, project]);
+  function storeMove(receipt?: MoveReceipt) {
+    try {
+      if (!receipt) sessionStorage.removeItem(moveKey);
+      else if (sessionStorage.getItem("wumode-active-session") === sessionID)
+        sessionStorage.setItem(moveKey, receipt.body);
+    } catch { /* Retry remains available in this tab. */ }
+  }
+  function retryMove(receipt?: MoveReceipt) {
+    storeMove(receipt);
+    setPendingMove(receipt);
+  }
+  const moveCard = pendingMove?.project === project ? byID.get(pendingMove.id) : undefined;
   const movedFocus=useRef("");
   useEffect(()=>{
     if(loading || !movedFocus.current) return;
@@ -1103,16 +1126,6 @@ export function OwnerBoard({
     dragging.current = ""; drag(false);
     setDrop("");
   }
-  function destinationAt(el: Element | null, y: number) {
-    const column = el?.closest<HTMLElement>("[data-lane]");
-    if (!column) return;
-    const i = Number(column.dataset.lane);
-    const target = el?.closest(".card-actions")?.querySelector<HTMLElement>("[data-card]") ?? el?.closest<HTMLElement>("[data-card]");
-    const rect = target?.getBoundingClientRect();
-    const after = rect && y > rect.top + rect.height / 2;
-    const id = target?.dataset.card;
-    return { i, at: id ? (after ? "after:" : "before:") + id : "" };
-  }
   function point(el: Element | null, y: number, release: boolean) {
     const source = byID.get(dragging.current);
     const d = destinationAt(el, y);
@@ -1137,19 +1150,15 @@ export function OwnerBoard({
     if (!dialog.current?.open) dialog.current?.showModal();
   }
   function responsibility(c:Card, i:number) {
-    if (i===1 && laneOf(c)!==1 && (!c.Assignee || c.Historical))
-      return t("Move to In progress and assign to me","移到进行中并由我负责");
-    if (i===2 && c.Assignee==="Owner" && !c.Historical)
-      return t("Completing releases your assignment and records you as the finisher.","完成后解除当前负责关系，保留本人为完成者。");
-    return "";
+    return moveResponsibility(c, laneOf(c), i, t);
   }
   function requestMove(c: Card, i: number, at: string) {
     void reorder(c, i, at);
   }
   async function reorder(source: Card, i: number, at: string, original?:string) {
     if (pendingMove?.project===project && !original) {
-      if(pendingMove.source.ID===source.ID && pendingMove.lane===i && pendingMove.at===at)
-        return void reorder(pendingMove.source,i,at,pendingMove.body);
+      if(pendingMove.id===source.ID && pendingMove.lane===i && pendingMove.at===at)
+        return void reorder(source,i,at,pendingMove.body);
       if(!confirm(t("Start a different move? Check the previous result first.", "上次移动结果未确认。已核对看板，确定另行移动？"))) return;
       retryMove(undefined);
     }
@@ -1174,6 +1183,7 @@ export function OwnerBoard({
     try {
       const submit = (ConfirmedWarnings?: string[]) => {
       body=original && !ConfirmedWarnings ? original : JSON.stringify({ID:source.ID, Project:project, Request:crypto.randomUUID(), Version:source.Version, Placement:{...placement,ConfirmedWarnings}});
+      storeMove({project,id:source.ID,lane:i,at,body});
       return postJSON(url + "/edit", csrf, body);
       };
       let response = await submit();
@@ -1184,40 +1194,10 @@ export function OwnerBoard({
           openMove(source, i, at, delivery || t("Move failed", "移动未保存"));
           return;
         }
-        const reasons: Record<string, string> = {
-          archived: t("The archive flag will remain.", "任务仍会保留归档标记。"),
-          parent: t("An ancestor is closed or archived.", "上级任务已关闭或归档。"),
-          assigned: t("Moving will not stop the assigned agent.", "已有 Agent 认领，移动不会停止外部进程。"),
-          active_descendants: t(
-            "Subtasks are still in progress. Moving this parent to To do leaves them running.",
-            "仍有子任务进行中。将父卡退回待办不会停止子任务或改变其状态。",
-          ),
-          group: t("Subtasks keep their states.", "只移动父卡，子任务状态不变。"),
-          cancelled: t("Reactivate a cancelled task.", "将恢复已取消的任务。"),
-          reopen: t("Reopen a completed task.", "将重新打开已完成的任务。"),
-          lifecycle: t("Existing execution and review records are preserved.", "将保留已有的执行和验收记录。"),
-          gate: t("Closing does not verify delivery or merge.", "手动完成不会确认交付或合并。"),
-          checks: t("Closing does not mark checks as passed.", "手动完成不会将验收项标为通过。"),
-          dependencies: t("Prerequisites lack valid results.", "依赖尚未完成或缺少有效成果。"),
-          subtasks: t("Also close " + snapshot?.pending + " open subtasks.", "将同时关闭 " + snapshot?.pending + " 个未完成的子任务（含多级子任务）。"),
-        };
-        const lines = Warnings.map((warning: string) => {
-          const [id, code, dependency, seq] = warning.split(":");
-          if (code === "reopen_ancestor") {
-            const card = byID.get(id);
-            const label = card ? card.Title + " · " + (card.Key || id) : id;
-            return "• " + label + " v" + dependency + " · " + t(
-              "Returns to In progress. Previous acceptance becomes historical.",
-              "将恢复为进行中。原验收将失效，历史记录保留。",
-            );
-          }
-          const reason = code === "defect"
-            ? t("Unresolved dependency defect", "依赖存在未复核缺陷") + " · " + (ticketLabel(dependency)) + " #" + seq
-            : reasons[code] || code;
-          return "• " + (ticketLabel(id)) + " · " + reason;
-        });
+        const lines = formatMoveWarnings(Warnings, byID, ticketLabel, snapshot?.pending, t);
         if (!confirm([source.Key+" · "+source.Title,t("Move to ", "确认移动到") + labels[stages[i]] + "?", ...lines].join("\n"))) return;
         response = await submit(Warnings);
+        if(response.status < 500) retryMove();
       }
       if(response.status>=500) throw Error();
       if (response.status === 401) return logout();
@@ -1264,7 +1244,7 @@ export function OwnerBoard({
                 : ""),
       );
     } catch {
-      retryMove({project,source,lane:i,at,body});
+      if(body) retryMove({project,id:source.ID,lane:i,at,body});
       const text = t(
         "Connection lost. Verify the refreshed order before retrying.",
         "连接中断，保存结果未知，请核对刷新后的看板。",
@@ -1777,8 +1757,8 @@ export function OwnerBoard({
               <> · <a href={boardRoute(project,{ticket:receipt.id})} aria-label={t("View ","查看 ")+receipt.key}>{t("View","查看")}</a></>}
           </p>}
           {pendingMove?.project===project && <div role="alert">
-            {pendingMove.source.Key} · {t("Verify the refreshed order before retrying.", "请核对刷新后的顺序。")}
-            <button disabled={!movable} onClick={()=>void reorder(pendingMove.source,pendingMove.lane,pendingMove.at,pendingMove.body)}>{t("Retry same move","按原请求重试移动")}</button>
+            {moveCard?.Key || pendingMove.id} · {t("Verify the refreshed order before retrying.", "请核对刷新后的顺序。")}
+            <button disabled={!movable || !moveCard} onClick={()=>moveCard && void reorder(moveCard,pendingMove.lane,pendingMove.at,pendingMove.body)}>{t("Retry same move","按原请求重试移动")}</button>
             <button disabled={!movable} onClick={()=>retryMove(undefined)}>{t("Checked","已核对")}</button>
           </div>}
           {readError && <div><p role="alert">{readError}</p><button disabled={loading||offline} onClick={()=>reload(v=>v+1)}>{t("Retry loading","重试加载")}</button> <a href="#projects">{t("View projects","查看项目")}</a></div>}
