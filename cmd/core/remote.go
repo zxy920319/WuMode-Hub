@@ -587,7 +587,12 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(400)
 				return
 			}
-			out.Context, err = q.TicketHistory(ctx, workspace, sid, in)
+			auth, err := json.Marshal([]any{session.ActorID, session.DeviceID, id.Grant, scopes, id.WorkspaceScopes})
+			if err != nil {
+				replyRead(err)
+				return
+			}
+			out.Context, err = q.TicketHistory(ctx, workspace, sid, in, &s.ticketViews, auth)
 			if errors.Is(err, db.ErrHistoryPage) {
 				w.WriteHeader(400)
 				return

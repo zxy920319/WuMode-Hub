@@ -3,8 +3,6 @@ package postgres
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
@@ -206,29 +204,36 @@ func (q *Queries) verifyTickets(ctx context.Context, w uuid.UUID, in remote.Requ
 }
 
 type ticketFilter struct {
-	State  string     `json:"state"`
-	Query  string     `json:"query"`
-	Titles []string   `json:"titles"`
-	Parent *uuid.UUID `json:"parent_id"`
-	Limit  int        `json:"limit"`
-	Cursor string     `json:"cursor"`
+	Baseline string     `json:"baseline"`
+	Digest   string     `json:"digest"`
+	State    string     `json:"state"`
+	Query    string     `json:"query"`
+	Titles   []string   `json:"titles"`
+	Parent   *uuid.UUID `json:"parent_id"`
+	Limit    int        `json:"limit"`
+	Cursor   string     `json:"cursor"`
 }
 
-const listSQL = ticketFacts + `, matches AS (
+const ticketMatches = ticketFacts + `, matches AS (
  SELECT id,key,version,state,title,parent_id,archived,coalesce(nullif(t#>'{definition,depends_on_ids}','null'::jsonb),'[]'::jsonb) AS depends_on_ids
  FROM facts WHERE ($5::text='' OR strpos(lower(title),lower($5))>0 OR strpos(lower(key),lower($5))>0)
  AND ($6::uuid IS NULL OR parent_id=$6)
  AND ($7::text[] IS NULL OR title=ANY($7))
-), page AS (SELECT * FROM matches WHERE id>$8 ORDER BY id LIMIT $9)
- SELECT coalesce((SELECT json_agg(page ORDER BY id) FROM page),'[]'),
- (SELECT encode(sha256(convert_to(coalesce(string_agg(id::text||':'||version::text,',' ORDER BY id),''),'UTF8')),'hex') FROM matches)`
+), hashes AS (
+ SELECT id, encode(sha256(convert_to(row_to_json(m)::text,'UTF8')),'hex') AS stamp FROM matches m
+)`
 
-type ticketPosition struct {
-	Scope [32]byte
-	After uuid.UUID
-}
+const ticketFingerprint = `SELECT encode(sha256(convert_to(coalesce(string_agg(stamp,'' ORDER BY id),''),'UTF8')),'hex') FROM hashes`
 
-func (q *Queries) TicketHistory(ctx context.Context, w, sid uuid.UUID, in remote.Request) (json.RawMessage, error) {
+const listSQL = ticketMatches + `, changed AS (
+ SELECT id,h.stamp FROM hashes h FULL JOIN unnest($10::uuid[], $11::text[]) AS prev(id,stamp) USING(id)
+ WHERE h.stamp IS DISTINCT FROM prev.stamp
+), page AS (SELECT id,stamp FROM changed WHERE id>$8 ORDER BY id LIMIT $9)
+ SELECT coalesce((SELECT json_agg(json_build_object('id',p.id,'stamp',p.stamp,'item',row_to_json(m)) ORDER BY p.id)
+ FROM page p LEFT JOIN matches m USING(id)),'[]'),
+ (` + ticketFingerprint + `)`
+
+func (q *Queries) TicketHistory(ctx context.Context, w, sid uuid.UUID, in remote.Request, views *TicketViews, auth []byte) (json.RawMessage, error) {
 	if in.Object != uuid.Nil || in.Ticket != uuid.Nil || in.Key != uuid.Nil || in.BeforeRevision != 0 || in.ExactRevision != 0 || in.AfterSession != nil {
 		return nil, ErrHistoryPage
 	}
@@ -250,43 +255,7 @@ func (q *Queries) TicketHistory(ctx context.Context, w, sid uuid.UUID, in remote
 	if !slices.Contains([]string{"", "todo", "backlog", "in_progress", "blocked", "done", "cancelled"}, f.State) {
 		return nil, ErrHistoryPage
 	}
-	cursor := f.Cursor
-	f.Cursor = ""
-	var pos ticketPosition
-	if cursor != "" {
-		b, err := base64.RawURLEncoding.DecodeString(cursor)
-		if err != nil || json.Unmarshal(b, &pos) != nil || pos.After == uuid.Nil {
-			return nil, ErrHistoryPage
-		}
-	}
-	var raw json.RawMessage
-	var fingerprint string
-	err := q.db.QueryRow(ctx, listSQL, w, in.Project, nil, f.State, f.Query, f.Parent, f.Titles, pos.After, f.Limit+1).Scan(&raw, &fingerprint)
-	if err != nil {
-		return nil, err
-	}
-	var page []json.RawMessage
-	if err = json.Unmarshal(raw, &page); err != nil {
-		return nil, err
-	}
-	scope, _ := json.Marshal([]any{w, in.Project, sid, f, fingerprint, pos.After})
-	if cursor != "" && pos.Scope != sha256.Sum256(scope) {
-		return nil, ErrHistoryPage
-	}
-	next := ""
-	if len(page) > f.Limit {
-		page = page[:f.Limit]
-		var last struct{ ID uuid.UUID }
-		if err = json.Unmarshal(page[len(page)-1], &last); err != nil {
-			return nil, err
-		}
-		pos.After = last.ID
-		scope, _ = json.Marshal([]any{w, in.Project, sid, f, fingerprint, pos.After})
-		pos.Scope = sha256.Sum256(scope)
-		b, _ := json.Marshal(pos)
-		next = base64.RawURLEncoding.EncodeToString(b)
-	}
-	return json.Marshal(map[string]any{"project": in.Project, "items": page, "next_cursor": next})
+	return q.ticketDelta(ctx, w, sid, in.Project, f, views, auth)
 }
 
 const batchBriefSQL = `WITH candidates AS (

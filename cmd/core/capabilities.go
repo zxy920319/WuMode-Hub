@@ -188,6 +188,7 @@ func (a capabilityAccess) operations() map[string]businessOperation {
 	add("board.history_events", "history", "", "history events", false)
 	add("board.history_document", "history", "", "history document", false)
 	add("board.history_candidates", "history", "", "history candidates", false)
+	add("board.history_delta", "history", "", "history delta", false)
 	add("board.history_tickets", "history", "", "history tickets", false)
 	add("board.history_brief", "history", "", "history brief", false)
 	add("board.history_verify", "history", "", "history verify", false)

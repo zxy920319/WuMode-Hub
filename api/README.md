@@ -403,6 +403,26 @@ unrelated records are returned. Use `document_sources` with
 `task: {"hub_only":true,"query":"Exact title"}` to check a document title
 or alias without listing Git or Memory.
 
+Capability `board.history_delta` adds a baseline and digest on the final
+tickets page. For an incremental read keep the same session, grant, scopes,
+filters and page size. Include the last baseline and optionally its digest
+in task on **every** page. Upsert items and delete removed UUIDs on a
+temporary copy in UUID order. Only replace the old view after the last page
+and digest check. For the digest decode each item into a Go map[string]any,
+encode with encoding/json.Marshal, hash with SHA-256, concatenate raw hashes
+in ascending UUID order, and SHA-256 the result as lowercase hex. No separators.
+An unchanged result repeats the baseline with empty items and removed arrays.
+
+Treat `reset:true` as a failed read of the indicated project and tickets
+view for these filters. Discard partial results. A changed snapshot between
+pages gives `view_changed`. Expiry, eviction, restart, identity changes,
+or a digest mismatch give `invalid_baseline`. Only rebuild the same view
+when requested. Invalid or expired cursors return HTTP 400. Prior grants
+do not authorize reads after revocation. Each worker keeps at most 128
+entries and 200,000 item fingerprints in each of two pools (continuations
+and baselines) for 15 minutes. A larger view gives `view_capacity` and
+requires narrower filters. Explicit history export remains independent.
+
 Use `history_page: "brief"` with `task: {"keys":["DEMO-001","DEMO-002"]}`
 for up to 100 ticket summaries in request order. Project and items identify
 the response. Each item has key, state and ticket containing the current
