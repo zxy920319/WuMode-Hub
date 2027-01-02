@@ -1,5 +1,22 @@
 # Documentation map
 
+## 任务启动、接续与完成
+
+1. 安装版从 [ownerServer.remote](../cmd/core/remote.go) 的 `start` 查起。核对设备、会话、权限、快照和工作区。接续还要走 [ContinueRun](../internal/adapters/postgres/run_events.go)，在同一事务交接旧执行，再调用 [StartExecution](../internal/adapters/postgres/work.sql)。改 SQL 源文件，生成物是 work.sql.go。CheckRun 用最新确认快照校验活跃执行。
+2. 完成沿 `complete` 看交付核验和 [CompleteRemote](../internal/adapters/postgres/imported.go)。写入沿 [ExecuteChecked](../internal/adapters/postgres/commands.go) 看 guard、findCommand、apply、saveCommand 与提交。重放检查权限及请求摘要，避免重复执行。work.sql 的 RecordReceipt 只有数据库测试直接调用。
+3. [previewHandler](../cmd/core/preview.go) 仅在配置 WUMODE_CORE_FIXTURE_TOKEN 时装配 [ProjectPreview](../internal/core/project_http.go)。它用 [board.Project](../internal/core/board/project.go) 的 NewProject、Details、UpdateProject 和错误分类，项目与回执只在内存，Storage 仅供健康检查。默认 PATCH 返回 401。board 的任务执行、交付、闭环与策略模型由包内测试覆盖，不驱动安装版。
+4. [completion.go](../internal/adapters/postgres/completion.go) 的 CompletionReader、Owners.Confirm 当前未找到调用方。保留证据适配器及其 CompletionEvidence、Submission、SubmissionDigest，避免丢失历史证据的读取与摘要规则。核查用 `git grep -nE 'core/board"|CompletionReader|[.]Confirm[(]|SubmissionDigest|RecordReceipt[(]' -- '*.go'`。
+
+仅将 WUMODE_TEST_POSTGRES 指向可丢弃的临时库。逐项检查 RUN 和 PASS，跳过或未命中不算通过。
+
+```sh
+go test -count=1 -v ./cmd/core -run '^TestDeviceTicketMatrix$/(duplicate_start|competing_continuations_and_replay|failed_start_rolls_back_handoff)$'
+go test -count=1 -v ./cmd/core -run '^TestPreviewClient$'
+go test -count=1 ./internal/core ./internal/core/board
+```
+
+## 其他入口
+
 [Hub 网页与 PWA 统一交互规范](interaction-standard.zh-CN.md) 是设计、开发、评审和回归验证的必读依据，涵盖草稿、批量操作、服务状态、恢复和无障碍。
 
 [AI installation prompts / AI 安装提示词](../install.md) covers device selection, service dependencies, private handoff and release checks.

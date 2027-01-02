@@ -47,18 +47,14 @@ var keyPattern = regexp.MustCompile("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{
 
 func projectTag(d board.Details) string { return fmt.Sprintf(`"project-%s-v%d"`, d.ID, d.Version) }
 
+// HandlerWithProjects enables the in-memory fixture only. Storage is used for readiness.
+func HandlerWithProjects(storage Storage, projects *ProjectPreview) http.Handler {
+	return apiHandler(storage, projects.patch)
+}
+
 func (p *ProjectPreview) patch(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
+	fail := func(status int, code string) { projectFailure(w, status, code) }
 	meta := map[string]any{"request_id": rand.Text()}
-	fail := func(status int, code string) {
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": code, "retryable": status == http.StatusServiceUnavailable}, "meta": meta})
-	}
-	if p == nil {
-		fail(401, "UNAUTHENTICATED")
-		return
-	}
 	id := chi.URLParam(r, "id")
 	if len(id) != 36 || uuid.Validate(id) != nil {
 		fail(400, "VALIDATION_FAILED")
@@ -151,6 +147,8 @@ func (p *ProjectPreview) patch(w http.ResponseWriter, r *http.Request) {
 		p.receipts[k] = d
 	}
 	w.Header().Set("ETag", projectTag(d))
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": p.view(d), "meta": meta})
 }
 

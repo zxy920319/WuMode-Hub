@@ -17,14 +17,25 @@ type Storage interface {
 }
 
 func Handler(storage Storage) http.Handler {
-	return HandlerWithProjects(storage, nil)
+	return apiHandler(storage, rejectProjectPatch)
 }
 
-func HandlerWithProjects(storage Storage, projects *ProjectPreview) http.Handler {
+func rejectProjectPatch(w http.ResponseWriter, _ *http.Request) {
+	projectFailure(w, http.StatusUnauthorized, "UNAUTHENTICATED")
+}
+
+func projectFailure(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": code, "message": code, "retryable": status == http.StatusServiceUnavailable}, "meta": map[string]string{"request_id": rand.Text()}})
+}
+
+func apiHandler(storage Storage, patch http.HandlerFunc) http.Handler {
 	router := chi.NewRouter()
 	router.Route("/api/v{version}", func(api chi.Router) {
 		api.Use(requireVersionOne)
-		api.Patch("/projects/{id}", projects.patch)
+		api.Patch("/projects/{id}", patch)
 		api.Get("/health/live", func(w http.ResponseWriter, _ *http.Request) {
 			status(w, http.StatusOK, "ok")
 		})
