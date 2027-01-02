@@ -388,13 +388,12 @@ func runOwnerSessions(t *testing.T, consent func(*testing.T, *ownerServer, *http
 	// Guard assertions run on separate schemas. Only prepare the backfill here.
 	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers,execution_charters,space_charters,group_decisions,project_records,run_events")
 	must(err)
-	_, err = provider.DownTo(ctx, 49)
-	must(err)
 	t.Run("parent backfill", func(t *testing.T) {
+		if _, err := provider.DownTo(ctx, 49); err != nil {
+			t.Fatal(err)
+		}
 		testParentBackfill(t, ctx, h, b, provider)
 	})
-	_, err = provider.Up(ctx)
-	must(err)
 	call("sessions", b, "", "", "Bearer fixture", 401)
 	call("sessions", &http.Cookie{Name: ownerCookie, Value: first.Current}, "", "", "", 401)
 	other := db.Owners{Pool: pool, Workspace: uuid.New()}
