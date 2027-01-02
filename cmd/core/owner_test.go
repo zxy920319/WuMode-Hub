@@ -389,7 +389,12 @@ func runOwnerSessions(t *testing.T, consent func(*testing.T, *ownerServer, *http
 	_, err = pool.Exec(ctx, "TRUNCATE ticket_numbers,execution_charters,space_charters,group_decisions,project_records,run_events")
 	must(err)
 	t.Run("parent backfill", func(t *testing.T) {
-		if _, err := provider.DownTo(ctx, 49); err != nil {
+		// Reset the imported charter's Memory index (45) before seeding
+		// historical projects at the last version before backfill (50).
+		if _, err := provider.DownTo(ctx, 44); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := provider.UpTo(ctx, 49); err != nil {
 			t.Fatal(err)
 		}
 		testParentBackfill(t, ctx, h, b, provider)
