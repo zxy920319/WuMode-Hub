@@ -65,6 +65,9 @@ func (req memoryRequest) memoryPassage(v *db.MemoryView, c knowledge.Chunk) memo
 	out := req.memoryFields(v.Documents[c.DocumentID])
 	out["chunk_id"], out["heading_path"], out["start_line"], out["end_line"] = c.ID, c.HeadingPath, c.StartLine, c.EndLine
 	out["text"] = c.Text
+	if strings.HasPrefix(v.Commit, "dir:") {
+		out["citation"] = memoryResult{"document_id": c.DocumentID, "chunk_id": c.ID, "snapshot": v.Snapshot, "version": v.Commit, "heading_path": c.HeadingPath, "start_line": c.StartLine, "end_line": c.EndLine}
+	}
 	return out
 }
 

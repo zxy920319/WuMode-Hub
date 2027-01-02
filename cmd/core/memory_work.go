@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memorydir"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/remote"
 	"net/http"
@@ -16,7 +17,11 @@ import (
 )
 
 type memoryCommand struct {
-	Notebook *notebookRequest `json:",omitempty"`
+	CitedSnapshot uuid.UUID        `json:",omitzero"`
+	Path          string           `json:",omitempty"`
+	Destination   string           `json:",omitempty"`
+	Version       string           `json:",omitempty"`
+	Notebook      *notebookRequest `json:",omitempty"`
 	personalRequest
 	Project, Proposal, Receipt                                           uuid.UUID
 	Mode, Event, Evidence, Outcome, Note, Commit, Scope, Space, Decision string
@@ -38,6 +43,7 @@ type workSettings struct {
 	Revision    int64
 }
 type workSession struct {
+	intent   *directoryIntent
 	business bool
 	*ownerServer
 	workCaller
@@ -83,6 +89,11 @@ func (s *ownerServer) memoryWork(w http.ResponseWriter, r *http.Request, in memo
 			status = 409
 		}
 		w.WriteHeader(status)
+		if status == 409 && s.memoryDir != "" && in.Project != uuid.Nil {
+			if tree, e := memorydir.Scan(r.Context(), s.memoryDir); e == nil {
+				_ = json.NewEncoder(w).Encode(map[string]any{"code": "conflict", "current_version": tree.Commit()})
+			}
+		}
 		return
 	}
 	if out != nil {
@@ -94,7 +105,7 @@ func (s *ownerServer) memoryWork(w http.ResponseWriter, r *http.Request, in memo
 }
 func readMemoryAction(action string) bool {
 	switch action {
-	case "space_list", "space_preview":
+	case "file_list", "file_read", "space_list", "space_preview":
 		return true
 	case "notebook_list", "references", "note_titles", "open_note", "reviews", "capabilities", "list", "history", "preferences", "pending", "receipt", "events", "lessons", "activity", "preview", "organize", "export", "changes", "diff":
 		return true
@@ -124,7 +135,11 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 		return nil, badMemory
 	}
 	var result json.RawMessage
-	var publish bool
+	var publish, directory, rescan bool
+	key := in.RequestID
+	if in.Action == "receipt" {
+		key = in.Receipt
+	}
 	err := pgx.BeginFunc(ctx, s.store.Pool, func(tx pgx.Tx) error {
 		m := workSession{ownerServer: s, workCaller: c, tx: tx, ctx: ctx, ws: ws, scope: scope}
 		// A workspace lock covers all projects sharing a Git ref. No network or
@@ -205,17 +220,22 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 			}
 		}
 		write := !readMemoryAction(in.Action)
+		if fileAction(in.Action) {
+			if personal || s.memoryDir == "" || !c.owner && (!m.business || write && !c.mayWrite) || write && in.Decision != "explicit" {
+				return deniedMemory
+			}
+		}
+		if !personal && s.memoryDir != "" && write && !c.owner && !c.mayWrite {
+			return deniedMemory
+		}
 		if write && in.RequestID == uuid.Nil {
 			return badMemory
 		}
 		if write || in.Action == "receipt" {
-			key := in.RequestID
-			if !write {
-				key = in.Receipt
-			}
 			var hash string
-			err := tx.QueryRow(ctx, "SELECT digest,result FROM memory_actions WHERE workspace_id=$1 AND scope_id=$2 AND actor=$3 AND request_id=$4", ws, scope, c.actor, key).Scan(&hash, &result)
+			err := tx.QueryRow(ctx, "SELECT digest,result,file_intent IS NOT NULL FROM memory_actions WHERE workspace_id=$1 AND scope_id=$2 AND actor=$3 AND request_id=$4", ws, scope, c.actor, key).Scan(&hash, &result, &directory)
 			if err == nil {
+				rescan = in.Action == "file_rescan" && bytes.Contains(result, []byte(`"requested"`))
 				if write && hash != digest(in) {
 					return conflictMemory
 				}
@@ -226,9 +246,29 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 				return err
 			}
 		}
+		if !personal && s.memoryDir != "" && write && in.Action != "file_rescan" {
+			var pending bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM memory_actions WHERE workspace_id=$1 AND file_intent IS NOT NULL)", ws).Scan(&pending); err != nil {
+				return err
+			}
+			if pending {
+				return conflictMemory
+			}
+		}
+		rescan = in.Action == "file_rescan"
 		value, err := m.apply(in, personal)
 		if err != nil {
 			return err
+		}
+		if m.intent != nil {
+			directory = true
+			receipt, ok := value.(map[string]any)
+			if !ok {
+				return badMemory
+			}
+			receipt["Status"] = "pending_files"
+			receipt["Version"] = m.intent.Target
+			receipt["RequestID"] = in.RequestID
 		}
 		result, err = json.Marshal(value)
 		if err != nil {
@@ -240,8 +280,43 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 		publish = !personal && bytes.Contains(result, []byte(`"Commit"`))
 		// Results containing private bodies are removed with their owning ID.
 		err = tx.QueryRow(ctx, `INSERT INTO memory_actions(workspace_id,scope_id,actor,request_id,digest,item,result) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING result`, ws, scope, c.actor, in.RequestID, digest(in), in.ID, result).Scan(&result)
+		if err == nil && m.intent != nil {
+			_, err = tx.Exec(ctx, "UPDATE memory_actions SET file_intent=$5 WHERE workspace_id=$1 AND scope_id=$2 AND actor=$3 AND request_id=$4", ws, scope, c.actor, key, m.intent)
+		}
 		return err
 	})
+	if err == nil && s.memoryDir != "" && !personal {
+		if in.Action == "file_read" || in.Action == "file_list" {
+			var read struct{ Version string }
+			if json.Unmarshal(result, &read) != nil {
+				return nil, badMemory
+			}
+			current, e := memorydir.Scan(ctx, s.memoryDir)
+			if e != nil || current.Commit() != read.Version {
+				return nil, conflictMemory
+			}
+		}
+		if directory && in.Action != "receipt" {
+			_ = s.reconcileDirectory(ctx, false)
+			result, err = s.fileReceipt(ctx, c, key)
+		} else if rescan {
+			err = s.reconcileDirectory(ctx, true)
+			if err == nil {
+				err = s.store.Pool.QueryRow(ctx, `UPDATE memory_actions SET result=result||'{"Status":"searchable"}'::jsonb WHERE workspace_id=$1 AND scope_id=$2 AND actor=$3 AND request_id=$4 RETURNING result`, ws, scope, c.actor, key).Scan(&result)
+			}
+		}
+		publish = false
+		if err == nil && c.owner && c.session != uuid.Nil {
+			var allowed bool
+			e := s.store.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM owner_memory_reads a JOIN owner_sessions o ON o.workspace_id=a.workspace_id AND o.id=a.session_id JOIN projects p ON p.workspace_id=a.workspace_id AND p.id=a.project_id WHERE a.workspace_id=$1 AND a.session_id=$2 AND a.project_id=$3 AND o.revoked_at IS NULL AND o.expires_at>now() AND NOT p.archived)`, ws, c.session, c.project).Scan(&allowed)
+			if e != nil || !allowed {
+				return nil, deniedMemory
+			}
+		}
+		if err == nil && c.recheck != nil && c.recheck(db.New(s.store.Pool)) != nil {
+			return nil, deniedMemory
+		}
+	}
 	if err == nil && publish {
 		var receipt map[string]any
 		if json.Unmarshal(result, &receipt) == nil {
@@ -266,6 +341,9 @@ func (s *ownerServer) runMemory(ctx context.Context, in memoryCommand, c workCal
 }
 func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 	ctx, tx, w, p := m.ctx, m.tx, m.ws, m.scope
+	if fileAction(in.Action) {
+		return m.directoryAction(in)
+	}
 	switch in.Action {
 	case "architecture_update":
 		return m.updateArchitecture(in)
@@ -284,7 +362,7 @@ func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 		if !personal && m.memoryDir != "" {
 			delete(info, "LocalGit")
 			idx := m.libraryIndex()
-			info["Source"], info["DirectoryID"], info["Writable"] = "directory", idx.Source, false
+			info["Source"], info["DirectoryID"], info["Writable"] = "directory", idx.Source, (m.owner || m.business && m.mayWrite) && !m.readOnly
 			info["IndexState"] = "unavailable"
 			if e := m.memoryReadiness(ctx, idx); errors.Is(e, errMemoryLag) {
 				info["IndexState"] = "index_lag"
@@ -380,6 +458,7 @@ func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 		}
 		prop.RequestID = in.RequestID
 		prop.Confirm = in.Confirm
+		prop.Version = in.Version
 		if in.Title != "" {
 			prop.Title = in.Title
 			prop.Body = in.Body

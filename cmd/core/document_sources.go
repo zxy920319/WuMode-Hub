@@ -20,6 +20,8 @@ import (
 // Rebuild the projection from authorized originals. No body, checkout or
 // cross-request cache is accepted as evidence of visibility.
 type sourceEntry struct {
+	Version   string   `json:"version,omitempty"`
+	Snapshot  string   `json:"snapshot,omitempty"`
 	Aliases   []string `json:"aliases,omitempty"`
 	Archived  bool     `json:"archived,omitempty"`
 	Source    string   `json:"source"`
@@ -71,7 +73,13 @@ func (s *sourceList) addMemory(v *db.MemoryView) {
 		}
 	}
 	for _, d := range v.Documents {
-		s.Entries = append(s.Entries, sourceEntry{Source: "memory", Kind: d.Type, Scope: d.Scope, ID: d.ID, Path: d.Path, Title: d.Title, Commit: v.Commit})
+		entry := sourceEntry{Source: "memory", Kind: d.Type, Scope: d.Scope, ID: d.ID, Path: d.Path, Title: d.Title, Commit: v.Commit}
+		if strings.HasPrefix(v.Commit, "dir:") {
+			entry.Commit = ""
+			entry.Version = v.Commit
+			entry.Snapshot = v.Snapshot.String()
+		}
+		s.Entries = append(s.Entries, entry)
 	}
 }
 func (s *sourceList) selectEntries(q sourceQuery) {

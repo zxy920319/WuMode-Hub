@@ -83,6 +83,8 @@ type Foundations struct {
 // Memory authority is an immutable reference. It is not a Hub publication,
 // a personal preference, or an instruction to copy Markdown into a project.
 type SharedReference struct {
+	Version  string `json:"version,omitempty"`
+	Snapshot string `json:"snapshot,omitempty"`
 	Status   string `json:"status"`
 	Document string `json:"document_id,omitempty"`
 	Commit   string `json:"commit,omitempty"`

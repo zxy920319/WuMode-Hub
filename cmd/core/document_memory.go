@@ -17,13 +17,13 @@ func (m *workSession) architectureAccess(in memoryCommand) error {
 	if in.Decision != "explicit" || m.owner && !in.Confirm {
 		return deniedMemory
 	}
-	if m.localMemory == nil || m.memorySource == nil {
+	if m.memoryDir == "" && (m.localMemory == nil || m.memorySource == nil) {
 		return db.ErrMemoryUnavailable
 	}
 	if m.owner {
 		return nil
 	}
-	idx := m.store.MemoryIndex(m.memorySource.RepositoryID, m.memorySource.Branch)
+	idx := m.libraryIndex()
 	var ok bool
 	err := m.tx.QueryRow(m.ctx, `SELECT EXISTS(SELECT FROM effective_space_charters WHERE workspace_id=$1 AND source_id=$2 AND project_id=$3 AND source_project=$3 AND space_id='wumode')`, m.ws, idx.Source, m.scope).Scan(&ok)
 	if err != nil {
@@ -40,7 +40,7 @@ func (m *workSession) updateArchitecture(in memoryCommand) (any, error) {
 	if in.Origin == "" || strings.TrimSpace(in.Note) == "" || strings.TrimSpace(in.Body) == "" || len(in.Body) > 512<<10 || in.Revision < 1 {
 		return nil, badMemory
 	}
-	idx := m.store.MemoryIndex(m.memorySource.RepositoryID, m.memorySource.Branch)
+	idx := m.libraryIndex()
 	if err := m.memoryReadiness(ctx, idx); err != nil {
 		return nil, err
 	}
@@ -52,12 +52,18 @@ func (m *workSession) updateArchitecture(in memoryCommand) (any, error) {
 	if !ok || d.Scope != "space" || d.SpaceID != "wumode" || d.Path != localgit.SharedArchitecture {
 		return nil, deniedMemory
 	}
-	progress, err := m.localProgress(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !progress.Writable || progress.Pending != "" || progress.Head != v.Commit || progress.GitHead != v.Commit || in.Commit != v.Commit {
-		return nil, conflictMemory
+	if m.memoryDir != "" {
+		if in.Commit != v.Commit {
+			return nil, conflictMemory
+		}
+	} else {
+		progress, err := m.localProgress(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !progress.Writable || progress.Pending != "" || progress.Head != v.Commit || progress.GitHead != v.Commit || in.Commit != v.Commit {
+			return nil, conflictMemory
+		}
 	}
 	doc, err := db.New(m.tx).MemoryDocument(ctx, v, d.ID)
 	if err != nil {
@@ -93,7 +99,12 @@ func (m *workSession) updateArchitecture(in memoryCommand) (any, error) {
 	}
 	data := append([]byte("---\n"), front...)
 	data = append(data, []byte("---\n"+strings.ReplaceAll(in.Body, "\r\n", "\n"))...)
-	commit, err := m.localMemory.PrepareArchitecture(ctx, v.Commit, data, in.RequestID)
+	var commit string
+	if m.memoryDir != "" {
+		commit, err = m.stageFiles(v.Commit, map[string][]byte{d.Path: data})
+	} else {
+		commit, err = m.localMemory.PrepareArchitecture(ctx, v.Commit, data, in.RequestID)
+	}
 	if err != nil {
 		return nil, err
 	}

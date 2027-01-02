@@ -93,6 +93,14 @@ func (m MemoryIndex) View(ctx context.Context, who MemoryIdentity, shared bool) 
 	}}
 	rows, err := m.Pool.Query(ctx, `SELECT document_id,kind,scope,coalesce(project_id::text,''),coalesce(space_id,''),coalesce(repository_id,''),coalesce(component_id,''),title,path
  FROM memory_documents doc WHERE workspace_id=$1 AND snapshot_id=$2 AND (project_id=$3 OR scope IN ('space','global'))
+ AND (NOT EXISTS(SELECT FROM memory_snapshots sn JOIN memory_sources src ON (src.workspace_id,src.id)=(sn.workspace_id,sn.source_id)
+ WHERE sn.workspace_id=doc.workspace_id AND sn.id=doc.snapshot_id AND src.source_kind='directory')
+ OR (strpos(doc.path,'/lessons/')=0 AND coalesce(doc.metadata->>'category','')<>'lesson' AND NOT EXISTS (
+ SELECT FROM memory_writes prev WHERE prev.workspace_id=doc.workspace_id AND doc.document_id='knowledge:'||prev.lesson::text))
+ OR EXISTS (
+ SELECT FROM memory_writes mw WHERE mw.workspace_id=doc.workspace_id AND mw.path=doc.path
+ AND doc.document_id='knowledge:'||mw.lesson::text AND mw.state='indexed' AND mw.lesson_record=doc.markdown
+ AND mw.revision=(SELECT max(last.revision) FROM memory_writes last WHERE last.workspace_id=mw.workspace_id AND last.lesson=mw.lesson)))
  AND (NOT (doc.metadata ? 'review_id') OR EXISTS (
  SELECT FROM (
    SELECT DISTINCT ON (mw.lesson) mw.lesson,mw.path,mw.state,a.result
