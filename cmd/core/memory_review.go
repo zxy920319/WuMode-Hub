@@ -66,7 +66,7 @@ func (m *workSession) reviewExcerpt(in memoryCommand) (any, error) {
 	if key != "" {
 		ref = key + " · " + ref
 	}
-	entry := memoryCommand{Project: m.scope, Evidence: ref, Scope: "project"}
+	entry := memoryCommand{Version: in.Version, Project: m.scope, Evidence: ref, Scope: "project"}
 	entry.ID, entry.RequestID, entry.Revision = id, in.RequestID, rev
 	if remove {
 		entry.Action = "delete"

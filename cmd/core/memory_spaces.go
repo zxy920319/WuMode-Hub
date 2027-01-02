@@ -3,7 +3,9 @@ package main
 import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memorydir"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 )
 
 func spaceAction(action string) bool {
@@ -20,10 +22,10 @@ type spaceOption struct {
 // registry, project ID or list of unrelated memberships from the client.
 func (m *workSession) membership(in memoryCommand) (any, error) {
 	ctx, tx, w, p := m.ctx, m.tx, m.ws, m.scope
-	if m.memorySource == nil || m.localMemory == nil {
+	if m.memoryDir == "" && (m.memorySource == nil || m.localMemory == nil) {
 		return nil, db.ErrMemoryUnavailable
 	}
-	idx := m.store.MemoryIndex(m.memorySource.RepositoryID, m.memorySource.Branch)
+	idx := m.libraryIndex()
 	if err := m.memoryReadiness(ctx, idx); err != nil {
 		return nil, err
 	}
@@ -31,10 +33,12 @@ func (m *workSession) membership(in memoryCommand) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var writable bool
-	err = tx.QueryRow(ctx, `SELECT writable AND head=$2 AND NOT EXISTS
+	writable := m.memoryDir != ""
+	if !writable {
+		err = tx.QueryRow(ctx, `SELECT writable AND head=$2 AND NOT EXISTS
  (SELECT FROM memory_writes WHERE workspace_id=$1 AND state='pending')
  FROM memory_local_refs WHERE workspace_id=$1 AND source_id=$3 FOR SHARE`, w, active.CommitSha, idx.Source).Scan(&writable)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +114,23 @@ func (m *workSession) membership(in memoryCommand) (any, error) {
 		return nil, err
 	}
 
-	commit, err := m.localMemory.SetSpaces(ctx, in.Commit, projects, p, after)
+	var commit string
+	if m.memoryDir != "" {
+		tree, e := memorydir.Scan(ctx, m.memoryDir)
+		if e != nil {
+			return nil, e
+		}
+		if tree.Commit() != in.Commit {
+			return nil, conflictMemory
+		}
+		files, e := knowledge.MembershipFiles(ctx, tree, projects, p, after)
+		if e != nil {
+			return nil, e
+		}
+		commit, err = m.stageFiles(in.Commit, files)
+	} else {
+		commit, err = m.localMemory.SetSpaces(ctx, in.Commit, projects, p, after)
+	}
 	if err != nil {
 		return nil, err
 	}

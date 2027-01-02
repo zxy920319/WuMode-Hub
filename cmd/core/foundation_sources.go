@@ -8,6 +8,7 @@ import (
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/compat"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
+	"strings"
 )
 
 func (s *ownerServer) charterSourceID() uuid.UUID {
@@ -74,6 +75,9 @@ func charterView(ctx context.Context, idx db.MemoryIndex, who db.MemoryIdentity)
 
 func sharedCharter(v *db.MemoryView) *knowledge.SharedReference {
 	if doc, ok := v.Documents[compat.CharterDocument]; ok && doc.Scope == "space" && doc.SpaceID == compat.CharterSpace {
+		if strings.HasPrefix(v.Commit, "dir:") {
+			return &knowledge.SharedReference{Status: "verified", Document: compat.CharterDocument, Version: v.Commit, Snapshot: v.Snapshot.String()}
+		}
 		return &knowledge.SharedReference{Status: "verified", Document: compat.CharterDocument, Commit: v.Commit}
 	}
 	return &knowledge.SharedReference{Status: "unconfigured"}
@@ -88,5 +92,8 @@ func (s *ownerServer) currentCharter(ctx context.Context, ref *knowledge.SharedR
 		return false
 	}
 	active, err := idx.Active(ctx)
+	if s.memoryDir != "" {
+		return err == nil && active.CommitSha == ref.Version && active.ID.String() == ref.Snapshot
+	}
 	return err == nil && active.CommitSha == ref.Commit
 }

@@ -33,7 +33,7 @@ func memoryAdmin(parent context.Context, action string) error {
 		idx := server.libraryIndex()
 		switch action {
 		case "memory-sync", "memory-rebuild":
-			if err = idx.SyncDirectory(ctx, server.memoryDir, action == "memory-rebuild"); err != nil {
+			if err = server.reconcileDirectory(ctx, action == "memory-rebuild"); err != nil {
 				return err
 			}
 		case "memory-status":

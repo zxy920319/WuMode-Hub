@@ -56,6 +56,10 @@ var errMemoryLag = errors.New("memory index pending")
 // an identity failure and neither may serve an old copy as the current head.
 func (s *ownerServer) memoryReadiness(ctx context.Context, index db.MemoryIndex) error {
 	if s.memoryDir != "" {
+		var pending bool
+		if e := index.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT FROM memory_actions WHERE workspace_id=$1 AND file_intent IS NOT NULL)", index.Workspace).Scan(&pending); e != nil || pending {
+			return errMemoryLag
+		}
 		tree, e := memorydir.Scan(ctx, s.memoryDir)
 		if e != nil {
 			return db.ErrMemoryUnavailable
@@ -247,6 +251,12 @@ func (s *ownerServer) localAdmin(ctx context.Context, action string) error {
 	})
 }
 func (m *workSession) validateCommit(sha string) error {
+	if m.memoryDir != "" {
+		if m.intent == nil || m.intent.Target != sha {
+			return conflictMemory
+		}
+		return nil
+	}
 	tree, err := m.localMemory.Tree(m.ctx, sha)
 	if err != nil {
 		return err
@@ -266,7 +276,7 @@ func (m *workSession) validateCommit(sha string) error {
 // Avoid a full sync (and a new generation) when the branch is unchanged.
 func (s *ownerServer) pollLocalMemory(ctx context.Context) error {
 	if s.memoryDir != "" {
-		return s.libraryIndex().SyncDirectory(ctx, s.memoryDir, false)
+		return s.reconcileDirectory(ctx, false)
 	}
 	progress, err := s.localProgress(ctx)
 	if err != nil {

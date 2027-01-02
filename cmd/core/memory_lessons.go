@@ -4,7 +4,9 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memorydir"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
+	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 	"go.yaml.in/yaml/v3"
 	"slices"
 	"strings"
@@ -48,10 +50,10 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if in.Action == "events" {
 		return m.jsonRows(`SELECT actor AS "Actor",session_id AS "Session",lesson AS "ID",revision AS "Revision",commit_sha AS "Commit",kind AS "Kind",event_ref AS "Event",evidence AS "Evidence",outcome AS "Outcome",note AS "Note",created_at AS "Time" FROM memory_events WHERE workspace_id=$1 AND project_id=$2 AND ($3::uuid=$4 OR lesson=$3) ORDER BY created_at DESC,id LIMIT 25 OFFSET $5`, w, p, in.ID, uuid.Nil, in.Offset)
 	}
-	if m.memorySource == nil || m.localMemory == nil {
+	if m.memoryDir == "" && (m.memorySource == nil || m.localMemory == nil) {
 		return nil, db.ErrMemoryUnavailable
 	}
-	idx := m.store.MemoryIndex(m.memorySource.RepositoryID, m.memorySource.Branch)
+	idx := m.libraryIndex()
 	if err := m.memoryReadiness(ctx, idx); err != nil {
 		return nil, err
 	}
@@ -130,7 +132,11 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 				continue
 			}
 			var raw string
-			if history {
+			if history && m.memoryDir != "" {
+				if e := tx.QueryRow(ctx, "SELECT lesson_record FROM memory_writes WHERE workspace_id=$1 AND lesson=$2 AND revision=$3 AND path=$4 AND state='indexed' AND lesson_record IS NOT NULL", w, ref.ID, ref.Revision, ref.Path).Scan(&raw); e != nil {
+					return nil, e
+				}
+			} else if history {
 				tree, e := m.localMemory.Tree(ctx, ref.Commit)
 				if e != nil {
 					return nil, e
@@ -226,13 +232,19 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if !retire && (!validEntry(in.personalRequest) || in.Category != "lesson" || in.Disabled || strings.TrimSpace(in.Evidence) == "" || strings.TrimSpace(in.Title) != in.Title) {
 		return nil, badMemory
 	}
-	var writable bool
-	err = tx.QueryRow(ctx, `SELECT writable AND head=$2 AND NOT EXISTS(SELECT FROM memory_writes WHERE workspace_id=$1 AND state='pending') FROM memory_local_refs WHERE workspace_id=$1`, w, v.Commit).Scan(&writable)
-	if err != nil {
-		return nil, err
-	}
-	if !writable {
-		return nil, conflictMemory
+	if m.memoryDir != "" {
+		if in.Version != v.Commit {
+			return nil, conflictMemory
+		}
+	} else {
+		var writable bool
+		err = tx.QueryRow(ctx, `SELECT writable AND head=$2 AND NOT EXISTS(SELECT FROM memory_writes WHERE workspace_id=$1 AND state='pending') FROM memory_local_refs WHERE workspace_id=$1`, w, v.Commit).Scan(&writable)
+		if err != nil {
+			return nil, err
+		}
+		if !writable {
+			return nil, conflictMemory
+		}
 	}
 	if in.Scope == "" {
 		in.Scope = "project"
@@ -274,7 +286,13 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 		return nil, conflictMemory
 	}
 	if retire {
-		commit, e := m.localMemory.Retire(ctx, v.Commit, path, in.RequestID, in.Action == "archive")
+		var commit string
+		var e error
+		if m.memoryDir != "" {
+			commit, e = m.stageFiles(v.Commit, map[string][]byte{path: nil})
+		} else {
+			commit, e = m.localMemory.Retire(ctx, v.Commit, path, in.RequestID, in.Action == "archive")
+		}
 		if e != nil {
 			return nil, e
 		}
@@ -289,7 +307,12 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	tree, err := m.localMemory.Tree(ctx, v.Commit)
+	var tree knowledge.Manifest
+	if m.memoryDir != "" {
+		tree, err = memorydir.Scan(ctx, m.memoryDir)
+	} else {
+		tree, err = m.localMemory.Tree(ctx, v.Commit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -301,11 +324,20 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 		return nil, err
 	}
 	raw := "---\n" + string(header) + "---\n# " + in.Title + "\n\n" + strings.ReplaceAll(in.Body, "\r\n", "\n") + "\n"
-	commit, err := m.localMemory.Prepare(ctx, v.Commit, path, []byte(raw), in.RequestID)
+	var commit string
+	if m.memoryDir != "" {
+		commit, err = m.stageFiles(v.Commit, map[string][]byte{path: []byte(raw)})
+	} else {
+		commit, err = m.localMemory.Prepare(ctx, v.Commit, path, []byte(raw), in.RequestID)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return m.recordLesson(in, path, commit, v.Commit, fingerprint)
+	result, err := m.recordLesson(in, path, commit, v.Commit, fingerprint)
+	if err == nil && m.memoryDir != "" {
+		_, err = tx.Exec(ctx, "UPDATE memory_writes SET lesson_record=$3 WHERE workspace_id=$1 AND commit_sha=$2", w, commit, raw)
+	}
+	return result, err
 }
 
 func (m *workSession) recordLesson(in memoryCommand, path, commit, parent, fingerprint string) (any, error) {

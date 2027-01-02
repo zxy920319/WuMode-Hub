@@ -131,11 +131,6 @@ func Scan(ctx context.Context, dir string) (*Snapshot, error) {
 			return nil, fmt.Errorf("%s: restore required registry", name)
 		}
 	}
-	slices.Sort(s.paths)
-	h := sha256.New()
-	for _, name := range s.paths {
-		fmt.Fprintf(h, "%s\x00%s\n", name, s.hashes[name])
-	}
-	s.version = fmt.Sprintf("dir:%x", h.Sum(nil))
+	s.seal()
 	return s, nil
 }

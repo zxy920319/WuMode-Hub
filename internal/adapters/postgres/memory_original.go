@@ -5,6 +5,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/memorydir"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
+	"strings"
 )
 
 // DirectoryOriginal deliberately limits unindexed reads to ordinary notes of
@@ -31,7 +32,7 @@ func (m MemoryIndex) DirectoryOriginal(ctx context.Context, dir string, who Memo
 	d := c.Documents[id]
 	project := who.Project.String()
 	if !c.Registry.Visible(knowledge.Access{ProjectID: project, Permit: func(doc knowledge.Document) bool {
-		return doc.ProjectID == project && doc.Scope == "project" && doc.Free
+		return doc.ProjectID == project && doc.Scope == "project" && doc.Free && !strings.Contains(doc.Path, "/lessons/")
 	}}, d) {
 		return zero, "", pgx.ErrNoRows
 	}
