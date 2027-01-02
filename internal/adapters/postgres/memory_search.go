@@ -23,7 +23,7 @@ func (q *Queries) SearchMemory(ctx context.Context, w, snapshot uuid.UUID, allow
  ), matches AS (
  SELECT c.chunk_id,c.document_id,c.start_line,
  CASE WHEN c.search_vector @@ t.ts THEN ts_rank_cd(c.search_vector,t.ts) END AS score,
- coalesce(lower(c.document_id)=t.exact OR
+ coalesce(lower(c.document_id)=t.exact OR c.document_id IN (SELECT doc_id FROM memory_corrected_ids($1,$2,$3,$5)) OR
   (d.kind='project' AND lower(p.registry->>'Key')=t.exact) OR
   (d.kind='change' AND ('#'||(d.metadata->>'pr')=t.exact OR d.metadata->>'pr'=t.exact)),false) AS direct
  FROM memory_chunks c JOIN memory_documents d USING(workspace_id,snapshot_id,document_id)

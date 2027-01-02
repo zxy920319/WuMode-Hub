@@ -409,7 +409,7 @@ func (m *workSession) apply(in memoryCommand, personal bool) (any, error) {
 		if !m.owner && !m.business {
 			return nil, deniedMemory
 		}
-		return m.jsonRows(`SELECT item AS "ID",request_id AS "RequestID",created_at AS "Time",CASE WHEN EXISTS (SELECT FROM memory_writes m WHERE m.workspace_id=$1 AND m.commit_sha=result->>'Commit' AND m.state='indexed') THEN 'searchable' ELSE coalesce(result->>'Status','saved') END AS "Status",result->>'Revision' AS "Revision" FROM memory_actions WHERE workspace_id=$1 AND scope_id=$2 ORDER BY created_at DESC LIMIT 25 OFFSET $3`, w, p, in.Offset)
+		return m.jsonRows(`SELECT item AS "ID",request_id AS "RequestID",created_at AS "Time",CASE WHEN EXISTS (SELECT FROM memory_writes m WHERE m.workspace_id=$1 AND m.commit_sha=result->>'Commit' AND (m.project_id,m.actor,m.request_id)=(memory_actions.scope_id,memory_actions.actor,memory_actions.request_id) AND m.state='indexed') THEN 'searchable' ELSE coalesce(result->>'Status','saved') END AS "Status",result->>'Revision' AS "Revision" FROM memory_actions WHERE workspace_id=$1 AND scope_id=$2 ORDER BY created_at DESC LIMIT 25 OFFSET $3`, w, p, in.Offset)
 	case "propose":
 		if !m.owner && !(m.business && in.Decision == "explicit") && m.settings.Mode == "off" {
 			return nil, deniedMemory

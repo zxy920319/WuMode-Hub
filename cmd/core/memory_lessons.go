@@ -121,7 +121,7 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
    SELECT FROM memory_actions retired WHERE retired.workspace_id=v.workspace_id AND retired.scope_id=v.project_id
    AND retired.result->>'Operation'='withdraw_review' AND retired.result->>'ID'=v.lesson::text
    AND (retired.result->>'Revision')::bigint>=v.revision
-   ) AND ($4='' OR EXISTS(SELECT FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$5 AND path=v.path AND strpos(lower(markdown),lower($4))>0)) ORDER BY created_at DESC,lesson LIMIT 26 OFFSET $6`, w, paths, history, in.Query, v.Snapshot, in.Offset)
+   ) AND ($4='' OR EXISTS(SELECT FROM memory_documents WHERE workspace_id=$1 AND snapshot_id=$5 AND path=v.path AND (strpos(lower(markdown),lower($4))>0 OR document_id IN (SELECT doc_id FROM memory_corrected_ids($1,$5,$7,$4))))) ORDER BY created_at DESC,lesson LIMIT 26 OFFSET $6`, w, paths, history, in.Query, v.Snapshot, in.Offset, (memoryRequest{}).allowed(v))
 		if e != nil {
 			return nil, e
 		}
@@ -179,7 +179,7 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 				commits = append(commits, item.Commit)
 			}
 			trace, err := m.jsonRows(`SELECT w.revision AS "Revision",w.commit_sha AS "Commit",w.request_id AS "RequestID",e.note AS "Note",e.evidence AS "Evidence"
-            FROM memory_writes w JOIN memory_events e ON e.workspace_id=w.workspace_id AND e.project_id=w.project_id AND e.lesson=w.lesson AND e.commit_sha=w.commit_sha AND e.kind='source'
+            FROM memory_writes w JOIN memory_events e ON e.workspace_id=w.workspace_id AND e.project_id=w.project_id AND e.lesson=w.lesson AND e.commit_sha=w.commit_sha AND e.revision=w.revision AND e.kind='source'
             WHERE w.workspace_id=$1 AND w.project_id=$2 AND w.lesson=$3 AND w.commit_sha=ANY($4) AND w.state='indexed'
             ORDER BY w.revision DESC`, w, p, in.ID, commits)
 			if err != nil {
@@ -335,7 +335,7 @@ func (m *workSession) lessons(in memoryCommand) (any, error) {
 	}
 	result, err := m.recordLesson(in, path, commit, v.Commit, fingerprint)
 	if err == nil && m.memoryDir != "" {
-		_, err = tx.Exec(ctx, "UPDATE memory_writes SET lesson_record=$3 WHERE workspace_id=$1 AND commit_sha=$2", w, commit, raw)
+		_, err = tx.Exec(ctx, "UPDATE memory_writes SET lesson_record=$3 WHERE workspace_id=$1 AND lesson=$2 AND revision=$4", w, in.ID, raw, in.Revision+1)
 	}
 	return result, err
 }
