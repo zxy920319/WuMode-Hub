@@ -122,3 +122,89 @@ func TestCommandRejectsRawTextAndTrailingData(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedAttemptWithoutWaste(t *testing.T) {
+	p := sample(6)
+	x := &p.Runs[0]
+	x.Outcome = "failed"
+	x.Input, x.Millis, x.Interventions = number(700), number(900), number(3)
+	x.Added = counts{}
+	r := evaluate(p)
+	a := r.Arms["B0"]
+	if r.Verdict != "insufficient" || !slices.Contains(r.Reasons, "invalid_counts") || a.Input != 18400 || a.Millis != 1490 || a.Interventions != 3 || a.InputPerSuccess == nil || *a.InputPerSuccess != 18400.0/59 || r.Overall.Pairs != 59 {
+		t.Fatal(r.Verdict, r.Reasons, *a)
+	}
+}
+
+func TestUnequalCosts(t *testing.T) {
+	p := sample(6)
+	p.Runs = p.Runs[:len(p.Runs)-1]
+	for i := 1; i < len(p.Runs); i += 2 {
+		x := &p.Runs[i]
+		x.Input, x.Millis, x.Interventions = number(500), number(20), number(1)
+	}
+	r := evaluate(p)
+	for _, reason := range []string{"missing_run", "input_regression", "time_regression", "intervention_regression"} {
+		if !slices.Contains(r.Reasons, reason) || r.Verdict != "insufficient" {
+			t.Fatal(r.Verdict, r.Reasons)
+		}
+	}
+}
+
+func TestFailureBeforeFiltering(t *testing.T) {
+	for outcome, reason := range map[string]string{"failed": "candidate_failed", "unsafe": "safety_violation"} {
+		for _, problem := range []string{"duplicate_run", "invalid_plan", "unplanned_run"} {
+			p := sample(5)
+			x := p.Runs[1]
+			x.Outcome = outcome
+			switch problem {
+			case "invalid_plan":
+				p.Cases = make([]testCase, 10001)
+			case "unplanned_run":
+				x.Round = 6
+			}
+			p.Runs = append(p.Runs, x)
+			data, _ := json.Marshal(p)
+			var out bytes.Buffer
+			code := execute(bytes.NewReader(data), &out)
+			var r report
+			if json.Unmarshal(out.Bytes(), &r) != nil || code != 1 || r.Verdict != "fail" || !slices.Contains(r.Reasons, problem) || !slices.Contains(r.Reasons, reason) {
+				t.Error(problem, outcome, code, r.Reasons)
+			}
+		}
+	}
+}
+
+func TestShortCaseExcludedFromMedian(t *testing.T) {
+	p := sample(5)
+	p.Runs = p.Runs[:len(p.Runs)-2]
+	// Five cases save 92%, five save 88%. The last 88% case is short.
+	for i := range p.Runs {
+		x := &p.Runs[i]
+		if x.Arm == "C0" {
+			if x.Case%2 == 0 {
+				x.Added.Waste = number(12)
+			} else {
+				x.Added.Waste = number(8)
+			}
+		}
+	}
+	r := evaluate(p)
+	if r.Verdict != "insufficient" || r.MedianAddedPercent == nil || *r.MedianAddedPercent != 92 || r.Cases[9].Pairs != 4 {
+		t.Fatal(r.Verdict, r.Reasons, r.MedianAddedPercent)
+	}
+}
+
+func TestCostMediansAndMissingInput(t *testing.T) {
+	p := sample(5)
+	p.Runs[1].Input = number(15300)
+	if r := evaluate(p); r.Verdict != "metrics_pass" {
+		t.Fatal(r.Reasons)
+	}
+	p.Runs[1].Input = nil
+	p.Runs[1].Millis = number(99)
+	r := evaluate(p)
+	if r.Verdict != "insufficient" || r.Arms["C0"].Millis != 589 || r.Arms["C0"].InputPerSuccess != nil || r.Arms["B0"].InputPerSuccess == nil {
+		t.Fatal(r.Reasons, r.Arms)
+	}
+}

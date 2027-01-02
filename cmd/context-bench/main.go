@@ -88,9 +88,13 @@ func (r *report) flag(reason string, failure bool) {
 	}
 }
 
+func validCount(v *int64) bool {
+	return v != nil && *v >= 0 && *v <= 1_000_000_000_000
+}
+
 func (x run) valid() bool {
 	for _, v := range []*int64{x.Input, x.Millis, x.Interventions, x.Added.Waste, x.Added.Unclassified, x.Cumulative.Waste, x.Cumulative.Unclassified} {
-		if v == nil || *v < 0 || *v > 1_000_000_000_000 {
+		if !validCount(v) {
 			return false
 		}
 	}
@@ -134,15 +138,25 @@ func (r *report) gate(m reduction, reason string) {
 }
 
 func evaluate(p plan) report {
-	r := report{Verdict: "metrics_pass", Reasons: []string{}, Arms: map[string]*workload{"B0": {}, "C0": {}}, Scenarios: map[string]*comparison{}, Cases: make([]comparison, len(p.Cases))}
+	r := report{Verdict: "metrics_pass", Reasons: []string{}, Arms: map[string]*workload{"B0": {}, "C0": {}}, Scenarios: map[string]*comparison{}}
 	for _, s := range scenarios {
 		r.Scenarios[s] = &comparison{}
+	}
+	// Structural errors cannot erase explicit failure evidence.
+	for _, x := range p.Runs {
+		if x.Outcome == "unsafe" {
+			r.flag("safety_violation", true)
+		}
+		if x.Arm == "C0" && x.Outcome == "failed" {
+			r.flag("candidate_failed", true)
+		}
 	}
 	// These bounds also keep count summation and exact threshold comparisons safe.
 	if len(p.Cases) > 10000 || len(p.Runs) > 200000 {
 		r.flag("invalid_plan", false)
 		return r
 	}
+	r.Cases = make([]comparison, len(p.Cases))
 	type slot struct {
 		caseID, round int
 		arm           string
@@ -165,28 +179,25 @@ func evaluate(p plan) report {
 		switch x.Outcome {
 		case "verified":
 			a.Completed++
-		case "failed":
-			if x.Arm == "C0" {
-				r.flag("candidate_failed", true)
-			}
-		case "unsafe":
-			r.flag("safety_violation", true)
+		case "failed", "unsafe": // Already checked before filtering.
 		default:
 			r.flag("unverified_outcome", false)
 		}
 		if !x.valid() {
 			r.flag("invalid_counts", false)
-			continue
 		}
 		if x.Trace != "live" {
 			r.flag("incomplete_or_proxy_trace", false)
 		}
-		a.Input += *x.Input
-		a.Millis += *x.Millis
-		a.Interventions += *x.Interventions
+		// Account for each measured cost even when waste labels are incomplete.
 		list := costs[x.Arm]
-		for i, v := range []int64{*x.Input, *x.Millis, *x.Interventions} {
-			list[i] = append(list[i], float64(v))
+		totals := [3]*int64{&a.Input, &a.Millis, &a.Interventions}
+		for i, v := range []*int64{x.Input, x.Millis, x.Interventions} {
+			if !validCount(v) || (i < 2 && *v == 0) {
+				continue
+			}
+			*totals[i] += *v
+			list[i] = append(list[i], float64(*v))
 		}
 		costs[x.Arm] = list
 	}
@@ -231,9 +242,9 @@ func evaluate(p plan) report {
 			r.flag("insufficient_pairs", false)
 		} else {
 			coverage[test.Scenario]++
-		}
-		if ticket.Added.Percent != nil {
-			perCase = append(perCase, *ticket.Added.Percent)
+			if ticket.Added.Percent != nil {
+				perCase = append(perCase, *ticket.Added.Percent)
+			}
 		}
 	}
 	for _, s := range scenarios {
@@ -256,15 +267,15 @@ func evaluate(p plan) report {
 			r.flag("median_below_90", true)
 		}
 	}
-	for _, a := range r.Arms {
-		if a.Completed > 0 && !slices.Contains(r.Reasons, "invalid_counts") {
+	for arm, a := range r.Arms {
+		if a.Completed > 0 && len(costs[arm][0]) == a.Attempts {
 			v := float64(a.Input) / float64(a.Completed)
 			a.InputPerSuccess = &v
 		}
 	}
 	for i, reason := range []string{"input_regression", "time_regression", "intervention_regression"} {
 		b, c := costs["B0"][i], costs["C0"][i]
-		if len(b) > 0 && len(b) == len(c) && median(c) > median(b) {
+		if len(b) > 0 && len(c) > 0 && median(c) > median(b) {
 			r.flag(reason, false)
 		}
 	}
