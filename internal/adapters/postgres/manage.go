@@ -159,7 +159,7 @@ func (q *Queries) ManageProject(ctx context.Context, c Command, in remote.Reques
 		}
 		relay := false
 		if strings.HasPrefix(in.Source, "chat-reopen:") {
-			if (!e.Create && !e.moveOnly()) || !e.Move || e.Parent == nil || len(e.Reopen) == 0 || e.State == "cancelled" || (e.Archived != nil && *e.Archived) || e.Placement != nil || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 1024 {
+			if !e.intent().reviewAncestors || !e.Move || e.Parent == nil || len(e.Reopen) == 0 || e.Placement != nil || strings.TrimSpace(in.Summary) == "" || len(in.Summary) > 1024 {
 				return bad()
 			}
 			expected, ferr := fingerprint(e)
