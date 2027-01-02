@@ -19,7 +19,7 @@ func RequestLimit(action string) int64 {
 	if action == "complete" {
 		return 256 << 10
 	}
-	if action == "manage" {
+	if action == "manage" || action == "history" {
 		return 2 << 20
 	}
 	return 4096
