@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/jackc/pgx/v5"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memorydir"
 	"os"
 	"time"
 
@@ -28,6 +29,23 @@ func memoryAdmin(parent context.Context, action string) error {
 	}
 	server := ownerServer{store: store, github: app}
 	cfg, err := server.configureLibrary()
+	if err == nil && server.memoryDir != "" {
+		idx := server.libraryIndex()
+		switch action {
+		case "memory-sync", "memory-rebuild":
+			if err = idx.SyncDirectory(ctx, server.memoryDir, action == "memory-rebuild"); err != nil {
+				return err
+			}
+		case "memory-status":
+		default:
+			return githubapp.ErrInvalid
+		}
+		status, e := idx.Status(ctx)
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"source": "directory", "directory_id": idx.Source, "index": status})
+	}
 	if err != nil || cfg == nil {
 		return githubapp.ErrInvalid
 	}
@@ -102,6 +120,20 @@ func memoryBudget(parent context.Context, commit string) error {
 	}
 	server := ownerServer{github: app}
 	cfg, err := server.configureLibrary()
+	if err == nil && server.memoryDir != "" {
+		tree, e := memorydir.Scan(ctx, server.memoryDir)
+		if e != nil {
+			return e
+		}
+		if commit != "" && commit != tree.Commit() {
+			return githubapp.ErrInvalid
+		}
+		report, e := knowledge.MeasureInput(tree)
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
 	if err != nil || cfg == nil {
 		return githubapp.ErrInvalid
 	}

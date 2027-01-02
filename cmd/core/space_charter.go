@@ -19,15 +19,14 @@ type charterSource struct {
 
 // Serialize a space change against both concurrent editors and index activation.
 func (s *ownerServer) adoptSpace(ctx context.Context, tx pgx.Tx, owner uuid.UUID, c panelCommand, src charterSource) error {
-	m := s.memorySource
-	if m == nil || src.Project != c.Project {
+	if !s.hasLibrary() || src.Project != c.Project {
 		return db.ErrInvalidCommand
 	}
 	ws := s.store.Workspace
 	var source uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT a.source_id FROM memory_source_state a JOIN memory_sources r
  ON (r.workspace_id,r.id)=(a.workspace_id,a.source_id)
- WHERE a.workspace_id=$1 AND r.repository_id=$2 AND r.branch=$3 FOR UPDATE OF a`, ws, m.RepositoryID, m.Branch).Scan(&source)
+ WHERE a.workspace_id=$1 AND r.id=$2 FOR UPDATE OF a`, ws, s.charterSourceID()).Scan(&source)
 	if err != nil {
 		return err
 	}
@@ -70,42 +69,40 @@ func (s *ownerServer) adoptSpace(ctx context.Context, tx pgx.Tx, owner uuid.UUID
 }
 
 func (s *ownerServer) charterOptions(ctx context.Context, id uuid.UUID) (json.RawMessage, error) {
-	m := s.memorySource
-	if m == nil {
+	if !s.hasLibrary() {
 		return json.RawMessage("[]"), nil
 	}
 	var raw json.RawMessage
 	err := s.store.Pool.QueryRow(ctx, `SELECT coalesce(json_agg(json_build_object('id',m.space_id,'version',
  (SELECT coalesce(max(version),0) FROM space_charters b WHERE (b.workspace_id,b.source_id,b.space_id)=(m.workspace_id,m.source_id,m.space_id))) ORDER BY m.space_id),'[]')
- FROM charter_members m WHERE m.workspace_id=$1 AND m.project_id=$2 AND m.repository_id=$3 AND m.branch=$4`, s.store.Workspace, id, m.RepositoryID, m.Branch).Scan(&raw)
+ FROM charter_members m WHERE m.workspace_id=$1 AND m.project_id=$2 AND m.source_id=$3`, s.store.Workspace, id, s.charterSourceID()).Scan(&raw)
 	return raw, err
 }
 
 // Compare with immutable start references without changing execution gates.
 // A removed member must never receive the former document or its identifiers.
 func (s *ownerServer) spacePrinciples(ctx context.Context, id uuid.UUID, run *uuid.UUID) (json.RawMessage, bool, error) {
-	m := s.memorySource
-	if m == nil {
+	if !s.hasLibrary() {
 		return json.RawMessage("[]"), false, nil
 	}
 	var raw json.RawMessage
 	var changed bool
 	err := s.store.Pool.QueryRow(ctx, `WITH live AS (
- SELECT * FROM effective_space_charters WHERE workspace_id=$1 AND project_id=$2 AND repository_id=$3 AND branch=$4
+ SELECT * FROM effective_space_charters WHERE workspace_id=$1 AND project_id=$2 AND source_id=$3
  ), initial AS (
  SELECT e.* FROM execution_charters e JOIN memory_sources r ON (r.workspace_id,r.id)=(e.workspace_id,e.source_id)
- WHERE e.workspace_id=$1 AND e.project_id=$2 AND r.repository_id=$3 AND r.branch=$4 AND e.execution_id=$5
+ WHERE e.workspace_id=$1 AND e.project_id=$2 AND r.id=$3 AND e.execution_id=$4
  )
  SELECT coalesce((SELECT json_agg(v ORDER BY v.space_id) FROM (
  SELECT 'space:'||l.space_id AS slot,l.space_id,l.version,l.source_project,l.document_id,l.revision,l.reason,
  d.title,d.body,d.body_sha256,d.change_note,i.revision AS start_revision,
- CASE WHEN $5::uuid IS NULL THEN NULL WHEN i.revision IS NULL THEN 'new'
+ CASE WHEN $4::uuid IS NULL THEN NULL WHEN i.revision IS NULL THEN 'new'
  WHEN (l.version,l.revision) IS DISTINCT FROM (i.version,i.revision) THEN 'changed' ELSE 'same' END AS comparison
  FROM live l LEFT JOIN initial i ON (l.source_id,l.space_id,l.source_project,l.document_id)=(i.source_id,i.space_id,i.source_project,i.document_id)
  JOIN document_revisions d
  ON (d.workspace_id,d.project_id,d.document_id,d.revision)=(l.workspace_id,l.source_project,l.document_id,l.revision))v),'[]'),
- $5::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM live l FULL JOIN initial i USING(source_id,space_id)
- WHERE (l.version,l.revision) IS DISTINCT FROM (i.version,i.revision))`, s.store.Workspace, id, m.RepositoryID, m.Branch, run).Scan(&raw, &changed)
+ $4::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM live l FULL JOIN initial i USING(source_id,space_id)
+ WHERE (l.version,l.revision) IS DISTINCT FROM (i.version,i.revision))`, s.store.Workspace, id, s.charterSourceID(), run).Scan(&raw, &changed)
 	return raw, changed, err
 }
 

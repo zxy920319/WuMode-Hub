@@ -210,8 +210,8 @@ func (s *ownerServer) documentSources(w http.ResponseWriter, r *http.Request, in
 	}
 	if mem && !query.HubOnly && query.Document == uuid.Nil {
 		out.Status["memory"] = "unavailable"
-		if s.memorySource != nil {
-			idx := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+		if s.hasLibrary() {
+			idx := s.libraryIndex()
 			if err := s.memoryReadiness(ctx, idx); err == nil {
 				if view, err := idx.View(ctx, who, true); err == nil {
 					if active, err := idx.Active(ctx); err == nil && active.ID == view.Snapshot {

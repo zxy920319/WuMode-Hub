@@ -42,7 +42,7 @@ type library struct {
 type sourceDoc struct{ ID, Text, Updated, Revision, Source, Task, Spec, Category, Ref string }
 
 // A completion cites a specific immutable source. Do not infer use from search.
-var citation = regexp.MustCompile(`\[memory:([^@[:space:]]+)@([a-f0-9]{40})\]`)
+var citation = regexp.MustCompile(`\[memory:([^@[:space:]]+)@([a-f0-9]{40}|dir:[a-f0-9]{64})\]`)
 
 func (l *library) citations(ticket, evidence string, allowed map[string]bool) {
 	if ticket == "" {
@@ -227,7 +227,7 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	ctx, pool, ws := r.Context(), s.store.Pool, s.store.Workspace
-	if s.memorySource == nil && in.Action != "disable" {
+	if !s.hasLibrary() && in.Action != "disable" {
 		memoryError(w, 503)
 		return
 	}
@@ -265,7 +265,24 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 	if !granted() {
 		return
 	}
-	index := s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+	index := s.libraryIndex()
+	if s.memoryDir != "" && in.Action == "document" && in.Snapshot == "source" {
+		d, version, e := index.DirectoryOriginal(ctx, s.memoryDir, db.MemoryIdentity{Project: in.Project}, in.Document)
+		if errors.Is(e, pgx.ErrNoRows) {
+			memoryError(w, 404)
+			return
+		}
+		if e != nil {
+			memoryError(w, 503)
+			return
+		}
+		if !granted() {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(memoryResult{"source": "directory", "version": version, "index_state": "bypassed", "markdown": d.Markdown, "path": d.Path, "document_id": d.ID})
+		return
+	}
 	if readiness := s.memoryReadiness(ctx, index); readiness != nil {
 		memoryUnavailable(w, readiness)
 		return
@@ -285,11 +302,12 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		memoryError(w, 409)
 		return
 	}
-	out := memoryResult{"snapshot": v.Snapshot, "commit": v.Commit, "local": s.localMemory != nil}
+	out := memoryResult{"snapshot": v.Snapshot, "local": s.localMemory != nil || s.memoryDir != ""}
+	s.describeLibrary(out, v)
 	q := db.New(pool)
 	switch in.Action {
 	case "charter":
-		if s.localMemory == nil {
+		if s.localMemory == nil && s.memoryDir == "" {
 			memoryError(w, 503)
 			return
 		}
@@ -306,8 +324,8 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 			memoryError(w, 400)
 			return
 		}
-		if in.Document == "reference:wumode-collaboration" {
-			if s.github == nil && s.localMemory == nil {
+		if in.Document == "reference:wumode-collaboration" && s.memoryDir == "" {
+			if s.github == nil && s.localMemory == nil && s.memoryDir == "" {
 				memoryError(w, 503)
 				return
 			}
@@ -330,7 +348,7 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		d, e := q.MemoryDocument(ctx, v, in.Document)
 		err = e
 		out["markdown"] = d.Markdown
-		if err == nil && s.localMemory == nil && s.github != nil {
+		if err == nil && s.localMemory == nil && s.memoryDir == "" && s.github != nil {
 			// Only resolve an explicitly opened document, never a polling request.
 			lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
 			remote, lookupErr := s.github.Repository(lookup, s.memorySource.RepositoryID)
@@ -367,7 +385,7 @@ func (s *ownerServer) browserMemory(w http.ResponseWriter, r *http.Request, sess
 		memoryError(w, 503)
 		return
 	}
-	if active.ID != v.Snapshot {
+	if active.ID != v.Snapshot || s.memoryDir != "" && s.memoryReadiness(ctx, index) != nil {
 		memoryError(w, 409)
 		return
 	}

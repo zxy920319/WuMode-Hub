@@ -143,7 +143,7 @@ func run(ctx context.Context, addr string) error {
 		if _, err = owner.integrationConfig(); err != nil {
 			return err
 		}
-		if owner.localMemory != nil {
+		if owner.localMemory != nil || owner.memoryDir != "" {
 			if err := owner.resumeLocalMemory(ctx); err != nil {
 				slog.Warn("local Memory reconciliation pending; inspect memory-status before retrying memory-sync")
 			}

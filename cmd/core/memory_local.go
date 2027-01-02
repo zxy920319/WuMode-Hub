@@ -7,16 +7,25 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/githubapp"
 	"github.com/zxy920319/WuMode-Hub/internal/adapters/localgit"
+	"github.com/zxy920319/WuMode-Hub/internal/adapters/memorydir"
 	db "github.com/zxy920319/WuMode-Hub/internal/adapters/postgres"
 	"github.com/zxy920319/WuMode-Hub/internal/core/knowledge"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 )
 
 func (s *ownerServer) configureLibrary() (*githubapp.MemorySource, error) {
 	dir, id, branch := os.Getenv("WUMODE_MEMORY_GIT_DIR"), os.Getenv("WUMODE_MEMORY_REPOSITORY_ID"), os.Getenv("WUMODE_MEMORY_BRANCH")
+	if root := os.Getenv("WUMODE_MEMORY_DIR"); root != "" {
+		if dir != "" || id != "" || branch != "" || !filepath.IsAbs(root) || filepath.Dir(root) == root {
+			return nil, errors.New("configure one absolute Memory directory without Git settings")
+		}
+		s.memoryDir = filepath.Clean(root)
+		return nil, nil
+	}
 	if dir == "" {
 		return configuredMemory(s.github, id, branch)
 	}
@@ -46,6 +55,17 @@ var errMemoryLag = errors.New("memory index pending")
 // Distinguish a known newer source from an unavailable source. Neither is
 // an identity failure and neither may serve an old copy as the current head.
 func (s *ownerServer) memoryReadiness(ctx context.Context, index db.MemoryIndex) error {
+	if s.memoryDir != "" {
+		tree, e := memorydir.Scan(ctx, s.memoryDir)
+		if e != nil {
+			return db.ErrMemoryUnavailable
+		}
+		active, e := index.Active(ctx)
+		if e != nil || active.CommitSha != tree.Commit() {
+			return errMemoryLag
+		}
+		return nil
+	}
 	var head string
 	err := index.Pool.QueryRow(ctx, "SELECT head FROM memory_local_refs WHERE workspace_id=$1 AND source_id=$2", index.Workspace, index.Source).Scan(&head)
 	if s.localMemory == nil {
@@ -84,6 +104,9 @@ func (s *ownerServer) memoryReadiness(ctx context.Context, index db.MemoryIndex)
 // Only recover an existing binding. Startup never selects a new source or
 // unfreezes one. Re-read the managed ref under the same lock as normal writes.
 func (s *ownerServer) resumeLocalMemory(parent context.Context) error {
+	if s.memoryDir != "" {
+		return s.pollLocalMemory(parent)
+	}
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	var bound bool
@@ -242,6 +265,9 @@ func (m *workSession) validateCommit(sha string) error {
 
 // Avoid a full sync (and a new generation) when the branch is unchanged.
 func (s *ownerServer) pollLocalMemory(ctx context.Context) error {
+	if s.memoryDir != "" {
+		return s.libraryIndex().SyncDirectory(ctx, s.memoryDir, false)
+	}
 	progress, err := s.localProgress(ctx)
 	if err != nil {
 		return err
@@ -274,9 +300,27 @@ func (s *ownerServer) watchLocalMemory(ctx context.Context) {
 			err := s.pollLocalMemory(attempt)
 			cancel()
 			if err != nil && !warned {
-				slog.Warn("local Memory main not reconciled; inspect memory-status and branch history")
+				slog.Warn("local Memory not reconciled; inspect memory-status and run memory-sync")
 			}
 			warned = err != nil
 		}
 	}
+}
+
+func (s *ownerServer) hasLibrary() bool { return s.memoryDir != "" || s.memorySource != nil }
+func (s *ownerServer) libraryIndex() db.MemoryIndex {
+	if s.memoryDir != "" {
+		return s.store.DirectoryIndex(s.memoryDir)
+	}
+	return s.store.MemoryIndex(s.memorySource.RepositoryID, s.memorySource.Branch)
+}
+func (s *ownerServer) describeLibrary(out memoryResult, v *db.MemoryView) {
+	if s.memoryDir == "" {
+		out["commit"] = v.Commit
+		return
+	}
+	out["source"] = "directory"
+	out["directory_id"] = s.libraryIndex().Source
+	out["version"] = v.Commit
+	out["index_state"] = "ready"
 }
