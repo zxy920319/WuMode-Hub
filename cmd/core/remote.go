@@ -582,6 +582,19 @@ func (s *ownerServer) remote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "history" {
+		if in.Kind == "" && (in.HistoryPage == "tickets" || in.HistoryPage == "verify" || in.HistoryPage == "brief") {
+			if !uniqueBusinessJSON(in.Task) {
+				w.WriteHeader(400)
+				return
+			}
+			out.Context, err = q.TicketHistory(ctx, workspace, sid, in)
+			if errors.Is(err, db.ErrHistoryPage) {
+				w.WriteHeader(400)
+				return
+			}
+			replyRead(err)
+			return
+		}
 		if in.Kind != "" || in.Ticket != uuid.Nil && in.Object != in.Ticket || in.HistoryPage != "events" && in.HistoryPage != "export" && len(in.Task) > 0 {
 			w.WriteHeader(400)
 			return

@@ -390,7 +390,38 @@ pages for revision history. History requests allow up to 2 MiB.
 For manage kind capabilities, optionally supply `task.operations` as a list
 of 1–100 operation names. The response omits unrequested and unknown names.
 Use the normal authorization check on every call.
- For publication send `manage` with
+
+### Read-only ticket queries
+
+On the authenticated v1 history endpoint, use a task object with
+`history_page: "tickets"`. Supported filters are state, parent_id, query
+(literal title or key substring), titles (1–100 exact titles), and limit
+(1–100, default 50). Project, items and next_cursor identify a page in UUID
+order. Continue with the same filters and cursor until next_cursor is empty.
+A stale or mismatched cursor requires refreshing that view. No bodies or
+unrelated records are returned. Use `document_sources` with
+`task: {"hub_only":true,"query":"Exact title"}` to check a document title
+or alias without listing Git or Memory.
+
+Use `history_page: "brief"` with `task: {"keys":["DEMO-001","DEMO-002"]}`
+for up to 100 ticket summaries in request order. Project and items identify
+the response. Each item has key, state and ticket containing the current
+brief fields. Unknown keys only echo the key. Brief does not prepare,
+claim or authorize work.
+
+Use `history_page: "verify"` with
+`task: {"items":[{"id":"UUID","expected":{"version":2,"title":"Example","parent_id":null}}]}`.
+The 1–100 items are checked against persisted state in a single query.
+Order and duplicates are preserved. Status is match, different (with sorted
+fields, never actual values), or unavailable (no key or version). Expected
+fields are key, version, title, state, archived, parent_id, type, priority,
+tags, prepared, goal, goal_source, description, scope, out_of_scope,
+resource_scopes, resources, tools, spec_ids, acceptance, work_branch,
+target_branch, depends_on_ids, and dependency_gates. Arrays are ordered.
+A string criterion requires matching text and required=true. For explicit
+checks send objects with text, required and any further expected fields.
+
+For publication send `manage` with
 kind `publish_spec` or `publish_instruction`, object_id, the inspected row_version,
 a fresh request_id and a change note in summary. Publication snapshots the
 stored draft. Never resend its body as the change note. Re-read after success.
@@ -476,7 +507,7 @@ snapshot. Use a disposable project for initial verification.
 | report | Same versioned fields with a fresh request_id, execution_id and summary | Progress on the active execution only |
 
 The client adds project_id and native_id. POST /remote/v1/{command} uses
-JSON up to 4096 bytes (2 MiB for `manage` and 256 KiB for `complete`, including native and project metadata),
+JSON up to 4096 bytes (2 MiB for `manage` and `history`, 256 KiB for `complete`, including native and project metadata),
 matching Origin, bearer authorization without cookies
 and WuMode-Version 1 in both directions. Login calls status. Expect 200,
 400 for malformed input, 413 for a declared body above the limit, 401 for unavailable credentials, 403 for denied

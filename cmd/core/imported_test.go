@@ -1078,6 +1078,10 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 		doc := uuid.New()
 		draft := remote.Request{Kind: "spec", Object: doc, Key: uuid.New(), Title: "Proposal", Summary: "草稿"}
 		first := send("manage", token, draft, 200)
+		only := send("manage", reader, remote.Request{Kind: "document_sources", Task: json.RawMessage(`{"hub_only":true,"query":"Proposal"}`)}, 200)
+		if !bytes.Contains(only.Context, []byte(doc.String())) || bytes.Contains(only.Context, []byte("草稿")) {
+			t.Fatalf("unexpected metadata %s", only.Context)
+		}
 		view := remote.Request{Kind: "foundations", Object: doc}
 		send("manage", reader, view, 404)
 		send("manage", reader, remote.Request{Kind: "foundations", Key: uuid.New()}, 400)
@@ -1215,6 +1219,46 @@ func exerciseImported(t *testing.T, ctx context.Context, h *ownerServer, owner, 
 			result := send("manage", token, req, status)
 			if status == 200 && version == 0 {
 				replay := send("manage", token, req, status)
+				checkTask := func(page string, task any, status int) json.RawMessage {
+					b, err := json.Marshal(task)
+					must(err)
+					return send("history", reader, remote.Request{HistoryPage: page, Task: b}, status).Context
+				}
+				brief := checkTask("brief", map[string]any{"keys": []string{result.TicketKey, "OTHER-321", result.TicketKey}}, 200)
+				var batchBrief struct {
+					Items []struct {
+						Key    string
+						Ticket *struct {
+							Title string
+							ID    uuid.UUID
+						}
+					}
+				}
+				must(json.Unmarshal(brief, &batchBrief))
+				if len(batchBrief.Items) != 3 || batchBrief.Items[0].Ticket == nil || batchBrief.Items[0].Ticket.Title != extra["Title"] || batchBrief.Items[1].Ticket != nil || batchBrief.Items[2].Ticket == nil || batchBrief.Items[2].Ticket.ID != id {
+					t.Fatal("invalid batch brief", string(brief))
+				}
+				checkTask("tickets", map[string]any{"limit": 101}, 400)
+				checkTask("verify", map[string]any{"items": []any{}}, 400)
+				checkTask("tickets", map[string]any{"titles": []string{}}, 400)
+				titles := checkTask("tickets", map[string]any{"titles": []string{extra["Title"].(string)}}, 200)
+				if !bytes.Contains(titles, []byte(id.String())) || bytes.Contains(titles, []byte("description")) {
+					t.Fatalf("invalid filtered projection %s", titles)
+				}
+				batch := []any{map[string]any{"id": id, "expected": map[string]any{"version": result.Version, "tags": extra["Tags"], "title": extra["Title"]}},
+					map[string]any{"id": uuid.New(), "expected": map[string]any{"version": 2}},
+					map[string]any{"id": id, "expected": map[string]any{"title": "wrong", "acceptance": []string{"injected"}}}}
+				var verified struct {
+					Items []struct {
+						Status string
+						Fields []string
+					}
+				}
+				raw := checkTask("verify", map[string]any{"items": batch}, 200)
+				must(json.Unmarshal(raw, &verified))
+				if len(verified.Items) != 3 || verified.Items[0].Status != "match" || verified.Items[1].Status != "unavailable" || verified.Items[2].Status != "different" || strings.Join(verified.Items[2].Fields, ",") != "acceptance,title" {
+					t.Fatalf("bad verification %s", raw)
+				}
 				if result.TicketKey == "" || replay.TicketKey != result.TicketKey {
 					t.Fatal("missing or unstable key")
 				}
