@@ -306,6 +306,141 @@ func TestDirectoryMemoryOwner(t *testing.T) {
 		must(json.Unmarshal(res.Context, &out))
 		return out
 	}
+	t.Run("correction", func(t *testing.T) { // MEMORY-022 disposable correction and counterexamples.
+		q := db.New(s.store.Pool)
+		var actor uuid.UUID
+		must(s.store.Pool.QueryRow(ctx, "SELECT id FROM actors WHERE workspace_id=$1 AND role='owner'", w).Scan(&actor))
+		inst := db.CreateDocumentParams{ID: uuid.New(), WorkspaceID: w, ProjectID: p, Kind: "instruction", Body: "Use only currently authorized project evidence."}
+		_, e = q.CreateDocument(ctx, inst)
+		must(e)
+		_, e = q.Publish(ctx, db.PublishParams{WorkspaceID: w, ProjectID: p, ID: inst.ID, ActorID: actor, RowVersion: 1, ChangeNote: "initial"})
+		must(e)
+		peer := uuid.New()
+		_, e = db.New(s.store.Pool).CreateProject(ctx, db.CreateProjectParams{WorkspaceID: w, ID: peer, ProjectKey: "PEER", Name: "peer", DefaultTicketType: "general"})
+		must(e)
+		write("registry/projects.yaml", fmt.Sprintf("projects: [{project_id: %s, slug: alpha, spaces: [team]}, {project_id: %s, slug: beta}]", p, peer))
+		projectBytes, e := os.ReadFile(filepath.Join(dir, "data/projects/alpha/project.md"))
+		must(e)
+		write("data/projects/beta/project.md", strings.ReplaceAll(string(projectBytes), p.String(), peer.String()))
+		must(s.pollLocalMemory(ctx))
+		current := func() string { return run(command("file_list"))["Version"].(string) }
+		task := func(term string, status int) string {
+			data, _ := json.Marshal(memoryResult{"project_id": p, "task": term, "token_budget": 4096})
+			req := httptest.NewRequest("POST", memoryPrefix+"context", bytes.NewReader(data))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+bundle.Memory[p])
+			rec := httptest.NewRecorder()
+			s.memoryAPI(rec, req)
+			if rec.Code != status {
+				t.Fatalf("context %d want %d", rec.Code, status)
+			}
+			return rec.Body.String()
+		}
+		peerCall := func(in memoryCommand) string {
+			in.Project = peer
+			res, e := s.runMemory(ctx, in, workCaller{owner: true, actor: w, project: peer})
+			must(e)
+			return string(res)
+		}
+		rule := command("save")
+		rule.ID = uuid.New()
+		rule.Category = "lesson"
+		rule.Title = "OrchardRotation"
+		rule.Body = "Use redbasket"
+		rule.Evidence = "decision-1"
+		rule.Version = current()
+		peerRule := rule
+		peerRule.ID = uuid.New()
+		peerRule.RequestID = uuid.New()
+		peerCall(peerRule)
+		rule.Version = current()
+		first := run(rule)
+		if first["Status"] != "searchable" {
+			t.Fatal(first)
+		}
+		oldSnap := call("library", "", "", 200)["snapshot"].(string)
+		native = uuid.New()
+		ask := command("lessons")
+		ask.Query = "OrchardRotation"
+		checkRule := func(want, avoid string) {
+			t.Helper()
+			native = uuid.New()
+			got := fmt.Sprint(agent("memory_read", ask, 200))
+			ev := task(ask.Query, 200)
+			for _, x := range []string{got, ev} {
+				if !strings.Contains(x, want) || strings.Contains(x, avoid) {
+					t.Fatalf("want %q avoid %q: %s", want, avoid, x)
+				}
+			}
+			t.Logf("new session %s matched current lesson %s", native, want)
+		}
+		checkRule("redbasket", "bluebox")
+		adopt := command("feedback")
+		adopt.ID = rule.ID
+		adopt.Revision = 1
+		adopt.Commit = first["Commit"].(string)
+		adopt.Event = "test-use"
+		adopt.Decision = "adopt"
+		agent("memory_work", adopt, 200)
+		draft := rule
+		draft.Action = "propose"
+		draft.Revision = 1
+		draft.Body = "exception-only"
+		draft.RequestID = uuid.New()
+		agent("memory_work", draft, 200)
+		checkRule("redbasket", "exception-only")
+		rule.Revision = 1
+		rule.Body = "Use bluebox"
+		rule.Evidence = "decision-2"
+		rule.Note = "superseded after review"
+		rule.RequestID = uuid.New()
+		rule.Version = current()
+		if run(rule)["Status"] != "searchable" {
+			t.Fatal("correction")
+		}
+		stale := rule
+		stale.RequestID = uuid.New()
+		stale.Body = "stale"
+		agent("memory_work", stale, 409)
+		call("document", oldSnap, "knowledge:"+rule.ID.String(), 409)
+		checkRule("bluebox", "redbasket")
+		ask.Query = "redbasket"
+		checkRule("bluebox", "redbasket")
+		ask.Query = "OrchardRotation"
+		if !strings.Contains(peerCall(ask), "redbasket") {
+			t.Fatal("peer changed")
+		}
+		archive := command("archive")
+		archive.ID = rule.ID
+		archive.Revision = 2
+		archive.Version = current()
+		archive.Note = "retired without replacement"
+		if run(archive)["Status"] != "searchable" {
+			t.Fatal("retire")
+		}
+		native = uuid.New()
+		if len(agent("memory_read", ask, 200)["Items"].([]any)) != 0 || strings.Contains(task(ask.Query, 200), "basket") || strings.Contains(task(ask.Query, 200), "bluebox") {
+			t.Fatal("retired rule returned")
+		}
+		hist := command("history")
+		hist.ID = rule.ID
+		oldVersions := fmt.Sprint(agent("memory_read", hist, 200))
+		for _, term := range []string{"redbasket", "bluebox", "retired without replacement", "superseded after review"} {
+			if !strings.Contains(oldVersions, term) {
+				t.Fatal("history", oldVersions)
+			}
+		}
+		if !strings.Contains(peerCall(ask), "redbasket") {
+			t.Fatal("peer retirement")
+		}
+		write("data/projects/alpha/offline.md", "# OfflineChange")
+		task("OfflineChange", 503)
+		must(s.pollLocalMemory(ctx))
+		if !strings.Contains(task("OfflineChange", 200), "OfflineChange") {
+			t.Fatal("lag recovery")
+		}
+		t.Log("archive, history, peer isolation, stale snapshot, pending proposal, lag recovery passed")
+	})
 	add := command("file_create")
 	add.Version = agent("memory_read", command("file_list"), 200)["Version"].(string)
 	add.Path = "device.md"
@@ -339,6 +474,7 @@ func TestDirectoryMemoryOwner(t *testing.T) {
 	search(200)
 	must(grants.RevokeDevice(ctx, session, bundle.Device))
 	search(401)
+	agent("memory_read", command("lessons"), 401)
 	agent("memory_read", command("file_list"), 401)
 	agent("memory_work", add, 401)
 	agent("memory_read", command("export"), 401)
