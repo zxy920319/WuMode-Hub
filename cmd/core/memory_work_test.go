@@ -83,6 +83,17 @@ func TestMemoryWork(t *testing.T) {
 	markdown := cmd("personal_markdown")
 	markdown.Entries = []db.PersonalMemory{{ID: note.ID, Revision: 1}}
 	run(owner, markdown, nil, "# Choice")
+	rejected := note
+	rejected.Body = "not adopted"
+	rejected.ID = uuid.New()
+	var otherProposal struct{ Proposal uuid.UUID }
+	must(json.Unmarshal(run(a, rejected, nil, "pending"), &otherProposal))
+	reject := decision
+	reject.Decision = "reject"
+	reject.Proposal = otherProposal.Proposal
+	reject.ID = rejected.ID
+	run(owner, reject, nil, "reject")
+	run(owner, memoryCommand{personalRequest: personalRequest{Action: "personal_markdown"}, Entries: []db.PersonalMemory{{ID: rejected.ID, Revision: 1}}}, pgx.ErrNoRows, "")
 	forget := cmd("forget")
 	forget.ID = note.ID
 	forget.Revision = 1

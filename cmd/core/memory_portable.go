@@ -160,7 +160,7 @@ func (m *workSession) portable(in memoryCommand, v *db.MemoryView) (any, error) 
 	prefix := "data/projects/" + v.Project.Slug + "/"
 	allowed := map[string]bool{}
 	for _, d := range v.Documents {
-		if rel, ok := strings.CutPrefix(d.Path, prefix); ok && d.Scope == "project" && portableKind(rel) {
+		if rel, ok := strings.CutPrefix(d.Path, prefix); ok && d.Scope == "project" && portableKind(rel) && strings.HasPrefix(d.ID, "note:free-") {
 			allowed[rel] = true
 		}
 	}
@@ -180,6 +180,17 @@ func (m *workSession) portable(in memoryCommand, v *db.MemoryView) (any, error) 
 		}
 	}
 	if in.Action == "file_export" {
+		if in.Origin != "" {
+			d, ok := v.Documents[in.Origin]
+			if !ok || d.Type == "change" || !strings.HasSuffix(d.Path, ".md") || in.Path != "" || len(in.Paths) > 0 {
+				return nil, deniedMemory
+			}
+			data, e := tree.Read(m.ctx, d.Path, portableSingle)
+			if e != nil {
+				return nil, badMemory
+			}
+			return memoryResult{"Version": v.Commit, "Filename": path.Base(d.Path), "Data": data, "SHA256": fmt.Sprintf("%x", sha256.Sum256(data))}, nil
+		}
 		return m.download(in, tree, prefix, allowed)
 	}
 	files, e := unpackFiles(in.Files)
@@ -293,9 +304,6 @@ func (m *workSession) portable(in memoryCommand, v *db.MemoryView) (any, error) 
 
 func (m *workSession) download(in memoryCommand, tree *memorydir.Snapshot, prefix string, allowed map[string]bool) (any, error) {
 	out := memoryResult{"Version": tree.Commit()}
-	if in.Origin != "" {
-		return nil, badMemory
-	}
 	names := in.Paths
 	if in.Path != "" {
 		if len(names) != 0 || !strings.HasSuffix(in.Path, ".md") {
